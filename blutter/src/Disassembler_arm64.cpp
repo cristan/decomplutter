@@ -41,5 +41,47 @@ MachineInstr Disassembler::Decode(const cs_insn& insn) const
 		if (lastOperand.type == ARM64_OP_IMM)
 			machineInstr.branchTarget = lastOperand.imm;
 	}
+	cs_regs reads, writes;
+	uint8_t readCount, writeCount;
+	cs_regs_access(cshandle, &insn, reads, &readCount, writes, &writeCount);
+	const auto toSet = [](const cs_regs& regs, uint8_t count) {
+		std::bitset<A64::Register::kNumberOfRegisters> set;
+		for (int i = 0; i < count; ++i) {
+			const auto csReg = (arm64_reg)regs[i];
+			const auto reg = A64::Register{ csReg };
+			if (csReg != ARM64_REG_SP && reg.IsSet() && reg < A64::Register::kNumberOfRegisters)
+				set.set(reg);
+		}
+		return set;
+	};
+	machineInstr.reads = toSet(reads, readCount);
+	machineInstr.writes = toSet(writes, writeCount);
+
+	// Capstone 5 reports the first operand of these compares as written, and that of these shifts and extensions as read too.
+	switch (insn.id) {
+	case ARM64_INS_CMP:
+	case ARM64_INS_CMN:
+	case ARM64_INS_TST:
+		machineInstr.reads |= machineInstr.writes;
+		machineInstr.writes.reset();
+		break;
+	case ARM64_INS_ASR:
+	case ARM64_INS_LSL:
+	case ARM64_INS_LSR:
+	case ARM64_INS_SBFIZ:
+	case ARM64_INS_SBFX:
+	case ARM64_INS_SXTB:
+	case ARM64_INS_SXTH:
+	case ARM64_INS_SXTW:
+	case ARM64_INS_UBFIZ:
+	case ARM64_INS_UBFX:
+	case ARM64_INS_UXTB:
+	case ARM64_INS_UXTH:
+		machineInstr.reads &= ~machineInstr.writes;
+		for (int i = 1; i < detail.op_count; ++i)
+			if (detail.operands[i].type == ARM64_OP_REG && A64::Register{ detail.operands[i].reg } == A64::Register{ detail.operands[0].reg })
+				machineInstr.reads |= machineInstr.writes;
+		break;
+	}
 	return machineInstr;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <capstone.h>
+#include <bitset>
 #include <utility>
 #ifdef TARGET_ARCH_ARM64
 #include "Disassembler_arm64.h"
@@ -86,6 +87,9 @@ struct MachineInstr {
 	arm64_cc cc;
 	bool writesFlags;
 	uint64_t branchTarget; // the address it jumps to or calls, or 0 when it does neither or the address is unknown
+	// The registers it reads and writes, indexed by A64::Register, without the stack pointer of native code.
+	std::bitset<A64::Register::kNumberOfRegisters> reads;
+	std::bitset<A64::Register::kNumberOfRegisters> writes;
 };
 
 class Disassembler
