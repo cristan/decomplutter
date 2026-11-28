@@ -306,6 +306,9 @@ public:
 	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
 	std::unique_ptr<CompareInstr> processCompareInstr(AsmIterator& insn);
 	std::unique_ptr<ConditionalBranchInstr> processConditionalBranchInstr(AsmIterator& insn);
+	std::unique_ptr<BinaryOpInstr> processBinaryOpInstr(AsmIterator& insn);
+	std::unique_ptr<UnaryOpInstr> processUnaryOpInstr(AsmIterator& insn);
+	std::unique_ptr<SelectInstr> processSelectInstr(AsmIterator& insn);
 	intptr_t guardedClassId(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
 
 	// What an allocation stub put in a register, when the access reading it can
@@ -380,6 +383,9 @@ static const AsmMatcherFn matcherFns[] = {
 	&FunctionAnalyzer::processLoadStore,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processConditionalBranchInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processBinaryOpInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processUnaryOpInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processSelectInstr,
 };
 
 FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(AsmIterator& insn)
@@ -4074,6 +4080,137 @@ std::unique_ptr<ConditionalBranchInstr> FunctionAnalyzer::processConditionalBran
 	}
 
 	return nullptr;
+}
+
+// An integer ALU op (add/sub/mul/sdiv/udiv/and/orr/eor, lsl/lsr/asr) left over after the guard
+// matchers above. These mnemonics are shared with the vector forms (e.g. add v0.4s), so a
+// destination or source in an FP/SIMD register is rejected. A source operand that carries its
+// own shift or extend modifier is left unmatched, because dropping that modifier would read a
+// different value than the machine computes. An lsl/lsr/asr by an immediate is itself one of
+// these ops, not such a modifier: the matcher accepts it and takes the shift count from ops(2).
+std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterator& insn)
+{
+	BinaryOpInstr::Op op;
+	switch (insn.id()) {
+	case ARM64_INS_ADD: op = BinaryOpInstr::Op::Add; break;
+	case ARM64_INS_SUB: op = BinaryOpInstr::Op::Sub; break;
+	case ARM64_INS_MUL: op = BinaryOpInstr::Op::Mul; break;
+	case ARM64_INS_SDIV: op = BinaryOpInstr::Op::SDiv; break;
+	case ARM64_INS_UDIV: op = BinaryOpInstr::Op::UDiv; break;
+	case ARM64_INS_AND: op = BinaryOpInstr::Op::And; break;
+	case ARM64_INS_ORR: op = BinaryOpInstr::Op::Or; break;
+	case ARM64_INS_EOR: op = BinaryOpInstr::Op::Xor; break;
+	case ARM64_INS_LSL: op = BinaryOpInstr::Op::Shl; break;
+	case ARM64_INS_LSR: op = BinaryOpInstr::Op::LShr; break;
+	case ARM64_INS_ASR: op = BinaryOpInstr::Op::AShr; break;
+	default: return nullptr;
+	}
+	if (insn.op_count() != 3 || insn.ops(0).type != ARM64_OP_REG)
+		return nullptr;
+	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	if (!dstReg.IsSet() || dstReg.IsDecimal())
+		return nullptr;
+
+	const auto& lop = insn.ops(1);
+	if (lop.type != ARM64_OP_REG || lop.shift.type != ARM64_SFT_INVALID || lop.ext != ARM64_EXT_INVALID)
+		return nullptr;
+	const auto lhsReg = A64::Register{ lop.reg };
+	if (!lhsReg.IsSet() || lhsReg.IsDecimal())
+		return nullptr;
+
+	const auto& rop = insn.ops(2);
+	if (rop.shift.type != ARM64_SFT_INVALID || rop.ext != ARM64_EXT_INVALID)
+		return nullptr;
+	CompareInstr::Operand rhs;
+	if (rop.type == ARM64_OP_REG) {
+		const auto rhsReg = A64::Register{ rop.reg };
+		if (!rhsReg.IsSet() || rhsReg.IsDecimal())
+			return nullptr;
+		rhs = CompareInstr::Operand::FromReg(rhsReg);
+	}
+	else if (rop.type == ARM64_OP_IMM) {
+		rhs = CompareInstr::Operand::FromImm(rop.imm);
+	}
+	else {
+		return nullptr;
+	}
+
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), op, dstReg, CompareInstr::Operand::FromReg(lhsReg), rhs);
+}
+
+// A unary integer ALU op (neg/mvn) left over after the guard matchers above. A shifted or
+// extended source is left unmatched, as for the binary ops.
+std::unique_ptr<UnaryOpInstr> FunctionAnalyzer::processUnaryOpInstr(AsmIterator& insn)
+{
+	UnaryOpInstr::Op op;
+	switch (insn.id()) {
+	case ARM64_INS_NEG: op = UnaryOpInstr::Op::Neg; break;
+	case ARM64_INS_MVN: op = UnaryOpInstr::Op::Not; break;
+	default: return nullptr;
+	}
+	if (insn.op_count() != 2 || insn.ops(0).type != ARM64_OP_REG || insn.ops(1).type != ARM64_OP_REG)
+		return nullptr;
+	const auto& sop = insn.ops(1);
+	if (sop.shift.type != ARM64_SFT_INVALID || sop.ext != ARM64_EXT_INVALID)
+		return nullptr;
+	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	const auto srcReg = A64::Register{ sop.reg };
+	if (!dstReg.IsSet() || !srcReg.IsSet() || dstReg.IsDecimal() || srcReg.IsDecimal())
+		return nullptr;
+
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<UnaryOpInstr>(insn.Wrap(ins0_addr), op, dstReg, srcReg);
+}
+
+// A predicated select (csel/cset/csetm) left over after the guard matchers above. csel carries
+// its two source registers; cset/csetm have the implicit 1/-1 and 0 arms. A shifted or extended
+// csel source is left unmatched. Unlike the arithmetic mnemonics these have no vector form (the
+// FP select is fcsel, a separate opcode), so no FP/SIMD-register guard is needed.
+std::unique_ptr<SelectInstr> FunctionAnalyzer::processSelectInstr(AsmIterator& insn)
+{
+	SelectInstr::Form form;
+	switch (insn.id()) {
+	case ARM64_INS_CSEL: form = SelectInstr::Form::Csel; break;
+	case ARM64_INS_CSET: form = SelectInstr::Form::Cset; break;
+	case ARM64_INS_CSETM: form = SelectInstr::Form::Csetm; break;
+	default: return nullptr;
+	}
+	if (insn.ops(0).type != ARM64_OP_REG)
+		return nullptr;
+	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	if (!dstReg.IsSet())
+		return nullptr;
+	const auto cc = insn.cc();
+
+	CompareInstr::Operand trueVal{};
+	CompareInstr::Operand falseVal{};
+	if (form == SelectInstr::Form::Csel) {
+		if (insn.op_count() != 3)
+			return nullptr;
+		const auto& trueOp = insn.ops(1);
+		const auto& falseOp = insn.ops(2);
+		if (trueOp.type != ARM64_OP_REG || falseOp.type != ARM64_OP_REG)
+			return nullptr;
+		if (trueOp.shift.type != ARM64_SFT_INVALID || trueOp.ext != ARM64_EXT_INVALID ||
+			falseOp.shift.type != ARM64_SFT_INVALID || falseOp.ext != ARM64_EXT_INVALID)
+			return nullptr;
+		const auto trueReg = A64::Register{ trueOp.reg };
+		const auto falseReg = A64::Register{ falseOp.reg };
+		if (!trueReg.IsSet() || !falseReg.IsSet())
+			return nullptr;
+		trueVal = CompareInstr::Operand::FromReg(trueReg);
+		falseVal = CompareInstr::Operand::FromReg(falseReg);
+	}
+	else if (insn.op_count() != 1) {
+		return nullptr;
+	}
+
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<SelectInstr>(insn.Wrap(ins0_addr), form, cc, dstReg, trueVal, falseVal);
 }
 
 void FunctionAnalyzer::asm2il()
