@@ -31,6 +31,8 @@ set(SRCS
     ElfHelper.h
     FridaWriter.cpp
     FridaWriter.h
+    FunctionCfg.cpp
+    FunctionCfg.h
     HtArrayIterator.h
     Util.cpp
     Util.h
