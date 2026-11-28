@@ -79,6 +79,14 @@ public:
 	friend class Instruction;
 };
 
+// What one machine instruction does.
+struct MachineInstr {
+	uint64_t addr;
+	unsigned int id; // an arm64_insn
+	arm64_cc cc;
+	uint64_t branchTarget; // the address it jumps to or calls, or 0 when it does neither or the address is unknown
+};
+
 class Disassembler
 {
 public:
@@ -89,6 +97,7 @@ public:
 	Disassembler& operator=(const Disassembler&) = delete;
 
 	AsmInstructions Disasm(const uint8_t* code, size_t code_size, uint64_t address, size_t max_count = 0);
+	MachineInstr Decode(const cs_insn& insn) const;
 	const char* GetRegName(arm64_reg reg) { return cs_reg_name(cshandle, reg); }
 
 private:
