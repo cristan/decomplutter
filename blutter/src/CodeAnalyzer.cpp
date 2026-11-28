@@ -4,8 +4,8 @@
 
 #ifndef NO_CODE_ANALYSIS
 
-AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts)
-	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts))
+AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs)
+	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts)), machineInstrs(std::move(machineInstrs))
 {
 }
 
@@ -25,7 +25,10 @@ void CodeAnalyzer::AnalyzeAll()
 				// the assemblies will be deleted after finish analysis because assembly with details consume too much memory
 				auto asm_insns = disasmer.Disasm((uint8_t*)dartFn->MemAddress(), dartFn->Size(), dartFn->Address());
 
-				dartFn->SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, *dartFn, convertAsm(asm_insns)));
+				std::vector<MachineInstr> machineInstrs;
+				for (size_t i = 0; i < asm_insns.Count(); ++i)
+					machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
+				dartFn->SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, *dartFn, convertAsm(asm_insns), std::move(machineInstrs)));
 
 				asm2il(dartFn, asm_insns);
 			}
