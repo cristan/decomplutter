@@ -834,9 +834,14 @@ void DartDumper::DumpCode(const char* out_dir)
 						const int loops = cfg.LoopCount();
 						of << std::format("    // control flow: {} blocks, {} loop{}\n", cfg.ReachableBlockCount(), loops, loops == 1 ? "" : "s");
 					}
+					const auto branchConds = cfg.RecoveredConditions();
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
 						return it != literals.end() ? "  // => " + it->second : std::string();
+					};
+					const auto condOf = [&](uint64_t a) -> std::string {
+						const auto it = branchConds.find(a);
+						return it != branchConds.end() ? "  ; " + it->second : std::string();
 					};
 					auto il_itr = il_insns.begin();
 					AddrRange range;
@@ -877,7 +882,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							while ((*il_itr)->Start() < asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}\n", (*il_itr)->Start(), (*il_itr)->ToString(), hint, literalOf((*il_itr)->Start()));
+									of << std::format("{:#x}: {}{}{}{}\n", (*il_itr)->Start(), (*il_itr)->ToString(), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()));
 									of << "    // ";
 								}
 								++il_itr;
@@ -885,7 +890,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							if ((*il_itr)->Start() == asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}\n", asmText.addr, (*il_itr)->ToString(), hint, literalOf(asmText.addr));
+									of << std::format("{:#x}: {}{}{}{}\n", asmText.addr, (*il_itr)->ToString(), condOf(asmText.addr), hint, literalOf(asmText.addr));
 									of << "    //     ";
 									range = (*il_itr)->Range();
 								}
