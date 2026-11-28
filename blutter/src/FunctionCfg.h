@@ -53,6 +53,17 @@ public:
 	// Terminator address -> rendered taken-edge condition, for the resolved branches only.
 	std::unordered_map<uint64_t, std::string> RecoveredConditions() const;
 
+	// A reachable cycle that is entered other than through a dominating header. The SSA
+	// construction declines such functions because its fill schedule yields minimal SSA
+	// only for reducible control flow.
+	bool IsIrreducible() const;
+
+	const std::vector<CfgBlock>& Blocks() const { return blocks; }
+	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
+	const std::vector<int>& Idom() const { return idom; }
+	// Blocks in postorder of the forward DFS from the entry; unreachable blocks are absent.
+	const std::vector<int>& PostOrder() const { return postorder; }
+
 private:
 	FunctionCfg() = default;
 	bool Dominates(int dominator, int block) const;
@@ -60,4 +71,5 @@ private:
 	std::vector<CfgBlock> blocks;
 	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
 	std::vector<int> idom;
+	std::vector<int> postorder;
 };

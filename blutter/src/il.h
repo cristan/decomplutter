@@ -481,8 +481,8 @@ public:
 
 class AllocateObjectInstr : public ILInstr {
 public:
-	AllocateObjectInstr(AddrRange addrRange, A64::Register dstReg, DartClass& dartCls)
-		: ILInstr(AllocateObject, addrRange), dstReg(dstReg), dartCls(dartCls){}
+	AllocateObjectInstr(AddrRange addrRange, A64::Register dstReg, A64::Register tempReg, DartClass& dartCls)
+		: ILInstr(AllocateObject, addrRange), dstReg(dstReg), tempReg(tempReg), dartCls(dartCls){}
 	AllocateObjectInstr() = delete;
 	AllocateObjectInstr(AllocateObjectInstr&&) = delete;
 	AllocateObjectInstr& operator=(const AllocateObjectInstr&) = delete;
@@ -492,6 +492,7 @@ public:
 	}
 
 	A64::Register dstReg;
+	A64::Register tempReg;
 	DartClass& dartCls;
 };
 

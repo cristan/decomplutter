@@ -345,6 +345,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		}
 	}
 
+	cfg.postorder = std::move(postorder);
+
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
 		ilAtAddr[ilp->Start()] = ilp.get();
@@ -419,4 +421,37 @@ int FunctionCfg::LoopCount() const {
 		}
 	}
 	return (int)std::count(isHeader.begin(), isHeader.end(), true);
+}
+
+// Reducible iff the edges that remain after dropping the back edges form a DAG. A back
+// edge is u->v with Dominates(v, u). A cycle among the remaining forward edges is entered
+// other than through a dominating header, which is irreducibility.
+bool FunctionCfg::IsIrreducible() const {
+	const int numBlocks = (int)blocks.size();
+	std::vector<int> state(numBlocks, 0); // 0 unvisited, 1 on the DFS stack, 2 finished
+	for (int root = 0; root < numBlocks; ++root) {
+		if (idom[root] == -1 || state[root] != 0)
+			continue;
+		std::vector<std::pair<int, size_t>> stack{ { root, 0 } };
+		state[root] = 1;
+		while (!stack.empty()) {
+			const int block = stack.back().first;
+			if (stack.back().second < blocks[block].succs.size()) {
+				const int succ = blocks[block].succs[stack.back().second++];
+				if (idom[succ] == -1 || Dominates(succ, block))
+					continue;
+				if (state[succ] == 1)
+					return true;
+				if (state[succ] == 0) {
+					state[succ] = 1;
+					stack.push_back({ succ, 0 });
+				}
+			}
+			else {
+				state[block] = 2;
+				stack.pop_back();
+			}
+		}
+	}
+	return false;
 }
