@@ -41,6 +41,8 @@ private:
 	void findFunctionInHeap();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
+	// Returns the library for code that no Function object owns, creating it on first use.
+	DartLibrary& recoveredLibrary();
 	void loadFromObjectPool();
 	void walkObject(dart::Object& obj); // to check field types from existed object
 
@@ -57,6 +59,7 @@ private:
 
 	// nativeLib contains all classes that has no library
 	DartLibrary nativeLib;
+	DartLibrary* recoveredLib = nullptr;
 	std::vector<DartLibrary*> libs;
 	// some class might be null
 	std::vector<DartClass*> classes;
