@@ -61,6 +61,9 @@ public:
 		TestType,
 		Compare,
 		ConditionalBranch,
+		BinaryOp,
+		UnaryOp,
+		Select,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -797,4 +800,112 @@ public:
 	uint8_t width;
 	uint64_t trueTarget;
 	uint64_t falseTarget;
+};
+
+// An integer ALU op (add/sub/mul/sdiv/udiv/and/orr/eor and the lsl/lsr/asr shifts) left over
+// after the guard matchers above. It writes only its destination register, so like a bare
+// compare it keeps register-constant forwarding alive. A shifted or extended source operand is
+// left unmatched because dropping the shift would read a different value than the machine does.
+class BinaryOpInstr : public ILInstr {
+public:
+	enum class Op { Add, Sub, Mul, SDiv, UDiv, And, Or, Xor, Shl, LShr, AShr };
+
+	BinaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, CompareInstr::Operand lhs, CompareInstr::Operand rhs)
+		: ILInstr(BinaryOp, addrRange), op(op), dstReg(dstReg), lhs(lhs), rhs(rhs) {}
+	BinaryOpInstr() = delete;
+	BinaryOpInstr(BinaryOpInstr&&) = delete;
+	BinaryOpInstr& operator=(const BinaryOpInstr&) = delete;
+
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .read = lhs.kind == CompareInstr::Operand::Reg ? lhs.reg : A64::Register{}, .written = dstReg, .clobbersAll = false };
+	}
+
+	virtual std::string ToString() {
+		if (op == Op::UDiv)
+			return std::format("{} = unsignedDivide({}, {})", dstReg.Name(), lhs.Name(), rhs.Name());
+		return std::format("{} = {} {} {}", dstReg.Name(), lhs.Name(), infixOperator(), rhs.Name());
+	}
+
+	const char* infixOperator() const {
+		switch (op) {
+		case Op::Add: return "+";
+		case Op::Sub: return "-";
+		case Op::Mul: return "*";
+		case Op::SDiv: return "~/";
+		case Op::And: return "&";
+		case Op::Or: return "|";
+		case Op::Xor: return "^";
+		case Op::Shl: return "<<";
+		case Op::LShr: return ">>>";
+		case Op::AShr: return ">>";
+		// Dart has no unsigned-division operator, so ToString renders UDiv as a call. Any other
+		// op without an infix form belongs there too, not here.
+		case Op::UDiv: break;
+		}
+		return "";
+	}
+
+	Op op;
+	A64::Register dstReg;
+	CompareInstr::Operand lhs;
+	CompareInstr::Operand rhs;
+};
+
+// A unary integer ALU op (neg/mvn) left over after the guard matchers above. Writes only its
+// destination register. mvn prints native bitwise-not; reconciling its width with a wider
+// consumer is a later stage's concern.
+class UnaryOpInstr : public ILInstr {
+public:
+	enum class Op { Neg, Not };
+
+	UnaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(UnaryOp, addrRange), op(op), dstReg(dstReg), srcReg(srcReg) {}
+	UnaryOpInstr() = delete;
+	UnaryOpInstr(UnaryOpInstr&&) = delete;
+	UnaryOpInstr& operator=(const UnaryOpInstr&) = delete;
+
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .read = srcReg, .written = dstReg, .clobbersAll = false };
+	}
+
+	virtual std::string ToString() {
+		return std::format("{} = ({}{})", dstReg.Name(), op == Op::Neg ? "-" : "~", srcReg.Name());
+	}
+
+	Op op;
+	A64::Register dstReg;
+	A64::Register srcReg;
+};
+
+// A predicated select (csel/cset/csetm) left over after the guard matchers above. Writes only
+// its destination register. The condition code prints raw; resolving it to a compare expression
+// is a later stage's job.
+class SelectInstr : public ILInstr {
+public:
+	enum class Form { Csel, Cset, Csetm };
+
+	SelectInstr(AddrRange addrRange, Form form, arm64_cc cc, A64::Register dstReg,
+		CompareInstr::Operand trueVal, CompareInstr::Operand falseVal)
+		: ILInstr(Select, addrRange), form(form), cc(cc), dstReg(dstReg), trueVal(trueVal), falseVal(falseVal) {}
+	SelectInstr() = delete;
+	SelectInstr(SelectInstr&&) = delete;
+	SelectInstr& operator=(const SelectInstr&) = delete;
+
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .read = form == Form::Csel ? trueVal.reg : A64::Register{}, .written = dstReg, .clobbersAll = false };
+	}
+
+	virtual std::string ToString() {
+		switch (form) {
+		case Form::Cset: return std::format("{} = ({}) ? 1 : 0", dstReg.Name(), conditionCodeName(cc));
+		case Form::Csetm: return std::format("{} = ({}) ? -1 : 0", dstReg.Name(), conditionCodeName(cc));
+		default: return std::format("{} = ({}) ? {} : {}", dstReg.Name(), conditionCodeName(cc), trueVal.Name(), falseVal.Name());
+		}
+	}
+
+	Form form;
+	arm64_cc cc;
+	A64::Register dstReg;
+	CompareInstr::Operand trueVal;
+	CompareInstr::Operand falseVal;
 };
