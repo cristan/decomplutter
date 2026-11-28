@@ -35,7 +35,7 @@ Disassembler::Disassembler(bool hasDetail)
 MachineInstr Disassembler::Decode(const cs_insn& insn) const
 {
 	const auto& detail = insn.detail->arm64;
-	MachineInstr machineInstr{ .addr = insn.address, .id = insn.id, .cc = detail.cc };
+	MachineInstr machineInstr{ .addr = insn.address, .id = insn.id, .cc = detail.cc, .writesFlags = detail.update_flags };
 	if (cs_insn_group(cshandle, &insn, CS_GRP_BRANCH_RELATIVE)) {
 		const auto& lastOperand = detail.operands[detail.op_count - 1];
 		if (lastOperand.type == ARM64_OP_IMM)

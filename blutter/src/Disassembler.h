@@ -84,6 +84,7 @@ struct MachineInstr {
 	uint64_t addr;
 	unsigned int id; // an arm64_insn
 	arm64_cc cc;
+	bool writesFlags;
 	uint64_t branchTarget; // the address it jumps to or calls, or 0 when it does neither or the address is unknown
 };
 
