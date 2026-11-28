@@ -546,6 +546,30 @@ private:
 				useRegister((int)branch->reg, block, true, addr);
 			break;
 		}
+		case ILInstr::BinaryOp: {
+			auto* binop = static_cast<BinaryOpInstr*>(il);
+			if (binop->lhs.kind == CompareInstr::Operand::Reg)
+				useRegister((int)binop->lhs.reg, block, true, addr);
+			if (binop->rhs.kind == CompareInstr::Operand::Reg)
+				useRegister((int)binop->rhs.reg, block, true, addr);
+			defineRegister((int)binop->dstReg, block, addr);
+			break;
+		}
+		case ILInstr::UnaryOp: {
+			auto* unop = static_cast<UnaryOpInstr*>(il);
+			useRegister((int)unop->srcReg, block, true, addr);
+			defineRegister((int)unop->dstReg, block, addr);
+			break;
+		}
+		case ILInstr::Select: {
+			auto* select = static_cast<SelectInstr*>(il);
+			if (select->form == SelectInstr::Form::Csel) {
+				useRegister((int)select->trueVal.reg, block, true, addr);
+				useRegister((int)select->falseVal.reg, block, true, addr);
+			}
+			defineRegister((int)select->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::Call:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
