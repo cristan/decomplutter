@@ -165,6 +165,10 @@ public:
 		return il_insns.back().get();
 	}
 
+	MachineInstr& MachineInstrAt(uint64_t addr) {
+		return *std::ranges::lower_bound(machineInstrs, addr, {}, &MachineInstr::addr);
+	}
+
 	void RemoveLastIL() {
 		il_insns.pop_back();
 	}

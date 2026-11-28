@@ -3,7 +3,6 @@
 #include "VarValue.h"
 
 // forward declaration
-struct AsmText;
 struct FnParams;
 
 // The register an instruction loads a value into, with that value. Used to carry a
@@ -26,6 +25,13 @@ struct RegisterEffect {
 	bool clobbersAll;
 };
 
+inline std::string RegisterNames(const std::vector<A64::Register>& regs) {
+	std::string names;
+	for (const auto reg : regs)
+		names += (names.empty() ? "" : ", ") + std::string(reg.Name());
+	return names;
+}
+
 class ILInstr {
 public:
 	enum ILKind {
@@ -43,6 +49,7 @@ public:
 		RestoreRegister,
 		LoadFrameSlot,
 		StoreFrameSlot,
+		FfiCall,
 		SetupParameters,
 		InitAsync,
 		GdtCall,
@@ -85,6 +92,7 @@ public:
 	bool HasOwnLine() const {
 		switch (kind) {
 		case Unknown:
+		case MoveReg:
 		case LoadFrameSlot:
 		case StoreFrameSlot:
 			return false;
@@ -106,7 +114,7 @@ protected:
 
 class UnknownInstr : public ILInstr {
 public:
-	UnknownInstr(cs_insn* insn, AsmText& asm_text) : ILInstr(Unknown, insn), asm_text(asm_text) {}
+	UnknownInstr(cs_insn* insn, const MachineInstr& machineInstr) : ILInstr(Unknown, insn), machineInstr(machineInstr) {}
 	UnknownInstr() = delete;
 	UnknownInstr(UnknownInstr&&) = delete;
 	UnknownInstr& operator=(const UnknownInstr&) = delete;
@@ -115,8 +123,7 @@ public:
 		return "unknown";
 	}
 
-protected:
-	AsmText& asm_text;
+	const MachineInstr& machineInstr;
 };
 
 class EnterFrameInstr : public ILInstr {
@@ -282,9 +289,10 @@ protected:
 	VarStorage dst;
 };
 
+// Pushes one or two registers on the stack: the last one is at the highest address.
 class SaveRegisterInstr : public ILInstr {
 public:
-	SaveRegisterInstr(AddrRange addrRange, A64::Register srcReg) : ILInstr(SaveRegister, addrRange), srcReg(srcReg) {}
+	SaveRegisterInstr(AddrRange addrRange, std::vector<A64::Register> srcRegs) : ILInstr(SaveRegister, addrRange), srcRegs(std::move(srcRegs)) {}
 	SaveRegisterInstr() = delete;
 	SaveRegisterInstr(SaveRegisterInstr&&) = delete;
 	SaveRegisterInstr& operator=(const SaveRegisterInstr&) = delete;
@@ -292,28 +300,29 @@ public:
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
 	virtual std::string ToString() {
-		return std::string("SaveReg ") + srcReg.Name();
+		return "SaveReg " + RegisterNames(srcRegs);
 	}
 
-protected:
-	A64::Register srcReg;
+	std::vector<A64::Register> srcRegs;
 };
 
+// Pops one or two registers from the stack: the last one is at the highest address.
 class RestoreRegisterInstr : public ILInstr {
 public:
-	RestoreRegisterInstr(AddrRange addrRange, A64::Register dstReg) : ILInstr(RestoreRegister, addrRange), dstReg(dstReg) {}
+	RestoreRegisterInstr(AddrRange addrRange, std::vector<A64::Register> dstRegs) : ILInstr(RestoreRegister, addrRange), dstRegs(std::move(dstRegs)) {}
 	RestoreRegisterInstr() = delete;
 	RestoreRegisterInstr(RestoreRegisterInstr&&) = delete;
 	RestoreRegisterInstr& operator=(const RestoreRegisterInstr&) = delete;
 
-	virtual RegisterEffect ForwardingEffect() const { return { .written = dstReg }; }
-
-	virtual std::string ToString() {
-		return std::string("RestoreReg ") + dstReg.Name();
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .written = dstRegs.front(), .clobbered = dstRegs.back() };
 	}
 
-protected:
-	A64::Register dstReg;
+	virtual std::string ToString() {
+		return "RestoreReg " + RegisterNames(dstRegs);
+	}
+
+	std::vector<A64::Register> dstRegs;
 };
 
 class LoadFrameSlotInstr : public ILInstr {
@@ -346,6 +355,23 @@ public:
 
 	A64::Register srcReg;
 	int fpOffset;
+};
+
+// Calls native code through FFI. The code may change r0 to r18,
+// and returns its result in r0, or in r0 and r1 for a struct of two words.
+class FfiCallInstr : public ILInstr {
+public:
+	FfiCallInstr(AddrRange addrRange, A64::Register targetReg)
+		: ILInstr(FfiCall, addrRange), targetReg(targetReg) {}
+	FfiCallInstr() = delete;
+	FfiCallInstr(FfiCallInstr&&) = delete;
+	FfiCallInstr& operator=(const FfiCallInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("r0 = FfiCall({})", targetReg.Name());
+	}
+
+	A64::Register targetReg;
 };
 
 class SetupParametersInstr : public ILInstr {
@@ -526,8 +552,8 @@ public:
 
 class AllocateObjectInstr : public ILInstr {
 public:
-	AllocateObjectInstr(AddrRange addrRange, A64::Register dstReg, DartClass& dartCls)
-		: ILInstr(AllocateObject, addrRange), dstReg(dstReg), dartCls(dartCls){}
+	AllocateObjectInstr(AddrRange addrRange, A64::Register dstReg, A64::Register tempReg, DartClass& dartCls)
+		: ILInstr(AllocateObject, addrRange), dstReg(dstReg), tempReg(tempReg), dartCls(dartCls){}
 	AllocateObjectInstr() = delete;
 	AllocateObjectInstr(AllocateObjectInstr&&) = delete;
 	AllocateObjectInstr& operator=(const AllocateObjectInstr&) = delete;
@@ -537,6 +563,7 @@ public:
 	}
 
 	A64::Register dstReg;
+	A64::Register tempReg;
 	DartClass& dartCls;
 };
 

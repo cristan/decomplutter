@@ -34,6 +34,8 @@ set(SRCS
     FunctionCfg.cpp
     FunctionCfg.h
     HtArrayIterator.h
+    Ssa.cpp
+    Ssa.h
     Util.cpp
     Util.h
     VarValue.cpp

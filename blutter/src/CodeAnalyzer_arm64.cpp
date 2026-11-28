@@ -186,6 +186,10 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 	}
 }
 
+static bool isDoubleRegister(arm64_reg reg) {
+	return reg >= ARM64_REG_D0 && reg <= ARM64_REG_D31;
+}
+
 static inline void handleDecompressPointer(AsmIterator& insn, arm64_reg reg) {
 	INSN_ASSERT(insn.id() == ARM64_INS_ADD);
 	INSN_ASSERT(insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == reg);
@@ -290,6 +294,8 @@ public:
 	std::unique_ptr<SaveRegisterInstr> processSaveRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<RestoreRegisterInstr> processLoadSavedRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processFrameSlotInstr(AsmIterator& insn);
+	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
+	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
 	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
@@ -379,6 +385,8 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processTryAllocateObject,
 	(AsmMatcherFn) &FunctionAnalyzer::processWriteBarrierInstr,
 	&FunctionAnalyzer::processFrameSlotInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	&FunctionAnalyzer::processLoadStore,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processConditionalBranchInstr,
@@ -2428,7 +2436,7 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 			return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
 		}
 	}
-	else if (insn.id() == ARM64_INS_FMOV) {
+	else if (insn.id() == ARM64_INS_FMOV && insn.ops(1).type == ARM64_OP_FP) {
 		auto item = VarItem{ VarStorage::Immediate, new VarDouble{insn.ops(1).fp, VarValue::NativeDouble} };
 		const auto dstReg = A64::Register{ insn.ops(0).reg };
 		++insn;
@@ -2533,26 +2541,35 @@ std::unique_ptr<DecompressPointerInstr> FunctionAnalyzer::processDecompressPoint
 
 std::unique_ptr<SaveRegisterInstr> FunctionAnalyzer::processSaveRegisterInstr(AsmIterator& insn)
 {
-	if (insn.id() == ARM64_INS_STR && insn.ops(1).mem.base == CSREG_DART_SP && insn.writeback()) {
-		INSN_ASSERT(insn.ops(1).mem.disp == -GetCsRegSize(insn.ops(0).reg));
-		const auto reg = A64::Register{ insn.ops(0).reg };
-		const auto ins0_addr = insn.address();
-		++insn;
-		return std::make_unique<SaveRegisterInstr>(insn.Wrap(ins0_addr), reg);
-	}
-	return nullptr;
+	if ((insn.id() != ARM64_INS_STR && insn.id() != ARM64_INS_STP) || !insn.writeback())
+		return nullptr;
+	const int registerCount = insn.id() == ARM64_INS_STP ? 2 : 1;
+	const auto& mem = insn.ops(registerCount).mem;
+	if (mem.base != CSREG_DART_SP)
+		return nullptr;
+	INSN_ASSERT(mem.disp == -registerCount * (int)GetCsRegSize(insn.ops(0).reg));
+	std::vector<A64::Register> srcRegs;
+	for (int i = 0; i < registerCount; ++i)
+		srcRegs.push_back(A64::Register{ insn.ops(i).reg });
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<SaveRegisterInstr>(insn.Wrap(ins0_addr), std::move(srcRegs));
 }
 
 std::unique_ptr<RestoreRegisterInstr> FunctionAnalyzer::processLoadSavedRegisterInstr(AsmIterator& insn)
 {
-	if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_SP && insn.writeback()) {
-		INSN_ASSERT(insn.ops(2).imm == GetCsRegSize(insn.ops(0).reg));
-		const auto reg = A64::Register{ insn.ops(0).reg };
-		const auto ins0_addr = insn.address();
-		++insn;
-		return std::make_unique<RestoreRegisterInstr>(insn.Wrap(ins0_addr), reg);
-	}
-	return nullptr;
+	if ((insn.id() != ARM64_INS_LDR && insn.id() != ARM64_INS_LDP) || !insn.writeback())
+		return nullptr;
+	const int registerCount = insn.id() == ARM64_INS_LDP ? 2 : 1;
+	if (insn.ops(registerCount).mem.base != CSREG_DART_SP)
+		return nullptr;
+	INSN_ASSERT(insn.ops(registerCount + 1).imm == registerCount * (int)GetCsRegSize(insn.ops(0).reg));
+	std::vector<A64::Register> dstRegs;
+	for (int i = 0; i < registerCount; ++i)
+		dstRegs.push_back(A64::Register{ insn.ops(i).reg });
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<RestoreRegisterInstr>(insn.Wrap(ins0_addr), std::move(dstRegs));
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processFrameSlotInstr(AsmIterator& insn)
@@ -2570,6 +2587,44 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processFrameSlotInstr(AsmIterator& in
 	if (isLoad)
 		return std::make_unique<LoadFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
 	return std::make_unique<StoreFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
+}
+
+// A move of a whole register to another, neither of which is SP or fp.
+std::unique_ptr<MoveRegInstr> FunctionAnalyzer::processMoveValueInstr(AsmIterator& insn)
+{
+	if ((insn.id() != ARM64_INS_MOV && insn.id() != ARM64_INS_FMOV) || insn.ops(1).type != ARM64_OP_REG)
+		return nullptr;
+	const auto dst = insn.ops(0).reg, src = insn.ops(1).reg;
+	const auto isGeneralRegister = [](arm64_reg reg) {
+		return reg >= ARM64_REG_X0 && reg <= ARM64_REG_X28 && reg != CSREG_DART_SP || reg == ARM64_REG_LR;
+	};
+	const bool movesVector = insn.ops(0).vas == ARM64_VAS_16B;
+	if (!movesVector && !(isDoubleRegister(dst) && isDoubleRegister(src)) && !(isGeneralRegister(dst) && isGeneralRegister(src)))
+		return nullptr;
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<MoveRegInstr>(insn.Wrap(ins0_addr), A64::Register{ dst }, A64::Register{ src });
+}
+
+// A blr that Dart makes after mov sp, SP, which switches to the native stack,
+// with at most stores to the thread (such as its vm_tag) in between.
+std::unique_ptr<FfiCallInstr> FunctionAnalyzer::processFfiCallInstr(AsmIterator& insn)
+{
+	if (insn.id() != ARM64_INS_BLR)
+		return nullptr;
+	const uint64_t firstAddr = asm_insns.FirstPtr()->address;
+	AsmIterator before(insn, insn.address());
+	do {
+		if (before.address() == firstAddr)
+			return nullptr;
+		--before;
+	} while (before.id() == ARM64_INS_STR && before.ops(1).mem.base == CSREG_DART_THR);
+	if (before.id() != ARM64_INS_MOV || before.ops(0).reg != ARM64_REG_SP || before.ops(1).reg != CSREG_DART_SP)
+		return nullptr;
+	const auto targetReg = A64::Register{ insn.ops(0).reg };
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<FfiCallInstr>(insn.Wrap(ins0_addr), targetReg);
 }
 
 std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmIterator& insn)
@@ -3266,7 +3321,7 @@ std::unique_ptr<AllocateObjectInstr> FunctionAnalyzer::processTryAllocateObject(
 
 		// TODO: extra check by walk through slow path
 
-		return std::make_unique<AllocateObjectInstr>(insn.Wrap(marker.Take()), dstReg, *dartCls);
+		return std::make_unique<AllocateObjectInstr>(insn.Wrap(marker.Take()), dstReg, A64::Register{ temp_reg }, *dartCls);
 	}
 
 	return nullptr;
@@ -4120,7 +4175,7 @@ void FunctionAnalyzer::asm2il()
 		if (!ok) {
 			// unhandle case
 			auto ins = insn.Current();
-			fnInfo->AddIL(std::make_unique<UnknownInstr>(ins, fnInfo->asmTexts.AtAddr(ins->address)));
+			fnInfo->AddIL(std::make_unique<UnknownInstr>(ins, fnInfo->MachineInstrAt(ins->address)));
 			++insn;
 		}
 	} while (!insn.IsEnd());
