@@ -59,6 +59,8 @@ public:
 		StoreStaticField,
 		WriteBarrier,
 		TestType,
+		Compare,
+		ConditionalBranch,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -696,4 +698,101 @@ public:
 
 	A64::Register srcReg;
 	std::string typeName;
+};
+
+// A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a
+// guard idiom. It writes only NZCV, so it keeps register-constant forwarding alive.
+class CompareInstr : public ILInstr {
+public:
+	enum class Op { Cmp, Cmn, Tst };
+
+	struct Operand {
+		enum Kind { Reg, Imm } kind;
+		A64::Register reg;
+		int64_t imm;
+
+		static Operand FromReg(A64::Register reg) { return { Reg, reg, 0 }; }
+		static Operand FromImm(int64_t imm) { return { Imm, A64::Register{}, imm }; }
+		bool IsNull() const { return kind == Reg && reg == A64::NULL_REG; }
+		std::string Name() const {
+			if (kind == Imm)
+				return imm == 0 ? "0" : std::format("{:#x}", imm);
+			if (IsNull())
+				return "null";
+			return reg.Name();
+		}
+	};
+
+	CompareInstr(AddrRange addrRange, Op op, Operand lhs, Operand rhs)
+		: ILInstr(Compare, addrRange), op(op), lhs(lhs), rhs(rhs) {}
+	CompareInstr() = delete;
+	CompareInstr(CompareInstr&&) = delete;
+	CompareInstr& operator=(const CompareInstr&) = delete;
+
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .read = lhs.kind == Operand::Reg ? lhs.reg : A64::Register{}, .clobbersAll = false };
+	}
+
+	virtual std::string ToString() {
+		const char* mnem = op == Op::Cmp ? "cmp" : op == Op::Cmn ? "cmn" : "tst";
+		return std::format("{} {}, {}", mnem, lhs.Name(), rhs.Name());
+	}
+
+	Op op;
+	Operand lhs;
+	Operand rhs;
+};
+
+// A conditional branch (b.<cc>/cbz/cbnz/tbz/tbnz) that no earlier matcher consumed. It
+// reads flags (flag form) or a single register (the rest) and writes nothing, so it also
+// keeps register-constant forwarding alive. The branch-taken target is trueTarget.
+class ConditionalBranchInstr : public ILInstr {
+public:
+	enum class Form { Flags, Cbz, Cbnz, Tbz, Tbnz };
+
+	ConditionalBranchInstr(AddrRange addrRange, Form form, arm64_cc cc, A64::Register reg, uint8_t bit, uint8_t width,
+		uint64_t trueTarget, uint64_t falseTarget)
+		: ILInstr(ConditionalBranch, addrRange), form(form), cc(cc), reg(reg), bit(bit), width(width),
+		trueTarget(trueTarget), falseTarget(falseTarget) {}
+	ConditionalBranchInstr() = delete;
+	ConditionalBranchInstr(ConditionalBranchInstr&&) = delete;
+	ConditionalBranchInstr& operator=(const ConditionalBranchInstr&) = delete;
+
+	// Reads flags (flag form) or the tested register, writes no register. The whole map
+	// is dropped because the branch ends a basic block: the linear value tracking must not
+	// carry a straight-line constant past it into a block that other edges also reach.
+	virtual RegisterEffect ForwardingEffect() const {
+		return { .read = form == Form::Flags ? A64::Register{} : reg, .clobbersAll = true };
+	}
+
+	virtual std::string ToString() {
+		switch (form) {
+		case Form::Cbz: return std::format("cbz {}, {:#x}", reg.Name(), trueTarget);
+		case Form::Cbnz: return std::format("cbnz {}, {:#x}", reg.Name(), trueTarget);
+		case Form::Tbz: return std::format("tbz {}, #{}, {:#x}", reg.Name(), bit, trueTarget);
+		case Form::Tbnz: return std::format("tbnz {}, #{}, {:#x}", reg.Name(), bit, trueTarget);
+		default: return std::format("b.{} {:#x}", ccName(), trueTarget);
+		}
+	}
+
+	const char* ccName() const {
+		switch (cc) {
+		case ARM64_CC_EQ: return "eq"; case ARM64_CC_NE: return "ne";
+		case ARM64_CC_HS: return "hs"; case ARM64_CC_LO: return "lo";
+		case ARM64_CC_MI: return "mi"; case ARM64_CC_PL: return "pl";
+		case ARM64_CC_VS: return "vs"; case ARM64_CC_VC: return "vc";
+		case ARM64_CC_HI: return "hi"; case ARM64_CC_LS: return "ls";
+		case ARM64_CC_GE: return "ge"; case ARM64_CC_LT: return "lt";
+		case ARM64_CC_GT: return "gt"; case ARM64_CC_LE: return "le";
+		default: return "??";
+		}
+	}
+
+	Form form;
+	arm64_cc cc;
+	A64::Register reg;
+	uint8_t bit;
+	uint8_t width;
+	uint64_t trueTarget;
+	uint64_t falseTarget;
 };

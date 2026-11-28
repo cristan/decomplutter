@@ -1,13 +1,40 @@
 #pragma once
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 class AnalyzedFnData;
+
+enum class BranchCond {
+	Eq, Ne,
+	SLt, SLe, SGt, SGe,       // signed
+	ULt, ULe, UGt, UGe,       // unsigned (rendered with a u marker)
+	BitZero, BitNonZero,      // mask/bit test
+	IsSmi, NotSmi,            // tbz/tbnz on the tag bit
+	RawFlags,                 // opaque: no condition recovered
+};
+
+// The predicate that is true on a block's branch-taken edge (succs[0]). lhs and rhs are
+// already-rendered operands; cond keeps signed, unsigned and the tag/bit tests apart so
+// nothing collapses onto a wrong operator. An unresolved condition is never printed.
+struct BranchCondition {
+	BranchCond cond;
+	std::string lhs;
+	std::string rhs;
+	bool resolved;
+	uint64_t terminatorAddr;
+	uint64_t trueTarget;
+
+	std::string ToString() const;
+};
 
 struct CfgBlock {
 	uint64_t startAddr;
 	std::vector<int> succs;
 	std::vector<int> preds;
+	std::optional<BranchCondition> branch;
 };
 
 // Basic blocks and dominator tree of one analyzed function, built from its
@@ -23,6 +50,8 @@ public:
 
 	int ReachableBlockCount() const;
 	int LoopCount() const;
+	// Terminator address -> rendered taken-edge condition, for the resolved branches only.
+	std::unordered_map<uint64_t, std::string> RecoveredConditions() const;
 
 private:
 	FunctionCfg() = default;
