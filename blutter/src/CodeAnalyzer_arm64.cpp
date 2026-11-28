@@ -3247,7 +3247,7 @@ std::unique_ptr<AllocateObjectInstr> FunctionAnalyzer::processTryAllocateObject(
 
 		// TODO: extra check by walk through slow path
 
-		return std::make_unique<AllocateObjectInstr>(insn.Wrap(marker.Take()), dstReg, *dartCls);
+		return std::make_unique<AllocateObjectInstr>(insn.Wrap(marker.Take()), dstReg, A64::Register{ temp_reg }, *dartCls);
 	}
 
 	return nullptr;
