@@ -156,7 +156,7 @@ private:
 
 class AnalyzedFnData {
 public:
-	AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts);
+	AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs);
 	void AddIL(std::unique_ptr<ILInstr> insn) {
 		il_insns.push_back(std::move(insn));
 	}
@@ -172,6 +172,7 @@ public:
 	DartApp& app;
 	DartFunction& dartFn;
 	AsmTexts asmTexts;
+	std::vector<MachineInstr> machineInstrs;
 	cs_insn* last_ret{ nullptr };
 	uint32_t stackSize{ 0 }; // for local variables (this includes space for call arguments)
 	bool useFramePointer{ false };
