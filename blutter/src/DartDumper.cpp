@@ -731,6 +731,59 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 	return result;
 }
 
+// A function recovered from the instructions table has no name; the string literals it
+// loads and the named functions it calls are what is left to recognise it by. A called
+// stub names only shared boilerplate and a called recovered function names nothing, so
+// neither is listed. A snapshot string or an obfuscated name can hold any byte, so each
+// is kept to one printable line.
+static std::string recoveredFunctionAnchorLine(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
+{
+	auto oneLine = [](const std::string& text) {
+		std::string out;
+		for (unsigned char ch : text) {
+			if (ch == '\\') out += "\\\\";
+			else if (ch == '"') out += "\\\"";
+			else if (ch == '\n') out += "\\n";
+			else if (ch == '\r') out += "\\r";
+			else if (ch == '\t') out += "\\t";
+			else if (ch >= 0x20) out += (char)ch;
+		}
+		return out;
+	};
+
+	std::vector<std::string> strings;
+	std::vector<std::string> calls;
+	std::unordered_set<std::string> seenStr;
+	std::unordered_set<std::string> seenCall;
+	for (const auto& ilp : il_insns) {
+		ILInstr* il = ilp.get();
+		if (const auto loaded = il->GetRegisterLoad(); loaded.value != nullptr && loaded.value->RawTypeId() == dart::kStringCid) {
+			const auto& text = reinterpret_cast<VarString*>(loaded.value)->str;
+			if (!text.empty() && text.size() <= 40) {
+				auto line = oneLine(text);
+				if (strings.size() < 6 && seenStr.insert(line).second)
+					strings.push_back(std::move(line));
+			}
+		}
+		else if (il->Kind() == ILInstr::Call) {
+			if (auto* fn = static_cast<CallInstr*>(il)->GetFunction(); fn != nullptr && !fn->IsStub() && fn->Name() != "__unknown_function__") {
+				auto line = oneLine(fn->FullName());
+				if (line.size() <= 60 && calls.size() < 4 && seenCall.insert(line).second)
+					calls.push_back(std::move(line));
+			}
+		}
+	}
+	if (strings.empty() && calls.empty())
+		return {};
+
+	std::string out = "    // anchors:";
+	for (size_t i = 0; i < strings.size(); i++)
+		out += (i == 0 ? " \"" : ", \"") + strings[i] + "\"";
+	for (size_t i = 0; i < calls.size(); i++)
+		out += (i == 0 ? (strings.empty() ? " calls " : "; calls ") : ", ") + calls[i];
+	return out + "\n";
+}
+
 } // namespace
 
 void DartDumper::DumpCode(const char* out_dir)
@@ -771,7 +824,10 @@ void DartDumper::DumpCode(const char* out_dir)
 				if (dartFn->Size() > 0) {
 					auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 					auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, dartFn->Name() == "__unknown_function__");
+					const bool isRecovered = dartFn->Name() == "__unknown_function__";
+					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, isRecovered);
+					if (isRecovered)
+						of << recoveredFunctionAnchorLine(il_insns);
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
 						return it != literals.end() ? "  // => " + it->second : std::string();
