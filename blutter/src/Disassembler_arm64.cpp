@@ -31,3 +31,15 @@ Disassembler::Disassembler(bool hasDetail)
 	if (hasDetail)
 		cs_option(cshandle, CS_OPT_DETAIL, CS_OPT_ON);
 }
+
+MachineInstr Disassembler::Decode(const cs_insn& insn) const
+{
+	const auto& detail = insn.detail->arm64;
+	MachineInstr machineInstr{ .addr = insn.address, .id = insn.id, .cc = detail.cc };
+	if (cs_insn_group(cshandle, &insn, CS_GRP_BRANCH_RELATIVE)) {
+		const auto& lastOperand = detail.operands[detail.op_count - 1];
+		if (lastOperand.type == ARM64_OP_IMM)
+			machineInstr.branchTarget = lastOperand.imm;
+	}
+	return machineInstr;
+}
