@@ -17,6 +17,7 @@
 #include "Disassembler.h"
 #include "DartThreadInfo.h"
 #include "CodeAnalyzer.h"
+#include "FunctionCfg.h"
 #include "il.h"
 #include "Util.h"
 
@@ -828,6 +829,11 @@ void DartDumper::DumpCode(const char* out_dir)
 					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, isRecovered);
 					if (isRecovered)
 						of << recoveredFunctionAnchorLine(il_insns);
+					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
+					if (cfg.ReachableBlockCount() > 1) {
+						const int loops = cfg.LoopCount();
+						of << std::format("    // control flow: {} blocks, {} loop{}\n", cfg.ReachableBlockCount(), loops, loops == 1 ? "" : "s");
+					}
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
 						return it != literals.end() ? "  // => " + it->second : std::string();
