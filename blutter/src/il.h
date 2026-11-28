@@ -41,6 +41,8 @@ public:
 		DecompressPointer,
 		SaveRegister,
 		RestoreRegister,
+		LoadFrameSlot,
+		StoreFrameSlot,
 		SetupParameters,
 		InitAsync,
 		GdtCall,
@@ -77,6 +79,17 @@ public:
 	// register; the conservative default drops every tracked value.
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = true }; }
 	ILKind Kind() const { return kind; }
+	// Whether a dump shows it on a line above its assembly, which for the others would say the same.
+	bool HasOwnLine() const {
+		switch (kind) {
+		case Unknown:
+		case LoadFrameSlot:
+		case StoreFrameSlot:
+			return false;
+		default:
+			return true;
+		}
+	}
 	uint64_t Start() const { return addrRange.start; }
 	uint64_t End() const { return addrRange.end; }
 	AddrRange Range() const { return addrRange; }
@@ -299,6 +312,38 @@ public:
 
 protected:
 	A64::Register dstReg;
+};
+
+class LoadFrameSlotInstr : public ILInstr {
+public:
+	LoadFrameSlotInstr(AddrRange addrRange, A64::Register dstReg, int fpOffset)
+		: ILInstr(LoadFrameSlot, addrRange), dstReg(dstReg), fpOffset(fpOffset) {}
+	LoadFrameSlotInstr() = delete;
+	LoadFrameSlotInstr(LoadFrameSlotInstr&&) = delete;
+	LoadFrameSlotInstr& operator=(const LoadFrameSlotInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("LoadFrameSlot: {} = [fp, {:#x}]", dstReg.Name(), fpOffset);
+	}
+
+	A64::Register dstReg;
+	int fpOffset;
+};
+
+class StoreFrameSlotInstr : public ILInstr {
+public:
+	StoreFrameSlotInstr(AddrRange addrRange, A64::Register srcReg, int fpOffset)
+		: ILInstr(StoreFrameSlot, addrRange), srcReg(srcReg), fpOffset(fpOffset) {}
+	StoreFrameSlotInstr() = delete;
+	StoreFrameSlotInstr(StoreFrameSlotInstr&&) = delete;
+	StoreFrameSlotInstr& operator=(const StoreFrameSlotInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("StoreFrameSlot: [fp, {:#x}] = {}", fpOffset, srcReg.Name());
+	}
+
+	A64::Register srcReg;
+	int fpOffset;
 };
 
 class SetupParametersInstr : public ILInstr {
