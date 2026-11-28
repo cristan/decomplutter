@@ -755,6 +755,19 @@ public:
 	Operand rhs;
 };
 
+inline const char* conditionCodeName(arm64_cc cc) {
+	switch (cc) {
+	case ARM64_CC_EQ: return "eq"; case ARM64_CC_NE: return "ne";
+	case ARM64_CC_HS: return "hs"; case ARM64_CC_LO: return "lo";
+	case ARM64_CC_MI: return "mi"; case ARM64_CC_PL: return "pl";
+	case ARM64_CC_VS: return "vs"; case ARM64_CC_VC: return "vc";
+	case ARM64_CC_HI: return "hi"; case ARM64_CC_LS: return "ls";
+	case ARM64_CC_GE: return "ge"; case ARM64_CC_LT: return "lt";
+	case ARM64_CC_GT: return "gt"; case ARM64_CC_LE: return "le";
+	default: return "??";
+	}
+}
+
 // A conditional branch (b.<cc>/cbz/cbnz/tbz/tbnz) that no earlier matcher consumed. It
 // reads flags (flag form) or a single register (the rest) and writes nothing, so it also
 // keeps register-constant forwarding alive. The branch-taken target is trueTarget.
@@ -787,18 +800,7 @@ public:
 		}
 	}
 
-	const char* ccName() const {
-		switch (cc) {
-		case ARM64_CC_EQ: return "eq"; case ARM64_CC_NE: return "ne";
-		case ARM64_CC_HS: return "hs"; case ARM64_CC_LO: return "lo";
-		case ARM64_CC_MI: return "mi"; case ARM64_CC_PL: return "pl";
-		case ARM64_CC_VS: return "vs"; case ARM64_CC_VC: return "vc";
-		case ARM64_CC_HI: return "hi"; case ARM64_CC_LS: return "ls";
-		case ARM64_CC_GE: return "ge"; case ARM64_CC_LT: return "lt";
-		case ARM64_CC_GT: return "gt"; case ARM64_CC_LE: return "le";
-		default: return "??";
-		}
-	}
+	const char* ccName() const { return conditionCodeName(cc); }
 
 	Form form;
 	arm64_cc cc;
