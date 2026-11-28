@@ -738,7 +738,7 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 // stub names only shared boilerplate and a called recovered function names nothing, so
 // neither is listed. A snapshot string or an obfuscated name can hold any byte, so each
 // is kept to one printable line.
-static std::string recoveredFunctionAnchorLine(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
+static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
 {
 	auto oneLine = [](const std::string& text) {
 		std::string out;
@@ -778,12 +778,33 @@ static std::string recoveredFunctionAnchorLine(const std::vector<std::unique_ptr
 	if (strings.empty() && calls.empty())
 		return {};
 
-	std::string out = "    // anchors:";
+	std::string out;
 	for (size_t i = 0; i < strings.size(); i++)
 		out += (i == 0 ? " \"" : ", \"") + strings[i] + "\"";
 	for (size_t i = 0; i < calls.size(); i++)
 		out += (i == 0 ? (strings.empty() ? " calls " : "; calls ") : ", ") + calls[i];
-	return out + "\n";
+	return out;
+}
+
+static std::string recoveredFunctionAnchorLine(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
+{
+	const auto anchors = recoveredFunctionAnchors(il_insns);
+	if (anchors.empty())
+		return {};
+	return "    // anchors:" + anchors + "\n";
+}
+
+// The bl target of a call to a recovered function (one with no name of its own), or
+// nothing otherwise. The target is the callee's entry address.
+static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
+{
+	if (il->Kind() != ILInstr::Call)
+		return std::nullopt;
+	auto* call = static_cast<CallInstr*>(il);
+	auto* fn = call->GetFunction();
+	if (fn == nullptr || fn->Name() != "__unknown_function__")
+		return std::nullopt;
+	return call->GetCallAddress();
 }
 
 } // namespace
@@ -795,6 +816,17 @@ void DartDumper::DumpCode(const char* out_dir)
 	Disassembler disasmer;
 
 	std::unordered_set<std::string> takenPaths;
+
+#ifndef NO_CODE_ANALYSIS
+	std::unordered_map<uint64_t, std::string> anchorsByAddress;
+	for (const auto& [entryAddr, dartFn] : app.functions) {
+		if (dartFn->GetAnalyzedData() == nullptr)
+			continue;
+		auto anchors = recoveredFunctionAnchors(dartFn->GetAnalyzedData()->il_insns);
+		if (!anchors.empty())
+			anchorsByAddress.emplace(entryAddr, std::move(anchors));
+	}
+#endif
 
 	for (auto dartLib : app.libs) {
 		if (dartLib->isInternal)
@@ -853,6 +885,18 @@ void DartDumper::DumpCode(const char* out_dir)
 						const auto it = ssa.asmHint.find(a);
 						return it != ssa.asmHint.end() ? it->second : std::string();
 					};
+					const auto ilBodyOf = [](ILInstr* il) -> std::string {
+						if (const auto target = recoveredCallTarget(il))
+							return std::format("r0 = fn_{:#x}()", *target);
+						return il->ToString();
+					};
+					const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
+						const auto target = recoveredCallTarget(il);
+						if (!target)
+							return {};
+						const auto it = anchorsByAddress.find(*target);
+						return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
+					};
 					auto il_itr = il_insns.begin();
 					AddrRange range;
 					RegConstMap regConst;
@@ -895,7 +939,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							while ((*il_itr)->Start() < asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}\n", (*il_itr)->Start(), (*il_itr)->ToString(), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()));
+									of << std::format("{:#x}: {}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()));
 									of << "    // ";
 								}
 								++il_itr;
@@ -903,7 +947,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							if ((*il_itr)->Start() == asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}\n", asmText.addr, (*il_itr)->ToString(), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr));
+									of << std::format("{:#x}: {}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()));
 									of << "    //     ";
 									range = (*il_itr)->Range();
 								}
