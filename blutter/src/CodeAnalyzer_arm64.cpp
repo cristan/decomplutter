@@ -289,6 +289,7 @@ public:
 	std::unique_ptr<DecompressPointerInstr> processDecompressPointerInstr(AsmIterator& insn);
 	std::unique_ptr<SaveRegisterInstr> processSaveRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<RestoreRegisterInstr> processLoadSavedRegisterInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processFrameSlotInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
 	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
@@ -375,6 +376,7 @@ static const AsmMatcherFn matcherFns[] = {
 	&FunctionAnalyzer::processLoadFieldTableInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processTryAllocateObject,
 	(AsmMatcherFn) &FunctionAnalyzer::processWriteBarrierInstr,
+	&FunctionAnalyzer::processFrameSlotInstr,
 	&FunctionAnalyzer::processLoadStore,
 };
 
@@ -2547,6 +2549,23 @@ std::unique_ptr<RestoreRegisterInstr> FunctionAnalyzer::processLoadSavedRegister
 		return std::make_unique<RestoreRegisterInstr>(insn.Wrap(ins0_addr), reg);
 	}
 	return nullptr;
+}
+
+std::unique_ptr<ILInstr> FunctionAnalyzer::processFrameSlotInstr(AsmIterator& insn)
+{
+	const bool isLoad = insn.id() == ARM64_INS_LDR || insn.id() == ARM64_INS_LDUR;
+	if (!isLoad && insn.id() != ARM64_INS_STR && insn.id() != ARM64_INS_STUR)
+		return nullptr;
+	const auto& mem = insn.ops(1).mem;
+	if (mem.base != CSREG_DART_FP || mem.index != ARM64_REG_INVALID)
+		return nullptr;
+	const auto reg = A64::Register{ insn.ops(0).reg };
+	const int fpOffset = mem.disp;
+	const auto ins0_addr = insn.address();
+	++insn;
+	if (isLoad)
+		return std::make_unique<LoadFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
+	return std::make_unique<StoreFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
 }
 
 std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmIterator& insn)

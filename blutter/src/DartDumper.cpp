@@ -10,6 +10,7 @@
 #include <numeric>
 #include <unordered_set>
 #include <unordered_map>
+#include <algorithm>
 #include "Disassembler.h"
 #include "DartThreadInfo.h"
 #include "CodeAnalyzer.h"
@@ -420,7 +421,7 @@ std::string TrackAndHint(ILInstr* il, RegConstMap& regConst)
 // spilled to a second register, or an element written twice, is left out rather than
 // shown truncated or doubled. A list literal also needs at least one constant element, so
 // an array of only runtime values is not labelled with a row of placeholders.
-static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
+static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const std::vector<std::unique_ptr<ILInstr>>& il_insns, bool isRecovered)
 {
 	auto escape = [](const std::string& s) {
 		std::string out;
@@ -449,12 +450,52 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 	std::map<int, std::string> elems;
 	std::set<int> stringIdx;
 	std::set<int> runtimeIdx;
-	auto reset = [&]() { building = false; dirty = false; arrLen = -1; arrReg = -1; allocAddr = 0; elems.clear(); stringIdx.clear(); runtimeIdx.clear(); };
+	std::map<int, std::string> runtimeNames;
+	auto reset = [&]() { building = false; dirty = false; arrLen = -1; arrReg = -1; allocAddr = 0; elems.clear(); stringIdx.clear(); runtimeIdx.clear(); runtimeNames.clear(); };
+
+	// Name a runtime slot after the parameter it provably holds. SetupParameters records
+	// where each parameter is spilled. A recovered function's parameter names are not
+	// reliable, so its parameters fall back to argN.
+	std::unordered_map<int, std::string> slotLabel;
+	for (const auto& ilp : il_insns) {
+		if (ilp->Kind() != ILInstr::SetupParameters)
+			continue;
+		auto* params = static_cast<SetupParametersInstr*>(ilp.get())->params;
+		for (int i = 0; i < params->NumParam(); i++) {
+			const auto& param = (*params)[i];
+			if (param.localOffset == 0)
+				continue;
+			slotLabel[param.localOffset] = (!isRecovered && !param.name.empty() && param.name != "_")
+				? param.name
+				: "arg" + std::to_string(i);
+		}
+		break;
+	}
+
+	// A runtime element is named only when the instruction right before its store reloaded
+	// the stored register straight from a parameter's frame slot: with nothing in between,
+	// the register still holds whatever that slot holds. The slot still holds the parameter
+	// as long as nothing has overwritten it since the prologue spilled it.
+	auto nameRuntimeElement = [&](uint64_t storeAddr, int valReg) -> std::string {
+		if (slotLabel.empty())
+			return {};
+		const auto store = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Start() >= storeAddr; });
+		if (store == il_insns.begin() || (*std::prev(store))->Kind() != ILInstr::LoadFrameSlot)
+			return {};
+		auto* reload = static_cast<LoadFrameSlotInstr*>(std::prev(store)->get());
+		const auto label = slotLabel.find(reload->fpOffset);
+		if ((int)reload->dstReg != valReg || label == slotLabel.end())
+			return {};
+		const bool isOverwritten = std::any_of(il_insns.begin(), store, [&](const auto& il) {
+			return il->Kind() == ILInstr::StoreFrameSlot && static_cast<StoreFrameSlotInstr*>(il.get())->fpOffset == reload->fpOffset;
+		});
+		return isOverwritten ? std::string() : label->second;
+	};
 
 	// Split each element into a string constant (kept raw for interpolation), another
 	// compile-time constant (an int, bool, double or null, kept as its Dart literal), or
 	// a runtime value.
-	auto record = [&](int idx, int valReg) {
+	auto record = [&](int idx, int valReg, uint64_t storeAddr) {
 		if (idx < 0 || (arrLen >= 0 && idx >= arrLen) || elems.contains(idx)) {
 			dirty = true;
 			return;
@@ -468,6 +509,8 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 		else {
 			elems[idx] = std::string();
 			runtimeIdx.insert(idx);
+			if (auto name = nameRuntimeElement(storeAddr, valReg); !name.empty())
+				runtimeNames[idx] = std::move(name);
 		}
 	};
 
@@ -476,8 +519,11 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 	};
 	auto allRuntime = [&]() { return runtimeIdx.size() == elems.size(); };
 	auto fmtValue = [&](int idx, int& runtime) -> std::string {
-		if (runtimeIdx.contains(idx))
-			return "v" + std::to_string(++runtime);
+		if (runtimeIdx.contains(idx)) {
+			const int position = ++runtime;
+			const auto it = runtimeNames.find(idx);
+			return it != runtimeNames.end() ? it->second : "v" + std::to_string(position);
+		}
 		return stringIdx.contains(idx) ? ("'" + elems.at(idx) + "'") : elems.at(idx);
 	};
 
@@ -508,7 +554,7 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 				if (arrReg == -1)
 					arrReg = reg;
 				if (reg == arrReg && sa->idx.kind == VarStorage::SmallImm)
-					record(sa->idx.offset, (int)sa->valReg);
+					record(sa->idx.offset, (int)sa->valReg, sa->Start());
 				else
 					dirty = true;
 			}
@@ -516,7 +562,7 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 				auto* sf = static_cast<StoreFieldInstr*>(il);
 				if ((int)sf->objReg == arrReg && sf->offset >= arrDataOffset &&
 					(sf->offset - arrDataOffset) % elemStride == 0)
-					record((int)((sf->offset - arrDataOffset) / elemStride), (int)sf->valReg);
+					record((int)((sf->offset - arrDataOffset) / elemStride), (int)sf->valReg, sf->Start());
 			}
 		}
 
@@ -540,8 +586,15 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 				if (isComplete()) {
 					std::string tmpl;
 					int runtime = 0;
-					for (const auto& [idx, piece] : elems)
-						tmpl += stringIdx.contains(idx) ? piece : ("${v" + std::to_string(++runtime) + "}");
+					for (const auto& [idx, piece] : elems) {
+						if (stringIdx.contains(idx)) {
+							tmpl += piece;
+							continue;
+						}
+						const int position = ++runtime;
+						const auto it = runtimeNames.find(idx);
+						tmpl += "${" + (it != runtimeNames.end() ? it->second : "v" + std::to_string(position)) + "}";
+					}
 					result[il->Start()] = "'" + tmpl + "'";
 				}
 				reset();
@@ -660,7 +713,7 @@ void DartDumper::DumpCode(const char* out_dir)
 				if (dartFn->Size() > 0) {
 					auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 					auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-					const auto literals = reconstructArrayLiterals(il_insns);
+					const auto literals = reconstructArrayLiterals(il_insns, dartFn->Name() == "__unknown_function__");
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
 						return it != literals.end() ? "  // => " + it->second : std::string();
@@ -703,7 +756,7 @@ void DartDumper::DumpCode(const char* out_dir)
 						else {
 							while ((*il_itr)->Start() < asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
-								if ((*il_itr)->Kind() != ILInstr::Unknown) {
+								if ((*il_itr)->HasOwnLine()) {
 									of << std::format("{:#x}: {}{}{}\n", (*il_itr)->Start(), (*il_itr)->ToString(), hint, literalOf((*il_itr)->Start()));
 									of << "    // ";
 								}
@@ -711,7 +764,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							}
 							if ((*il_itr)->Start() == asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
-								if ((*il_itr)->Kind() != ILInstr::Unknown) {
+								if ((*il_itr)->HasOwnLine()) {
 									of << std::format("{:#x}: {}{}{}\n", asmText.addr, (*il_itr)->ToString(), hint, literalOf(asmText.addr));
 									of << "    //     ";
 									range = (*il_itr)->Range();
