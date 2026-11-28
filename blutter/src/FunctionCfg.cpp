@@ -57,6 +57,144 @@ void branchTarget(const char* text, uint64_t& target) {
 	}
 }
 
+// The NZCV-clobber set: any of these between a compare and a branch means the branch
+// reads those flags, not the compare's, so the pairing must stop.
+bool writesFlags(std::string_view mnem) {
+	static constexpr std::string_view set[] = {
+		"cmp", "cmn", "tst", "ccmp", "ccmn", "fcmp", "fccmp",
+		"adds", "subs", "ands", "bics", "adcs", "sbcs", "negs", "ngcs",
+	};
+	for (const auto candidate : set)
+		if (mnem == candidate)
+			return true;
+	return false;
+}
+
+// Whether reg was produced by a class-id load earlier in the block, which marks an
+// unsigned compare against it as a class-id range guard rather than a program condition.
+bool hasClassIdProvenance(A64::Register reg, const std::vector<AsmText>& asmTexts,
+	size_t firstAsmIdx, size_t cmpAsmIdx, const std::unordered_map<uint64_t, ILInstr*>& ilAtAddr) {
+	for (size_t i = cmpAsmIdx; i > firstAsmIdx; ) {
+		--i;
+		const auto it = ilAtAddr.find(asmTexts[i].addr);
+		if (it == ilAtAddr.end())
+			continue;
+		ILInstr* il = it->second;
+		if (il->Kind() == ILInstr::LoadClassId && static_cast<LoadClassIdInstr*>(il)->cidReg == reg)
+			return true;
+		if (il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi && static_cast<LoadTaggedClassIdMayBeSmiInstr*>(il)->taggedCidReg == reg)
+			return true;
+	}
+	return false;
+}
+
+BranchCondition composeFromCompare(arm64_cc cc, CompareInstr* cmp, bool guardProvenance, BranchCondition out) {
+	using Op = CompareInstr::Op;
+	const auto lhsName = cmp->lhs.Name();
+	const auto rhsName = cmp->rhs.Name();
+
+	if (cmp->op == Op::Tst) {
+		if (cc == ARM64_CC_EQ)
+			out.cond = BranchCond::BitZero;
+		else if (cc == ARM64_CC_NE)
+			out.cond = BranchCond::BitNonZero;
+		else
+			return out;
+		out.lhs = std::format("({} & {})", lhsName, rhsName);
+		out.rhs = "0";
+		out.resolved = true;
+		return out;
+	}
+
+	if (cmp->op == Op::Cmn) {
+		switch (cc) {
+		case ARM64_CC_EQ: out.cond = BranchCond::Eq; break;
+		case ARM64_CC_NE: out.cond = BranchCond::Ne; break;
+		case ARM64_CC_LT: out.cond = BranchCond::SLt; break;
+		case ARM64_CC_LE: out.cond = BranchCond::SLe; break;
+		case ARM64_CC_GT: out.cond = BranchCond::SGt; break;
+		case ARM64_CC_GE: out.cond = BranchCond::SGe; break;
+		default: return out;
+		}
+		out.lhs = std::format("({} + {})", lhsName, rhsName);
+		out.rhs = "0";
+		out.resolved = true;
+		return out;
+	}
+
+	// Dart emits CompareObject as `cmp reg, NULL_REG`, so null sits on the right and
+	// Operand::Name() already renders it as "null"; no operand reordering is needed.
+	switch (cc) {
+	case ARM64_CC_EQ: out.cond = BranchCond::Eq; break;
+	case ARM64_CC_NE: out.cond = BranchCond::Ne; break;
+	case ARM64_CC_LT: out.cond = BranchCond::SLt; break;
+	case ARM64_CC_LE: out.cond = BranchCond::SLe; break;
+	case ARM64_CC_GT: out.cond = BranchCond::SGt; break;
+	case ARM64_CC_GE: out.cond = BranchCond::SGe; break;
+	case ARM64_CC_LO: case ARM64_CC_LS: case ARM64_CC_HI: case ARM64_CC_HS:
+		if (guardProvenance)
+			return out;
+		out.cond = cc == ARM64_CC_LO ? BranchCond::ULt : cc == ARM64_CC_LS ? BranchCond::ULe
+			: cc == ARM64_CC_HI ? BranchCond::UGt : BranchCond::UGe;
+		break;
+	default: return out;
+	}
+	out.lhs = lhsName;
+	out.rhs = rhsName;
+	out.resolved = true;
+	return out;
+}
+
+BranchCondition recoverCondition(ConditionalBranchInstr* br, const std::vector<AsmText>& asmTexts,
+	size_t firstAsmIdx, size_t lastAsmIdx, const std::unordered_map<uint64_t, ILInstr*>& ilAtAddr) {
+	using Form = ConditionalBranchInstr::Form;
+	BranchCondition out{ BranchCond::RawFlags, {}, {}, false, br->Start(), br->trueTarget };
+
+	switch (br->form) {
+	case Form::Cbz:
+		out.cond = BranchCond::Eq; out.lhs = br->reg.Name(); out.rhs = "0"; out.resolved = true; return out;
+	case Form::Cbnz:
+		out.cond = BranchCond::Ne; out.lhs = br->reg.Name(); out.rhs = "0"; out.resolved = true; return out;
+	case Form::Tbz:
+	case Form::Tbnz: {
+		const bool bitSet = br->form == Form::Tbnz;
+		if (br->bit == 0) {
+			out.cond = bitSet ? BranchCond::NotSmi : BranchCond::IsSmi;
+			out.lhs = br->reg.Name();
+		}
+		else if (br->bit == br->width * 8 - 1) {
+			out.cond = bitSet ? BranchCond::SLt : BranchCond::SGe;
+			out.lhs = br->reg.Name(); out.rhs = "0";
+		}
+		else {
+			out.cond = bitSet ? BranchCond::BitNonZero : BranchCond::BitZero;
+			out.lhs = std::format("(({} >> {}) & 1)", br->reg.Name(), br->bit); out.rhs = "0";
+		}
+		out.resolved = true;
+		return out;
+	}
+	case Form::Flags:
+		break;
+	}
+
+	if (br->cc == ARM64_CC_VS || br->cc == ARM64_CC_VC)
+		return out;
+
+	for (size_t i = lastAsmIdx; i > firstAsmIdx; ) {
+		--i;
+		if (!writesFlags(mnemonicOf(asmTexts[i].text)))
+			continue;
+		const auto it = ilAtAddr.find(asmTexts[i].addr);
+		if (it == ilAtAddr.end() || it->second->Kind() != ILInstr::Compare)
+			return out;
+		auto* cmp = static_cast<CompareInstr*>(it->second);
+		const bool guardProvenance = cmp->lhs.kind == CompareInstr::Operand::Reg
+			&& hasClassIdProvenance(cmp->lhs.reg, asmTexts, firstAsmIdx, i, ilAtAddr);
+		return composeFromCompare(br->cc, cmp, guardProvenance, out);
+	}
+	return out;
+}
+
 int intersect(int finger1, int finger2, const std::vector<int>& postorder, const std::vector<int>& idom) {
 	while (finger1 != finger2) {
 		while (postorder[finger1] < postorder[finger2])
@@ -207,6 +345,21 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		}
 	}
 
+	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
+	for (const auto& ilp : fnData.il_insns)
+		ilAtAddr[ilp->Start()] = ilp.get();
+
+	for (int b = 0; b < (int)cfg.blocks.size(); ++b) {
+		const size_t firstAsmIdx = asmIdxOfAddr.at(cfg.blocks[b].startAddr);
+		const size_t endAsmIdx = (b + 1 < (int)cfg.blocks.size()) ? asmIdxOfAddr.at(cfg.blocks[b + 1].startAddr) : n;
+		const uint64_t termAddr = asmTexts[endAsmIdx - 1].addr;
+		const auto it = ilAtAddr.find(termAddr);
+		if (it == ilAtAddr.end() || it->second->Kind() != ILInstr::ConditionalBranch)
+			continue;
+		auto* br = static_cast<ConditionalBranchInstr*>(it->second);
+		cfg.blocks[b].branch = recoverCondition(br, asmTexts, firstAsmIdx, endAsmIdx - 1, ilAtAddr);
+	}
+
 	return cfg;
 }
 
@@ -224,6 +377,35 @@ bool FunctionCfg::Dominates(int dominator, int block) const {
 
 int FunctionCfg::ReachableBlockCount() const {
 	return (int)std::count_if(idom.begin(), idom.end(), [](int d) { return d != -1; });
+}
+
+std::string BranchCondition::ToString() const {
+	switch (cond) {
+	case BranchCond::Eq: return std::format("{} == {}", lhs, rhs);
+	case BranchCond::Ne: return std::format("{} != {}", lhs, rhs);
+	case BranchCond::SLt: return std::format("{} < {}", lhs, rhs);
+	case BranchCond::SLe: return std::format("{} <= {}", lhs, rhs);
+	case BranchCond::SGt: return std::format("{} > {}", lhs, rhs);
+	case BranchCond::SGe: return std::format("{} >= {}", lhs, rhs);
+	case BranchCond::ULt: return std::format("{} <u {}", lhs, rhs);
+	case BranchCond::ULe: return std::format("{} <=u {}", lhs, rhs);
+	case BranchCond::UGt: return std::format("{} >u {}", lhs, rhs);
+	case BranchCond::UGe: return std::format("{} >=u {}", lhs, rhs);
+	case BranchCond::BitZero: return std::format("{} == {}", lhs, rhs);
+	case BranchCond::BitNonZero: return std::format("{} != {}", lhs, rhs);
+	case BranchCond::IsSmi: return std::format("isSmi({})", lhs);
+	case BranchCond::NotSmi: return std::format("!isSmi({})", lhs);
+	default: return "<opaque>";
+	}
+}
+
+std::unordered_map<uint64_t, std::string> FunctionCfg::RecoveredConditions() const {
+	std::unordered_map<uint64_t, std::string> out;
+	for (const auto& block : blocks) {
+		if (block.branch && block.branch->resolved)
+			out[block.branch->terminatorAddr] = std::format("if ({}) -> {:#x}", block.branch->ToString(), block.branch->trueTarget);
+	}
+	return out;
 }
 
 int FunctionCfg::LoopCount() const {

@@ -304,6 +304,8 @@ public:
 	std::unique_ptr<AllocateObjectInstr> processTryAllocateObject(AsmIterator& insn);
 	std::unique_ptr<WriteBarrierInstr> processWriteBarrierInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
+	std::unique_ptr<CompareInstr> processCompareInstr(AsmIterator& insn);
+	std::unique_ptr<ConditionalBranchInstr> processConditionalBranchInstr(AsmIterator& insn);
 	intptr_t guardedClassId(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
 
 	// What an allocation stub put in a register, when the access reading it can
@@ -376,6 +378,8 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processTryAllocateObject,
 	(AsmMatcherFn) &FunctionAnalyzer::processWriteBarrierInstr,
 	&FunctionAnalyzer::processLoadStore,
+	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processConditionalBranchInstr,
 };
 
 FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(AsmIterator& insn)
@@ -3983,6 +3987,90 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				}
 			}
 		}
+	}
+
+	return nullptr;
+}
+
+// A flag-setting compare (cmp/cmn/tst) left over after the guard matchers above. A
+// shifted or extended operand is left unmatched because dropping the shift would read a
+// different value than the machine compares.
+std::unique_ptr<CompareInstr> FunctionAnalyzer::processCompareInstr(AsmIterator& insn)
+{
+	CompareInstr::Op op;
+	switch (insn.id()) {
+	case ARM64_INS_CMP: op = CompareInstr::Op::Cmp; break;
+	case ARM64_INS_CMN: op = CompareInstr::Op::Cmn; break;
+	case ARM64_INS_TST: op = CompareInstr::Op::Tst; break;
+	default: return nullptr;
+	}
+	if (insn.op_count() != 2 || insn.ops(0).type != ARM64_OP_REG)
+		return nullptr;
+	const auto lhsReg = A64::Register{ insn.ops(0).reg };
+	if (!lhsReg.IsSet())
+		return nullptr;
+
+	const auto& rop = insn.ops(1);
+	if (rop.shift.type != ARM64_SFT_INVALID || rop.ext != ARM64_EXT_INVALID)
+		return nullptr;
+	CompareInstr::Operand rhs;
+	if (rop.type == ARM64_OP_REG) {
+		const auto rhsReg = A64::Register{ rop.reg };
+		if (!rhsReg.IsSet())
+			return nullptr;
+		rhs = CompareInstr::Operand::FromReg(rhsReg);
+	}
+	else if (rop.type == ARM64_OP_IMM) {
+		rhs = CompareInstr::Operand::FromImm(rop.imm);
+	}
+	else {
+		return nullptr;
+	}
+
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<CompareInstr>(insn.Wrap(ins0_addr), op, CompareInstr::Operand::FromReg(lhsReg), rhs);
+}
+
+// A conditional branch left over after the guard matchers above (stack-overflow, Smi
+// test, type test, allocation, box, write barrier all consume theirs first).
+std::unique_ptr<ConditionalBranchInstr> FunctionAnalyzer::processConditionalBranchInstr(AsmIterator& insn)
+{
+	using Form = ConditionalBranchInstr::Form;
+	const auto id = insn.id();
+	const auto ins0_addr = insn.address();
+
+	if (id == ARM64_INS_B) {
+		const auto cc = insn.cc();
+		if (cc == ARM64_CC_INVALID || cc == ARM64_CC_AL || cc == ARM64_CC_NV)
+			return nullptr;
+		if (insn.ops(0).type != ARM64_OP_IMM)
+			return nullptr;
+		const auto target = (uint64_t)insn.ops(0).imm;
+		const auto falseTarget = insn.NextAddress();
+		++insn;
+		return std::make_unique<ConditionalBranchInstr>(insn.Wrap(ins0_addr), Form::Flags, cc, A64::Register{}, 0, 0, target, falseTarget);
+	}
+
+	if (id == ARM64_INS_CBZ || id == ARM64_INS_CBNZ) {
+		const auto reg = A64::Register{ insn.ops(0).reg };
+		const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);
+		const auto target = (uint64_t)insn.ops(1).imm;
+		const auto falseTarget = insn.NextAddress();
+		const auto form = id == ARM64_INS_CBZ ? Form::Cbz : Form::Cbnz;
+		++insn;
+		return std::make_unique<ConditionalBranchInstr>(insn.Wrap(ins0_addr), form, ARM64_CC_INVALID, reg, 0, width, target, falseTarget);
+	}
+
+	if (id == ARM64_INS_TBZ || id == ARM64_INS_TBNZ) {
+		const auto reg = A64::Register{ insn.ops(0).reg };
+		const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);
+		const auto bit = (uint8_t)insn.ops(1).imm;
+		const auto target = (uint64_t)insn.ops(2).imm;
+		const auto falseTarget = insn.NextAddress();
+		const auto form = id == ARM64_INS_TBZ ? Form::Tbz : Form::Tbnz;
+		++insn;
+		return std::make_unique<ConditionalBranchInstr>(insn.Wrap(ins0_addr), form, ARM64_CC_INVALID, reg, bit, width, target, falseTarget);
 	}
 
 	return nullptr;
