@@ -29,6 +29,8 @@ set(SRCS
     Disassembler_arm64.h
     ElfHelper.cpp
     ElfHelper.h
+    ExprDag.cpp
+    ExprDag.h
     FridaWriter.cpp
     FridaWriter.h
     FunctionCfg.cpp

@@ -19,6 +19,7 @@
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
 #include "Ssa.h"
+#include "ExprDag.h"
 #include "il.h"
 #include "Util.h"
 
@@ -832,6 +833,7 @@ void DartDumper::DumpCode(const char* out_dir)
 		if (!anchors.empty())
 			anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
+	std::vector<std::string> exprContradictions;
 #endif
 
 	for (auto dartLib : app.libs) {
@@ -870,6 +872,8 @@ void DartDumper::DumpCode(const char* out_dir)
 						of << recoveredFunctionAnchorLine(il_insns);
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, isRecovered);
+					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
+					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					if (cfg.ReachableBlockCount() > 1) {
 						const int loops = cfg.LoopCount();
 						of << std::format("    // control flow: {} blocks, {} loop{}\n", cfg.ReachableBlockCount(), loops, loops == 1 ? "" : "s");
@@ -882,6 +886,10 @@ void DartDumper::DumpCode(const char* out_dir)
 					const auto condOf = [&](uint64_t a) -> std::string {
 						const auto it = branchConds.find(a);
 						return it != branchConds.end() ? "  ; " + it->second : std::string();
+					};
+					const auto exprOf = [&](uint64_t a) -> std::string {
+						const auto it = expressions.find(a);
+						return it != expressions.end() ? "  ;; " + it->second : std::string();
 					};
 					const auto ssaIlOf = [&](uint64_t a) -> std::string {
 						const auto it = ssa.ilHint.find(a);
@@ -945,7 +953,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							while ((*il_itr)->Start() < asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()));
+									of << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
 									of << "    // ";
 								}
 								++il_itr;
@@ -953,7 +961,7 @@ void DartDumper::DumpCode(const char* out_dir)
 							if ((*il_itr)->Start() == asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()));
+									of << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
 									of << "    //     ";
 									range = (*il_itr)->Range();
 								}
@@ -975,6 +983,12 @@ void DartDumper::DumpCode(const char* out_dir)
 			dartCls->PrintFoot(of);
 		}
 	}
+
+#ifndef NO_CODE_ANALYSIS
+	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
+	for (const auto& contradiction : exprContradictions)
+		std::cerr << "  " << contradiction << "\n";
+#endif
 }
 
 // collect instance ptr to dump the full contents in DumpObjects()
