@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class FunctionCfg;
@@ -10,8 +12,38 @@ class ILInstr;
 struct AsmText;
 struct FnParams;
 
+// The SSA variable domain: one physical register, or one fp-relative frame slot keyed by its
+// offset and access width (a 4-byte and an 8-byte use of the same offset are distinct).
+struct Var {
+	bool slot = false;
+	int reg = 0;
+	int offset = 0;
+	int width = 0;
+
+	bool operator<(const Var& other) const;
+};
+
+struct SsaValue {
+	enum Kind { Def, Phi, Clobbered, Param, LiveIn } kind;
+	Var var;
+	int block = 0;
+	uint64_t defAddr = 0;      // defining instruction, or join-block leader for a phi
+	int paramIndex = -1;
+	std::vector<SsaValue*> operands;   // phi: one per reachable predecessor
+	std::vector<SsaValue*> users;      // phis that reference this value as an operand
+	SsaValue* replacedBy = nullptr;    // set when a trivial phi is removed
+};
+
+// Outlives Build() so a later pass can read the reaching definition behind a register use.
+// pool owns every SsaValue; the maps point into it, keyed by (instruction address, register).
+struct SsaReachingDefs {
+	std::vector<std::unique_ptr<SsaValue>> pool;
+	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
+	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
+};
+
 // Additive SSA naming for one function's disassembly, keyed by address so the render loop
-// can look each annotation up as it walks the asm and IL. Every map is empty when SSA was
+// can look each annotation up as it walks the asm and IL. Everything here is empty when SSA was
 // declined, so a declined function renders through the existing path unchanged.
 struct SsaAnnotations {
 	// Appended to the IL comment line of the instruction that starts at this address.
@@ -20,6 +52,7 @@ struct SsaAnnotations {
 	std::unordered_map<uint64_t, std::string> asmHint;
 	// Printed as its own comment line before the first line of the block that starts here.
 	std::unordered_map<uint64_t, std::string> phiHeader;
+	SsaReachingDefs reaching;
 };
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
