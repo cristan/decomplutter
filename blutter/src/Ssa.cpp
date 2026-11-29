@@ -20,6 +20,14 @@
 // that defines it (v@<addr>); a phi by the address of the join block that carries it (phi@<addr>),
 // disambiguated at a use by the register the use reads.
 
+bool Var::operator<(const Var& other) const {
+	if (slot != other.slot)
+		return !slot;
+	if (!slot)
+		return reg < other.reg;
+	return offset < other.offset;
+}
+
 namespace {
 
 // SSA register variables: the caller-saved R0-R14 and the four callee-saved R19/R20/R23/R25.
@@ -39,21 +47,6 @@ std::string slotName(int offset) {
 	return std::format("[fp,{:#x}]", offset);
 }
 
-// The SSA variable domain: one physical register, or one fp-relative frame slot keyed by its offset.
-struct Var {
-	bool slot = false;
-	int reg = 0;
-	int offset = 0;
-
-	bool operator<(const Var& other) const {
-		if (slot != other.slot)
-			return !slot;
-		if (!slot)
-			return reg < other.reg;
-		return offset < other.offset;
-	}
-};
-
 Var RegVar(int reg) {
 	Var var;
 	var.reg = reg;
@@ -66,17 +59,6 @@ Var SlotVar(int offset) {
 	var.offset = offset;
 	return var;
 }
-
-struct SsaValue {
-	enum Kind { Def, Phi, Clobbered, Param, LiveIn } kind;
-	Var var;
-	int block = 0;
-	uint64_t defAddr = 0;      // defining instruction, or join-block leader for a phi
-	int paramIndex = -1;
-	std::vector<SsaValue*> operands;   // phi: one per reachable predecessor
-	std::vector<SsaValue*> users;      // phis that reference this value as an operand
-	SsaValue* replacedBy = nullptr;    // set when a trivial phi is removed
-};
 
 // Whether il calls a SubtypeNTestCache stub. Such a stub follows TypeTestABI: it returns its result
 // in kSubtypeTestCacheResultReg, and TypeTestABI declares kNonPreservedAbiRegisters as the registers it may change.
@@ -107,6 +89,7 @@ private:
 	int numBlocks = 0;
 
 	std::vector<std::unique_ptr<SsaValue>> pool;
+	SsaReachingDefs reaching;
 	std::map<Var, std::vector<SsaValue*>> currentDef;
 	std::vector<bool> sealed;
 	std::vector<int> filledPreds;
@@ -246,11 +229,16 @@ private:
 	void useRegister(int reg, int block, uint64_t addr) {
 		if (!isSsaReg(reg))
 			return;
-		recordUse(addr, regName(reg), readVariable(RegVar(reg), block));
+		SsaValue* value = readVariable(RegVar(reg), block);
+		recordUse(addr, regName(reg), value);
+		reaching.useOf[{ addr, reg }] = value;
 	}
 	void defineRegister(int reg, int block, uint64_t addr) {
-		if (isSsaReg(reg))
-			writeVariable(RegVar(reg), block, newDef(RegVar(reg), block, addr));
+		if (isSsaReg(reg)) {
+			SsaValue* def = newDef(RegVar(reg), block, addr);
+			writeVariable(RegVar(reg), block, def);
+			reaching.defOf[{ addr, reg }] = def;
+		}
 	}
 	void threadMove(int dst, int src, int block, uint64_t addr) {
 		if (isSsaReg(src)) {
@@ -674,7 +662,15 @@ SsaAnnotations SsaBuilder::Build() {
 		if ((*idom)[block] != -1 && !sealed[block])
 			sealBlock(block);
 
-	return render();
+	SsaAnnotations out = render();
+	// Resolve each use through replacedBy, so a use recorded against a trivial phi that was later
+	// removed ends up at the phi's replacement. render() already does this per name while building
+	// the hint strings; the exposed use map needs it done up front.
+	for (auto& entry : reaching.useOf)
+		entry.second = resolve(entry.second);
+	reaching.pool = std::move(pool);
+	out.reaching = std::move(reaching);
+	return out;
 }
 
 } // namespace
