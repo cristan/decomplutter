@@ -1,11 +1,43 @@
-# B(l)utter
-Flutter Mobile Application Reverse Engineering Tool by Compiling Dart AOT Runtime
+# Decomplutter
+A Flutter Mobile Application Reverse Engineering Tool which is a continuation of B(l)utter.
 
-It provides data on flutter including:
-- pseudo assembly code broken out by class/function with named calls
-- ida script to add class/function and member field meta data
-- frida script to allow live tracing function calls on unmodified binaries
+Compared to the original:
 
+**Better support for obfuscated apps**
+
+On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a real life app: ~10× the functions, ~2× the libraries, ~50× the decompiled code, because it stops silently overwriting libraries and stops dropping release-build functions.
+
+**Much more readable output in quite a few cases**
+
+Blutter:
+```
+mov   x2, #6
+bl    AllocateArrayStub
+ldr   x16, [PP, #0x3050]        ; "\""
+stur  w16, [x0, #0xf]
+stur  w1,  [x0, #0x13]
+add   x16, PP, #0x10, lsl #12   ; "\" is not a supported type."
+ldr   x16, [x16, #0xeb8]
+stur  w16, [x0, #0x17]
+bl    _StringBase::_interpolate
+r0 = _interpolate()
+```
+Decomplutter changes the last line into this much more useful line:
+```
+r0 = _interpolate()  // => '"${v1}" is not a supported type.'
+```
+
+Blutter:
+```
+add  x0, PP, #0x6a, lsl #12   ; "default"
+ldr  x0, [x0, #0x1a0]
+ret
+```
+
+Decomplutter adds:
+```
+// dart: return "default";
+```
 
 Currently the application supports only Android libapp.so (arm64 only).
 Also the application is currently work only against recent Dart versions.
