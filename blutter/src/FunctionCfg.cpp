@@ -347,6 +347,9 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 
 	cfg.postorder = std::move(postorder);
 
+	cfg.ComputeIpdom();
+	cfg.ComputeLoops();
+
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
 		ilAtAddr[ilp->Start()] = ilp.get();
@@ -363,6 +366,156 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	}
 
 	return cfg;
+}
+
+// Post-dominators are dominators on the reversed graph with one virtual sink the exits flow
+// into. This reimplements the Cooper-Harvey-Kennedy postorder DFS and iterative fixpoint on the
+// reversed edges, sharing only intersect(); the sink is internal and maps to -1 at the result,
+// so a conditional whose arms never rejoin reads -1.
+void FunctionCfg::ComputeIpdom() {
+	const int numBlocks = (int)blocks.size();
+	const int sink = numBlocks;
+	const auto reachable = [&](int block) { return idom[block] != -1; };
+
+	// Reverse-graph predecessors used by the intersect: a block's forward successors, and the
+	// sink for every exit (a reachable block with no successor).
+	std::vector<std::vector<int>> predsRev(numBlocks + 1);
+	// Reverse-graph successors used by the DFS: a block's forward predecessors, and every exit
+	// from the sink.
+	std::vector<std::vector<int>> succsRev(numBlocks + 1);
+	for (int block = 0; block < numBlocks; ++block) {
+		if (!reachable(block))
+			continue;
+		if (blocks[block].succs.empty()) {
+			predsRev[block].push_back(sink);
+			succsRev[sink].push_back(block);
+		}
+		for (int succ : blocks[block].succs) {
+			if (reachable(succ)) {
+				predsRev[block].push_back(succ);
+				succsRev[succ].push_back(block);
+			}
+		}
+	}
+
+	std::vector<int> postRev(numBlocks + 1, -1);
+	std::vector<int> orderRev;
+	{
+		std::vector<bool> seen(numBlocks + 1, false);
+		std::vector<std::pair<int, size_t>> stack{ { sink, 0 } };
+		seen[sink] = true;
+		while (!stack.empty()) {
+			const int node = stack.back().first;
+			if (stack.back().second < succsRev[node].size()) {
+				const int next = succsRev[node][stack.back().second++];
+				if (!seen[next]) {
+					seen[next] = true;
+					stack.push_back({ next, 0 });
+				}
+			}
+			else {
+				postRev[node] = (int)orderRev.size();
+				orderRev.push_back(node);
+				stack.pop_back();
+			}
+		}
+	}
+
+	std::vector<int> idomRev(numBlocks + 1, -1);
+	idomRev[sink] = sink;
+	bool changed = true;
+	while (changed) {
+		changed = false;
+		for (auto it = orderRev.rbegin(); it != orderRev.rend(); ++it) {
+			const int node = *it;
+			if (node == sink)
+				continue;
+			int newIdom = -1;
+			for (int pred : predsRev[node]) {
+				if (idomRev[pred] == -1)
+					continue;
+				newIdom = (newIdom == -1) ? pred : intersect(pred, newIdom, postRev, idomRev);
+			}
+			if (newIdom != -1 && idomRev[node] != newIdom) {
+				idomRev[node] = newIdom;
+				changed = true;
+			}
+		}
+	}
+
+	ipdom.assign(numBlocks, -1);
+	for (int block = 0; block < numBlocks; ++block) {
+		if (idomRev[block] != -1 && idomRev[block] != sink)
+			ipdom[block] = idomRev[block];
+	}
+}
+
+void FunctionCfg::ComputeLoops() {
+	for (int block = 0; block < (int)blocks.size(); ++block) {
+		if (idom[block] == -1)
+			continue;
+		for (int succ : blocks[block].succs) {
+			if (idom[succ] == -1 || !Dominates(succ, block))
+				continue;
+			auto& body = loopBody[succ];
+			if (body.empty())
+				body.push_back(succ);
+			std::unordered_set<int> inBody(body.begin(), body.end());
+			std::vector<int> stack{ block };
+			while (!stack.empty()) {
+				const int node = stack.back();
+				stack.pop_back();
+				if (!inBody.insert(node).second)
+					continue;
+				body.push_back(node);
+				for (int pred : blocks[node].preds)
+					if (pred != succ && idom[pred] != -1)
+						stack.push_back(pred);
+			}
+		}
+	}
+
+	for (const auto& [header, body] : loopBody) {
+		const std::unordered_set<int> inBody(body.begin(), body.end());
+		std::vector<int> targets;
+		for (int node : body)
+			for (int succ : blocks[node].succs)
+				if (idom[succ] != -1 && !inBody.contains(succ))
+					targets.push_back(succ);
+		std::sort(targets.begin(), targets.end());
+		targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+		// With several distinct exit targets the structurer models only this one follow, so the tree
+		// pulls the other exits' blocks into the loop region. Every brace is gated on an address-
+		// contiguous block range, so the over-inclusive tree still yields no misleading brace.
+		int follow = -1;
+		if (targets.size() == 1)
+			follow = targets.front();
+		else if (targets.size() > 1 && ipdom[header] != -1 && !inBody.contains(ipdom[header]))
+			follow = ipdom[header];
+		loopFollow[header] = follow;
+	}
+}
+
+bool FunctionCfg::IsLoopHeader(int block) const {
+	return loopBody.contains(block);
+}
+
+bool FunctionCfg::InLoop(int header, int block) const {
+	const auto it = loopBody.find(header);
+	if (it == loopBody.end())
+		return false;
+	return std::find(it->second.begin(), it->second.end(), block) != it->second.end();
+}
+
+int FunctionCfg::LoopFollow(int header) const {
+	const auto it = loopFollow.find(header);
+	return it != loopFollow.end() ? it->second : -1;
+}
+
+const std::vector<int>& FunctionCfg::LoopBody(int header) const {
+	static const std::vector<int> empty;
+	const auto it = loopBody.find(header);
+	return it != loopBody.end() ? it->second : empty;
 }
 
 // Both blocks must be reachable; the idom chain of a reachable block stays reachable.
