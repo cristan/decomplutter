@@ -40,6 +40,7 @@ struct SsaReachingDefs {
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
 	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
+	std::map<uint64_t, SsaValue*> returnOf;                // value in r0 at the ReturnInstr at this address
 };
 
 // Additive SSA naming for one function's disassembly, keyed by address so the render loop
