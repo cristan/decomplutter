@@ -4135,9 +4135,10 @@ std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterato
 		return nullptr;
 	}
 
+	const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);
 	const auto ins0_addr = insn.address();
 	++insn;
-	return std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), op, dstReg, CompareInstr::Operand::FromReg(lhsReg), rhs);
+	return std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), op, width, dstReg, CompareInstr::Operand::FromReg(lhsReg), rhs);
 }
 
 // A unary integer ALU op (neg/mvn) left over after the guard matchers above. A shifted or
@@ -4160,9 +4161,10 @@ std::unique_ptr<UnaryOpInstr> FunctionAnalyzer::processUnaryOpInstr(AsmIterator&
 	if (!dstReg.IsSet() || !srcReg.IsSet() || dstReg.IsDecimal() || srcReg.IsDecimal())
 		return nullptr;
 
+	const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);
 	const auto ins0_addr = insn.address();
 	++insn;
-	return std::make_unique<UnaryOpInstr>(insn.Wrap(ins0_addr), op, dstReg, srcReg);
+	return std::make_unique<UnaryOpInstr>(insn.Wrap(ins0_addr), op, width, dstReg, srcReg);
 }
 
 // A predicated select (csel/cset/csetm) left over after the guard matchers above. csel carries
