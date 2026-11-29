@@ -20,6 +20,7 @@
 #include "FunctionCfg.h"
 #include "Ssa.h"
 #include "ExprDag.h"
+#include "Structure.h"
 #include "il.h"
 #include "Util.h"
 
@@ -834,6 +835,7 @@ void DartDumper::DumpCode(const char* out_dir)
 			anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
 	std::vector<std::string> exprContradictions;
+	StructureStats structStats;
 #endif
 
 	for (auto dartLib : app.libs) {
@@ -874,9 +876,13 @@ void DartDumper::DumpCode(const char* out_dir)
 					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, isRecovered);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
+					const auto structure = BuildStructure(cfg, il_insns, structStats);
+					const auto structMarks = RenderStructureComments(structure, cfg, asmTexts, structStats);
 					if (cfg.ReachableBlockCount() > 1) {
 						const int loops = cfg.LoopCount();
 						of << std::format("    // control flow: {} blocks, {} loop{}\n", cfg.ReachableBlockCount(), loops, loops == 1 ? "" : "s");
+						if (structMarks.structured)
+							of << "    // structure: structured\n";
 					}
 					const auto branchConds = cfg.RecoveredConditions();
 					const auto literalOf = [&](uint64_t a) -> std::string {
@@ -941,6 +947,9 @@ void DartDumper::DumpCode(const char* out_dir)
 						}
 						}
 
+						if (const auto om = structMarks.openMarker.find(asmText.addr); om != structMarks.openMarker.end())
+							of << om->second;
+
 						if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
 							of << ph->second;
 
@@ -973,6 +982,9 @@ void DartDumper::DumpCode(const char* out_dir)
 							of << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
 						else
 							of << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
+
+						if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
+							of << cm->second;
 					}
 				}
 #endif // NO_CODE_ANALYSIS
@@ -988,6 +1000,20 @@ void DartDumper::DumpCode(const char* out_dir)
 	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
 	for (const auto& contradiction : exprContradictions)
 		std::cerr << "  " << contradiction << "\n";
+
+	const double declineRate = structStats.functions ? 100.0 * structStats.declined / structStats.functions : 0.0;
+	std::cerr << std::format("structuring: {} functions, {} structured, {} declined ({:.1f}%)\n",
+		structStats.functions, structStats.structured, structStats.declined, declineRate);
+	std::cerr << std::format("  decline reasons: irreducible={} async={} generator={} non-terminal-reentry={} outer-break={} too-deep={}\n",
+		structStats.declineIrreducible, structStats.declineAsync, structStats.declineGenerator,
+		structStats.declineReentry, structStats.declineOuterBreak, structStats.declineTooDeep);
+	std::cerr << std::format("  follow shapes: join={} no-rejoin={} successor={}\n",
+		structStats.joinFollow, structStats.noFollow, structStats.successorFollow);
+	std::cerr << std::format("  breaks={} continues={}\n",
+		structStats.breakRegions, structStats.continueRegions);
+	std::cerr << std::format("  async-detected={} generator-detected={}\n", structStats.asyncSeen, structStats.generatorsSeen);
+	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
+		structStats.bracedRegions, structStats.braceBalanceViolations);
 #endif
 }
 
