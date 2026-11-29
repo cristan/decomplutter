@@ -21,6 +21,7 @@
 #include "Ssa.h"
 #include "ExprDag.h"
 #include "Structure.h"
+#include "DartEmitter.h"
 #include "il.h"
 #include "Util.h"
 
@@ -830,6 +831,7 @@ void DartDumper::DumpCode(const char* out_dir)
 	}
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
+	EmitterStats emitStats;
 #endif
 
 	for (auto dartLib : app.libs) {
@@ -878,6 +880,7 @@ void DartDumper::DumpCode(const char* out_dir)
 						if (structMarks.structured)
 							of << "    // structure: structured\n";
 					}
+					of << EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, emitStats);
 					const auto branchConds = cfg.RecoveredConditions();
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
@@ -1008,6 +1011,16 @@ void DartDumper::DumpCode(const char* out_dir)
 	std::cerr << std::format("  async-detected={} generator-detected={}\n", structStats.asyncSeen, structStats.generatorsSeen);
 	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
 		structStats.bracedRegions, structStats.braceBalanceViolations);
+
+	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
+		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable;
+	std::cerr << std::format("dart emitter: {} emitted-real, {} gate-pass\n", emitStats.emittedReal, gatePass);
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={}\n",
+		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam);
+	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={}\n",
+		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
+		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable);
+	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
 #endif
 }
 

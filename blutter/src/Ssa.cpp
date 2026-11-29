@@ -734,6 +734,16 @@ SsaAnnotations SsaBuilder::Build() {
 	// the hint strings; the exposed use map needs it done up front.
 	for (auto& entry : reaching.useOf)
 		entry.second = resolve(entry.second);
+	// The reaching def of r0 at each return, read after render() so the recovered phi headers are
+	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
+	// so the ret line carries no ssa hint and the dump stays byte-identical.
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::Return)
+			continue;
+		const int block = blockContaining(il->Start());
+		if (block >= 0 && (*idom)[block] != -1)
+			reaching.returnOf[il->Start()] = resolve(readVariable(RegVar(0), block));
+	}
 	reaching.pool = std::move(pool);
 	out.reaching = std::move(reaching);
 	return out;

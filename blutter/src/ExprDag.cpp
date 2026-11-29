@@ -4,6 +4,10 @@
 #include "Ssa.h"
 #include "il.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <format>
 #include <string>
 #include <unordered_map>
@@ -39,6 +43,87 @@ std::string fmtImm(int64_t value) {
 
 std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
+}
+
+// A Dart double literal that strtod parses back to the exact same bits; grounded is cleared when it
+// does not round-trip.
+std::string renderDartDouble(double val, bool& grounded) {
+	grounded = true;
+	if (std::isnan(val))
+		return "double.nan";
+	if (std::isinf(val))
+		return val < 0 ? "-double.infinity" : "double.infinity";
+	char buf[64];
+	std::snprintf(buf, sizeof(buf), "%.17g", val);
+	std::string text(buf);
+	if (text.find_first_of(".eE") == std::string::npos)
+		text += ".0";
+	const double back = std::strtod(text.c_str(), nullptr);
+	if (std::memcmp(&back, &val, sizeof(double)) != 0)
+		grounded = false;
+	return text;
+}
+
+// Dart source is UTF-8 and dart::String::ToCString() already hands back UTF-8, so a valid multi-byte
+// sequence reproduces its code units when passed through verbatim. A malformed sequence has no
+// certain code units; false then gates the string to the fallback.
+bool isValidUtf8(const std::string& bytes) {
+	size_t i = 0;
+	const size_t size = bytes.size();
+	while (i < size) {
+		const unsigned char lead = bytes[i];
+		if (lead < 0x80) {
+			++i;
+			continue;
+		}
+		int length;
+		uint32_t codepoint, lowest;
+		if ((lead & 0xE0) == 0xC0) { length = 2; codepoint = lead & 0x1F; lowest = 0x80; }
+		else if ((lead & 0xF0) == 0xE0) { length = 3; codepoint = lead & 0x0F; lowest = 0x800; }
+		else if ((lead & 0xF8) == 0xF0) { length = 4; codepoint = lead & 0x07; lowest = 0x10000; }
+		else return false;
+		if (i + length > size)
+			return false;
+		for (int k = 1; k < length; ++k) {
+			const unsigned char cont = bytes[i + k];
+			if ((cont & 0xC0) != 0x80)
+				return false;
+			codepoint = (codepoint << 6) | (cont & 0x3F);
+		}
+		if (codepoint < lowest || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF))
+			return false;
+		i += length;
+	}
+	return true;
+}
+
+// A double-quoted Dart string literal denoting exactly bytes, verbatim UTF-8 with the quote, escape,
+// interpolation and ASCII-control bytes escaped. $ is escaped so interpolation never fires. Returns
+// false when the bytes are not valid UTF-8, since then the code units are uncertain.
+bool encodeDartString(const std::string& bytes, std::string& out) {
+	if (!isValidUtf8(bytes))
+		return false;
+	out = "\"";
+	for (unsigned char ch : bytes) {
+		switch (ch) {
+		case '\\': out += "\\\\"; break;
+		case '"':  out += "\\\""; break;
+		case '$':  out += "\\$"; break;
+		case '\n': out += "\\n"; break;
+		case '\r': out += "\\r"; break;
+		case '\t': out += "\\t"; break;
+		default:
+			if (ch < 0x20 || ch == 0x7f) {
+				char esc[8];
+				std::snprintf(esc, sizeof(esc), "\\x%02x", ch);
+				out += esc;
+			}
+			else
+				out += (char)ch;   // printable ASCII, or a verified UTF-8 byte
+		}
+	}
+	out += "\"";
+	return true;
 }
 
 bool isCompound(const ExprNode* node) {
@@ -87,7 +172,50 @@ public:
 		return out;
 	}
 
+	ReturnValueRender renderReturn(SsaValue* value) {
+		indexDefInstrs();
+		value = resolve(value);
+		if (!value)
+			return { "", false, ReturnValueKind::Unrecovered };
+		if (value->kind == SsaValue::Param)
+			return { paramName(value->paramIndex), true, ReturnValueKind::Param };
+		if (value->kind != SsaValue::Def)
+			return { "", false, ReturnValueKind::Unrecovered };   // Clobbered, LiveIn or an unresolved Phi
+		const auto it = defInstrOf.find(value);
+		if (it == defInstrOf.end())
+			return { "", false, ReturnValueKind::Unrecovered };
+		ILInstr* il = it->second;
+		if (il->Kind() == ILInstr::LoadValue)
+			return renderLiteral(static_cast<LoadValueInstr*>(il)->GetValue().Value());
+		return { "", false, ReturnValueKind::Computed };   // a field read, cast, array load or arithmetic value
+	}
+
 private:
+	ReturnValueRender renderLiteral(VarValue* value) {
+		if (!value || !value->HasValue())
+			return { "", false, ReturnValueKind::Unrecovered };
+		switch (value->RawTypeId()) {
+		case dart::kNullCid:
+			return { "null", true, ReturnValueKind::Literal };   // VarNull renders "Null"
+		case dart::kBoolCid:
+		case dart::kIntegerCid:
+			return { value->ToString(), true, ReturnValueKind::Literal };
+		case dart::kDoubleCid: {
+			bool grounded;
+			std::string text = renderDartDouble(static_cast<VarDouble*>(value)->val, grounded);
+			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::Double };
+		}
+		case dart::kStringCid: {
+			auto* str = static_cast<VarString*>(value);
+			std::string text;
+			const bool grounded = !str->truncated && encodeDartString(str->str, text);
+			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::StringLiteral };
+		}
+		default:
+			return { "", false, ReturnValueKind::ConstObject };
+		}
+	}
+
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
 	FnParams& params;
@@ -686,4 +814,11 @@ std::unordered_map<uint64_t, std::string> BuildExpressions(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions) {
 	return ExprDag(il_insns, reaching, params, isRecovered, fnAddr, contradictions).Run();
+}
+
+ReturnValueRender RenderReturnValue(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, SsaValue* returnValue) {
+	std::vector<std::string> contradictions;
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderReturn(returnValue);
 }

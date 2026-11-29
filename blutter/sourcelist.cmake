@@ -8,6 +8,8 @@ set(SRCS
     DartClass.h
     DartDumper.cpp
     DartDumper.h
+    DartEmitter.cpp
+    DartEmitter.h
     DartField.cpp
     DartField.h
     DartFnBase.h
