@@ -810,8 +810,8 @@ class BinaryOpInstr : public ILInstr {
 public:
 	enum class Op { Add, Sub, Mul, SDiv, UDiv, And, Or, Xor, Shl, LShr, AShr };
 
-	BinaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, CompareInstr::Operand lhs, CompareInstr::Operand rhs)
-		: ILInstr(BinaryOp, addrRange), op(op), dstReg(dstReg), lhs(lhs), rhs(rhs) {}
+	BinaryOpInstr(AddrRange addrRange, Op op, uint8_t width, A64::Register dstReg, CompareInstr::Operand lhs, CompareInstr::Operand rhs)
+		: ILInstr(BinaryOp, addrRange), op(op), width(width), dstReg(dstReg), lhs(lhs), rhs(rhs) {}
 	BinaryOpInstr() = delete;
 	BinaryOpInstr(BinaryOpInstr&&) = delete;
 	BinaryOpInstr& operator=(const BinaryOpInstr&) = delete;
@@ -846,6 +846,7 @@ public:
 	}
 
 	Op op;
+	uint8_t width;
 	A64::Register dstReg;
 	CompareInstr::Operand lhs;
 	CompareInstr::Operand rhs;
@@ -858,8 +859,8 @@ class UnaryOpInstr : public ILInstr {
 public:
 	enum class Op { Neg, Not };
 
-	UnaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, A64::Register srcReg)
-		: ILInstr(UnaryOp, addrRange), op(op), dstReg(dstReg), srcReg(srcReg) {}
+	UnaryOpInstr(AddrRange addrRange, Op op, uint8_t width, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(UnaryOp, addrRange), op(op), width(width), dstReg(dstReg), srcReg(srcReg) {}
 	UnaryOpInstr() = delete;
 	UnaryOpInstr(UnaryOpInstr&&) = delete;
 	UnaryOpInstr& operator=(const UnaryOpInstr&) = delete;
@@ -873,6 +874,7 @@ public:
 	}
 
 	Op op;
+	uint8_t width;
 	A64::Register dstReg;
 	A64::Register srcReg;
 };
