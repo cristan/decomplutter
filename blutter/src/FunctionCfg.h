@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class AnalyzedFnData;
@@ -61,15 +62,30 @@ public:
 	const std::vector<CfgBlock>& Blocks() const { return blocks; }
 	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
 	const std::vector<int>& Idom() const { return idom; }
+	// Immediate post-dominator per block: the nearest block every path from here must reach
+	// before leaving the function — the follow/join of a conditional at this block. A block
+	// maps to -1 when it has no such block: an unreachable block, a block that reaches no exit,
+	// and a conditional whose two arms leave the function without rejoining at any real block.
+	const std::vector<int>& Ipdom() const { return ipdom; }
 	// Blocks in postorder of the forward DFS from the entry; unreachable blocks are absent.
 	const std::vector<int>& PostOrder() const { return postorder; }
+
+	bool IsLoopHeader(int block) const;        // block has a back edge into it
+	bool InLoop(int header, int block) const;  // block is in body(header)
+	int LoopFollow(int header) const;          // break target, or -1
+	const std::vector<int>& LoopBody(int header) const;   // body blocks of a header
 
 private:
 	FunctionCfg() = default;
 	bool Dominates(int dominator, int block) const;
+	void ComputeIpdom();
+	void ComputeLoops();
 
 	std::vector<CfgBlock> blocks;
 	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
 	std::vector<int> idom;
+	std::vector<int> ipdom;
 	std::vector<int> postorder;
+	std::unordered_map<int, std::vector<int>> loopBody;
+	std::unordered_map<int, int> loopFollow;
 };

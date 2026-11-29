@@ -36,6 +36,8 @@ set(SRCS
     FunctionCfg.cpp
     FunctionCfg.h
     HtArrayIterator.h
+    Structure.cpp
+    Structure.h
     Ssa.cpp
     Ssa.h
     Util.cpp
