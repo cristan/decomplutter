@@ -128,11 +128,12 @@ struct VarDouble : public VarValue {
 };
 
 struct VarString : public VarValue {
-	explicit VarString(std::string str) : VarValue(dart::kStringCid, true), str(std::move(str)) {}
+	explicit VarString(std::string str, bool truncated = false) : VarValue(dart::kStringCid, true), str(std::move(str)), truncated(truncated) {}
 	explicit VarString() : VarValue(dart::kStringCid, false) {}
 	virtual std::string ToString() { return Util::UnescapeWithQuote(str.c_str()); }
 
 	std::string str;
+	bool truncated = false;   // the source String held a U+0000; str, built from its C string, ends there
 };
 
 struct VarFunctionCode : public VarValue {
