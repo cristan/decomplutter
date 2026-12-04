@@ -2919,14 +2919,20 @@ std::unique_ptr<LoadTaggedClassIdMayBeSmiInstr> FunctionAnalyzer::processLoadTag
 			auto& il2 = fnInfo->il_insns[fnInfo->il_insns.size() - 2];
 			if (il2->Kind() == ILInstr::BranchIfSmi) {
 				auto il_branchIfSmi = reinterpret_cast<BranchIfSmiInstr*>(il2.get());
-				INSN_ASSERT(il_branchIfSmi->objReg == il_loadClassId->objReg);
+				if (il_branchIfSmi->objReg != il_loadClassId->objReg)
+					return nullptr;
 				auto& il3 = fnInfo->il_insns[fnInfo->il_insns.size() - 3];
-				INSN_ASSERT(il3->Kind() == ILInstr::LoadValue);
+				if (il3->Kind() != ILInstr::LoadValue)
+					return nullptr;
 				auto il_loadImm = reinterpret_cast<LoadValueInstr*>(il3.get());
-				INSN_ASSERT(il_loadImm->dstReg == il_loadClassId->cidReg);
-				INSN_ASSERT(il_loadImm->val.Storage().IsImmediate());
-				INSN_ASSERT(il_loadImm->val.ValueTypeId() == dart::kIntegerCid);
-				INSN_ASSERT(il_loadImm->val.Get<VarInteger>()->Value() == dart::Smi::RawValue(dart::kSmiCid));
+				if (il_loadImm->dstReg != il_loadClassId->cidReg)
+					return nullptr;
+				if (!il_loadImm->val.Storage().IsImmediate())
+					return nullptr;
+				if (il_loadImm->val.ValueTypeId() != dart::kIntegerCid)
+					return nullptr;
+				if (il_loadImm->val.Get<VarInteger>()->Value() != dart::Smi::RawValue(dart::kSmiCid))
+					return nullptr;
 
 				// everything is OK, release all IL to cast to specific IL. Then, put them into a new IL
 				il.release();
