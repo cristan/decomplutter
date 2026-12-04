@@ -169,8 +169,44 @@ def cmake_dart(info: DartLibInfo, target_dir: str):
     subprocess.run([NINJA_CMD], cwd=builddir, check=True)
     subprocess.run([CMAKE_CMD, '--install', '.'], cwd=builddir, check=True)
 
+def source_snapshot_hash(clonedir):
+    import hashlib, re
+    try:
+        make_version = open(os.path.join(clonedir, 'tools', 'make_version.py'), encoding='utf-8', errors='replace').read()
+    except OSError:
+        return None
+    files_block = re.search(r'VM_SNAPSHOT_FILES\s*=\s*\[(.*?)\]', make_version, re.DOTALL)
+    if files_block is None:
+        return None
+    sources = re.findall(r"""['"]([^'"]+\.(?:cc|h))['"]""", files_block.group(1))
+    if not sources:
+        return None
+    md5 = hashlib.md5()
+    for name in sources:
+        try:
+            md5.update(open(os.path.join(clonedir, 'runtime', 'vm', os.path.basename(name)), 'rb').read())
+        except OSError:
+            return None
+    return md5.hexdigest()
+
+def warn_on_snapshot_mismatch(info: DartLibInfo, clonedir: str):
+    app_hash = getattr(info, 'snapshot_hash', None)
+    if not app_hash:
+        return
+    src_hash = source_snapshot_hash(clonedir)
+    if src_hash is None or src_hash == app_hash:
+        return
+    bar = '=' * 72
+    print(bar)
+    print(f'WARNING: snapshot hash mismatch: app {app_hash} vs Dart {info.version} source {src_hash}.')
+    print(f'The app was built with a Dart commit whose snapshot format differs from the {info.version}')
+    print(f'release tag. Deserializing against this source will most likely crash. Check out the exact')
+    print(f'Dart commit the app was built with into {clonedir} and rebuild.')
+    print(bar)
+
 def fetch_and_build(info: DartLibInfo):
     outdir = checkout_dart(info)
+    warn_on_snapshot_mismatch(info, outdir)
     cmake_dart(info, outdir)
 
 if __name__ == "__main__":
