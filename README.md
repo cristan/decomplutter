@@ -56,6 +56,7 @@ python scripts\init_env_win.py
 ```
 - Install python elf tools `pip install pyelftools`
 - Start "x64 Native Tools Command Prompt"
+- On Windows, keep MSYS/Git `usr\bin` **after** MSVC tools on PATH (or remove it) so CMake uses MSVC `link.exe` instead of MSYS `ld.exe` when building dartvm
 
 ### macOS Sequoia
 - Install XCode
