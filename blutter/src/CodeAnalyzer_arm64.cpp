@@ -2440,16 +2440,19 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 
 	int64_t imm = 0;
 	A64::Register dstReg;
+	const auto applyMovks = [&](arm64_reg reg) {
+		while (insn.id() == ARM64_INS_MOVK && insn.ops(0).reg == reg) {
+			const auto shift = insn.ops(1).shift.value;
+			imm = (imm & ~(int64_t{ 0xffff } << shift)) | (insn.ops(1).imm << shift);
+			++insn;
+		}
+	};
 	// libcapstone5 use MOV instead of MOVZ
 	if (insn.IsMovz()) {
 		imm = insn.ops(1).imm;
 		const auto tmpReg = insn.ops(0).reg;
 		++insn;
-
-		if (insn.id() == ARM64_INS_MOVK && insn.ops(0).reg == tmpReg && insn.ops(1).shift.value == 16) {
-			imm |= insn.ops(1).imm << 16;
-			++insn;
-		}
+		applyMovks(tmpReg);
 		dstReg = tmpReg;
 	}
 	else if (insn.id() == ARM64_INS_MOV && insn.ops(1).reg == CSREG_DART_NULL) {
@@ -2466,8 +2469,10 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 	else if (insn.id() == ARM64_INS_MOVN) {
 		imm = insn.ops(1).imm << insn.ops(1).shift.value;
 		imm = ~imm;
-		dstReg = insn.ops(0).reg;
+		const auto tmpReg = insn.ops(0).reg;
 		++insn;
+		applyMovks(tmpReg);
+		dstReg = tmpReg;
 	}
 	else if (insn.id() == ARM64_INS_EOR && insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == insn.ops(2).reg) {
 		dstReg = insn.ops(0).reg;
