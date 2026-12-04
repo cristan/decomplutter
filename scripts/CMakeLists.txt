@@ -125,6 +125,9 @@ if (MSVC)
 else()
 	target_link_libraries(${LIBNAME} PUBLIC dl pthread ${ICU_LIBRARIES})
 endif()
+if (APPLE)
+	target_link_libraries(${LIBNAME} PUBLIC objc)
+endif()
 
 # install lib
 set(CMAKE_INSTALL_MESSAGE LAZY)
