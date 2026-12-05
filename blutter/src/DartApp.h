@@ -23,6 +23,7 @@ public:
 
 	DartClass* GetClass(intptr_t cid);
 	DartFnBase* GetFunction(uint64_t addr);
+	DartFnBase* FunctionStartingAt(uint64_t addr) const;
 	DartField* GetStaticField(intptr_t offset) { return staticFields.at(offset); }
 
 	dart::ObjectPool& GetObjectPool() { return *ppool; }
