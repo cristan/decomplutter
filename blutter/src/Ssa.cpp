@@ -73,8 +73,10 @@ bool callsSubtypeTestCacheStub(ILInstr* il) {
 class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg,
-		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params, bool isRecovered)
-		: cfg(cfg), il_insns(il_insns), params(params), isRecovered(isRecovered) {}
+		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
+		const std::map<int, int>& stackParamOffsets, bool isRecovered)
+		: cfg(cfg), il_insns(il_insns), params(params),
+		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered) {}
 
 	SsaAnnotations Build();
 
@@ -82,6 +84,7 @@ private:
 	const FunctionCfg& cfg;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	FnParams& params;
+	const std::map<int, int>& stackParamOffsets;
 	bool isRecovered;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
@@ -267,9 +270,12 @@ private:
 	}
 
 	void seedParams() {
+		const int lastStackParamIndex = stackParamOffsets.empty() ? -1 : stackParamOffsets.rbegin()->first;
 		std::vector<SsaValue*> valueOfParam;
-		for (int i = 0; i < params.NumParam(); ++i)
+		for (int i = 0; i < std::max(params.NumParam(), lastStackParamIndex + 1); ++i)
 			valueOfParam.push_back(newParam(i));
+		for (const auto& [index, offset] : stackParamOffsets)
+			writeVariable(SlotVar(offset), 0, valueOfParam[index]);
 		for (int i = 0; i < params.NumParam(); ++i)
 			if (params[i].paramReg.IsSet() && isSsaReg((int)params[i].paramReg))
 				writeVariable(RegVar((int)params[i].paramReg), 0, valueOfParam[i]);
@@ -686,6 +692,7 @@ SsaAnnotations SsaBuilder::Build() {
 } // namespace
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params, bool isRecovered) {
-	return SsaBuilder(cfg, il_insns, params, isRecovered).Build();
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
+	const std::map<int, int>& stackParamOffsets, bool isRecovered) {
+	return SsaBuilder(cfg, il_insns, params, stackParamOffsets, isRecovered).Build();
 }
