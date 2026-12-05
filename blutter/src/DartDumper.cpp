@@ -1019,8 +1019,9 @@ void DartDumper::DumpCode(const char* out_dir)
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
 		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable;
 	std::cerr << std::format("dart emitter: {} emitted-real, {} gate-pass\n", emitStats.emittedReal, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={}\n",
-		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam);
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={}\n",
+		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
+		emitStats.emittedInterpolation);
 	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable);

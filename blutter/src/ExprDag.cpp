@@ -9,6 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -190,7 +193,137 @@ public:
 		return { "", false, ReturnValueKind::Computed };   // a field read, cast, array load or arithmetic value
 	}
 
+	std::optional<StringInterpolation> renderInterpolation(SsaValue* value) {
+		indexDefInstrs();
+		ILInstr* call = defInstrOfValue(value);
+		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
+			return std::nullopt;
+
+		const auto argStore = argumentStore(call);
+		if (!argStore)
+			return std::nullopt;
+		const auto argUse = reaching.useOf.find(*argStore);
+		if (argUse == reaching.useOf.end())
+			return std::nullopt;
+		SsaValue* array = argUse->second;
+		ILInstr* alloc = defInstrOfValue(array);
+		if (alloc == nullptr || !IsCallTo(alloc, "AllocateArrayStub"))
+			return std::nullopt;
+		const auto length = allocatedLength(alloc);
+		if (!length)
+			return std::nullopt;
+
+		StringInterpolation interpolation;
+		interpolation.instructionAddrs = { alloc->Start(), argStore->first, call->Start() };
+		std::set<std::pair<uint64_t, int>> arrayUses = { *argStore };
+		std::map<int, std::string> pieceAt;
+		for (size_t i = 1; il_insns[i].get() != call; ++i) {
+			if (il_insns[i]->Kind() != ILInstr::StoreArrayElement)
+				continue;
+			auto* store = static_cast<StoreArrayElementInstr*>(il_insns[i].get());
+			const auto target = reaching.useOf.find({ store->Start(), (int)store->arrReg });
+			if (target == reaching.useOf.end() || target->second != array)
+				continue;
+			if (store->idx.kind != VarStorage::SmallImm || pieceAt.contains(store->idx.offset))
+				return std::nullopt;
+			auto piece = interpolationPiece(store, il_insns[i - 1].get());
+			if (!piece)
+				return std::nullopt;
+			pieceAt[store->idx.offset] = std::move(*piece);
+			arrayUses.insert({ store->Start(), (int)store->arrReg });
+			interpolation.instructionAddrs.insert(store->Start());
+		}
+		for (const auto& [use, usedValue] : reaching.useOf)
+			if (usedValue == array && !arrayUses.contains(use))
+				return std::nullopt;
+		if ((int64_t)pieceAt.size() != *length || pieceAt.begin()->first != 0 || pieceAt.rbegin()->first != *length - 1)
+			return std::nullopt;
+
+		interpolation.text = "\"";
+		for (const auto& [index, piece] : pieceAt)
+			interpolation.text += piece;
+		interpolation.text += "\"";
+		return interpolation;
+	}
+
 private:
+	ILInstr* defInstrOfValue(SsaValue* value) {
+		value = resolve(value);
+		if (!value || value->kind != SsaValue::Def)
+			return nullptr;
+		const auto it = defInstrOf.find(value);
+		return it != defInstrOf.end() ? it->second : nullptr;
+	}
+
+	// The (address, register) of the "str xN, [SP]" that passes call its argument.
+	std::optional<std::pair<uint64_t, int>> argumentStore(ILInstr* call) {
+		auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == call; });
+		while (it != il_insns.begin()) {
+			ILInstr* il = (--it)->get();
+			switch (il->Kind()) {
+			case ILInstr::Call:
+			case ILInstr::GdtCall:
+			case ILInstr::ClosureCall:
+			case ILInstr::CallLeafRuntime:
+				return std::nullopt;
+			case ILInstr::Unknown: {
+				const char* text = static_cast<UnknownInstr*>(il)->Text();
+				if (std::strstr(text, "SP") == nullptr)
+					break;
+				int reg = -1;
+				int consumed = 0;
+				if (std::sscanf(text, "str x%d, [SP]%n", &reg, &consumed) == 1 && consumed > 0 && text[consumed] == '\0')
+					return std::make_pair(il->Start(), reg);
+				return std::nullopt;
+			}
+			default:
+				break;
+			}
+		}
+		return std::nullopt;
+	}
+
+	// The element count AllocateArray is called with: a Smi constant in r2.
+	std::optional<int64_t> allocatedLength(ILInstr* alloc) {
+		const auto lengthUse = reaching.useOf.find({ alloc->Start(), 2 });
+		if (lengthUse == reaching.useOf.end())
+			return std::nullopt;
+		ILInstr* load = defInstrOfValue(lengthUse->second);
+		if (load == nullptr || load->Kind() != ILInstr::LoadValue)
+			return std::nullopt;
+		VarValue* smi = static_cast<LoadValueInstr*>(load)->GetValue().Value();
+		if (smi == nullptr || !smi->HasValue() || smi->RawTypeId() != dart::kIntegerCid)
+			return std::nullopt;
+		const int64_t raw = static_cast<VarInteger*>(smi)->val;
+		if (raw <= 0 || (raw & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) != 0)
+			return std::nullopt;
+		return raw >> dart::kSmiTagSize;
+	}
+
+	// One element of an interpolation's array as Dart: a string constant's text, or ${parameter}.
+	// A value in a scratch register the SSA does not track counts only when precedingInstr, the
+	// instruction right before the store, loaded it.
+	std::optional<std::string> interpolationPiece(StoreArrayElementInstr* store, ILInstr* precedingInstr) {
+		ReturnValueRender element;
+		const auto use = reaching.useOf.find({ store->Start(), (int)store->valReg });
+		if (use != reaching.useOf.end())
+			element = renderReturn(use->second);
+		else if (precedingInstr->GetRegisterLoad().reg.IsSet() && precedingInstr->GetRegisterLoad().reg == store->valReg)
+			element = renderLiteral(precedingInstr->GetRegisterLoad().value);
+		else
+			return std::nullopt;
+		if (!element.grounded)
+			return std::nullopt;
+		switch (element.kind) {
+		case ReturnValueKind::StringLiteral:
+			return element.text.substr(1, element.text.size() - 2);
+		case ReturnValueKind::Param:
+			return "${" + element.text + "}";
+		default:
+			return std::nullopt;
+		}
+	}
+
 	ReturnValueRender renderLiteral(VarValue* value) {
 		if (!value || !value->HasValue())
 			return { "", false, ReturnValueKind::Unrecovered };
@@ -821,4 +954,11 @@ ReturnValueRender RenderReturnValue(
 	FnParams& params, bool isRecovered, SsaValue* returnValue) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderReturn(returnValue);
+}
+
+std::optional<StringInterpolation> RenderStringInterpolation(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, SsaValue* value) {
+	std::vector<std::string> contradictions;
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderInterpolation(value);
 }

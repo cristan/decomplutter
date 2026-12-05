@@ -570,6 +570,8 @@ private:
 		case ILInstr::Call:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
+			if (IsCallTo(il, "AllocateArrayStub"))
+				useRegister(2, block, true, addr);   // the element count, as a Smi
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
 			break;
@@ -766,4 +768,9 @@ SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<Asm
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered) {
 	return SsaBuilder(cfg, asmTexts, il_insns, params, stackParamOffsets, isRecovered).Build();
+}
+
+bool IsSsaFrameAccess(const char* asmLine) {
+	const auto op = parseFpMemOp(asmLine);
+	return op && isSsaReg(op->reg);
 }

@@ -3,6 +3,11 @@
 #include "CodeAnalyzer.h"
 #include "DartThreadInfo.h"
 
+const char* UnknownInstr::Text() const
+{
+	return asm_text.text;
+}
+
 std::string SetupParametersInstr::ToString()
 {
 	return "SetupParameters(" + params->ToString() + ")";
