@@ -105,6 +105,8 @@ public:
 		return "unknown";
 	}
 
+	const char* Text() const;
+
 protected:
 	AsmText& asm_text;
 };
@@ -373,6 +375,13 @@ protected:
 	DartFnBase* fnBase;
 	uint64_t addr;
 };
+
+inline bool IsCallTo(ILInstr* il, const std::string& fullName) {
+	if (il->Kind() != ILInstr::Call)
+		return false;
+	auto* fn = static_cast<CallInstr*>(il)->GetFunction();
+	return fn != nullptr && fn->FullName() == fullName;
+}
 
 class ReturnInstr : public ILInstr {
 public:
