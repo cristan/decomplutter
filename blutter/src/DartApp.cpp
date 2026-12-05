@@ -664,6 +664,8 @@ void DartApp::finalizeFunctionsInfo()
 			const intptr_t num_opt_pos_params = sig.NumOptionalPositionalParameters();
 			const intptr_t num_opt_named_params = sig.NumOptionalNamedParameters();
 			const intptr_t num_opt_params = num_opt_pos_params + num_opt_named_params;
+			dartFn->Signature().numImplicitParam = (int)sig.num_implicit_parameters();
+			dartFn->Signature().numOptionalParam = (int)num_opt_params;
 
 			auto& dname = dart::String::Handle();
 			for (intptr_t i = 0; i < num_params; i++) {

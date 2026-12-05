@@ -871,7 +871,11 @@ void DartDumper::DumpCode(const char* out_dir)
 					if (isRecovered)
 						of << recoveredFunctionAnchorLine(il_insns);
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
-					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, isRecovered);
+					std::map<int, int> stackParamOffsets;
+					if (dartFn->NumOptionalParam() == 0)
+						for (int i = dartFn->NumImplicitParam(); i < dartFn->NumParam(); i++)
+							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
+					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);
@@ -1017,8 +1021,9 @@ void DartDumper::DumpCode(const char* out_dir)
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
 		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable;
 	std::cerr << std::format("dart emitter: {} emitted-real, {} gate-pass\n", emitStats.emittedReal, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={}\n",
-		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam);
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={}\n",
+		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
+		emitStats.emittedInterpolation);
 	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable);

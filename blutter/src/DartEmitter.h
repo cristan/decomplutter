@@ -18,6 +18,7 @@ struct EmitterStats {
 	int emittedDouble = 0;
 	int emittedString = 0;
 	int emittedParam = 0;
+	int emittedInterpolation = 0;
 	int rejectBranch = 0;
 	int rejectCall = 0;
 	int rejectLoop = 0;
@@ -31,9 +32,10 @@ struct EmitterStats {
 };
 
 // The additive `// dart:` comment block for one function, and the outcome tallied into stats. A
-// branch-free, loop-free, call-free, effect-free function whose single return is a grounded literal
-// or parameter yields `// dart: return <value>;`; any other structured function yields one
-// `// dart: throw UnimplementedError('decompiled: 0xADDR');`; a declined tree yields nothing.
+// branch-free, loop-free function whose reachable code makes no call and has no effect, other than
+// building the string interpolation it returns, and whose single return is a grounded literal,
+// parameter or string interpolation yields `// dart: return <value>;`; any other structured function
+// yields one `// dart: throw UnimplementedError('decompiled: 0xADDR');`; a declined tree yields nothing.
 // Keys off tree.root != -1, so single-block functions are in scope.
 std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
