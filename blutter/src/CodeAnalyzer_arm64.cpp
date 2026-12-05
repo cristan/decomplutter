@@ -300,6 +300,7 @@ public:
 	std::unique_ptr<SaveRegisterInstr> processSaveRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<RestoreRegisterInstr> processLoadSavedRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processFrameSlotInstr(AsmIterator& insn);
+	std::unique_ptr<MoveArgumentInstr> processMoveArgumentInstr(AsmIterator& insn);
 	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
 	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
@@ -395,6 +396,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processTryAllocateObject,
 	(AsmMatcherFn) &FunctionAnalyzer::processWriteBarrierInstr,
 	&FunctionAnalyzer::processFrameSlotInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processMoveArgumentInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	&FunctionAnalyzer::processLoadStore,
@@ -2669,6 +2671,23 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processFrameSlotInstr(AsmIterator& in
 	if (isLoad)
 		return std::make_unique<LoadFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
 	return std::make_unique<StoreFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
+}
+
+std::unique_ptr<MoveArgumentInstr> FunctionAnalyzer::processMoveArgumentInstr(AsmIterator& insn)
+{
+	if ((insn.id() != ARM64_INS_STR && insn.id() != ARM64_INS_STP) || insn.writeback())
+		return nullptr;
+	const int registerCount = insn.id() == ARM64_INS_STP ? 2 : 1;
+	const auto& mem = insn.ops(registerCount).mem;
+	if (mem.base != CSREG_DART_SP || GetCsRegSize(insn.ops(0).reg) != dart::kWordSize)
+		return nullptr;
+	std::vector<A64::Register> srcRegs;
+	for (int i = 0; i < registerCount; ++i)
+		srcRegs.push_back(A64::Register{ insn.ops(i).reg });
+	const int firstSlot = mem.disp / dart::kWordSize;
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<MoveArgumentInstr>(insn.Wrap(ins0_addr), firstSlot, std::move(srcRegs));
 }
 
 // A move of a whole register to another, neither of which is SP or fp.
