@@ -375,6 +375,10 @@ private:
 					defineRegister(reg, block, addr);
 			break;
 		}
+		case ILInstr::MoveArgument:
+			for (const auto srcReg : static_cast<MoveArgumentInstr*>(il)->srcRegs)
+				useRegister((int)srcReg, block, addr);
+			break;
 		case ILInstr::StoreArrayElement: {
 			auto* store = static_cast<StoreArrayElementInstr*>(il);
 			useRegister((int)store->valReg, block, addr);
@@ -472,6 +476,8 @@ private:
 				defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
 				break;
 			}
+			if (IsCallTo(il, "AllocateArrayStub"))
+				useRegister(2, block, addr);   // the element count, as a Smi
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
 			break;
