@@ -106,6 +106,15 @@ DartFnBase* DartApp::GetFunction(uint64_t addr)
 	return nullptr;
 }
 
+DartFnBase* DartApp::FunctionStartingAt(uint64_t addr) const
+{
+	if (const auto fn = functions.find(addr); fn != functions.end())
+		return fn->second;
+	if (const auto stub = stubs.find(addr); stub != stubs.end())
+		return stub->second;
+	return nullptr;
+}
+
 DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::Class& cls)
 {
 	const auto topCid = library.toplevel_class().untag()->id();
