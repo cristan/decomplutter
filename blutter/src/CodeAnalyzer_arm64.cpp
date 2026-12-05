@@ -177,6 +177,8 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		auto imm = pool.RawValueAt(idx);
 		if (dstReg.IsDecimal())
 			return new VarDouble(*((double*)&imm), VarType::NativeDouble);
+		if (auto dartFn = app.FunctionStartingAt(imm - app.base()))
+			return new VarFunctionCode(*dartFn);
 		return new VarInteger(imm, VarValue::NativeInt);
 	}
 	else if (objType == dart::ObjectPool::EntryType::kNativeFunction) {

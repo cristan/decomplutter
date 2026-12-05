@@ -234,7 +234,9 @@ std::vector<std::pair<intptr_t, std::string>> DartDumper::DumpStructHeaderFile(s
 			}
 		}
 		else if (objType == dart::ObjectPool::EntryType::kImmediate) {
-			name = std::format("IMM_{:#x}_{:#x}", pool.RawValueAt(i), offset);
+			const auto imm = pool.RawValueAt(i);
+			auto dartFn = app.FunctionStartingAt(imm - app.base());
+			name = std::format("IMM_{:#x}_{:#x}", dartFn != nullptr ? dartFn->Address() : imm, offset);
 		}
 		else if (objType == dart::ObjectPool::EntryType::kNativeFunction) {
 			// the name of NativeFunction can be retrieved from dart::NativeSymbolResolver::LookupSymbolName
@@ -1152,7 +1154,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 			std::cout << std::format("[!] missing closure at {:#x}\n", closure.entry_point() - app.base());
 		}
 		//RELEASE_ASSERT(app.functions.contains(closure.entry_point() - app.base()));
-		return std::format("{} ({:#x})", closure.ToCString(), closure.entry_point());
+		return std::format("{} ({:#x})", closure.ToCString(), closure.entry_point() - app.base());
 	}
 	case dart::kCodeCid: {
 		const auto& code = dart::Code::Cast(obj);
@@ -1462,6 +1464,9 @@ std::string DartDumper::getPoolObjectDescription(intptr_t offset, bool simpleFor
 	}
 	else if (objType == dart::ObjectPool::EntryType::kImmediate) {
 		dart::uword imm = pool.RawValueAt(idx);
+		if (auto dartFn = app.FunctionStartingAt(imm - app.base())) {
+			return std::format("[pp+{:#x}] IMM: {:#x} - {}", offset, dartFn->Address(), dartFn->FullName().c_str());
+		}
 		if (imm <= 0x1000000000000000 || imm >= 0xffffffffffff0000) {
 			return std::format("[pp+{:#x}] IMM: {:#x}", offset, imm);
 		}
