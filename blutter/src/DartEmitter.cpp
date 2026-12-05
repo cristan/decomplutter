@@ -6,6 +6,7 @@
 #include "Structure.h"
 #include "il.h"
 #include <format>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -46,7 +47,7 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::ClosureCall:
 		return IlClass::Call;
 	case ILInstr::Unknown:
-		return IlClass::Unmodeled;
+		return IsSsaFrameAccess(static_cast<UnknownInstr*>(il)->Text()) ? IlClass::Allowed : IlClass::Unmodeled;
 	default:
 		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations, boxes,
 		// branches and any kind not modelled above: a side effect or value the emitter would drop.
@@ -110,8 +111,41 @@ std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 		return stub;
 	}
 
+	// The loop and branch gates passed. A branch-free function has exactly one Return region, and Seq
+	// and Block regions emit nothing here, so the whole body is this return.
+	const Region* returnRegion = nullptr;
+	for (const auto& region : tree.regions)
+		if (region.kind == RegionKind::Return) {
+			returnRegion = &region;
+			break;
+		}
+	ASSERT(returnRegion != nullptr);
+
+	std::unordered_map<int, uint64_t> retAddrOfBlock;
+	for (const auto& il : il_insns)
+		if (il->Kind() == ILInstr::Return) {
+			const int block = blockContaining(cfg.Blocks(), il->Start());
+			if (block >= 0)
+				retAddrOfBlock[block] = il->Start();
+		}
+	std::optional<uint64_t> retAddr;
+	if (const auto it = retAddrOfBlock.find(returnRegion->header); it != retAddrOfBlock.end())
+		retAddr = it->second;
+	SsaValue* returnValue = nullptr;
+	if (retAddr)
+		if (const auto it = reaching.returnOf.find(*retAddr); it != reaching.returnOf.end())
+			returnValue = it->second;
+	const auto interpolation = returnValue != nullptr
+		? RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue)
+		: std::nullopt;
+
 	bool hasCall = false, hasUnmodeled = false, hasEffect = false;
 	for (const auto& il : il_insns) {
+		const int block = blockContaining(cfg.Blocks(), il->Start());
+		if (block < 0 || cfg.Idom()[block] == -1)
+			continue;
+		if (interpolation && interpolation->instructionAddrs.contains(il->Start()))
+			continue;
 		switch (classifyIl(il.get())) {
 		case IlClass::Call:
 			hasCall = true;
@@ -139,35 +173,21 @@ std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 		return stub;
 	}
 
-	// The structural gate passed. A branch-free function has exactly one Return region, and Seq and
-	// Block regions emit nothing here, so the whole body is this return.
-	const Region* returnRegion = nullptr;
-	for (const auto& region : tree.regions)
-		if (region.kind == RegionKind::Return) {
-			returnRegion = &region;
-			break;
-		}
-	ASSERT(returnRegion != nullptr);
-
-	std::unordered_map<int, uint64_t> retAddrOfBlock;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::Return) {
-			const int block = blockContaining(cfg.Blocks(), il->Start());
-			if (block >= 0)
-				retAddrOfBlock[block] = il->Start();
-		}
-	const auto ra = retAddrOfBlock.find(returnRegion->header);
-	if (ra == retAddrOfBlock.end()) {
+	if (!retAddr) {
 		++stats.rejectReturnUnrecovered;   // trap or indirect tail, not a ReturnInstr
 		return stub;
 	}
-	const auto rv = reaching.returnOf.find(ra->second);
-	if (rv == reaching.returnOf.end()) {
+	if (returnValue == nullptr) {
 		++stats.rejectReturnUnrecovered;
 		return stub;
 	}
+	if (interpolation) {
+		++stats.emittedReal;
+		++stats.emittedInterpolation;
+		return returnLine(interpolation->text);
+	}
 
-	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, rv->second);
+	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
 		++stats.emittedReal;

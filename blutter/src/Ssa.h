@@ -60,3 +60,6 @@ struct SsaAnnotations {
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered);
+
+// A load or store between an SSA register and an fp-relative frame slot.
+bool IsSsaFrameAccess(const char* asmLine);
