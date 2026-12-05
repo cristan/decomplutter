@@ -875,7 +875,11 @@ void DartDumper::DumpCode(const char* out_dir)
 					if (isRecovered)
 						of << recoveredFunctionAnchorLine(il_insns);
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
-					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, isRecovered);
+					std::map<int, int> stackParamOffsets;
+					if (dartFn->NumOptionalParam() == 0)
+						for (int i = dartFn->NumImplicitParam(); i < dartFn->NumParam(); i++)
+							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
+					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);

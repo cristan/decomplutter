@@ -187,8 +187,10 @@ bool callsSubtypeTestCacheStub(ILInstr* il) {
 class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
-		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params, bool isRecovered)
-		: cfg(cfg), asmTexts(asmTexts), il_insns(il_insns), params(params), isRecovered(isRecovered) {}
+		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
+		const std::map<int, int>& stackParamOffsets, bool isRecovered)
+		: cfg(cfg), asmTexts(asmTexts), il_insns(il_insns), params(params),
+		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered) {}
 
 	SsaAnnotations Build();
 
@@ -197,6 +199,7 @@ private:
 	const std::vector<AsmText>& asmTexts;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	FnParams& params;
+	const std::map<int, int>& stackParamOffsets;
 	bool isRecovered;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
@@ -384,9 +387,17 @@ private:
 	}
 
 	void seedParams() {
+		const int lastStackParamIndex = stackParamOffsets.empty() ? -1 : stackParamOffsets.rbegin()->first;
+		std::vector<SsaValue*> valueOfParam;
+		for (int i = 0; i < std::max(params.NumParam(), lastStackParamIndex + 1); ++i)
+			valueOfParam.push_back(newParam(i));
+		for (const auto& [index, offset] : stackParamOffsets) {
+			writeVariable(SlotVar(offset, 8), 0, valueOfParam[index]);
+			everWrittenSlots.insert({ offset, 8 });
+		}
 		for (int i = 0; i < params.NumParam(); ++i) {
 			const auto& param = params[i];
-			SsaValue* value = newParam(i);
+			SsaValue* value = valueOfParam[i];
 			if (param.valReg.IsSet() && isSsaReg((int)param.valReg))
 				writeVariable(RegVar((int)param.valReg), 0, value);
 			if (param.paramReg.IsSet() && isSsaReg((int)param.paramReg))
@@ -860,6 +871,7 @@ SsaAnnotations SsaBuilder::Build() {
 } // namespace
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params, bool isRecovered) {
-	return SsaBuilder(cfg, asmTexts, il_insns, params, isRecovered).Build();
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
+	const std::map<int, int>& stackParamOffsets, bool isRecovered) {
+	return SsaBuilder(cfg, asmTexts, il_insns, params, stackParamOffsets, isRecovered).Build();
 }
