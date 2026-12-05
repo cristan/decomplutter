@@ -129,9 +129,25 @@ def find_compat_macro(dart_version: str, no_analysis: bool):
         # https://github.com/dart-lang/sdk/commit/84fd647969f0d74ab63f0994d95b5fc26cac006a
         if mm.find(b'AsTruncatedInt64Value()') == -1:
             macros.append('-DUNIFORM_INTEGER_ACCESS=1')
+        # [vm] Remove the VM isolate
+        # https://github.com/dart-lang/sdk/commit/d36adbacafee01d9852cf8e960cf2d8654d91e7e
+        # A function whose Code object was discarded points at the UnknownDartCode stub, which since
+        # Dart 3.13 reports the stub's own payload start and size instead of 0 and kUwordMax.
+        if mm.find(b'IsUnknownDartCode') != -1 and mm.find(b'if (IsUnknownDartCode(code)) return kUwordMax;') == -1:
+            macros.append('-DUNKNOWN_DART_CODE_HAS_PAYLOAD=1')
     
     if no_analysis:
         macros.append('-DNO_CODE_ANALYSIS=1')
+
+    # Dart >= 3.13 single-snapshot layout (_kDartSnapshotData/_kDartSnapshotText).
+    # Also auto-detected in pch.h via kSnapshotDataAsmSymbol; keep both so the
+    # flag is set even if header detection is missed during a partial rebuild.
+    try:
+        major_s, minor_s, *_ = dart_version.split('.')
+        if (int(major_s), int(minor_s)) >= (3, 13):
+            macros.append('-DBLUTTER_DART_SINGLE_SNAPSHOT=1')
+    except Exception:
+        pass
     
     return macros
 

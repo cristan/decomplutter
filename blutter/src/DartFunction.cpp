@@ -77,6 +77,12 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	if (morphic_addr > 0)
 		morphic_addr -= lib_base;
 	size = code.Size();
+#ifdef UNKNOWN_DART_CODE_HAS_PAYLOAD
+	if (code.IsUnknownDartCode()) {
+		payload_addr = 0;
+		size = 0;
+	}
+#endif
 	ep_addr = code.EntryPoint() - lib_base;
 	if (ep != ep_addr) {
 		ep_addr = ep;
