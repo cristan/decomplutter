@@ -49,6 +49,7 @@ public:
 		RestoreRegister,
 		LoadFrameSlot,
 		StoreFrameSlot,
+		MoveArgument,
 		FfiCall,
 		SetupParameters,
 		InitAsync,
@@ -360,6 +361,27 @@ public:
 	int fpOffset;
 };
 
+// Stores arguments of a call on the stack: srcRegs[0] in the slot `firstSlot` words above SP,
+// and srcRegs[1], when there are two, in the slot above that.
+class MoveArgumentInstr : public ILInstr {
+public:
+	MoveArgumentInstr(AddrRange addrRange, int firstSlot, std::vector<A64::Register> srcRegs)
+		: ILInstr(MoveArgument, addrRange), firstSlot(firstSlot), srcRegs(std::move(srcRegs)) {}
+	MoveArgumentInstr() = delete;
+	MoveArgumentInstr(MoveArgumentInstr&&) = delete;
+	MoveArgumentInstr& operator=(const MoveArgumentInstr&) = delete;
+
+	virtual std::string ToString() {
+		std::string text = "MoveArgument:";
+		for (int i = 0; i < (int)srcRegs.size(); ++i)
+			text += std::format("{} SP[{}] = {}", i == 0 ? "" : ",", firstSlot + i, srcRegs[i].Name());
+		return text;
+	}
+
+	int firstSlot;
+	std::vector<A64::Register> srcRegs;
+};
+
 // Calls native code through FFI. The code may change r0 to r18,
 // and returns its result in r0, or in r0 and r1 for a struct of two words.
 class FfiCallInstr : public ILInstr {
@@ -444,6 +466,13 @@ protected:
 	DartFnBase* fnBase;
 	uint64_t addr;
 };
+
+inline bool IsCallTo(ILInstr* il, const std::string& fullName) {
+	if (il->Kind() != ILInstr::Call)
+		return false;
+	auto* fn = static_cast<CallInstr*>(il)->GetFunction();
+	return fn != nullptr && fn->FullName() == fullName;
+}
 
 class ReturnInstr : public ILInstr {
 public:
