@@ -303,6 +303,7 @@ public:
 	std::unique_ptr<RestoreRegisterInstr> processLoadSavedRegisterInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processFrameSlotInstr(AsmIterator& insn);
 	std::unique_ptr<MoveArgumentInstr> processMoveArgumentInstr(AsmIterator& insn);
+	std::unique_ptr<LoadStackSlotInstr> processLoadStackSlotInstr(AsmIterator& insn);
 	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
 	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
@@ -399,6 +400,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processWriteBarrierInstr,
 	&FunctionAnalyzer::processFrameSlotInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveArgumentInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processLoadStackSlotInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	&FunctionAnalyzer::processLoadStore,
@@ -2690,6 +2692,16 @@ std::unique_ptr<MoveArgumentInstr> FunctionAnalyzer::processMoveArgumentInstr(As
 	const auto ins0_addr = insn.address();
 	++insn;
 	return std::make_unique<MoveArgumentInstr>(insn.Wrap(ins0_addr), firstSlot, std::move(srcRegs));
+}
+
+std::unique_ptr<LoadStackSlotInstr> FunctionAnalyzer::processLoadStackSlotInstr(AsmIterator& insn)
+{
+	if (insn.id() != ARM64_INS_LDR || insn.writeback() || insn.ops(1).mem.base != CSREG_DART_SP)
+		return nullptr;
+	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	const auto ins0_addr = insn.address();
+	++insn;
+	return std::make_unique<LoadStackSlotInstr>(insn.Wrap(ins0_addr), dstReg);
 }
 
 // A move of a whole register to another, neither of which is SP or fp.

@@ -2,6 +2,8 @@
 #include "Util.h"
 #include <sstream>
 #include <iomanip>
+#include <algorithm>
+#include <cctype>
 
 // only ascii and no \0
 static void unescape_char(std::string& s, char c)
@@ -89,4 +91,10 @@ std::string Util::Unquote(const std::string& s)
 	std::istringstream ss(s);
 	ss >> std::quoted(result);
 	return result;
+}
+
+bool Util::IsDartIdentifier(const std::string& name)
+{
+	return !name.empty() && !std::isdigit((unsigned char)name[0])
+		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
 }

@@ -50,6 +50,7 @@ public:
 		LoadFrameSlot,
 		StoreFrameSlot,
 		MoveArgument,
+		LoadStackSlot,
 		FfiCall,
 		SetupParameters,
 		InitAsync,
@@ -99,6 +100,7 @@ public:
 		case MoveReg:
 		case LoadFrameSlot:
 		case StoreFrameSlot:
+		case LoadStackSlot:
 			return false;
 		default:
 			return true;
@@ -380,6 +382,22 @@ public:
 
 	int firstSlot;
 	std::vector<A64::Register> srcRegs;
+};
+
+// Loads a slot at SP or above.
+class LoadStackSlotInstr : public ILInstr {
+public:
+	LoadStackSlotInstr(AddrRange addrRange, A64::Register dstReg)
+		: ILInstr(LoadStackSlot, addrRange), dstReg(dstReg) {}
+	LoadStackSlotInstr() = delete;
+	LoadStackSlotInstr(LoadStackSlotInstr&&) = delete;
+	LoadStackSlotInstr& operator=(const LoadStackSlotInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("LoadStackSlot: {}", dstReg.Name());
+	}
+
+	A64::Register dstReg;
 };
 
 // Calls native code through FFI. The code may change r0 to r18,
