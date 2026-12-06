@@ -353,6 +353,11 @@ private:
 			storeSlot((int)store->srcReg, store->fpOffset, block, addr);
 			break;
 		}
+		case ILInstr::LoadStackSlot: {
+			auto* load = static_cast<LoadStackSlotInstr*>(il);
+			defineRegister((int)load->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::FfiCall:
 			useRegister((int)static_cast<FfiCallInstr*>(il)->targetReg, block, addr);
 			clobber(block, addr);
