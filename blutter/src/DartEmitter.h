@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,12 +32,14 @@ struct EmitterStats {
 	int treeDeclined = 0;
 };
 
-// The additive `// dart:` comment block for one function, and the outcome tallied into stats. A
-// branch-free, loop-free function whose reachable code makes no call and has no effect, other than
-// building the string interpolation it returns, and whose single return is a grounded literal,
-// parameter or string interpolation yields `// dart: return <value>;`; any other structured function
-// yields one `// dart: throw UnimplementedError('decompiled: 0xADDR');`; a declined tree yields nothing.
+// Returns the single Dart statement that makes up one function's body, and tallies the outcome into stats.
+// It returns `return <value>;` for a branch-free, loop-free function
+// whose reachable code makes no call and has no effect, other than building the string interpolation it returns,
+// and whose single return is a grounded literal, parameter or string interpolation.
+// It returns nothing for any other function.
 // Keys off tree.root != -1, so single-block functions are in scope.
-std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, uint64_t fnAddr, EmitterStats& stats);
+	FnParams& params, bool isRecovered, EmitterStats& stats);
+
+std::string UnimplementedStatement(uint64_t fnAddr);

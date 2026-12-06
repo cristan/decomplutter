@@ -53,7 +53,7 @@ int main(int argc, char** argv)
 #else
 		std::cout << "Generating application functions in asm folder\n";
 #endif
-		dumper.DumpCode((outDir / "asm").string().c_str());
+		dumper.DumpCode((outDir / "asm").string().c_str(), outDir / "dart");
 		dumper.Dump4Ida(outDir / "ida_script");
 
 		std::cout << "Generating Frida script\n";

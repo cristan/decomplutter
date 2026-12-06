@@ -6,6 +6,14 @@
 
 const DartTypeArguments DartTypeArguments::Null;
 
+static std::string joined(const std::vector<std::string>& parts)
+{
+	std::string txt;
+	for (const auto& part : parts)
+		txt += (txt.empty() ? "" : ", ") + part;
+	return txt;
+}
+
 std::string DartTypeArguments::SubvectorName(int from_index, int len) const
 {
 	ASSERT(len > 0);
@@ -45,6 +53,27 @@ std::string DartType::ToString(bool showTypeArgs) const
 	return txt;
 }
 
+std::optional<std::string> DartType::ToDartSyntax() const
+{
+	std::string txt = cls.Name();
+	// A generic class's type without stored type arguments has `dynamic` for each of them.
+	if (args->Length() == 0 && cls.NumTypeParameters() > 0)
+		txt += "<" + joined(std::vector<std::string>(cls.NumTypeParameters(), "dynamic")) + ">";
+	else if (args->Length() > 0) {
+		std::vector<std::string> typeArgs;
+		for (size_t i = 0; i < args->Length(); i++) {
+			const auto arg = args->At(i).ToDartSyntax();
+			if (!arg)
+				return std::nullopt;
+			typeArgs.push_back(*arg);
+		}
+		txt += "<" + joined(typeArgs) + ">";
+	}
+	if (IsNullable() && cls.Id() != dart::kDynamicCid && cls.Id() != dart::kVoidCid && cls.Id() != dart::kNullCid)
+		txt += "?";
+	return txt;
+}
+
 #ifdef HAS_RECORD_TYPE
 std::string DartRecordType::ToString() const
 {
@@ -71,6 +100,11 @@ std::string DartRecordType::ToString() const
 		txt += '?';
 	return txt;
 }
+
+std::optional<std::string> DartRecordType::ToDartSyntax() const
+{
+	return std::nullopt;
+}
 #endif
 
 #ifdef HAS_TYPE_REF
@@ -78,7 +112,17 @@ std::string DartTypeRef::ToString() const
 {
 	return type.ToString(false);
 }
+
+std::optional<std::string> DartTypeRef::ToDartSyntax() const
+{
+	return std::nullopt;
+}
 #endif
+
+std::optional<std::string> DartTypeParameter::ToDartSyntax() const
+{
+	return std::nullopt;
+}
 
 std::string DartTypeParameter::ToString() const
 {
@@ -155,6 +199,11 @@ std::string DartFunctionType::ToString() const
 		txt += ")?";
 	}
 	return txt;
+}
+
+std::optional<std::string> DartFunctionType::ToDartSyntax() const
+{
+	return std::nullopt;
 }
 
 DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)
