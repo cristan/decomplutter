@@ -69,21 +69,23 @@ int blockContaining(const std::vector<CfgBlock>& blocks, uint64_t addr) {
 	return found;
 }
 
-std::string returnLine(const std::string& value) {
-	return std::format("    // dart: return {};\n", value);
+std::string returnStatement(const std::string& value) {
+	return std::format("return {};", value);
 }
 
 }  // namespace
 
-std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::string UnimplementedStatement(uint64_t fnAddr) {
+	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
+}
+
+std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, uint64_t fnAddr, EmitterStats& stats) {
+	FnParams& params, bool isRecovered, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
-		return {};
+		return std::nullopt;
 	}
-
-	const std::string stub = std::format("    // dart: throw UnimplementedError('decompiled: {:#x}');\n", fnAddr);
 
 	bool hasLoop = cfg.LoopCount() != 0;
 	bool hasBranch = false;
@@ -104,11 +106,11 @@ std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	}
 	if (hasLoop) {
 		++stats.rejectLoop;
-		return stub;
+		return std::nullopt;
 	}
 	if (hasBranch) {
 		++stats.rejectBranch;
-		return stub;
+		return std::nullopt;
 	}
 
 	// The loop and branch gates passed. A branch-free function has exactly one Return region, and Seq
@@ -162,29 +164,29 @@ std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	}
 	if (hasCall) {
 		++stats.rejectCall;
-		return stub;
+		return std::nullopt;
 	}
 	if (hasUnmodeled) {
 		++stats.rejectUnmodeled;
-		return stub;
+		return std::nullopt;
 	}
 	if (hasEffect) {
 		++stats.rejectEffectful;
-		return stub;
+		return std::nullopt;
 	}
 
 	if (!retAddr) {
 		++stats.rejectReturnUnrecovered;   // trap or indirect tail, not a ReturnInstr
-		return stub;
+		return std::nullopt;
 	}
 	if (returnValue == nullptr) {
 		++stats.rejectReturnUnrecovered;
-		return stub;
+		return std::nullopt;
 	}
 	if (interpolation) {
 		++stats.emittedReal;
 		++stats.emittedInterpolation;
-		return returnLine(interpolation->text);
+		return returnStatement(interpolation->text);
 	}
 
 	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
@@ -192,34 +194,34 @@ std::string EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	case ReturnValueKind::Literal:
 		++stats.emittedReal;
 		++stats.emittedLiteral;
-		return returnLine(value.text);
+		return returnStatement(value.text);
 	case ReturnValueKind::Param:
 		++stats.emittedReal;
 		++stats.emittedParam;
-		return returnLine(value.text);
+		return returnStatement(value.text);
 	case ReturnValueKind::Double:
 		if (!value.grounded) {
 			++stats.rejectDoubleNonRoundtrip;
-			return stub;
+			return std::nullopt;
 		}
 		++stats.emittedReal;
 		++stats.emittedDouble;
-		return returnLine(value.text);
+		return returnStatement(value.text);
 	case ReturnValueKind::StringLiteral:
 		if (!value.grounded) {
 			++stats.rejectStringUnencodable;
-			return stub;
+			return std::nullopt;
 		}
 		++stats.emittedReal;
 		++stats.emittedString;
-		return returnLine(value.text);
+		return returnStatement(value.text);
 	case ReturnValueKind::Computed:
 	case ReturnValueKind::ConstObject:
 		++stats.rejectReturnUnexpressible;
-		return stub;
+		return std::nullopt;
 	case ReturnValueKind::Unrecovered:
 		++stats.rejectReturnUnrecovered;
-		return stub;
+		return std::nullopt;
 	}
-	return stub;
+	return std::nullopt;
 }

@@ -13,6 +13,7 @@
 #include <optional>
 #include <cstdlib>
 #include <cctype>
+#include <regex>
 #include <algorithm>
 #include "Disassembler.h"
 #include "DartThreadInfo.h"
@@ -818,11 +819,173 @@ static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 	return call->GetCallAddress();
 }
 
+bool isIdentifier(const std::string& name)
+{
+	return !name.empty() && !std::isdigit((unsigned char)name[0])
+		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
+}
+
+std::optional<std::string> dartOperator(const std::string& name)
+{
+	static const std::set<std::string> operators{ "==", "[]", "[]=", "+", "-", "*", "/", "%", "~/",
+		"<", ">", "<=", ">=", "<<", ">>", ">>>", "&", "|", "^", "~" };
+	if (name == "unary-")
+		return "-";
+	if (operators.contains(name))
+		return name;
+	return std::nullopt;
+}
+
+// Returns the parameter list of a function whose parameters the compiled app lost,
+// naming the ones its decompiled body uses, such as `/* unknown parameters, including arg0 */`.
+std::string unknownParameters(const std::optional<std::string>& decompiledBody)
+{
+	std::set<std::string> used;
+	if (decompiledBody) {
+		static const std::regex param(R"(\barg\d+\b)");
+		for (std::sregex_iterator it(decompiledBody->begin(), decompiledBody->end(), param), end; it != end; ++it)
+			used.insert(it->str());
+	}
+	if (used.empty())
+		return "/* unknown parameters */";
+	std::string names;
+	for (const auto& name : used)
+		names += (names.empty() ? "" : ", ") + name;
+	return std::format("/* unknown parameters, including {} */", names);
+}
+
+// Returns the first line of a function's Dart source,
+// such as `int area(int arg0, int arg1)` for the test app's area function.
+// Types the compiled app lost, and types that ToDartSyntax returns nothing for, such as type parameters, become `dynamic`.
+// When the app lost all of a function's types, its parameters are marked unknown,
+// except for setters and operators, whose number of parameters Dart fixes.
+// A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
+// Returns nothing for code without Dart source of its own, such as closures, field accessors and the compiler's dispatchers,
+// with the exception of a `main` that only exists as its tear-off.
+// For now, it also returns nothing for extension members and for names that aren't Dart.
+std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff, const std::optional<std::string>& decompiledBody, DartTypeDb& typeDb)
+{
+	if (dartFn.Ptr() == dart::Function::null())
+		return std::format("dynamic fn_{:#x}({})", dartFn.Address(), unknownParameters(decompiledBody));
+	auto zone = dart::Thread::Current()->zone();
+	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
+	const auto kind = func.kind();
+	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
+		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor;
+	if (!(hasSource || isMainTearOff) || func.is_extension_member())
+		return std::nullopt;
+
+	const auto& sig = dart::FunctionType::Handle(zone, func.signature());
+	const auto typeName = [&](dart::AbstractTypePtr type) { return typeDb.FindOrAdd(type)->ToDartSyntax().value_or("dynamic"); };
+	std::string returnType = "dynamic";
+	std::string params = kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0" : unknownParameters(decompiledBody);
+	if (!sig.IsNull()) {
+		returnType = typeName(sig.result_type());
+		const auto numImplicit = sig.num_implicit_parameters();
+		const auto numFixed = sig.num_fixed_parameters();
+		std::string required, optional;
+		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
+			const auto type = typeName(sig.ParameterTypeAt(i));
+			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
+				auto& part = i < numFixed ? required : optional;
+				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type, i - numImplicit);
+			}
+			else {
+				const auto& paramName = dart::String::Handle(zone, sig.ParameterNameAt(i));
+				optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type, paramName.ToCString());
+			}
+		}
+		params = required;
+		if (!optional.empty()) {
+			const auto brackets = sig.HasOptionalPositionalParameters() ? "[]" : "{}";
+			params += std::format("{}{}{}{}", required.empty() ? "" : ", ", brackets[0], optional, brackets[1]);
+		}
+	}
+
+	const auto name = dartFn.Name();
+	const auto staticPrefix = func.is_static() && !dartFn.Class().IsTopClass() ? "static " : "";
+	if (isMainTearOff)
+		return std::format("{} main({})", returnType, params);
+	switch (kind) {
+	case dart::UntaggedFunction::kConstructor: {
+		const auto dot = name.find('.');
+		if (!isIdentifier(name.substr(0, dot)) || (dot != std::string::npos && !isIdentifier(name.substr(dot + 1))))
+			return std::nullopt;
+		return std::format("{}{}({})", func.is_static() ? "factory " : "", name, params);
+	}
+	case dart::UntaggedFunction::kGetterFunction:
+		if (!isIdentifier(name))
+			return std::nullopt;
+		return std::format("{}{} get {}", staticPrefix, returnType, name);
+	case dart::UntaggedFunction::kSetterFunction:
+		if (!name.ends_with('=') || !isIdentifier(name.substr(0, name.size() - 1)))
+			return std::nullopt;
+		return std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params);
+	default:
+		if (const auto op = dartOperator(name)) {
+			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
+			if (sig.IsNull() && name == "[]=")
+				return "void operator []=(dynamic arg0, dynamic arg1)";
+			if (sig.IsNull())
+				params = name == "unary-" || name == "~" ? "" : "dynamic arg0";
+			return std::format("{} operator {}({})", returnType, *op, params);
+		}
+		if (!isIdentifier(name))
+			return std::nullopt;
+		return std::format("{}{} {}({})", staticPrefix, returnType, name, params);
+	}
+}
+
+// Returns the first two lines of a class's Dart source: the class's line from asm/ as a comment,
+// then a header such as `class MainApp {` for the test app's MainApp.
+// For now, returns nothing for enums and for the classes the compiler makes for mixins, whose names aren't Dart.
+std::optional<std::string> dartClassHeader(DartClass& dartCls)
+{
+	if (dartCls.Ptr() == dart::Class::null() || !isIdentifier(dartCls.Name()))
+		return std::nullopt;
+	const auto& cls = dart::Class::Handle(dartCls.Ptr());
+	if (cls.is_enum_class())
+		return std::nullopt;
+	std::ostringstream asmHead;
+	dartCls.PrintHead(asmHead);
+	std::istringstream lines(asmHead.str());
+	std::string asmLine;
+	while (std::getline(lines, asmLine) && (asmLine.empty() || asmLine.starts_with("//")))
+		;
+	if (asmLine.ends_with(" {"))
+		asmLine.resize(asmLine.size() - 2);
+	return std::format("// {}\n{}class {} {{\n", asmLine, cls.is_abstract() ? "abstract " : "", dartCls.Name());
+}
+
+std::string dedentedByTwo(const std::string& text)
+{
+	std::istringstream lines(text);
+	std::string result;
+	for (std::string line; std::getline(lines, line);)
+		result += line.substr(2) + "\n";
+	return result;
+}
+
+std::string dartFunctionSource(const std::string& signature, const DartFunction& dartFn,
+	const std::optional<std::string>& decompiledBody, const std::string& asmBody, bool isTopLevel)
+{
+	const std::string indent = isTopLevel ? "" : "  ";
+	// Dart ends a comment at a carriage return, and asm/ prints some string literals with raw ones.
+	auto asmComments = isTopLevel ? dedentedByTwo(asmBody) : asmBody;
+	for (auto pos = asmComments.find('\r'); pos != std::string::npos; pos = asmComments.find('\r', pos))
+		asmComments.replace(pos, 1, "\\r");
+	const auto body = decompiledBody
+		? std::format("{}  {}\n", indent, *decompiledBody)
+		: std::format("{}{}  {}\n", asmComments, indent, UnimplementedStatement(dartFn.Address()));
+	return std::format("\n{0}// {1:#x} bytes at {2:#x}\n{0}{3} {{\n{4}{0}}}\n", indent, dartFn.PayloadSize(), dartFn.Address(), signature, body);
+}
+
 } // namespace
 
-void DartDumper::DumpCode(const char* out_dir)
+void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartDir)
 {
-	std::filesystem::create_directory(out_dir);
+	std::filesystem::create_directory(asmDir);
+	const auto rootLibrary = dart::Isolate::Current()->group()->object_store()->root_library();
 
 	Disassembler disasmer;
 
@@ -846,15 +1009,23 @@ void DartDumper::DumpCode(const char* out_dir)
 		if (dartLib->isInternal)
 			continue;
 
-		auto out_file = dartLib->CreatePath(out_dir);
+		auto out_file = dartLib->CreatePath(asmDir);
 		if (takenPaths.contains(toLower(out_file)))
 			out_file.insert(out_file.length() - 5, "_" + casePattern(dartLib->url));
 		takenPaths.insert(toLower(out_file));
 		std::ofstream of(out_file);
 		dartLib->PrintCommentInfo(of);
 
+		std::ostringstream dartSource;
+		const bool isRootLibrary = dartLib->ptr == rootLibrary;
+
 		for (auto dartCls : dartLib->classes) {
 			dartCls->PrintHead(of);
+			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
+			const auto classHeader = isTopLevel ? std::optional<std::string>("") : dartClassHeader(*dartCls);
+			const bool hasMainFunction = std::ranges::any_of(dartCls->Functions(),
+				[](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == "main"; });
+			std::ostringstream classSource;
 
 			if (!dartCls->Fields().empty())
 				of << "\n";
@@ -865,6 +1036,8 @@ void DartDumper::DumpCode(const char* out_dir)
 			if (!dartCls->Functions().empty())
 				of << "\n";
 			for (auto dartFn : dartCls->Functions()) {
+				std::ostringstream asmBody;
+				std::optional<std::string> decompiledBody;
 				dartFn->PrintHead(of);
 
 #ifndef NO_CODE_ANALYSIS
@@ -892,7 +1065,11 @@ void DartDumper::DumpCode(const char* out_dir)
 						if (structMarks.structured)
 							of << "    // structure: structured\n";
 					}
-					of << EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, emitStats);
+					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, emitStats);
+					if (decompiledBody)
+						of << "    // dart: " << *decompiledBody << "\n";
+					else if (structMarks.structured)
+						of << "    // dart: " << UnimplementedStatement(fnAddr) << "\n";
 					const auto branchConds = cfg.RecoveredConditions();
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
@@ -957,30 +1134,30 @@ void DartDumper::DumpCode(const char* out_dir)
 						}
 
 						if (const auto om = structMarks.openMarker.find(asmText.addr); om != structMarks.openMarker.end())
-							of << om->second;
+							asmBody << om->second;
 
 						if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
-							of << ph->second;
+							asmBody << ph->second;
 
-						of << "    // ";
+						asmBody << "    // ";
 
 						if (range.Has(asmText.addr)) {
-							of << "    ";
+							asmBody << "    ";
 						}
 						else {
 							while ((*il_itr)->Start() < asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
-									of << "    // ";
+									asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
+									asmBody << "    // ";
 								}
 								++il_itr;
 							}
 							if ((*il_itr)->Start() == asmText.addr) {
 								const auto hint = TrackAndHint((*il_itr).get(), regConst);
 								if ((*il_itr)->Kind() != ILInstr::Unknown) {
-									of << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
-									of << "    //     ";
+									asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
+									asmBody << "    //     ";
 									range = (*il_itr)->Range();
 								}
 								++il_itr;
@@ -988,20 +1165,37 @@ void DartDumper::DumpCode(const char* out_dir)
 						}
 
 						if (extra.empty())
-							of << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
+							asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
 						else
-							of << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
+							asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
 
 						if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
-							of << cm->second;
+							asmBody << cm->second;
 					}
+					of << asmBody.str();
 				}
 #endif // NO_CODE_ANALYSIS
 
 				dartFn->PrintFoot(of);
+
+				const bool isMainTearOff = isRootLibrary && dartCls->IsTopClass() && dartFn->IsClosure()
+					&& dartFn->Name() == "main" && !hasMainFunction;
+				if (classHeader && dartFn->Size() > 0)
+					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, *app.TypeDb()))
+						classSource << dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str(), isTopLevel);
 			}
 
 			dartCls->PrintFoot(of);
+			if (!isTopLevel && classHeader)
+				dartSource << std::format("\n{}{}}}\n", *classHeader, classSource.str());
+			else
+				dartSource << classSource.str();
+		}
+
+		if (const auto source = dartSource.str(); !source.empty()) {
+			const auto dartFile = dartDir / std::filesystem::path(out_file).lexically_relative(asmDir);
+			std::filesystem::create_directories(dartFile.parent_path());
+			std::ofstream(dartFile) << source;
 		}
 	}
 
