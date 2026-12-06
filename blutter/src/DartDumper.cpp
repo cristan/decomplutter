@@ -477,7 +477,7 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 				continue;
 			slotLabel[param.localOffset] = (!isRecovered && !param.name.empty() && param.name != "_")
 				? param.name
-				: "arg" + std::to_string(i);
+				: params->ArgName(i);
 		}
 		break;
 	}
@@ -989,7 +989,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 					std::map<int, int> stackParamOffsets;
 					if (dartFn->NumOptionalParam() == 0)
-						for (int i = dartFn->NumImplicitParam(); i < dartFn->NumParam(); i++)
+						for (int i = 0; i < dartFn->NumParam(); i++)
 							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
 					const auto ssa = BuildSsaAnnotations(cfg, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
