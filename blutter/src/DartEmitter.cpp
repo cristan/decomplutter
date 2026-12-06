@@ -5,15 +5,19 @@
 #include "Ssa.h"
 #include "Structure.h"
 #include "il.h"
+#include "DartFunction.h"
+#include "DartClass.h"
+#include "Util.h"
 #include <format>
 #include <optional>
+#include <regex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace {
 
-enum class IlClass { Allowed, Call, Unmodeled, Effectful };
+enum class IlClass { Allowed, Call, SpStore, Unmodeled, Effectful };
 
 IlClass classifyIl(ILInstr* il) {
 	switch (il->Kind()) {
@@ -46,8 +50,16 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::GdtCall:
 	case ILInstr::ClosureCall:
 		return IlClass::Call;
-	case ILInstr::Unknown:
-		return IsSsaFrameAccess(static_cast<UnknownInstr*>(il)->Text()) ? IlClass::Allowed : IlClass::Unmodeled;
+	case ILInstr::Unknown: {
+		// Besides moves between SSA registers and frame accesses, a load relative to SP only reads,
+		// and a store relative to SP passes an argument to a call.
+		static const std::regex spLoad(R"(^ldr +x\d+, \[SP(, #(0x[0-9a-f]+|\d+))?\]$)");
+		static const std::regex spStore(R"(^(str +x\d+|stp +x\d+, x\d+), \[SP(, #(0x[0-9a-f]+|\d+))?\]$)");
+		const char* text = static_cast<UnknownInstr*>(il)->Text();
+		if (IsSsaFrameAccess(text) || IsSsaRegisterMove(text) || std::regex_match(text, spLoad))
+			return IlClass::Allowed;
+		return std::regex_match(text, spStore) ? IlClass::SpStore : IlClass::Unmodeled;
+	}
 	default:
 		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations, boxes,
 		// branches and any kind not modelled above: a side effect or value the emitter would drop.
@@ -73,13 +85,52 @@ std::string returnStatement(const std::string& value) {
 	return std::format("return {};", value);
 }
 
+// Returns whether a block is the slow path of the stack-overflow check:
+// only the call to a StackOverflow stub and the jump back.
+bool isStackOverflowSlowPath(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, int block) {
+	for (const auto& il : il_insns) {
+		if (blockContaining(cfg.Blocks(), il->Start()) != block)
+			continue;
+		if (il->Kind() == ILInstr::Call) {
+			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+			if (callee != nullptr && callee->IsStub() && callee->Name().find("StackOverflow") != std::string::npos)
+				continue;
+		}
+		if (il->Kind() == ILInstr::Unknown && std::string_view(static_cast<UnknownInstr*>(il.get())->Text()).starts_with("b "))
+			continue;
+		return false;
+	}
+	return true;
+}
+
+// Returns the Dart text of a call to a top-level function, a static method or a function without a name,
+// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`.
+// Which registers and stack slots hold the arguments depends on compile-time data the app doesn't contain,
+// so the arguments are only written for a callee that takes none.
+std::optional<std::string> dartCall(DartFnBase* callee) {
+	if (callee == nullptr || callee->IsStub())
+		return std::nullopt;
+	auto* fn = static_cast<DartFunction*>(callee);
+	if (fn->Name() == "__unknown_function__")
+		return std::format("fn_{:#x}(/* unknown arguments */)", fn->Address());
+	const auto& func = dart::Function::Handle(fn->Ptr());
+	if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
+		return std::nullopt;
+	const auto& cls = fn->Class();
+	if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
+		return std::nullopt;
+	const auto& sig = dart::FunctionType::Handle(func.signature());
+	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? "" : "/* unknown arguments */";
+	return std::format("{}{}({})", cls.IsTopClass() ? "" : cls.Name() + ".", fn->Name(), args);
+}
+
 }  // namespace
 
 std::string UnimplementedStatement(uint64_t fnAddr) {
 	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
 }
 
-std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, EmitterStats& stats) {
 	if (tree.root == -1) {
@@ -112,6 +163,11 @@ std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const Fun
 		++stats.rejectBranch;
 		return std::nullopt;
 	}
+	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
+		if (cfg.Idom()[block] == -1 && !isStackOverflowSlowPath(cfg, il_insns, block)) {
+			++stats.rejectUnreachableCode;
+			return std::nullopt;
+		}
 
 	// The loop and branch gates passed. A branch-free function has exactly one Return region, and Seq
 	// and Block regions emit nothing here, so the whole body is this return.
@@ -141,7 +197,12 @@ std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const Fun
 		? RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue)
 		: std::nullopt;
 
-	bool hasCall = false, hasUnmodeled = false, hasEffect = false;
+	struct Call {
+		uint64_t addr;
+		std::string text;
+	};
+	std::vector<Call> calls;
+	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1)
@@ -150,7 +211,15 @@ std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const Fun
 			continue;
 		switch (classifyIl(il.get())) {
 		case IlClass::Call:
+			if (il->Kind() == ILInstr::Call)
+				if (const auto text = dartCall(static_cast<CallInstr*>(il.get())->GetFunction())) {
+					calls.push_back({ il->Start(), *text });
+					break;
+				}
 			hasCall = true;
+			break;
+		case IlClass::SpStore:
+			hasSpStore = true;
 			break;
 		case IlClass::Unmodeled:
 			hasUnmodeled = true;
@@ -166,7 +235,7 @@ std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const Fun
 		++stats.rejectCall;
 		return std::nullopt;
 	}
-	if (hasUnmodeled) {
+	if (hasUnmodeled || (hasSpStore && calls.empty())) {
 		++stats.rejectUnmodeled;
 		return std::nullopt;
 	}
@@ -183,38 +252,58 @@ std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const Fun
 		++stats.rejectReturnUnrecovered;
 		return std::nullopt;
 	}
-	if (interpolation) {
+
+	std::vector<std::string> statements;
+	for (const auto& call : calls)
+		statements.push_back(call.text + ";");
+	const auto finish = [&](const std::string& value) {
+		statements.push_back(returnStatement(value));
 		++stats.emittedReal;
+		if (!calls.empty())
+			++stats.emittedWithCalls;
+		return statements;
+	};
+
+	const auto returnedCall = std::find_if(calls.begin(), calls.end(), [&](const Call& call) {
+		return returnValue->kind == SsaValue::Def && returnValue->var.reg == 0 && returnValue->defAddr == call.addr;
+	});
+	if (returnedCall != calls.end()) {
+		// Without variables, a call's result can only be returned when nothing runs after it.
+		if (returnedCall != calls.end() - 1) {
+			++stats.rejectReturnUnexpressible;
+			return std::nullopt;
+		}
+		statements.pop_back();
+		++stats.emittedReturnedCall;
+		return finish(returnedCall->text);
+	}
+	if (interpolation) {
 		++stats.emittedInterpolation;
-		return returnStatement(interpolation->text);
+		return finish(interpolation->text);
 	}
 
 	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
-		++stats.emittedReal;
 		++stats.emittedLiteral;
-		return returnStatement(value.text);
+		return finish(value.text);
 	case ReturnValueKind::Param:
-		++stats.emittedReal;
 		++stats.emittedParam;
-		return returnStatement(value.text);
+		return finish(value.text);
 	case ReturnValueKind::Double:
 		if (!value.grounded) {
 			++stats.rejectDoubleNonRoundtrip;
 			return std::nullopt;
 		}
-		++stats.emittedReal;
 		++stats.emittedDouble;
-		return returnStatement(value.text);
+		return finish(value.text);
 	case ReturnValueKind::StringLiteral:
 		if (!value.grounded) {
 			++stats.rejectStringUnencodable;
 			return std::nullopt;
 		}
-		++stats.emittedReal;
 		++stats.emittedString;
-		return returnStatement(value.text);
+		return finish(value.text);
 	case ReturnValueKind::Computed:
 	case ReturnValueKind::ConstObject:
 		++stats.rejectReturnUnexpressible;

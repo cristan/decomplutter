@@ -882,3 +882,9 @@ bool IsSsaFrameAccess(const char* asmLine) {
 	const auto op = parseFpMemOp(asmLine);
 	return op && isSsaReg(op->reg);
 }
+
+bool IsSsaRegisterMove(const char* asmLine) {
+	int dst = -1, src = -1, consumed = 0;
+	return std::sscanf(asmLine, "mov x%d, x%d%n", &dst, &src, &consumed) == 2 && asmLine[consumed] == '\0'
+		&& isSsaReg(dst) && isSsaReg(src);
+}

@@ -63,3 +63,6 @@ SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<Asm
 
 // A load or store between an SSA register and an fp-relative frame slot.
 bool IsSsaFrameAccess(const char* asmLine);
+
+// A 64-bit copy between two SSA registers, such as `mov x1, x0`.
+bool IsSsaRegisterMove(const char* asmLine);

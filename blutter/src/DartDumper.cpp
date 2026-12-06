@@ -819,12 +819,6 @@ static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 	return call->GetCallAddress();
 }
 
-bool isIdentifier(const std::string& name)
-{
-	return !name.empty() && !std::isdigit((unsigned char)name[0])
-		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
-}
-
 std::optional<std::string> dartOperator(const std::string& name)
 {
 	static const std::set<std::string> operators{ "==", "[]", "[]=", "+", "-", "*", "/", "%", "~/",
@@ -838,14 +832,14 @@ std::optional<std::string> dartOperator(const std::string& name)
 
 // Returns the parameter list of a function whose parameters the compiled app lost,
 // naming the ones its decompiled body uses, such as `/* unknown parameters, including arg0 */`.
-std::string unknownParameters(const std::optional<std::string>& decompiledBody)
+std::string unknownParameters(const std::optional<std::vector<std::string>>& decompiledBody)
 {
 	std::set<std::string> used;
-	if (decompiledBody) {
-		static const std::regex param(R"(\barg\d+\b)");
-		for (std::sregex_iterator it(decompiledBody->begin(), decompiledBody->end(), param), end; it != end; ++it)
-			used.insert(it->str());
-	}
+	static const std::regex param(R"(\barg\d+\b)");
+	if (decompiledBody)
+		for (const auto& statement : *decompiledBody)
+			for (std::sregex_iterator it(statement.begin(), statement.end(), param), end; it != end; ++it)
+				used.insert(it->str());
 	if (used.empty())
 		return "/* unknown parameters */";
 	std::string names;
@@ -863,7 +857,7 @@ std::string unknownParameters(const std::optional<std::string>& decompiledBody)
 // Returns nothing for code without Dart source of its own, such as closures, field accessors and the compiler's dispatchers,
 // with the exception of a `main` that only exists as its tear-off.
 // For now, it also returns nothing for extension members and for names that aren't Dart.
-std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff, const std::optional<std::string>& decompiledBody, DartTypeDb& typeDb)
+std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff, const std::optional<std::vector<std::string>>& decompiledBody, DartTypeDb& typeDb)
 {
 	if (dartFn.Ptr() == dart::Function::null())
 		return std::format("dynamic fn_{:#x}({})", dartFn.Address(), unknownParameters(decompiledBody));
@@ -909,16 +903,16 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	switch (kind) {
 	case dart::UntaggedFunction::kConstructor: {
 		const auto dot = name.find('.');
-		if (!isIdentifier(name.substr(0, dot)) || (dot != std::string::npos && !isIdentifier(name.substr(dot + 1))))
+		if (!Util::IsDartIdentifier(name.substr(0, dot)) || (dot != std::string::npos && !Util::IsDartIdentifier(name.substr(dot + 1))))
 			return std::nullopt;
 		return std::format("{}{}({})", func.is_static() ? "factory " : "", name, params);
 	}
 	case dart::UntaggedFunction::kGetterFunction:
-		if (!isIdentifier(name))
+		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
 		return std::format("{}{} get {}", staticPrefix, returnType, name);
 	case dart::UntaggedFunction::kSetterFunction:
-		if (!name.ends_with('=') || !isIdentifier(name.substr(0, name.size() - 1)))
+		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
 		return std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params);
 	default:
@@ -930,7 +924,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 				params = name == "unary-" || name == "~" ? "" : "dynamic arg0";
 			return std::format("{} operator {}({})", returnType, *op, params);
 		}
-		if (!isIdentifier(name))
+		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
 		return std::format("{}{} {}({})", staticPrefix, returnType, name, params);
 	}
@@ -941,7 +935,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 // For now, returns nothing for enums and for the classes the compiler makes for mixins, whose names aren't Dart.
 std::optional<std::string> dartClassHeader(DartClass& dartCls)
 {
-	if (dartCls.Ptr() == dart::Class::null() || !isIdentifier(dartCls.Name()))
+	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
 	if (cls.is_enum_class())
@@ -967,15 +961,19 @@ std::string dedentedByTwo(const std::string& text)
 }
 
 std::string dartFunctionSource(const std::string& signature, const DartFunction& dartFn,
-	const std::optional<std::string>& decompiledBody, const std::string& asmBody, bool isTopLevel)
+	const std::optional<std::vector<std::string>>& decompiledBody, const std::string& asmBody, bool isTopLevel)
 {
 	const std::string indent = isTopLevel ? "" : "  ";
 	// Dart ends a comment at a carriage return, and asm/ prints some string literals with raw ones.
 	auto asmComments = isTopLevel ? dedentedByTwo(asmBody) : asmBody;
 	for (auto pos = asmComments.find('\r'); pos != std::string::npos; pos = asmComments.find('\r', pos))
 		asmComments.replace(pos, 1, "\\r");
+	std::string statements;
+	if (decompiledBody)
+		for (const auto& statement : *decompiledBody)
+			statements += std::format("{}  {}\n", indent, statement);
 	const auto body = decompiledBody
-		? std::format("{}  {}\n", indent, *decompiledBody)
+		? statements
 		: std::format("{}{}  {}\n", asmComments, indent, UnimplementedStatement(dartFn.Address()));
 	return std::format("\n{0}// {1:#x} bytes at {2:#x}\n{0}{3} {{\n{4}{0}}}\n", indent, dartFn.PayloadSize(), dartFn.Address(), signature, body);
 }
@@ -1037,7 +1035,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				of << "\n";
 			for (auto dartFn : dartCls->Functions()) {
 				std::ostringstream asmBody;
-				std::optional<std::string> decompiledBody;
+				std::optional<std::vector<std::string>> decompiledBody;
 				dartFn->PrintHead(of);
 
 #ifndef NO_CODE_ANALYSIS
@@ -1066,8 +1064,12 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 							of << "    // structure: structured\n";
 					}
 					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, emitStats);
-					if (decompiledBody)
-						of << "    // dart: " << *decompiledBody << "\n";
+					if (decompiledBody) {
+						of << "    // dart:";
+						for (const auto& statement : *decompiledBody)
+							of << " " << statement;
+						of << "\n";
+					}
 					else if (structMarks.structured)
 						of << "    // dart: " << UnimplementedStatement(fnAddr) << "\n";
 					const auto branchConds = cfg.RecoveredConditions();
@@ -1220,13 +1222,15 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
 		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable;
-	std::cerr << std::format("dart emitter: {} emitted-real, {} gate-pass\n", emitStats.emittedReal, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={}\n",
+	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls), {} gate-pass\n",
+		emitStats.emittedReal, emitStats.emittedWithCalls, gatePass);
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} returned-call={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation);
-	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={}\n",
+		emitStats.emittedInterpolation, emitStats.emittedReturnedCall);
+	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
-		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable);
+		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
+		emitStats.rejectUnreachableCode);
 	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
 #endif
 }

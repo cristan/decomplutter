@@ -9,5 +9,6 @@ public:
 	static std::string Unquote(const std::string& s);
 	// escape for a Python string literal (quoted with ' or ")
 	static std::string EscapePython(std::string_view s);
+	static bool IsDartIdentifier(const std::string& name);
 };
 

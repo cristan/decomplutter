@@ -20,6 +20,8 @@ struct EmitterStats {
 	int emittedString = 0;
 	int emittedParam = 0;
 	int emittedInterpolation = 0;
+	int emittedReturnedCall = 0;
+	int emittedWithCalls = 0;
 	int rejectBranch = 0;
 	int rejectCall = 0;
 	int rejectLoop = 0;
@@ -29,16 +31,23 @@ struct EmitterStats {
 	int rejectReturnUnexpressible = 0;
 	int rejectDoubleNonRoundtrip = 0;
 	int rejectStringUnencodable = 0;
+	int rejectUnreachableCode = 0;
 	int treeDeclined = 0;
 };
 
-// Returns the single Dart statement that makes up one function's body, and tallies the outcome into stats.
-// It returns `return <value>;` for a branch-free, loop-free function
-// whose reachable code makes no call and has no effect, other than building the string interpolation it returns,
-// and whose single return is a grounded literal, parameter or string interpolation.
+// Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
+// It returns them for a branch-free, loop-free function whose reachable code has no effect
+// other than calls to top-level functions, static methods and functions without a name,
+// and building the string interpolation it returns.
+// The function's single return becomes `return <value>;`, with a grounded literal, parameter,
+// string interpolation or the last call as the value.
+// Every other call becomes a statement such as `TaskbarHelper.clearProgressBar();`
+// or `fn_0x4c7068(/* unknown arguments */);`.
 // It returns nothing for any other function.
+// Nor does it for a function with unreachable code, such as a catch handler,
+// unless that code is only the slow path of its stack-overflow check.
 // Keys off tree.root != -1, so single-block functions are in scope.
-std::optional<std::string> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, EmitterStats& stats);
 
