@@ -719,7 +719,7 @@ private:
 			if (!isRecovered && !name.empty() && name != "_")
 				return name;
 		}
-		return "arg" + std::to_string(index);
+		return params.ArgName(index);
 	}
 	std::string nameOf(SsaValue* value) {
 		value = resolve(value);

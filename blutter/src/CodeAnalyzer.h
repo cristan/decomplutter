@@ -1,7 +1,9 @@
 #pragma once
 #include "Disassembler.h"
 #include "il.h"
+#include <algorithm>
 #include <array>
+#include <optional>
 
 // forward declaration
 class DartApp;
@@ -69,6 +71,9 @@ struct FnParamInfo {
 	// Whether it is a required named parameter, whose name the function never compares with those in the arguments descriptor.
 	bool isRequired{ false };
 	std::unique_ptr<VarValue> val;
+	// The parameter's place in the declaration, counting from 0 at the first explicit parameter, so implicit ones are negative.
+	// Set only for a parameter that comes in a register, of a function with a Function object and no floating-point parameter.
+	std::optional<int> position;
 
 	explicit FnParamInfo() {}
 	explicit FnParamInfo(A64::Register paramReg, A64::Register valReg, int32_t localOffset) : paramReg(paramReg), valReg(valReg), localOffset(localOffset) {}
@@ -93,10 +98,26 @@ struct FnParams {
 	FnParamInfo& operator[](int i) { return params[i]; }
 
 	FnParamInfo* findValReg(A64::Register reg);
+	// Returns the name of the parameter at this index for callers that don't use the parameter's own name.
+	// When the registers gave every parameter a position, the name is argN with N that position.
+	// Otherwise it's argN with N the index, except for a parameter without a paramReg of a function with an implicitParamName:
+	// index 0 is the implicit parameter, and N is one less than the index, which is the parameter's place among the explicit ones
+	// when the index is its place in the declaration, as it is for the stack slots of a function with a signature.
+	std::string ArgName(int index) const {
+		const bool positioned = std::ranges::all_of(params, [](const FnParamInfo& param) { return param.position.has_value(); });
+		if (positioned && index < NumParam())
+			return "arg" + std::to_string(*params[index].position);
+		if ((index < NumParam() && params[index].paramReg.IsSet()) || !implicitParamName)
+			return "arg" + std::to_string(index);
+		return index == 0 ? *implicitParamName : "arg" + std::to_string(index - 1);
+	}
 	bool movValReg(A64::Register dstReg, A64::Register srcReg);
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
+	// The name of the implicit parameter, when the signature shows the function has one.
+	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
+	std::optional<std::string> implicitParamName;
 	bool isNamedParam{ false };
 	std::vector<FnParamInfo> params;
 };

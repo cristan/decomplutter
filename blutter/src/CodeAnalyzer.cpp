@@ -7,6 +7,15 @@
 AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts)
 	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts))
 {
+	if (dartFn.NumImplicitParam() == 0)
+		return;
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (func.IsFactory())
+		params.implicitParamName = "typeArguments";
+	else if (dartFn.IsClosure() || dartFn.IsFfi())
+		params.implicitParamName = "closure";
+	else
+		params.implicitParamName = "this";
 }
 
 void CodeAnalyzer::AnalyzeAll()

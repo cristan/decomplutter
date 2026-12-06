@@ -535,7 +535,7 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 				continue;
 			slotLabel[param.localOffset] = (!isRecovered && !param.name.empty() && param.name != "_")
 				? param.name
-				: "arg" + std::to_string(i);
+				: params->ArgName(i);
 		}
 		break;
 	}

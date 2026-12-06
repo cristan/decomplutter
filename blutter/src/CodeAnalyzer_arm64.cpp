@@ -1020,7 +1020,7 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 	fnInfo->params.numFixedParam = fnInfo->params.NumParam();
 	// TODO:
 	// there is a case a function cannot matching pattern. so num fixed param is 0 even it is not
-	if (!dartFn->IsStatic() && fnInfo->params.numFixedParam > 0) {
+	if (!dartFn->IsStatic() && !dartFn->IsClosure() && fnInfo->params.numFixedParam > 0) {
 		// class method. first parameter is "this"
 		fnInfo->params[0].name = "this";
 		fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
@@ -1886,6 +1886,17 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 		// sort paramRegs first
 		std::ranges::sort(paramRegs, {}, &TmpParamReg::reg);
 
+		// Dart passes parameters in the order of kCpuRegistersForArgs,
+		// starting with the implicit ones, such as an instance method's receiver or a factory's type arguments.
+		// Floating-point parameters come in other registers, so with one of those the order is lost.
+		// How many implicit parameters a function without a Function object has is unknown.
+		const bool hasFpuParam = std::ranges::any_of(paramRegs, [](const TmpParamReg& param) { return param.reg.IsDecimal(); });
+		const bool hasFunctionObject = dartFn->Ptr() != dart::Function::null();
+		const auto& func = dart::Function::Handle(dartFn->Ptr());
+		const bool registersGivePositions = !hasFpuParam && hasFunctionObject;
+		const auto& argumentRegisters = dart::DartCallingConvention::kCpuRegistersForArgs;
+		const auto numImplicit = hasFunctionObject ? (int)func.NumImplicitParameters() : 0;
+
 		for (auto& tmpParam : paramRegs) {
 			// TODO: parameter argument MUST be used in order
 			const auto argIdx = fnInfo->params.numFixedParam;
@@ -1895,13 +1906,21 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 				fnInfo->State()->SetLocal(tmpParam.localOffset, val);
 			fnInfo->State()->SetRegister(tmpParam.dstReg.IsSet() ? tmpParam.dstReg : tmpParam.reg, val);
 			// TODO: useless to set localOffset here
-			fnInfo->params.addFixedParam(FnParamInfo{ tmpParam.reg, tmpParam.dstReg, tmpParam.localOffset });
+			FnParamInfo param{ tmpParam.reg, tmpParam.dstReg, tmpParam.localOffset };
+			if (registersGivePositions) {
+				const auto it = std::ranges::find_if(argumentRegisters, [&](dart::Register reg) { return A64::Register{ reg } == tmpParam.reg; });
+				param.position = (int)(it - std::begin(argumentRegisters)) - numImplicit;
+			}
+			fnInfo->params.addFixedParam(std::move(param));
 		}
 
 		if (!dartFn->IsStatic() && paramRegs[0].reg == A64::Register::R1) {
 			// class method. first parameter is "this"
 			fnInfo->params[0].name = "this";
 			fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
+		}
+		else if (hasFunctionObject && func.IsFactory() && paramRegs[0].reg == A64::Register::R1) {
+			fnInfo->params[0].name = "typeArguments";
 		}
 	}
 }
@@ -2347,7 +2366,11 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 				--insn;
 				break;
 			}
-			const auto paramIdx = (offset - sizeof(void*) * 2) / sizeof(void*);
+			// A caller that passes every parameter on the stack pushes them in declaration order,
+			// so the slot right above the saved fp and lr holds the last one.
+			// When NumParam() doesn't reach the slot, as without a signature, the slots number the parameters from the last one.
+			const int slot = (offset - (int)sizeof(void*) * 2) / (int)sizeof(void*);
+			const int paramIdx = dartFn->NumParam() > slot ? dartFn->NumParam() - 1 - slot : slot;
 			fnInfo->State()->SetRegister(dst_reg, fnInfo->Vars()->ValParam(paramIdx));
 		}
 		handleInitialization();

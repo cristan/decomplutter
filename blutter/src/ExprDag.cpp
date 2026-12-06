@@ -431,7 +431,7 @@ private:
 		switch (value->kind) {
 		case SsaValue::Param:
 			node->kind = ExprNode::Leaf;
-			node->text = paramName(value->paramIndex).value_or("arg" + std::to_string(value->paramIndex));
+			node->text = paramName(value->paramIndex).value_or(params.ArgName(value->paramIndex));
 			break;
 		case SsaValue::Clobbered:
 			node->text = std::format("clob@{:#x}", value->defAddr);
@@ -456,7 +456,7 @@ private:
 			if (params.isNamedParam && index >= params.numFixedParam)
 				return std::nullopt;
 		}
-		return "arg" + std::to_string(index);
+		return params.ArgName(index);
 	}
 
 	ExprNode* nodeForValue(SsaValue* value) {
