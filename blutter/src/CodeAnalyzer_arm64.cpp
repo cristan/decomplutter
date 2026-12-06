@@ -3,6 +3,7 @@
 #include "DartApp.h"
 #include "VarValue.h"
 #include "DartThreadInfo.h"
+#include <vm/stub_code.h>
 #include <source_location>
 #include <unordered_set>
 
@@ -308,6 +309,7 @@ public:
 	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
+	std::unique_ptr<CallInstr> processCallThroughLrInstr(AsmIterator& insn);
 	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
 	std::unique_ptr<ReturnInstr> processReturnInstr(AsmIterator& insn);
 	std::unique_ptr<TestTypeInstr> processInstanceofNoTypeArgumentInstr(AsmIterator& insn);
@@ -356,10 +358,11 @@ private:
 		asm_text.dataType = AsmText::Boolean;
 		asm_text.boolVal = b;
 	}
-	void setAsmTextDataCall(uint64_t addr, uint64_t callAddress) {
+	void setCallTarget(uint64_t addr, uint64_t callAddress) {
 		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
 		asm_text.dataType = AsmText::Call;
 		asm_text.callAddress = callAddress;
+		fnInfo->MachineInstrAt(addr).branchTarget = callAddress;
 	}
 
 	ObjectPoolInstr getObjectPoolInstruction(AsmIterator& insn);
@@ -379,6 +382,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processAllocateStackInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCheckStackOverflowInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallLeafRuntime,
+	(AsmMatcherFn) &FunctionAnalyzer::processCallThroughLrInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processObjectPoolInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadValueNoObjectPoolInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDecompressPointerInstr,
@@ -2768,7 +2772,7 @@ std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmItera
 				fnInfo->returnType = returnType;
 				const auto start = il->Start();
 				fnInfo->RemoveLastIL();
-				setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
+				setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 				++insn;
 				return std::make_unique<InitAsyncInstr>(insn.Wrap(start), returnType);
 			}
@@ -2785,7 +2789,7 @@ std::unique_ptr<CallInstr> FunctionAnalyzer::processCallInstr(AsmIterator& insn)
 		if (insn.ops(0).type == ARM64_OP_IMM) {
 			const auto target = (uint64_t)insn.ops(0).imm;
 			const auto ins0_addr = insn.address();
-			setAsmTextDataCall(ins0_addr, target);
+			setCallTarget(ins0_addr, target);
 			++insn;
 			return std::make_unique<CallInstr>(insn.Wrap(ins0_addr), app.GetFunction(target), target);
 		}
@@ -2796,13 +2800,48 @@ std::unique_ptr<CallInstr> FunctionAnalyzer::processCallInstr(AsmIterator& insn)
 		const auto target = (uint64_t)insn.ops(0).imm;
 		if (target < dartFn->Address() || target >= dartFn->AddressEnd()) {
 			const auto ins0_addr = insn.address();
-			setAsmTextDataCall(ins0_addr, target);
+			setCallTarget(ins0_addr, target);
 			++insn;
 			return std::make_unique<CallInstr>(insn.Wrap(ins0_addr), app.GetFunction(target), target);
 		}
 	}
 
 	return nullptr;
+}
+
+// A call through lr instead of a direct bl, as code in a deferred library makes.
+// Either lr gets a Code object from the object pool and then the entry point it holds:
+//   ldr lr, [PP, #offset]
+//   ldur lr, [lr, #7]
+//   blr lr
+// or lr gets the entry point of the stack-overflow stub, which the thread holds:
+//   ldr lr, [THR, #stack_overflow_shared_without_fpu_regs_entry_point]
+//   blr lr
+std::unique_ptr<CallInstr> FunctionAnalyzer::processCallThroughLrInstr(AsmIterator& insn)
+{
+	InsnMarker marker(insn);
+	DartFnBase* target;
+	if (insn.id() == ARM64_INS_LDR && insn.ops(0).reg == CSREG_DART_LR && insn.ops(1).mem.base == CSREG_DART_THR) {
+		if (insn.ops(1).mem.disp != AOT_Thread_stack_overflow_shared_without_fpu_regs_entry_point_offset)
+			return nullptr;
+		target = app.GetFunction(dart::StubCode::StackOverflowSharedWithoutFPURegs().EntryPoint() - app.base());
+		++insn;
+	}
+	else {
+		const auto objPoolInstr = getObjectPoolInstruction(insn);
+		if (!objPoolInstr.IsSet() || objPoolInstr.dstReg != A64::Register::LR || objPoolInstr.item.ValueTypeId() != dart::kFunctionCid)
+			return nullptr;
+		target = &objPoolInstr.item.Get<VarFunctionCode>()->fn;
+		if (insn.id() != ARM64_INS_LDUR || insn.ops(0).reg != CSREG_DART_LR || insn.ops(1).mem.base != CSREG_DART_LR
+			|| insn.ops(1).mem.disp != AOT_Code_entry_point_offset[(int)dart::CodeEntryKind::kNormal] - dart::kHeapObjectTag)
+			return nullptr;
+		++insn;
+	}
+	if (insn.id() != ARM64_INS_BLR || insn.ops(0).reg != CSREG_DART_LR)
+		return nullptr;
+	setCallTarget(insn.address(), target->Address());
+	++insn;
+	return std::make_unique<CallInstr>(insn.Wrap(marker.Take()), target, target->Address());
 }
 
 std::unique_ptr<GdtCallInstr> FunctionAnalyzer::processGdtCallInstr(AsmIterator& insn)
@@ -2976,7 +3015,7 @@ std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processInstanceofNoTypeArgument
 			else { // typeCheckCid == dart::kNumberCid || typeCheckCid == 0 (object)
 				INSN_ASSERT(typeName == vtype->ToString() || dartStub->kind == DartStub::DefaultTypeTestStub || dartStub->kind == DartStub::DefaultNullableTypeTestStub);
 			}
-			setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
+			setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 			++insn;
 		}
 		else {
@@ -3130,7 +3169,7 @@ std::unique_ptr<BoxInt64Instr> FunctionAnalyzer::processBoxInt64Instr(AsmIterato
 
 			if (insn.id() == ARM64_INS_BL) {
 				assertAllocateMintStub(app.GetFunction(insn.ops(0).imm));
-				setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
+				setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 				++insn;
 			}
 			else {
@@ -3285,7 +3324,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 					DartFnBase* stub;
 					if (insn.id() == ARM64_INS_BL) {
 						stub = app.GetFunction(insn.ops(0).imm);
-						setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
+						setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 						++insn;
 					}
 					else {
@@ -3317,7 +3356,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 					auto fn = app.GetFunction(insn2.ops(0).imm);
 					auto stub = fn->AsStub();
 					INSN_ASSERT(stub->kind == DartStub::LateInitializationErrorSharedWithoutFPURegsStub || stub->kind == DartStub::LateInitializationErrorSharedWithFPURegsStub);
-					setAsmTextDataCall(insn2.address(), (uint64_t)insn.ops(0).imm);
+					setCallTarget(insn2.address(), (uint64_t)insn.ops(0).imm);
 					insn2.Next();
 					// load static field but throw an exception if it is not initialized
 					return std::make_unique<LoadStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, field_offset);
@@ -3505,7 +3544,7 @@ std::unique_ptr<WriteBarrierInstr> FunctionAnalyzer::processWriteBarrierInstr(As
 		const auto stubKind = reinterpret_cast<DartStub*>(stub)->kind;
 		INSN_ASSERT(stubKind == DartStub::WriteBarrierWrappersStub || stubKind == DartStub::ArrayWriteBarrierStub);
 		isArray = stubKind == DartStub::ArrayWriteBarrierStub;
-		setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
+		setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 		++insn;
 	}
 	else {
@@ -3667,11 +3706,13 @@ FunctionAnalyzer::FreshAlloc FunctionAnalyzer::freshAllocation(AsmIterator& insn
 	for (int step = 0; step < 256 && it.address() > firstAddr; ++step) {
 		--it;
 
-		if (it.id() == ARM64_INS_BL && it.ops(0).type == ARM64_OP_IMM) {
+		const auto& asmText = fnInfo->asmTexts.AtAddr(it.address());
+		const bool isResolvedCallThroughLr = it.id() == ARM64_INS_BLR && asmText.dataType == AsmText::Call;
+		if ((it.id() == ARM64_INS_BL && it.ops(0).type == ARM64_OP_IMM) || isResolvedCallThroughLr) {
 			// The result of a call, and so of an allocation stub, is always in R0.
 			if (reg != A64::Register::R0)
 				return FreshAlloc::None;
-			const auto fn = app.GetFunction((uint64_t)it.ops(0).imm);
+			const auto fn = app.GetFunction(isResolvedCallThroughLr ? asmText.callAddress : (uint64_t)it.ops(0).imm);
 			if (fn == nullptr || !fn->IsStub())
 				return FreshAlloc::None;
 			switch (reinterpret_cast<DartStub*>(fn)->kind) {
@@ -3686,9 +3727,9 @@ FunctionAnalyzer::FreshAlloc FunctionAnalyzer::freshAllocation(AsmIterator& insn
 		// A branch passed on the way back is a way *out* of this run, not into it:
 		// had it been taken, the access would not have been reached. Only an
 		// instruction something jumps to, checked below, admits control that never
-		// ran the allocation. An indirect call or a return is a different matter —
-		// the first clobbers the result register and the second cannot be fallen
-		// through at all.
+		// ran the allocation. An indirect call not recorded as a call, or a return,
+		// is a different matter — the first clobbers the result register and the
+		// second cannot be fallen through at all.
 		switch (it.id()) {
 		case ARM64_INS_BR: case ARM64_INS_BLR: case ARM64_INS_RET:
 			return FreshAlloc::None;
