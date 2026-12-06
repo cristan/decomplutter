@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 // forward declaration
 class DartClass;
@@ -35,6 +36,11 @@ public:
 	bool IsNullable() const { return nullable; }
 
 	virtual std::string ToString() const = 0;
+	// Returns the type in Dart's syntax, such as `Map<String, int>?`.
+	// Returns nothing for a type with a type parameter in it, such as `X0` in `List<X0>`, which dart/ doesn't declare,
+	// for a type with a function type or a record type in it, since those aren't written yet,
+	// and for a type with a TypeRef in it, which older Dart versions use where a type refers to itself.
+	virtual std::optional<std::string> ToDartSyntax() const = 0;
 
 	bool IsType() const { return kind == Kind::Type; }
 	bool IsTypeParameter() const { return kind == Kind::TypeParam; }
@@ -77,6 +83,7 @@ public:
 	std::string SubvectorName(int from_index, int len) const;
 	std::string ToString() const { return args.empty() ? std::string() : SubvectorName(0, (int)args.size()); }
 	size_t Length() const { return args.size(); }
+	const DartAbstractType& At(size_t i) const { return *args[i]; }
 
 	static const DartTypeArguments Null;
 
@@ -95,6 +102,7 @@ public:
 
 	virtual std::string ToString() const;
 	std::string ToString(bool showTypeArgs) const;
+	virtual std::optional<std::string> ToDartSyntax() const;
 
 protected:
 	explicit DartType(bool nullable, DartClass& cls, const DartTypeArguments* args) : DartAbstractType(Kind::Type, nullable), cls(cls), args(args) {}
@@ -115,6 +123,7 @@ public:
 	DartRecordType() = delete;
 
 	virtual std::string ToString() const;
+	virtual std::optional<std::string> ToDartSyntax() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -134,6 +143,7 @@ public:
 	DartTypeRef() = delete;
 
 	virtual std::string ToString() const;
+	virtual std::optional<std::string> ToDartSyntax() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -150,6 +160,7 @@ public:
 	DartTypeParameter() = delete;
 
 	virtual std::string ToString() const;
+	virtual std::optional<std::string> ToDartSyntax() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -170,6 +181,7 @@ public:
 	DartFunctionType() = delete;
 
 	virtual std::string ToString() const;
+	virtual std::optional<std::string> ToDartSyntax() const;
 
 	// Note: positional parameter names are removed in AOT
 	struct Parameter {
