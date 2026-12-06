@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:testapp/language_features.dart';
 
 void main() {
@@ -10,8 +10,8 @@ class MainApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(body: Center(child: Text(greet('World')))),
+    return Center(
+      child: Text(greet('World'), textDirection: TextDirection.ltr),
     );
   }
 }
