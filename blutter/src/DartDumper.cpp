@@ -15,6 +15,7 @@
 #include <cctype>
 #include <regex>
 #include <algorithm>
+#include <functional>
 #include "Disassembler.h"
 #include "DartThreadInfo.h"
 #include "CodeAnalyzer.h"
@@ -819,6 +820,126 @@ static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 	return call->GetCallAddress();
 }
 
+// Returns a type the way dart/ writes it: in Dart's syntax, or `dynamic` when ToDartSyntax returns nothing for it.
+std::string dartTypeName(dart::AbstractTypePtr type, DartTypeDb& typeDb)
+{
+	return typeDb.FindOrAdd(type)->ToDartSyntax().value_or("dynamic");
+}
+
+// Returns the Dart type of what produced a returned value, such as `String` for a string literal,
+// or nothing when that doesn't show a type.
+std::optional<std::string> returnedValueType(const ReturnedValue& returned, DartTypeDb& typeDb)
+{
+	switch (returned.kind) {
+	case ReturnedValue::Constant:
+		if (returned.constant == nullptr)
+			return std::nullopt;
+		switch (returned.constant->RawTypeId()) {
+		case dart::kNullCid: return "Null";
+		case dart::kBoolCid: return "bool";
+		case dart::kIntegerCid: return "int";
+		case dart::kDoubleCid: return "double";
+		case dart::kStringCid: return "String";
+		}
+		return std::nullopt;
+	case ReturnedValue::BoxedOrTaggedInt:
+		return "int";
+	case ReturnedValue::CallResult: {
+		if (returned.callee == nullptr || returned.callee->IsStub())
+			return std::nullopt;
+		auto* callee = returned.callee->AsFunction();
+		if (callee->Ptr() == dart::Function::null())
+			return std::nullopt;
+		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(callee->Ptr()).signature());
+		if (sig.IsNull())
+			return std::nullopt;
+		// A private type, such as dart:core's `_RegExp`, can't be named outside its library.
+		static const std::regex privateName(R"((^|[^\w$])_)");
+		const auto type = dartTypeName(sig.result_type(), typeDb);
+		return type == "dynamic" || std::regex_search(type, privateName) ? std::nullopt : std::optional<std::string>(type);
+	}
+	case ReturnedValue::Unknown:
+		break;
+	}
+	return std::nullopt;
+}
+
+// Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
+bool d0WrittenLast(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts, uint64_t retAddr)
+{
+	static const std::regex writesD0(R"(^(?!st|fcmp)\w+ +[dsvq]0\b)");
+	static const std::regex writesR0(R"(^((?!st|cmp|cmn|ccm|tst|cb|tb)\w+ +[xw]0\b|bl |blr ))");
+	const auto& blocks = cfg.Blocks();
+	const auto blockEnd = [&](int block) { return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : UINT64_MAX; };
+	std::set<int> visited;
+	const std::function<bool(int, uint64_t)> lastWriteIsD0 = [&](int block, uint64_t before) {
+		for (auto it = std::lower_bound(asmTexts.begin(), asmTexts.end(), before, [](const AsmText& text, uint64_t addr) { return text.addr < addr; });
+			it != asmTexts.begin() && std::prev(it)->addr >= blocks[block].startAddr; --it) {
+			if (std::regex_search(std::prev(it)->text, writesD0))
+				return true;
+			if (std::regex_search(std::prev(it)->text, writesR0))
+				return false;
+		}
+		if (!visited.insert(block).second)
+			return false;
+		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return lastWriteIsD0(pred, blockEnd(pred)); });
+	};
+	const auto after = std::upper_bound(blocks.begin(), blocks.end(), retAddr, [](uint64_t addr, const CfgBlock& block) { return addr < block.startAddr; });
+	return after != blocks.begin() && lastWriteIsD0((int)(after - blocks.begin()) - 1, retAddr);
+}
+
+// Returns the Dart type a function returns, read from what produces the value at each of its returns.
+// A null among the values makes the type nullable.
+// Returns nothing when a returned value shows no type, or the values show more than one,
+// or only null, or when the function has no return.
+// Also nothing for a function with a jump to another function, whose result it returns without a return of its own.
+// Nor for an async or generator function, whose returns hand values to its suspension instead of its caller:
+// such a function calls one of the Init stubs that set up its suspension.
+// Nor when d0 was written after r0 on the way to a return: a function that returns an unboxed double returns it in d0,
+// so r0 then holds something else. Such a write may also just be scratch work after r0 got the value.
+std::optional<std::string> inferredReturnType(const std::vector<std::unique_ptr<ILInstr>>& il_insns,
+	const std::vector<AsmText>& asmTexts, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb)
+{
+	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
+	std::set<uint64_t> callAddrs;
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::Call)
+			continue;
+		auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+		if (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name()))
+			return std::nullopt;
+		callAddrs.insert(il->Start());
+	}
+	for (const auto& asmText : asmTexts)
+		if (callAddrs.contains(asmText.addr) && std::string_view(asmText.text).starts_with("b "))
+			return std::nullopt;
+
+	std::set<std::string> types;
+	bool returnsNull = false;
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::Return)
+			continue;
+		if (d0WrittenLast(cfg, asmTexts, il->Start()))
+			return std::nullopt;
+		const auto returnValue = reaching.returnOf.find(il->Start());
+		if (returnValue == reaching.returnOf.end())
+			return std::nullopt;
+		for (const auto& returned : ReturnedValues(il_insns, reaching, params, returnValue->second)) {
+			const auto type = returnedValueType(returned, typeDb);
+			if (!type)
+				return std::nullopt;
+			if (*type == "Null")
+				returnsNull = true;
+			else
+				types.insert(*type);
+		}
+	}
+	if (types.size() != 1)
+		return std::nullopt;
+	const auto& type = *types.begin();
+	return returnsNull && !type.ends_with('?') && type != "void" ? type + "?" : type;
+}
+
 std::optional<std::string> dartOperator(const std::string& name)
 {
 	static const std::set<std::string> operators{ "==", "[]", "[]=", "+", "-", "*", "/", "%", "~/",
@@ -850,17 +971,19 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 
 // Returns the first line of a function's Dart source,
 // such as `int area(int arg0, int arg1)` for the test app's area function.
-// Types the compiled app lost, and types that ToDartSyntax returns nothing for, such as type parameters, become `dynamic`.
+// A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
+// Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters, become `dynamic`.
 // When the app lost all of a function's types, its parameters are marked unknown,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
 // Returns nothing for code without Dart source of its own, such as closures, field accessors and the compiler's dispatchers,
 // with the exception of a `main` that only exists as its tear-off.
 // For now, it also returns nothing for extension members and for names that aren't Dart.
-std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff, const std::optional<std::vector<std::string>>& decompiledBody, DartTypeDb& typeDb)
+std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff,
+	const std::optional<std::vector<std::string>>& decompiledBody, const std::optional<std::string>& inferredType, DartTypeDb& typeDb)
 {
 	if (dartFn.Ptr() == dart::Function::null())
-		return std::format("dynamic fn_{:#x}({})", dartFn.Address(), unknownParameters(decompiledBody));
+		return std::format("{} fn_{:#x}({})", inferredType.value_or("dynamic"), dartFn.Address(), unknownParameters(decompiledBody));
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
 	const auto kind = func.kind();
@@ -870,16 +993,15 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		return std::nullopt;
 
 	const auto& sig = dart::FunctionType::Handle(zone, func.signature());
-	const auto typeName = [&](dart::AbstractTypePtr type) { return typeDb.FindOrAdd(type)->ToDartSyntax().value_or("dynamic"); };
-	std::string returnType = "dynamic";
+	std::string returnType = inferredType.value_or("dynamic");
 	std::string params = kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0" : unknownParameters(decompiledBody);
 	if (!sig.IsNull()) {
-		returnType = typeName(sig.result_type());
+		returnType = dartTypeName(sig.result_type(), typeDb);
 		const auto numImplicit = sig.num_implicit_parameters();
 		const auto numFixed = sig.num_fixed_parameters();
 		std::string required, optional;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
-			const auto type = typeName(sig.ParameterTypeAt(i));
+			const auto type = dartTypeName(sig.ParameterTypeAt(i), typeDb);
 			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
 				auto& part = i < numFixed ? required : optional;
 				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type, i - numImplicit);
@@ -980,6 +1102,40 @@ std::string dartFunctionSource(const std::string& signature, const DartFunction&
 
 } // namespace
 
+// Returns the Dart functions whose callers read r1 after calling them, before writing r1 or reaching a call or branch.
+// A call to a Dart function leaves something to read in r1 only when the function returns an unboxed record
+// of two fields, which it returns in r0 and r1.
+std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
+{
+	static const std::regex readsR1(R"(^(st\w*|cmp|cmn|ccm\w*|tst|cbn?z|tbn?z) +[xw]1\b|^(?!ldp)[\w.]+ +[^,]+,.*\b[xw]1\b|^ldp +[^,]+,[^,]+,.*\b[xw]1\b)");
+	static const std::regex writesR1(R"(^\w+ +[xw]1\b|^ldp +[^,]+, +[xw]1\b)");
+	static const std::regex callOrBranch(R"(^(b|b\.\w+|bl|blr|br|ret|cbn?z|tbn?z) )");
+	std::unordered_set<DartFnBase*> functions;
+	for (auto* dartFn : std::views::values(app.functions)) {
+		auto* data = dartFn->GetAnalyzedData();
+		if (data == nullptr)
+			continue;
+		const auto& asmTexts = data->asmTexts.Data();
+		for (const auto& il : data->il_insns) {
+			if (il->Kind() != ILInstr::Call)
+				continue;
+			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+			if (callee == nullptr || callee->IsStub() || functions.contains(callee))
+				continue;
+			for (auto it = std::lower_bound(asmTexts.begin(), asmTexts.end(), il->End(), [](const AsmText& text, uint64_t addr) { return text.addr < addr; });
+				it != asmTexts.end(); ++it) {
+				if (std::regex_search(it->text, readsR1)) {
+					functions.insert(callee);
+					break;
+				}
+				if (std::regex_search(it->text, writesR1) || std::regex_search(it->text, callOrBranch))
+					break;
+			}
+		}
+	}
+	return functions;
+}
+
 void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartDir)
 {
 	std::filesystem::create_directory(asmDir);
@@ -998,6 +1154,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		if (!anchors.empty())
 			anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
+	const auto withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1036,6 +1193,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			for (auto dartFn : dartCls->Functions()) {
 				std::ostringstream asmBody;
 				std::optional<std::vector<std::string>> decompiledBody;
+				std::optional<std::string> inferredType;
 				dartFn->PrintHead(of);
 
 #ifndef NO_CODE_ANALYSIS
@@ -1064,6 +1222,8 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 							of << "    // structure: structured\n";
 					}
 					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, emitStats);
+					if (!withUnboxedRecordReturn.contains(dartFn))
+						inferredType = inferredReturnType(il_insns, asmTexts, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 					if (decompiledBody) {
 						of << "    // dart:";
 						for (const auto& statement : *decompiledBody)
@@ -1183,7 +1343,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				const bool isMainTearOff = isRootLibrary && dartCls->IsTopClass() && dartFn->IsClosure()
 					&& dartFn->Name() == "main" && !hasMainFunction;
 				if (classHeader && dartFn->Size() > 0)
-					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, *app.TypeDb()))
+					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, inferredType, *app.TypeDb()))
 						classSource << dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str(), isTopLevel);
 			}
 

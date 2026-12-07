@@ -7,10 +7,12 @@
 #include <vector>
 #include <memory>
 
+class DartFnBase;
 class ILInstr;
 struct SsaReachingDefs;
 struct SsaValue;
 struct FnParams;
+struct VarValue;
 
 // Recovered Dart expressions for one function, keyed by the address of the IL instruction whose
 // line carries the annotation. Empty when SSA was declined (so a declined function is untouched).
@@ -49,6 +51,19 @@ struct StringInterpolation {
 	std::string text;
 	std::set<uint64_t> instructionAddrs;
 };
+
+// What produced a value a function returns, as far as it shows the value's type:
+// a constant, the result of a direct call, or an int the function boxed or tagged itself.
+struct ReturnedValue {
+	enum Kind { Constant, CallResult, BoxedOrTaggedInt, Unknown } kind;
+	VarValue* constant = nullptr;
+	DartFnBase* callee = nullptr;
+};
+
+// Returns what can produce value, following phis, and selects between two registers, to every value that flows into it.
+std::vector<ReturnedValue> ReturnedValues(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, SsaValue* value);
 
 // The string interpolation that value is the result of, or nothing when this does not recognise one.
 std::optional<StringInterpolation> RenderStringInterpolation(
