@@ -129,9 +129,7 @@ std::string UnimplementedStatement(uint64_t fnAddr) {
 	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
 }
 
-// Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
-// A function that returns an unboxed double returns it in d0, so r0 then holds something else.
-static bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
+bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
 	const auto& blocks = cfg.Blocks();
 	const auto blockEnd = [&](int block) { return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : UINT64_MAX; };
 	std::set<int> visited;
