@@ -52,4 +52,8 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, EmitterStats& stats);
 
+// Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
+// A function that returns an unboxed double returns it in d0, so r0 then holds something else.
+bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);
+
 std::string UnimplementedStatement(uint64_t fnAddr);

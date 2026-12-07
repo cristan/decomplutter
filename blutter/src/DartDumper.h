@@ -1,6 +1,7 @@
 #pragma once
 #include "DartApp.h"
 #include <filesystem>
+#include <unordered_set>
 
 class DartDumper
 {
@@ -22,6 +23,7 @@ public:
 
 private:
 	std::string getPoolObjectDescription(intptr_t offset, bool simpleForm = true, bool nestedObj = false);
+	std::unordered_set<DartFnBase*> functionsWithUnboxedRecordReturn();
 
 	std::string dumpInstance(dart::Object& obj, bool simpleForm = false, bool nestedObj = false, int depth = 0);
 	std::string dumpInstanceFields(dart::Object& obj, DartClass& dartCls, intptr_t ptr, intptr_t offset, bool simpleForm = false, bool nestedObj = false, int depth = 0);
