@@ -775,7 +775,7 @@ private:
 				return node;
 			}
 		}
-		node->sym = std::format("field_{:x}", offset);
+		node->sym = std::format("field_{:x}", fullOffset);
 		node->repr = Repr::Unknown;
 		return node;
 	}
