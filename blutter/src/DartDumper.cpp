@@ -976,7 +976,8 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // When the app lost all of a function's types, its parameters are marked unknown,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
-// Returns nothing for code without Dart source of its own, such as closures, field accessors and the compiler's dispatchers,
+// A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
+// Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a `main` that only exists as its tear-off.
 // For now, it also returns nothing for extension members and for names that aren't Dart.
 std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff,
@@ -988,7 +989,8 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
 	const auto kind = func.kind();
 	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
-		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor;
+		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
+		|| kind == dart::UntaggedFunction::kClosureFunction;
 	if (!(hasSource || isMainTearOff) || func.is_extension_member())
 		return std::nullopt;
 
@@ -1037,6 +1039,12 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
 		return std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params);
+	case dart::UntaggedFunction::kClosureFunction:
+		if (name == "<anonymous closure>")
+			return std::format("{} closure_{:#x}({})", returnType, dartFn.Address(), params);
+		if (!Util::IsDartIdentifier(name))
+			return std::nullopt;
+		return std::format("{} {}({})", returnType, name, params);
 	default:
 		if (const auto op = dartOperator(name)) {
 			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
@@ -1082,25 +1090,105 @@ std::string dedentedByTwo(const std::string& text)
 	return result;
 }
 
-std::string dartFunctionSource(const std::string& signature, const DartFunction& dartFn,
-	const std::optional<std::vector<std::string>>& decompiledBody, const std::string& asmBody, bool isTopLevel)
+std::string indentedByTwo(const std::string& text)
 {
-	const std::string indent = isTopLevel ? "" : "  ";
+	std::istringstream lines(text);
+	std::string result;
+	for (std::string line; std::getline(lines, line);)
+		result += (line.empty() ? "" : "  ") + line + "\n";
+	return result;
+}
+
+// A function's Dart source without indentation, split where the source of the closures written inside it goes.
+struct DartFunctionSource {
+	std::string head;
+	std::string body;
+};
+
+DartFunctionSource dartFunctionSource(const std::string& signature, const DartFunction& dartFn,
+	const std::optional<std::vector<std::string>>& decompiledBody, const std::string& asmBody)
+{
 	// Dart ends a comment at a carriage return, and asm/ prints some string literals with raw ones.
-	auto asmComments = isTopLevel ? dedentedByTwo(asmBody) : asmBody;
+	auto asmComments = dedentedByTwo(asmBody);
 	for (auto pos = asmComments.find('\r'); pos != std::string::npos; pos = asmComments.find('\r', pos))
 		asmComments.replace(pos, 1, "\\r");
 	std::string statements;
 	if (decompiledBody)
 		for (const auto& statement : *decompiledBody)
-			statements += std::format("{}  {}\n", indent, statement);
+			statements += std::format("  {}\n", statement);
 	const auto body = decompiledBody
 		? statements
-		: std::format("{}{}  {}\n", asmComments, indent, UnimplementedStatement(dartFn.Address()));
-	return std::format("\n{0}// {1:#x} bytes at {2:#x}\n{0}{3} {{\n{4}{0}}}\n", indent, dartFn.PayloadSize(), dartFn.Address(), signature, body);
+		: std::format("{}  {}\n", asmComments, UnimplementedStatement(dartFn.Address()));
+	return { std::format("\n// {:#x} bytes at {:#x}\n{} {{\n", dartFn.PayloadSize(), dartFn.Address(), signature), body + "}\n" };
 }
 
+bool isNonImplicitClosure(const DartFunction& dartFn)
+{
+	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
+}
+
+// Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them.
+std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
+	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
+{
+	const auto& source = sources.at(dartFn);
+	std::string result = source.head;
+	if (const auto it = closures.find(dartFn); it != closures.end())
+		for (auto closure : it->second)
+			if (sources.contains(closure))
+				result += indentedByTwo(sourceWithClosures(closure, sources, closures));
+	return result + source.body;
+}
+
+// The functions of a class to write to its library's Dart file, except its closures, which go inside other functions.
+// When the functions are members, header holds the class's opening lines, and the functions go after it, indented.
+struct DartClassSource {
+	std::optional<std::string> header;
+	std::vector<DartFunction*> functions;
+};
+
 } // namespace
+
+// Returns the closures to write inside each function, in address order: the closures whose parent function it is.
+// A closure whose parent function isn't known or has no code goes inside the one function whose code loads the closure's Function object,
+// which code does to create the closure, if just one function does.
+std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresByParent()
+{
+	std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders;
+	const auto& pool = app.GetObjectPool();
+	auto& obj = dart::Object::Handle();
+	for (const auto& [_, dartFn] : app.functions) {
+		const auto analyzed = dartFn->GetAnalyzedData();
+		if (analyzed == nullptr)
+			continue;
+		for (const auto& asmText : analyzed->asmTexts.Data()) {
+			if (asmText.dataType != AsmText::PoolOffset)
+				continue;
+			const auto idx = dart::ObjectPool::IndexFromOffset(asmText.poolOffset);
+			if (pool.TypeAt(idx) != dart::ObjectPool::EntryType::kTaggedObject)
+				continue;
+			obj = pool.ObjectAt(idx);
+			if (!obj.IsFunction() || !dart::Function::Cast(obj).IsNonImplicitClosureFunction())
+				continue;
+			const auto entry = app.functions.find(dart::Function::Cast(obj).entry_point() - app.base());
+			if (entry != app.functions.end())
+				loaders[entry->second].insert(dartFn);
+		}
+	}
+
+	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closures;
+	for (const auto& [_, dartFn] : app.functions) {
+		if (!isNonImplicitClosure(*dartFn))
+			continue;
+		if (dartFn->ParentFunction() != nullptr)
+			closures[dartFn->ParentFunction()].push_back(dartFn);
+		else if (const auto it = loaders.find(dartFn); it != loaders.end() && it->second.size() == 1)
+			closures[*it->second.begin()].push_back(dartFn);
+	}
+	for (auto& [_, parentClosures] : closures)
+		std::ranges::sort(parentClosures, {}, &DartFunction::Address);
+	return closures;
+}
 
 // Returns whether the caller reads r1 after the call that ends at callEnd, before writing r1 or reaching a call or branch.
 static bool readsR1AfterCall(const std::vector<AsmText>& asmTexts, uint64_t callEnd)
@@ -1169,6 +1257,9 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 	Disassembler disasmer;
 
 	std::unordered_set<std::string> takenPaths;
+	const auto closures = closuresByParent();
+	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
+	std::vector<std::pair<std::filesystem::path, std::vector<DartClassSource>>> dartFiles;
 
 #ifndef NO_CODE_ANALYSIS
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
@@ -1197,7 +1288,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		std::ofstream of(out_file);
 		dartLib->PrintCommentInfo(of);
 
-		std::ostringstream dartSource;
+		std::vector<DartClassSource> dartClasses;
 		const bool isRootLibrary = dartLib->ptr == rootLibrary;
 
 		for (auto dartCls : dartLib->classes) {
@@ -1206,7 +1297,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			const auto classHeader = isTopLevel ? std::optional<std::string>("") : dartClassHeader(*dartCls);
 			const bool hasMainFunction = std::ranges::any_of(dartCls->Functions(),
 				[](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == "main"; });
-			std::ostringstream classSource;
+			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, {} };
 
 			if (!dartCls->Fields().empty())
 				of << "\n";
@@ -1368,22 +1459,36 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 
 				const bool isMainTearOff = isRootLibrary && dartCls->IsTopClass() && dartFn->IsClosure()
 					&& dartFn->Name() == "main" && !hasMainFunction;
-				if (classHeader && dartFn->Size() > 0)
-					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, inferredType, *app.TypeDb()))
-						classSource << dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str(), isTopLevel);
+				const bool isClosure = isNonImplicitClosure(*dartFn);
+				if ((classHeader || isClosure) && dartFn->Size() > 0)
+					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, inferredType, *app.TypeDb())) {
+						dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
+						if (!isClosure)
+							dartClass.functions.push_back(dartFn);
+					}
 			}
 
 			dartCls->PrintFoot(of);
-			if (!isTopLevel && classHeader)
-				dartSource << std::format("\n{}{}}}\n", *classHeader, classSource.str());
-			else
-				dartSource << classSource.str();
+			if (dartClass.header || !dartClass.functions.empty())
+				dartClasses.push_back(std::move(dartClass));
 		}
 
-		if (const auto source = dartSource.str(); !source.empty()) {
-			const auto dartFile = dartDir / std::filesystem::path(out_file).lexically_relative(asmDir);
-			std::filesystem::create_directories(dartFile.parent_path());
-			std::ofstream(dartFile) << source;
+		if (!dartClasses.empty())
+			dartFiles.emplace_back(dartDir / std::filesystem::path(out_file).lexically_relative(asmDir), std::move(dartClasses));
+	}
+
+	for (const auto& [dartFile, dartClasses] : dartFiles) {
+		std::filesystem::create_directories(dartFile.parent_path());
+		std::ofstream file(dartFile);
+		for (const auto& dartClass : dartClasses) {
+			if (dartClass.header)
+				file << "\n" << *dartClass.header;
+			for (const auto dartFn : dartClass.functions) {
+				const auto source = sourceWithClosures(dartFn, dartSources, closures);
+				file << (dartClass.header ? indentedByTwo(source) : source);
+			}
+			if (dartClass.header)
+				file << "}\n";
 		}
 	}
 
