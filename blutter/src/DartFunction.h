@@ -68,6 +68,7 @@ public:
 	virtual int64_t Size() const { return size > 0 ? size - (ep_addr - payload_addr) : 0; }
 	virtual std::string FullName() const;
 
+	DartFunction* ParentFunction() const { return parent; }
 	DartFunction* GetOutermostFunction() const;
 
 	bool IsNative() const   { return is_native; }
