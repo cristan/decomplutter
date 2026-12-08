@@ -977,6 +977,8 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
+// A field initializer's first line declares its field, with a value that a function called in place computes,
+// like LocalSend's `late final StateProvider<bool> sleepProvider = (()`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a `main` that only exists as its tear-off.
 // For now, it also returns nothing for extension members and for names that aren't Dart.
@@ -990,7 +992,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	const auto kind = func.kind();
 	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
 		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
-		|| kind == dart::UntaggedFunction::kClosureFunction;
+		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
 	if (!(hasSource || isMainTearOff) || func.is_extension_member())
 		return std::nullopt;
 
@@ -1045,6 +1047,14 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
 		return std::format("{} {}({})", returnType, name, params);
+	case dart::UntaggedFunction::kFieldInitializer: {
+		const auto& field = dart::Field::Handle(zone, func.accessor_field());
+		const std::string fieldName = field.UserVisibleNameCString();
+		if (!Util::IsDartIdentifier(fieldName))
+			return std::nullopt;
+		return std::format("{}{}{}{} {} = (()", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
+			dartTypeName(field.type(), typeDb), fieldName);
+	}
 	default:
 		if (const auto op = dartOperator(name)) {
 			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
@@ -1119,7 +1129,10 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 	const auto body = decompiledBody
 		? statements
 		: std::format("{}  {}\n", asmComments, UnimplementedStatement(dartFn.Address()));
-	return { std::format("\n// {:#x} bytes at {:#x}\n{} {{\n", dartFn.PayloadSize(), dartFn.Address(), signature), body + "}\n" };
+	const bool isFieldInitializer = dartFn.Ptr() != dart::Function::null()
+		&& dart::Function::Handle(dartFn.Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
+	return { std::format("\n// {:#x} bytes at {:#x}\n{} {{\n", dartFn.PayloadSize(), dartFn.Address(), signature),
+		body + (isFieldInitializer ? "})();\n" : "}\n") };
 }
 
 bool isNonImplicitClosure(const DartFunction& dartFn)
