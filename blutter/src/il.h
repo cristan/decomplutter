@@ -599,7 +599,7 @@ public:
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg, .written = dstReg }; }
 
 	virtual std::string ToString() {
-		return std::format("LoadField: {} = {}->field_{:x}", dstReg.Name(), objReg.Name(), offset);
+		return std::format("LoadField: {} = {}->field_{:x}", dstReg.Name(), objReg.Name(), offset + dart::kHeapObjectTag);
 	}
 
 	A64::Register dstReg;
@@ -620,7 +620,7 @@ public:
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg }; }
 
 	virtual std::string ToString() {
-		return std::format("StoreField: {}->field_{:x} = {}", objReg.Name(), offset, valReg.Name());
+		return std::format("StoreField: {}->field_{:x} = {}", objReg.Name(), offset + dart::kHeapObjectTag, valReg.Name());
 	}
 
 	A64::Register valReg;
