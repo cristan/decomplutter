@@ -13,6 +13,7 @@
 #include <optional>
 #include <cstdlib>
 #include <cctype>
+#include <cstring>
 #include <regex>
 #include <algorithm>
 #include <functional>
@@ -820,10 +821,36 @@ static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 	return call->GetCallAddress();
 }
 
+// Returns whether a type's printed form is also Dart syntax, such as `Map<String, int>?` but not `(int) => void`.
+bool isDartType(const std::string& type)
+{
+	int depth = 0;
+	char previous = 0;
+	for (unsigned char ch : type) {
+		if (ch == '<')
+			depth++;
+		else if (ch == '>' && --depth < 0)
+			return false;
+		else if (ch == ' ' && previous != ',')
+			return false;
+		else if (!std::isalnum(ch) && !std::strchr("_$?,<> ", ch))
+			return false;
+		previous = ch;
+	}
+	return depth == 0 && Util::IsDartIdentifier(type.substr(0, type.find_first_of("<?")));
+}
+
 // Returns a type the way dart/ writes it: in Dart's syntax, or `dynamic` when ToDartSyntax returns nothing for it.
 std::string dartTypeName(dart::AbstractTypePtr type, DartTypeDb& typeDb)
 {
 	return typeDb.FindOrAdd(type)->ToDartSyntax().value_or("dynamic");
+}
+
+// Returns whether any class in a type is private, such as dart:core's `_RegExp`, which can't be named outside its library.
+bool hasPrivateName(const std::string& type)
+{
+	static const std::regex privateName(R"((^|[^\w$])_)");
+	return std::regex_search(type, privateName);
 }
 
 // Returns the Dart type of what produced a returned value, such as `String` for a string literal,
@@ -853,10 +880,8 @@ std::optional<std::string> returnedValueType(const ReturnedValue& returned, Dart
 		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(callee->Ptr()).signature());
 		if (sig.IsNull())
 			return std::nullopt;
-		// A private type, such as dart:core's `_RegExp`, can't be named outside its library.
-		static const std::regex privateName(R"((^|[^\w$])_)");
 		const auto type = dartTypeName(sig.result_type(), typeDb);
-		return type == "dynamic" || std::regex_search(type, privateName) ? std::nullopt : std::optional<std::string>(type);
+		return type == "dynamic" || hasPrivateName(type) ? std::nullopt : std::optional<std::string>(type);
 	}
 	case ReturnedValue::Unknown:
 		break;
@@ -1070,6 +1095,43 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	}
 }
 
+// Returns the Dart type of a value's class, such as `int` for `_Mint` or `List<String>` for `_ImmutableList<String>`,
+// or `dynamic` when Dart can't name the class.
+std::string dartTypeOfValue(const DartAbstractType& type)
+{
+	static const std::unordered_map<std::string, std::string> publicTypeOfClass{
+		{ "_Mint", "int" }, { "_Double", "double" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" }, { "_Closure", "Function" },
+		{ "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
+	};
+	auto name = type.ToString();
+	const auto className = name.substr(0, name.find('<'));
+	if (const auto it = publicTypeOfClass.find(className); it != publicTypeOfClass.end())
+		name.replace(0, className.size(), it->second);
+	return isDartType(name) && !hasPrivateName(name) ? name : "dynamic";
+}
+
+// Returns how the commented asm refers to a field:
+// an instance field by its offset in the object, a static field by its offset in the static field table.
+std::string dartFieldComment(const dart::Field& field)
+{
+	return field.is_static() ? std::format("offset: {:#x}", field.TargetOffset()) : std::format("field_{:x}", field.TargetOffset());
+}
+
+// Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
+// A field without a Field object is only known from the values the app's constant objects hold in it,
+// so it is final, has the type of those values, and is named after its offset, like `final bool field_10;`.
+// For now, returns nothing for fields of extensions, whose names, like LocalSend's `ContextRefExt._refCollection`, aren't Dart.
+std::optional<std::string> dartFieldDeclaration(const DartField& dartField, bool isTopLevel, DartTypeDb& typeDb)
+{
+	if (dartField.Ptr() == nullptr)
+		return std::format("final {} field_{:x};", dartTypeOfValue(*dartField.Type()), dartField.Offset());
+	if (!Util::IsDartIdentifier(dartField.Name()))
+		return std::nullopt;
+	const auto& field = dart::Field::Handle(dartField.Ptr());
+	return std::format("{}{}{}{} {}; // {}", dartField.IsStatic() && !isTopLevel ? "static " : "", dartField.IsLate() ? "late " : "",
+		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb), dartField.Name(), dartFieldComment(field));
+}
+
 // Returns the first two lines of a class's Dart source: the class's line from asm/ as a comment,
 // then a header such as `class MainApp {` for the test app's MainApp.
 // For now, returns nothing for enums and for the classes the compiler makes for mixins, whose names aren't Dart.
@@ -1129,9 +1191,10 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 	const auto body = decompiledBody
 		? statements
 		: std::format("{}  {}\n", asmComments, UnimplementedStatement(dartFn.Address()));
-	const bool isFieldInitializer = dartFn.Ptr() != dart::Function::null()
-		&& dart::Function::Handle(dartFn.Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
-	return { std::format("\n// {:#x} bytes at {:#x}\n{} {{\n", dartFn.PayloadSize(), dartFn.Address(), signature),
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
+	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";
+	return { std::format("\n// {:#x} bytes at {:#x}\n{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature, opening),
 		body + (isFieldInitializer ? "})();\n" : "}\n") };
 }
 
@@ -1153,10 +1216,11 @@ std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<Da
 	return result + source.body;
 }
 
-// The functions of a class to write to its library's Dart file, except its closures, which go inside other functions.
-// When the functions are members, header holds the class's opening lines, and the functions go after it, indented.
+// The fields and functions of a class to write to its library's Dart file, except its closures, which go inside other functions.
+// When they are members, header holds the class's opening lines, and they go after it, indented.
 struct DartClassSource {
 	std::optional<std::string> header;
+	std::vector<std::string> fields;
 	std::vector<DartFunction*> functions;
 };
 
@@ -1310,7 +1374,8 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			const auto classHeader = isTopLevel ? std::optional<std::string>("") : dartClassHeader(*dartCls);
 			const bool hasMainFunction = std::ranges::any_of(dartCls->Functions(),
 				[](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == "main"; });
-			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, {} };
+			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
+			std::vector<dart::FieldPtr> initializedFields;
 
 			if (!dartCls->Fields().empty())
 				of << "\n";
@@ -1478,11 +1543,31 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 						dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
 						if (!isClosure)
 							dartClass.functions.push_back(dartFn);
+						if (dartFn->Ptr() != dart::Function::null()) {
+							const auto& func = dart::Function::Handle(dartFn->Ptr());
+							if (func.kind() == dart::UntaggedFunction::kFieldInitializer)
+								initializedFields.push_back(func.accessor_field());
+						}
 					}
 			}
 
 			dartCls->PrintFoot(of);
-			if (dartClass.header || !dartClass.functions.empty())
+			// A field whose initializer is written is already declared by it.
+			if (classHeader) {
+				std::string constantFieldParameters;
+				for (auto dartField : dartCls->Fields()) {
+					if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
+						if (const auto declaration = dartFieldDeclaration(*dartField, isTopLevel, *app.TypeDb()))
+							dartClass.fields.push_back(*declaration);
+					if (dartField->Ptr() == nullptr)
+						constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
+				}
+				// Fields known only from constant objects are set by the const constructor that made those objects,
+				// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
+				if (!constantFieldParameters.empty())
+					dartClass.fields.push_back(std::format("const {}({});", dartCls->Name(), constantFieldParameters));
+			}
+			if (dartClass.header || !dartClass.fields.empty() || !dartClass.functions.empty())
 				dartClasses.push_back(std::move(dartClass));
 		}
 
@@ -1494,8 +1579,13 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		std::filesystem::create_directories(dartFile.parent_path());
 		std::ofstream file(dartFile);
 		for (const auto& dartClass : dartClasses) {
+			std::string fields;
+			for (const auto& field : dartClass.fields)
+				fields += field + "\n";
 			if (dartClass.header)
-				file << "\n" << *dartClass.header;
+				file << "\n" << *dartClass.header << indentedByTwo(fields);
+			else if (!fields.empty())
+				file << "\n" << fields;
 			for (const auto dartFn : dartClass.functions) {
 				const auto source = sourceWithClosures(dartFn, dartSources, closures);
 				file << (dartClass.header ? indentedByTwo(source) : source);
