@@ -976,6 +976,28 @@ std::optional<std::string> dartOperator(const std::string& name)
 	return std::nullopt;
 }
 
+// The two parts of an extension member's name, such as `FavoriteDevicesExt` and `findDevice`.
+struct ExtensionMember {
+	std::string extension;
+	std::string name;
+};
+
+// Returns the parts of an extension member's name as asm/ writes it, like LocalSend's `FavoriteDevicesExt.findDevice`,
+// or nothing when the name has no extension, as in obfuscated apps.
+// An extension without a name, which the compiler calls `_extension#0`, `_extension#1` and so on, is named `_Extension0`, `_Extension1`.
+std::optional<ExtensionMember> extensionMember(const std::string& name)
+{
+	const auto dot = name.find('.');
+	if (dot == std::string::npos)
+		return std::nullopt;
+	static const std::regex unnamed(R"(_extension#(\d+))");
+	std::smatch match;
+	auto extension = name.substr(0, dot);
+	if (std::regex_match(extension, match, unnamed))
+		extension = "_Extension" + match[1].str();
+	return ExtensionMember{ extension, name.substr(dot + 1) };
+}
+
 // Returns the parameter list of a function whose parameters the compiled app lost,
 // naming the ones its decompiled body uses, such as `/* unknown parameters, including arg0 */`.
 std::string unknownParameters(const std::optional<std::vector<std::string>>& decompiledBody)
@@ -1006,7 +1028,9 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // like LocalSend's `late final StateProvider<bool> sleepProvider = (()`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a `main` that only exists as its tear-off.
-// For now, it also returns nothing for extension members and for names that aren't Dart.
+// An extension member is the static function the compiler makes of it,
+// so an instance getter such as LocalSend's `IterableDoubleExtension.sum` is a static method of its extension.
+// For now, it returns nothing for names that aren't Dart and for extension members whose names lost their extension, as in obfuscated apps.
 std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff,
 	const std::optional<std::vector<std::string>>& decompiledBody, const std::optional<std::string>& inferredType, DartTypeDb& typeDb)
 {
@@ -1018,7 +1042,11 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
 		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
 		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
-	if (!(hasSource || isMainTearOff) || func.is_extension_member())
+	if (!(hasSource || isMainTearOff))
+		return std::nullopt;
+	const bool isExtensionMember = func.is_extension_member();
+	const auto member = isExtensionMember ? extensionMember(dartFn.Name()) : std::nullopt;
+	if (isExtensionMember && !member)
 		return std::nullopt;
 
 	const auto& sig = dart::FunctionType::Handle(zone, func.signature());
@@ -1047,8 +1075,8 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		}
 	}
 
-	const auto name = dartFn.Name();
-	const auto staticPrefix = func.is_static() && !dartFn.Class().IsTopClass() ? "static " : "";
+	const auto name = member ? member->name : dartFn.Name();
+	const auto staticPrefix = member || (func.is_static() && !dartFn.Class().IsTopClass()) ? "static " : "";
 	if (isMainTearOff)
 		return std::format("{} main({})", returnType, params);
 	switch (kind) {
@@ -1074,7 +1102,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		return std::format("{} {}({})", returnType, name, params);
 	case dart::UntaggedFunction::kFieldInitializer: {
 		const auto& field = dart::Field::Handle(zone, func.accessor_field());
-		const std::string fieldName = field.UserVisibleNameCString();
+		const std::string fieldName = member ? member->name : field.UserVisibleNameCString();
 		if (!Util::IsDartIdentifier(fieldName))
 			return std::nullopt;
 		return std::format("{}{}{}{} {} = (()", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
@@ -1198,6 +1226,11 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 		body + (isFieldInitializer ? "})();\n" : "}\n") };
 }
 
+bool isExtensionMember(const DartFunction& dartFn)
+{
+	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).is_extension_member();
+}
+
 bool isNonImplicitClosure(const DartFunction& dartFn)
 {
 	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
@@ -1216,8 +1249,8 @@ std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<Da
 	return result + source.body;
 }
 
-// The fields and functions of a class to write to its library's Dart file, except its closures, which go inside other functions.
-// When they are members, header holds the class's opening lines, and they go after it, indented.
+// The fields and functions of a class or extension to write to its library's Dart file, except its closures, which go inside other functions.
+// When they are members, header holds the opening lines of the class or extension, and they go after it, indented.
 struct DartClassSource {
 	std::optional<std::string> header;
 	std::vector<std::string> fields;
@@ -1375,6 +1408,14 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			const bool hasMainFunction = std::ranges::any_of(dartCls->Functions(),
 				[](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == "main"; });
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
+			std::vector<DartClassSource> extensions;
+			std::unordered_map<std::string, size_t> extensionIndex;
+			const auto extensionSource = [&](const std::string& extension) -> DartClassSource& {
+				const auto [it, added] = extensionIndex.try_emplace(extension, extensions.size());
+				if (added)
+					extensions.push_back({ std::format("extension {} on dynamic {{\n", extension) });
+				return extensions[it->second];
+			};
 			std::vector<dart::FieldPtr> initializedFields;
 
 			if (!dartCls->Fields().empty())
@@ -1541,8 +1582,10 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				if ((classHeader || isClosure) && dartFn->Size() > 0)
 					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, inferredType, *app.TypeDb())) {
 						dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
-						if (!isClosure)
-							dartClass.functions.push_back(dartFn);
+						if (!isClosure) {
+							const auto member = isExtensionMember(*dartFn) ? extensionMember(dartFn->Name()) : std::nullopt;
+							(member ? extensionSource(member->extension) : dartClass).functions.push_back(dartFn);
+						}
 						if (dartFn->Ptr() != dart::Function::null()) {
 							const auto& func = dart::Function::Handle(dartFn->Ptr());
 							if (func.kind() == dart::UntaggedFunction::kFieldInitializer)
@@ -1569,6 +1612,8 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			}
 			if (dartClass.header || !dartClass.fields.empty() || !dartClass.functions.empty())
 				dartClasses.push_back(std::move(dartClass));
+			for (auto& extension : extensions)
+				dartClasses.push_back(std::move(extension));
 		}
 
 		if (!dartClasses.empty())
