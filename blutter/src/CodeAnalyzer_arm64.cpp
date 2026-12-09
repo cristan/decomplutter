@@ -352,6 +352,7 @@ private:
 	}
 
 	ObjectPoolInstr getObjectPoolInstruction(AsmIterator& insn);
+	DartFnBase* getBranchLinkTarget(AsmIterator& insn);
 	void printInsnException(InsnException& e);
 
 	AnalyzedFnData* fnInfo;
@@ -505,6 +506,31 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 	setAsmTextDataPool(marker.Take(), offset);
 	auto val = getPoolObject(app, offset, dstReg);
 	return ObjectPoolInstr{ dstReg, VarItem{VarStorage::NewPool((int)offset), val}, isWrite };
+}
+
+// Reads a call made by Assembler::BranchLink(), moves insn past it, and returns the called function.
+// reg gets the callee's Code object from the object pool, then lr gets the entry point that Code object holds:
+//   ldr reg, [PP, #offset]
+//   ldur lr, [reg, #7]
+//   blr lr
+// Dart before 3.3 uses CODE_REG as reg and Dart 3.3 and later uses lr, so either is accepted.
+DartFnBase* FunctionAnalyzer::getBranchLinkTarget(AsmIterator& insn)
+{
+	const auto objPoolInstr = getObjectPoolInstruction(insn);
+	INSN_ASSERT(objPoolInstr.IsSet());
+	const auto codeReg = objPoolInstr.dstReg;
+	INSN_ASSERT(codeReg == A64::Register{ dart::CODE_REG } || codeReg == A64::Register{ CSREG_DART_LR });
+	INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kFunctionCid);
+
+	INSN_ASSERT(insn.id() == ARM64_INS_LDUR);
+	INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
+	INSN_ASSERT(A64::Register{ insn.ops(1).mem.base } == codeReg && insn.ops(1).mem.disp == AOT_Code_entry_point_offset[(int)dart::CodeEntryKind::kNormal] - dart::kHeapObjectTag);
+	++insn;
+
+	INSN_ASSERT(insn.id() == ARM64_INS_BLR);
+	INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
+	++insn;
+	return &objPoolInstr.item.Get<VarFunctionCode>()->fn;
 }
 
 void FunctionAnalyzer::printInsnException(InsnException& e)
@@ -3001,20 +3027,7 @@ std::unique_ptr<BoxInt64Instr> FunctionAnalyzer::processBoxInt64Instr(AsmIterato
 				++insn;
 			}
 			else {
-				const auto objPoolInstr = getObjectPoolInstruction(insn);
-				INSN_ASSERT(objPoolInstr.IsSet());
-				INSN_ASSERT(objPoolInstr.dstReg == A64::Register{ dart::CODE_REG });
-				INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kFunctionCid);
-				assertAllocateMintStub(&objPoolInstr.item.Get<VarFunctionCode>()->fn);
-
-				INSN_ASSERT(insn.id() == ARM64_INS_LDUR);
-				INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
-				INSN_ASSERT(insn.ops(1).mem.base == ToCapstoneReg(dart::CODE_REG) && insn.ops(1).mem.disp == AOT_Code_entry_point_offset[(int)dart::CodeEntryKind::kNormal] - dart::kHeapObjectTag);
-				++insn;
-
-				INSN_ASSERT(insn.id() == ARM64_INS_BLR);
-				INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
-				++insn;
+				assertAllocateMintStub(getBranchLinkTarget(insn));
 			}
 
 			if (doEnterFrame) {
@@ -3162,30 +3175,18 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 
 					// GenerateStubCall()
 					// - EmitCallToStub() might be GenerateUnRelocatedPcRelativeCall() or BranchLink()
+					DartFnBase* stub;
 					if (insn.id() == ARM64_INS_BL) {
-						auto dartFn = app.GetFunction(insn.ops(0).imm);
-						ASSERT(dartFn->IsStub());
-						const auto stubKind = reinterpret_cast<DartStub*>(dartFn)->kind;
-						INSN_ASSERT(stubKind == DartStub::InitLateStaticFieldStub || stubKind == DartStub::InitLateFinalStaticFieldStub);
+						stub = app.GetFunction(insn.ops(0).imm);
 						setAsmTextDataCall(insn.address(), (uint64_t)insn.ops(0).imm);
 						++insn;
 					}
 					else {
-						// BranchLink()
-						const auto objPoolInstr = getObjectPoolInstruction(insn);
-						INSN_ASSERT(objPoolInstr.IsSet() && objPoolInstr.dstReg == A64::Register{ dart::CODE_REG });
-						// TODO: what kind of object is loaded?
-
-						INSN_ASSERT(insn.id() == ARM64_INS_LDUR);
-						INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
-						INSN_ASSERT(insn.ops(1).mem.base == ToCapstoneReg(dart::CODE_REG));
-						INSN_ASSERT(insn.ops(1).mem.disp == dart::Code::entry_point_offset(dart::CodeEntryKind::kNormal) - dart::kHeapObjectTag);
-						++insn;
-
-						INSN_ASSERT(insn.id() == ARM64_INS_BLR);
-						INSN_ASSERT(insn.ops(0).reg == CSREG_DART_LR);
-						++insn;
+						stub = getBranchLinkTarget(insn);
 					}
+					INSN_ASSERT(stub->IsStub());
+					const auto stubKind = reinterpret_cast<DartStub*>(stub)->kind;
+					INSN_ASSERT(stubKind == DartStub::InitLateStaticFieldStub || stubKind == DartStub::InitLateFinalStaticFieldStub);
 					INSN_ASSERT(insn.address() == cont_addr);
 
 					return std::make_unique<InitLateStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, dartField);
