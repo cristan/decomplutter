@@ -177,6 +177,8 @@ void DartApp::LoadInfo()
 
 	loadFromObjectPool();
 
+	loadFieldsFromHeap();
+
 	finalizeFunctionsInfo();
 
 	loadCodeSizesFromInstructionsTable();
@@ -566,6 +568,35 @@ void DartApp::findFunctionInHeap()
 			(owner_cid < 0 || (size_t)owner_cid >= classes.size() || classes[owner_cid] == nullptr))
 			continue;
 		addFunction(ep_offset, func);
+	}
+}
+
+class HeapFieldVisitor : public dart::ObjectVisitor {
+public:
+	explicit HeapFieldVisitor(std::vector<dart::FieldPtr>& fieldPtrs) : fieldPtrs(fieldPtrs) {}
+
+	virtual void VisitObject(dart::ObjectPtr obj) {
+		if (obj->IsField())
+			fieldPtrs.push_back(dart::Field::RawCast(obj));
+	}
+
+private:
+	std::vector<dart::FieldPtr>& fieldPtrs;
+};
+
+void DartApp::loadFieldsFromHeap()
+{
+	std::vector<dart::FieldPtr> fieldPtrs;
+	dart::HeapIterationScope heapIteration(dart::Thread::Current());
+	HeapFieldVisitor visitor(fieldPtrs);
+	heapIteration.IterateOldObjects(&visitor);
+
+	auto& field = dart::Field::Handle();
+	for (const auto fieldPtr : fieldPtrs) {
+		field = fieldPtr;
+		auto dartCls = GetClass(field.Owner().untag()->id());
+		if (dartCls->FindField(field.TargetOffset()) == nullptr)
+			dartCls->AddField(field.ptr());
 	}
 }
 

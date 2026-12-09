@@ -40,6 +40,7 @@ private:
 	DartFunction* addFunctionNoCheck(const dart::Function& func);
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
 	void findFunctionInHeap();
+	void loadFieldsFromHeap();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
 	// Returns the library for code that no Function object owns, creating it on first use.
