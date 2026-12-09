@@ -1243,16 +1243,18 @@ bool isNonImplicitClosure(const DartFunction& dartFn)
 	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
 }
 
-// Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them.
+// Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
+// leaving out a closure that dartFn is itself written inside.
 std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
-	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
+	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures, std::vector<DartFunction*> enclosing = {})
 {
 	const auto& source = sources.at(dartFn);
 	std::string result = source.head;
+	enclosing.push_back(dartFn);
 	if (const auto it = closures.find(dartFn); it != closures.end())
 		for (auto closure : it->second)
-			if (sources.contains(closure))
-				result += indentedByTwo(sourceWithClosures(closure, sources, closures));
+			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end())
+				result += indentedByTwo(sourceWithClosures(closure, sources, closures, enclosing));
 	return result + source.body;
 }
 
@@ -1267,8 +1269,8 @@ struct DartClassSource {
 } // namespace
 
 // Returns the closures to write inside each function, in address order: the closures whose parent function it is.
-// A closure whose parent function isn't known or has no code goes inside the one function whose code loads the closure's Function object,
-// which code does to create the closure, if just one function does.
+// A closure whose parent function isn't known or has no code goes inside every other function whose code loads the closure's Function object,
+// which code does to create the closure.
 std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresByParent()
 {
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders;
@@ -1299,8 +1301,10 @@ std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closur
 			continue;
 		if (dartFn->ParentFunction() != nullptr)
 			closures[dartFn->ParentFunction()].push_back(dartFn);
-		else if (const auto it = loaders.find(dartFn); it != loaders.end() && it->second.size() == 1)
-			closures[*it->second.begin()].push_back(dartFn);
+		else if (const auto it = loaders.find(dartFn); it != loaders.end())
+			for (auto loader : it->second)
+				if (loader != dartFn)
+					closures[loader].push_back(dartFn);
 	}
 	for (auto& [_, parentClosures] : closures)
 		std::ranges::sort(parentClosures, {}, &DartFunction::Address);
