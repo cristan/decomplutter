@@ -26,6 +26,8 @@ private:
 	std::unordered_set<DartFnBase*> functionsWithUnboxedRecordReturn();
 	std::unordered_set<int64_t> dispatchSelectorsWithUnboxedRecordReturn();
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent();
+	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
+	std::optional<std::vector<std::string>> dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants);
 
 	std::string dumpInstance(dart::Object& obj, bool simpleForm = false, bool nestedObj = false, int depth = 0);
 	std::string dumpInstanceFields(dart::Object& obj, DartClass& dartCls, intptr_t ptr, intptr_t offset, bool simpleForm = false, bool nestedObj = false, int depth = 0);
