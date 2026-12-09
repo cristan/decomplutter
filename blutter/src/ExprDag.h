@@ -21,6 +21,11 @@ std::unordered_map<uint64_t, std::string> BuildExpressions(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions);
 
+// A double-quoted Dart string literal denoting exactly bytes, verbatim UTF-8 with the quote, escape,
+// interpolation and ASCII-control bytes escaped. $ is escaped so interpolation never fires. Returns
+// false when the bytes are not valid UTF-8, since then the code units are uncertain.
+bool encodeDartString(const std::string& bytes, std::string& out);
+
 enum class ReturnValueKind {
 	Literal,        // int, bool or null literal
 	Double,         // double literal
