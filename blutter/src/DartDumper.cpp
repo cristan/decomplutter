@@ -376,8 +376,10 @@ std::string TrackAndHint(ILInstr* il, RegConstMap& regConst)
 	AppendKnownValue(regConst, effect.read, hint);
 	if (effect.clobbersAll)
 		regConst.clear();
-	else
+	else {
 		Forget(regConst, effect.written);
+		Forget(regConst, effect.clobbered);
+	}
 
 	return hint.empty() ? hint : "  ; " + hint;
 }

@@ -16,11 +16,13 @@ struct RegisterLoad {
 
 // How an instruction affects the constants forwarded to a register's later reads: the
 // register whose value to show here (read), the register it overwrites so a stale value
-// is not carried on (written), and whether it may clobber registers unpredictably (a
-// call, an inline allocation).
+// is not carried on (written), a register it leaves holding a value nothing reads
+// (clobbered), and whether it may clobber registers unpredictably (a call, an inline
+// allocation).
 struct RegisterEffect {
 	A64::Register read;
 	A64::Register written;
+	A64::Register clobbered;
 	bool clobbersAll;
 };
 
@@ -444,7 +446,9 @@ public:
 	BoxInt64Instr& operator=(const BoxInt64Instr&) = delete;
 
 	// Inline boxing allocates a Mint and clobbers a scratch register.
-	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg, .clobbersAll = true }; }
+	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg, .written = objReg, .clobbered = tempReg }; }
+
+	static constexpr A64::Register tempReg{ dart::AllocateMintABI::kTempReg };
 
 	virtual std::string ToString() {
 		return std::format("{} = BoxInt64Instr({})", objReg.Name(), srcReg.Name());
