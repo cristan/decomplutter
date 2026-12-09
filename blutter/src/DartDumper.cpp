@@ -1271,9 +1271,10 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 	if (decompiledBody)
 		for (const auto& statement : *decompiledBody)
 			statements += std::format("  {}\n", statement);
-	const auto body = decompiledBody
-		? statements
-		: std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address()));
+	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
+	const auto body = !decompiledBody ? std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address()))
+		: statements.find(UnknownArguments) != std::string::npos ? commentedAsm + statements
+		: statements;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";

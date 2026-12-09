@@ -3,7 +3,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+// What decompiled Dart writes for the arguments of a call it can't write them for.
+inline constexpr std::string_view UnknownArguments = "/* unknown arguments */";
 
 class FunctionCfg;
 class ILInstr;

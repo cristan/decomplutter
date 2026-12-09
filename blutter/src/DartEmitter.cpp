@@ -112,7 +112,7 @@ std::optional<std::string> dartCall(DartFnBase* callee) {
 		return std::nullopt;
 	auto* fn = static_cast<DartFunction*>(callee);
 	if (fn->Name() == "__unknown_function__")
-		return std::format("fn_{:#x}(/* unknown arguments */)", fn->Address());
+		return std::format("fn_{:#x}({})", fn->Address(), UnknownArguments);
 	const auto& func = dart::Function::Handle(fn->Ptr());
 	if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
 		return std::nullopt;
@@ -120,7 +120,7 @@ std::optional<std::string> dartCall(DartFnBase* callee) {
 	if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 		return std::nullopt;
 	const auto& sig = dart::FunctionType::Handle(func.signature());
-	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? "" : "/* unknown arguments */";
+	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? std::string_view() : UnknownArguments;
 	return std::format("{}{}({})", cls.IsTopClass() ? "" : cls.Name() + ".", fn->Name(), args);
 }
 
