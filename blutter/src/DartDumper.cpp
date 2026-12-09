@@ -1167,21 +1167,26 @@ std::optional<std::string> dartFieldDeclaration(const DartField& dartField, bool
 		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb), dartField.Name(), dartFieldComment(field));
 }
 
-// Returns a class's line from asm/ without its opening brace, such as `class MainApp extends StatelessWidget` for the test app's MainApp.
-std::string asmClassLine(DartClass& dartCls)
+// Returns a class's head from asm/ as Dart comments, without its opening brace:
+// its class id, size and where its fields start, then its declaration, which can take more than one line,
+// such as `// class SimpleDelimiter extends Object` and `//     implements Delimiter` for the markdown package's SimpleDelimiter.
+std::string asmClassComment(DartClass& dartCls)
 {
 	std::ostringstream asmHead;
 	dartCls.PrintHead(asmHead);
 	std::istringstream lines(asmHead.str());
-	std::string asmLine;
-	while (std::getline(lines, asmLine) && (asmLine.empty() || asmLine.starts_with("//")))
-		;
-	if (asmLine.ends_with(" {"))
-		asmLine.resize(asmLine.size() - 2);
-	return asmLine;
+	std::string comment;
+	for (std::string line; std::getline(lines, line);) {
+		if (line.empty())
+			continue;
+		if (line.ends_with(" {"))
+			line.resize(line.size() - 2);
+		comment += (comment.empty() ? "" : "\n") + (line.starts_with("//") ? line : "// " + line);
+	}
+	return comment;
 }
 
-// Returns the first two lines of a class's Dart source: the class's line from asm/ as a comment,
+// Returns the opening lines of a class's Dart source: the class's head from asm/ as comments,
 // then a header such as `class MainApp {` for the test app's MainApp, or `enum FileStatus {` for LocalSend's FileStatus.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
 std::optional<std::string> dartClassHeader(DartClass& dartCls)
@@ -1190,7 +1195,7 @@ std::optional<std::string> dartClassHeader(DartClass& dartCls)
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
 	const auto keyword = cls.is_enum_class() ? "enum" : cls.is_abstract() ? "abstract class" : "class";
-	return std::format("// {}\n{} {} {{\n", asmClassLine(dartCls), keyword, dartCls.Name());
+	return std::format("{}\n{} {} {{\n", asmClassComment(dartCls), keyword, dartCls.Name());
 }
 
 // Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
@@ -1319,7 +1324,7 @@ std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<Da
 // as comments with their assembly, each followed by the Dart of its closures.
 // When they are members, header holds the opening lines of the class, enum or extension, and they go after it, indented.
 // A class other than a library's top-level class that has no header declares nothing:
-// its declarations are its line and fields from asm/, as comments.
+// its declarations are its head and fields from asm/, as comments.
 struct DartClassSource {
 	std::optional<std::string> header;
 	std::vector<std::string> declarations;
@@ -1812,7 +1817,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					dartClass.declarations.push_back(std::format("const {}({});", dartCls->Name(), constantFieldParameters));
 			}
 			if (!classHeader) {
-				dartClass.declarations.push_back("// " + asmClassLine(*dartCls));
+				dartClass.declarations.push_back(asmClassComment(*dartCls));
 				for (auto dartField : dartCls->Fields()) {
 					std::ostringstream field;
 					dartField->Print(field);
