@@ -1027,11 +1027,12 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // A field initializer's first line declares its field, with a value that a function called in place computes,
 // like LocalSend's `late final StateProvider<bool> sleepProvider = (()`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
-// with the exception of a `main` that only exists as its tear-off.
+// with the exception of a function that only exists as its tear-off, whose first line is that function's,
+// and a constructor's that of a factory, like OOCL's `factory Zxb()`.
 // An extension member is the static function the compiler makes of it,
 // so an instance getter such as LocalSend's `IterableDoubleExtension.sum` is a static method of its extension.
 // For now, it returns nothing for names that aren't Dart and for extension members whose names lost their extension, as in obfuscated apps.
-std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMainTearOff,
+std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff,
 	const std::optional<std::vector<std::string>>& decompiledBody, const std::optional<std::string>& inferredType, DartTypeDb& typeDb)
 {
 	if (dartFn.Ptr() == dart::Function::null())
@@ -1042,7 +1043,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
 		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
 		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
-	if (!(hasSource || isMainTearOff))
+	if (!(hasSource || onlyExistsAsTearOff))
 		return std::nullopt;
 	const bool isExtensionMember = func.is_extension_member();
 	const auto member = isExtensionMember ? extensionMember(dartFn.Name()) : std::nullopt;
@@ -1056,9 +1057,14 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 		returnType = dartTypeName(sig.result_type(), typeDb);
 		const auto numImplicit = sig.num_implicit_parameters();
 		const auto numFixed = sig.num_fixed_parameters();
+		// The tear-off of an instance method has `Object?` for each covariant parameter,
+		// like for the `Map<K, V>?` parameters of package:collection's `MapEquality<K, V>.equals`,
+		// so there `Object?` can stand for any type.
+		const bool isInstanceTearOff = func.IsImplicitInstanceClosureFunction();
 		std::string required, optional;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
-			const auto type = dartTypeName(sig.ParameterTypeAt(i), typeDb);
+			const auto& paramType = dart::AbstractType::Handle(zone, sig.ParameterTypeAt(i));
+			const auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? "dynamic" : dartTypeName(paramType.ptr(), typeDb);
 			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
 				auto& part = i < numFixed ? required : optional;
 				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type, i - numImplicit);
@@ -1077,15 +1083,16 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool isMain
 
 	const auto name = member ? member->name : dartFn.Name();
 	const auto staticPrefix = member || (func.is_static() && !dartFn.Class().IsTopClass()) ? "static " : "";
-	if (isMainTearOff)
-		return std::format("{} main({})", returnType, params);
-	switch (kind) {
-	case dart::UntaggedFunction::kConstructor: {
+	// Only a constructor is named after its class, like `Zxb` or `Zxb.jNf`.
+	const auto& className = dartFn.Class().Name();
+	if (kind == dart::UntaggedFunction::kConstructor
+		|| (onlyExistsAsTearOff && (name == className || name.starts_with(className + ".")))) {
 		const auto dot = name.find('.');
 		if (!Util::IsDartIdentifier(name.substr(0, dot)) || (dot != std::string::npos && !Util::IsDartIdentifier(name.substr(dot + 1))))
 			return std::nullopt;
 		return std::format("{}{}({})", func.is_static() ? "factory " : "", name, params);
 	}
+	switch (kind) {
 	case dart::UntaggedFunction::kGetterFunction:
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
@@ -1362,7 +1369,6 @@ std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn
 void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartDir)
 {
 	std::filesystem::create_directory(asmDir);
-	const auto rootLibrary = dart::Isolate::Current()->group()->object_store()->root_library();
 
 	Disassembler disasmer;
 
@@ -1399,14 +1405,11 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		dartLib->PrintCommentInfo(of);
 
 		std::vector<DartClassSource> dartClasses;
-		const bool isRootLibrary = dartLib->ptr == rootLibrary;
 
 		for (auto dartCls : dartLib->classes) {
 			dartCls->PrintHead(of);
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const auto classHeader = isTopLevel ? std::optional<std::string>("") : dartClassHeader(*dartCls);
-			const bool hasMainFunction = std::ranges::any_of(dartCls->Functions(),
-				[](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == "main"; });
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			std::vector<DartClassSource> extensions;
 			std::unordered_map<std::string, size_t> extensionIndex;
@@ -1576,11 +1579,12 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 
 				dartFn->PrintFoot(of);
 
-				const bool isMainTearOff = isRootLibrary && dartCls->IsTopClass() && dartFn->IsClosure()
-					&& dartFn->Name() == "main" && !hasMainFunction;
 				const bool isClosure = isNonImplicitClosure(*dartFn);
+				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
+					&& std::ranges::none_of(dartCls->Functions(),
+						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
 				if ((classHeader || isClosure) && dartFn->Size() > 0)
-					if (const auto signature = dartSignature(*dartFn, isMainTearOff, decompiledBody, inferredType, *app.TypeDb())) {
+					if (const auto signature = dartSignature(*dartFn, onlyExistsAsTearOff, decompiledBody, inferredType, *app.TypeDb())) {
 						dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
 						if (!isClosure) {
 							const auto member = isExtensionMember(*dartFn) ? extensionMember(dartFn->Name()) : std::nullopt;
