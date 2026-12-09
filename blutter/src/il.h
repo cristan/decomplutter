@@ -291,6 +291,8 @@ public:
 	RestoreRegisterInstr(RestoreRegisterInstr&&) = delete;
 	RestoreRegisterInstr& operator=(const RestoreRegisterInstr&) = delete;
 
+	virtual RegisterEffect ForwardingEffect() const { return { .written = dstReg }; }
+
 	virtual std::string ToString() {
 		return std::string("RestoreReg ") + dstReg.Name();
 	}
@@ -637,6 +639,8 @@ public:
 	LoadStaticFieldInstr(LoadStaticFieldInstr&&) = delete;
 	LoadStaticFieldInstr& operator=(const LoadStaticFieldInstr&) = delete;
 
+	virtual RegisterEffect ForwardingEffect() const { return { .written = dstReg }; }
+
 	virtual std::string ToString() {
 		return std::format("{} = LoadStaticField({:#x})", dstReg.Name(), fieldOffset);
 	}
@@ -648,11 +652,13 @@ protected:
 
 class StoreStaticFieldInstr : public ILInstr {
 public:
-	StoreStaticFieldInstr(AddrRange addrRange, A64::Register valReg, uint32_t fieldOffset)
-		: ILInstr(LoadStaticField, addrRange), valReg(valReg), fieldOffset(fieldOffset) {}
+	StoreStaticFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register fieldTableReg, uint32_t fieldOffset)
+		: ILInstr(LoadStaticField, addrRange), valReg(valReg), fieldTableReg(fieldTableReg), fieldOffset(fieldOffset) {}
 	StoreStaticFieldInstr() = delete;
 	StoreStaticFieldInstr(StoreStaticFieldInstr&&) = delete;
 	StoreStaticFieldInstr& operator=(const StoreStaticFieldInstr&) = delete;
+
+	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg, .written = fieldTableReg }; }
 
 	virtual std::string ToString() {
 		return std::format("StoreStaticField({:#x}, {})", fieldOffset, valReg.Name());
@@ -660,6 +666,7 @@ public:
 
 protected:
 	A64::Register valReg;
+	A64::Register fieldTableReg;
 	uint32_t fieldOffset;
 };
 

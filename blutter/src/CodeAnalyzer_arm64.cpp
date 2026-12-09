@@ -3038,7 +3038,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 		if (insn.id() == ARM64_INS_STR) {
 			const auto reg = A64::Register{ insn.ops(0).reg };
 			++insn;
-			return std::make_unique<StoreStaticFieldInstr>(insn.Wrap(marker.Take()), reg, field_offset);
+			return std::make_unique<StoreStaticFieldInstr>(insn.Wrap(marker.Take()), reg, dstReg, field_offset);
 		}
 		else {
 			INSN_ASSERT(insn.ops(0).reg == result_reg);
