@@ -1167,16 +1167,9 @@ std::optional<std::string> dartFieldDeclaration(const DartField& dartField, bool
 		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb), dartField.Name(), dartFieldComment(field));
 }
 
-// Returns the first two lines of a class's Dart source: the class's line from asm/ as a comment,
-// then a header such as `class MainApp {` for the test app's MainApp.
-// For now, returns nothing for enums and for the classes the compiler makes for mixins, whose names aren't Dart.
-std::optional<std::string> dartClassHeader(DartClass& dartCls)
+// Returns a class's line from asm/ without its opening brace, such as `class MainApp extends StatelessWidget` for the test app's MainApp.
+std::string asmClassLine(DartClass& dartCls)
 {
-	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
-		return std::nullopt;
-	const auto& cls = dart::Class::Handle(dartCls.Ptr());
-	if (cls.is_enum_class())
-		return std::nullopt;
 	std::ostringstream asmHead;
 	dartCls.PrintHead(asmHead);
 	std::istringstream lines(asmHead.str());
@@ -1185,7 +1178,50 @@ std::optional<std::string> dartClassHeader(DartClass& dartCls)
 		;
 	if (asmLine.ends_with(" {"))
 		asmLine.resize(asmLine.size() - 2);
-	return std::format("// {}\n{}class {} {{\n", asmLine, cls.is_abstract() ? "abstract " : "", dartCls.Name());
+	return asmLine;
+}
+
+// Returns the first two lines of a class's Dart source: the class's line from asm/ as a comment,
+// then a header such as `class MainApp {` for the test app's MainApp, or `enum FileStatus {` for LocalSend's FileStatus.
+// For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
+std::optional<std::string> dartClassHeader(DartClass& dartCls)
+{
+	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
+		return std::nullopt;
+	const auto& cls = dart::Class::Handle(dartCls.Ptr());
+	const auto keyword = cls.is_enum_class() ? "enum" : cls.is_abstract() ? "abstract class" : "class";
+	return std::format("// {}\n{} {} {{\n", asmClassLine(dartCls), keyword, dartCls.Name());
+}
+
+// Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
+// For now, returns nothing for a string with a zero character, whose text ToCString() ends at that character,
+// and for a string that encodeDartString can't encode.
+std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const DartField& dartField, uintptr_t heapBase)
+{
+	const auto address = reinterpret_cast<uintptr_t>(instance.untag()) + dartField.Offset();
+	if (dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize)) {
+		if (dartField.Type()->ToString() != "_Mint")
+			return std::nullopt;
+		return std::to_string(*reinterpret_cast<int64_t*>(address));
+	}
+	const auto slot = *reinterpret_cast<dart::CompressedObjectPtr*>(address);
+	const auto& value = dart::Object::Handle(slot.IsHeapObject() ? slot.Decompress(heapBase) : slot.DecompressSmi());
+	if (value.IsNull())
+		return "null";
+	if (value.IsInteger())
+		return std::to_string(dart::Integer::Cast(value).Value());
+	if (value.IsBool())
+		return dart::Bool::Cast(value).value() ? "true" : "false";
+	if (!value.IsString())
+		return std::nullopt;
+	const auto& text = dart::String::Cast(value);
+	for (intptr_t i = 0; i < text.Length(); i++)
+		if (text.CharAt(i) == 0)
+			return std::nullopt;
+	std::string literal;
+	if (!encodeDartString(text.ToCString(), literal))
+		return std::nullopt;
+	return literal;
 }
 
 std::string dedentedByTwo(const std::string& text)
@@ -1258,11 +1294,12 @@ std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<Da
 	return result + source.body;
 }
 
-// The fields and functions of a class or extension to write to its library's Dart file, except its closures, which go inside other functions.
-// When they are members, header holds the opening lines of the class or extension, and they go after it, indented.
+// What to write of a class, enum or extension to its library's Dart file: the lines that declare its fields, constructor or enum values,
+// then its functions, except its closures, which go inside other functions.
+// When they are members, header holds the opening lines of the class, enum or extension, and they go after it, indented.
 struct DartClassSource {
 	std::optional<std::string> header;
-	std::vector<std::string> fields;
+	std::vector<std::string> declarations;
 	std::vector<DartFunction*> functions;
 };
 
@@ -1309,6 +1346,93 @@ std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closur
 	for (auto& [_, parentClosures] : closures)
 		std::ranges::sort(parentClosures, {}, &DartFunction::Address);
 	return closures;
+}
+
+class EnumConstantsVisitor : public dart::ObjectVisitor {
+public:
+	EnumConstantsVisitor(const std::unordered_set<intptr_t>& enumCids, std::unordered_map<intptr_t, std::vector<dart::InstancePtr>>& constants)
+		: enumCids(enumCids), constants(constants) {}
+
+	virtual void VisitObject(dart::ObjectPtr obj) {
+		if (enumCids.contains(obj->GetClassId()))
+			constants[obj->GetClassId()].push_back(dart::Instance::RawCast(obj));
+	}
+
+private:
+	const std::unordered_set<intptr_t>& enumCids;
+	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>>& constants;
+};
+
+// Returns the constant objects of each enum class, by class id: its values, as far as the compiler kept them.
+std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> DartDumper::enumConstants()
+{
+	std::unordered_set<intptr_t> enumCids;
+	for (const auto dartCls : app.classes)
+		if (dartCls != nullptr && dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class())
+			enumCids.insert(dartCls->Id());
+	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> constants;
+	dart::HeapIterationScope heapIteration(dart::Thread::Current());
+	EnumConstantsVisitor visitor(enumCids, constants);
+	heapIteration.IterateOldObjects(&visitor);
+	return constants;
+}
+
+// Returns the lines of an enum's Dart source that come before its functions: its values, and its own fields and constructor if it has any.
+// The values come from the enum's constant objects, such as `queue,` up to `finished;` for LocalSend's FileStatus.
+// A value the compiler dropped before the last value it kept is named after its index, like `_value2`; one after it is left out.
+// The enum's own fields are written with the types asm/ shows, and a const constructor takes them,
+// so each value passes what its constant object holds in them, like `zhTw("zh", null, "TW")`.
+// For now, returns nothing for an enum with fields that has a value named after its index, and for an enum with a field value that fieldValueLiteral can't write.
+std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants)
+{
+	const auto store = dart::IsolateGroup::Current()->object_store();
+	const auto& indexField = dart::Field::Handle(store->enum_index_field());
+	const auto& nameField = dart::Field::Handle(store->enum_name_field());
+	std::vector<DartField*> ownFields;
+	for (const auto dartField : dartCls.Fields())
+		if (!dartField->IsStatic() && dartField->Offset() != indexField.TargetOffset() && dartField->Offset() != nameField.TargetOffset())
+			ownFields.push_back(dartField);
+	std::ranges::sort(ownFields, {}, &DartField::Offset);
+
+	std::map<int64_t, std::string> valueDeclarations;
+	std::set<DartField*> nullableFields;
+	auto& instance = dart::Instance::Handle();
+	for (const auto constant : constants) {
+		instance = constant;
+		const auto index = dart::Integer::Cast(dart::Object::Handle(instance.GetField(indexField))).Value();
+		std::string declaration = dart::String::Cast(dart::Object::Handle(instance.GetField(nameField))).ToCString();
+		std::string arguments;
+		for (const auto dartField : ownFields) {
+			const auto literal = fieldValueLiteral(constant, *dartField, app.heap_base());
+			if (!literal)
+				return std::nullopt;
+			if (*literal == "null")
+				nullableFields.insert(dartField);
+			arguments += (arguments.empty() ? "" : ", ") + *literal;
+		}
+		if (!ownFields.empty())
+			declaration += "(" + arguments + ")";
+		valueDeclarations.emplace(index, declaration);
+	}
+	const auto lastIndex = valueDeclarations.rbegin()->first;
+	if (!ownFields.empty() && valueDeclarations.size() != (size_t)lastIndex + 1)
+		return std::nullopt;
+
+	std::vector<std::string> lines;
+	for (int64_t index = 0; index <= lastIndex; index++) {
+		const auto it = valueDeclarations.find(index);
+		lines.push_back((it != valueDeclarations.end() ? it->second : std::format("_value{}", index)) + (index == lastIndex ? ";" : ","));
+	}
+	std::string parameters;
+	for (const auto dartField : ownFields) {
+		const auto type = dartTypeOfValue(*dartField->Type());
+		const auto nullable = nullableFields.contains(dartField) ? "?" : "";
+		lines.push_back(std::format("final {}{} field_{:x};", type, nullable, dartField->Offset()));
+		parameters += std::format("{}this.field_{:x}", parameters.empty() ? "" : ", ", dartField->Offset());
+	}
+	if (!ownFields.empty())
+		lines.push_back(std::format("const {}({});", dartCls.Name(), parameters));
+	return lines;
 }
 
 // Returns whether the caller reads r1 after the call that ends at callEnd, before writing r1 or reaching a call or branch.
@@ -1378,6 +1502,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 
 	std::unordered_set<std::string> takenPaths;
 	const auto closures = closuresByParent();
+	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
 	std::vector<std::pair<std::filesystem::path, std::vector<DartClassSource>>> dartFiles;
 
@@ -1413,8 +1538,14 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		for (auto dartCls : dartLib->classes) {
 			dartCls->PrintHead(of);
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
-			const auto classHeader = isTopLevel ? std::optional<std::string>("") : dartClassHeader(*dartCls);
+			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
+			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
+				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
+			const auto classHeader = isTopLevel ? std::optional<std::string>("")
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls);
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
+			if (enumLines)
+				dartClass.declarations = *enumLines;
 			std::vector<DartClassSource> extensions;
 			std::unordered_map<std::string, size_t> extensionIndex;
 			const auto extensionSource = [&](const std::string& extension) -> DartClassSource& {
@@ -1604,21 +1735,21 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 
 			dartCls->PrintFoot(of);
 			// A field whose initializer is written is already declared by it.
-			if (classHeader) {
+			if (classHeader && !isEnum) {
 				std::string constantFieldParameters;
 				for (auto dartField : dartCls->Fields()) {
 					if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
 						if (const auto declaration = dartFieldDeclaration(*dartField, isTopLevel, *app.TypeDb()))
-							dartClass.fields.push_back(*declaration);
+							dartClass.declarations.push_back(*declaration);
 					if (dartField->Ptr() == nullptr)
 						constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
 				}
 				// Fields known only from constant objects are set by the const constructor that made those objects,
 				// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
 				if (!constantFieldParameters.empty())
-					dartClass.fields.push_back(std::format("const {}({});", dartCls->Name(), constantFieldParameters));
+					dartClass.declarations.push_back(std::format("const {}({});", dartCls->Name(), constantFieldParameters));
 			}
-			if (dartClass.header || !dartClass.fields.empty() || !dartClass.functions.empty())
+			if (dartClass.header || !dartClass.declarations.empty() || !dartClass.functions.empty())
 				dartClasses.push_back(std::move(dartClass));
 			for (auto& extension : extensions)
 				dartClasses.push_back(std::move(extension));
@@ -1632,13 +1763,13 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		std::filesystem::create_directories(dartFile.parent_path());
 		std::ofstream file(dartFile);
 		for (const auto& dartClass : dartClasses) {
-			std::string fields;
-			for (const auto& field : dartClass.fields)
-				fields += field + "\n";
+			std::string declarations;
+			for (const auto& declaration : dartClass.declarations)
+				declarations += declaration + "\n";
 			if (dartClass.header)
-				file << "\n" << *dartClass.header << indentedByTwo(fields);
-			else if (!fields.empty())
-				file << "\n" << fields;
+				file << "\n" << *dartClass.header << indentedByTwo(declarations);
+			else if (!declarations.empty())
+				file << "\n" << declarations;
 			for (const auto dartFn : dartClass.functions) {
 				const auto source = sourceWithClosures(dartFn, dartSources, closures);
 				file << (dartClass.header ? indentedByTwo(source) : source);
