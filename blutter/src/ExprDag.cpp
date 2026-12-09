@@ -100,9 +100,8 @@ bool isValidUtf8(const std::string& bytes) {
 	return true;
 }
 
-// A double-quoted Dart string literal denoting exactly bytes, verbatim UTF-8 with the quote, escape,
-// interpolation and ASCII-control bytes escaped. $ is escaped so interpolation never fires. Returns
-// false when the bytes are not valid UTF-8, since then the code units are uncertain.
+}  // namespace
+
 bool encodeDartString(const std::string& bytes, std::string& out) {
 	if (!isValidUtf8(bytes))
 		return false;
@@ -128,6 +127,8 @@ bool encodeDartString(const std::string& bytes, std::string& out) {
 	out += "\"";
 	return true;
 }
+
+namespace {
 
 bool isCompound(const ExprNode* node) {
 	switch (node->kind) {
