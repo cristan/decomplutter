@@ -188,9 +188,12 @@ class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
 		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-		const std::map<int, int>& stackParamOffsets, bool isRecovered)
+		const std::map<int, int>& stackParamOffsets, bool isRecovered,
+		const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
+		const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn)
 		: cfg(cfg), asmTexts(asmTexts), il_insns(il_insns), params(params),
-		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered) {}
+		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), withUnboxedRecordReturn(withUnboxedRecordReturn),
+		selectorsWithUnboxedRecordReturn(selectorsWithUnboxedRecordReturn) {}
 
 	SsaAnnotations Build();
 
@@ -201,6 +204,8 @@ private:
 	FnParams& params;
 	const std::map<int, int>& stackParamOffsets;
 	bool isRecovered;
+	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn;
+	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
 	const std::vector<int>* idom = nullptr;
@@ -630,6 +635,10 @@ private:
 				useRegister(2, block, true, addr);   // the element count, as a Smi
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
+			if (il->Kind() == ILInstr::Call && withUnboxedRecordReturn.contains(static_cast<CallInstr*>(il)->GetFunction()))
+				defineRegister(1, block, addr);
+			if (il->Kind() == ILInstr::GdtCall && selectorsWithUnboxedRecordReturn.contains(static_cast<GdtCallInstr*>(il)->Offset()))
+				defineRegister(1, block, addr);
 			break;
 		case ILInstr::AllocateObject: {
 			auto* allocate = static_cast<AllocateObjectInstr*>(il);
@@ -874,8 +883,11 @@ SsaAnnotations SsaBuilder::Build() {
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-	const std::map<int, int>& stackParamOffsets, bool isRecovered) {
-	return SsaBuilder(cfg, asmTexts, il_insns, params, stackParamOffsets, isRecovered).Build();
+	const std::map<int, int>& stackParamOffsets, bool isRecovered,
+	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
+	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn) {
+	return SsaBuilder(cfg, asmTexts, il_insns, params, stackParamOffsets, isRecovered, withUnboxedRecordReturn,
+		selectorsWithUnboxedRecordReturn).Build();
 }
 
 bool IsSsaFrameAccess(const char* asmLine) {

@@ -4,9 +4,11 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+class DartFnBase;
 class FunctionCfg;
 class ILInstr;
 struct AsmText;
@@ -57,9 +59,14 @@ struct SsaAnnotations {
 };
 
 // stackParamOffsets maps a signature parameter index to the fp offset of the slot the caller passes it in.
+// withUnboxedRecordReturn holds the functions a caller reads r1 from right after calling them:
+// such a function returns an unboxed record of two fields in r0 and r1.
+// selectorsWithUnboxedRecordReturn holds the same for dispatch table calls: the offsets such a call adds to the class id.
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<AsmText>& asmTexts,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-	const std::map<int, int>& stackParamOffsets, bool isRecovered);
+	const std::map<int, int>& stackParamOffsets, bool isRecovered,
+	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
+	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn);
 
 // A load or store between an SSA register and an fp-relative frame slot.
 bool IsSsaFrameAccess(const char* asmLine);

@@ -1102,14 +1102,27 @@ std::string dartFunctionSource(const std::string& signature, const DartFunction&
 
 } // namespace
 
+// Returns whether the caller reads r1 after the call that ends at callEnd, before writing r1 or reaching a call or branch.
+static bool readsR1AfterCall(const std::vector<AsmText>& asmTexts, uint64_t callEnd)
+{
+	static const std::regex readsR1(R"(^(st\w*|cmp|cmn|ccm\w*|tst|cbn?z|tbn?z) +[xw]1\b|^(?!ldp)[\w.]+ +[^,]+,.*\b[xw]1\b|^ldp +[^,]+,[^,]+,.*\b[xw]1\b)");
+	static const std::regex writesR1(R"(^\w+ +[xw]1\b|^ldp +[^,]+, +[xw]1\b)");
+	static const std::regex callOrBranch(R"(^(b|b\.\w+|bl|blr|br|ret|cbn?z|tbn?z) )");
+	for (auto it = std::lower_bound(asmTexts.begin(), asmTexts.end(), callEnd, [](const AsmText& text, uint64_t addr) { return text.addr < addr; });
+		it != asmTexts.end(); ++it) {
+		if (std::regex_search(it->text, readsR1))
+			return true;
+		if (std::regex_search(it->text, writesR1) || std::regex_search(it->text, callOrBranch))
+			return false;
+	}
+	return false;
+}
+
 // Returns the Dart functions whose callers read r1 after calling them, before writing r1 or reaching a call or branch.
 // A call to a Dart function leaves something to read in r1 only when the function returns an unboxed record
 // of two fields, which it returns in r0 and r1.
 std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
 {
-	static const std::regex readsR1(R"(^(st\w*|cmp|cmn|ccm\w*|tst|cbn?z|tbn?z) +[xw]1\b|^(?!ldp)[\w.]+ +[^,]+,.*\b[xw]1\b|^ldp +[^,]+,[^,]+,.*\b[xw]1\b)");
-	static const std::regex writesR1(R"(^\w+ +[xw]1\b|^ldp +[^,]+, +[xw]1\b)");
-	static const std::regex callOrBranch(R"(^(b|b\.\w+|bl|blr|br|ret|cbn?z|tbn?z) )");
 	std::unordered_set<DartFnBase*> functions;
 	for (auto* dartFn : std::views::values(app.functions)) {
 		auto* data = dartFn->GetAnalyzedData();
@@ -1122,18 +1135,30 @@ std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
 			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
 			if (callee == nullptr || callee->IsStub() || functions.contains(callee))
 				continue;
-			for (auto it = std::lower_bound(asmTexts.begin(), asmTexts.end(), il->End(), [](const AsmText& text, uint64_t addr) { return text.addr < addr; });
-				it != asmTexts.end(); ++it) {
-				if (std::regex_search(it->text, readsR1)) {
-					functions.insert(callee);
-					break;
-				}
-				if (std::regex_search(it->text, writesR1) || std::regex_search(it->text, callOrBranch))
-					break;
-			}
+			if (readsR1AfterCall(asmTexts, il->End()))
+				functions.insert(callee);
 		}
 	}
 	return functions;
+}
+
+// Returns the offsets that dispatch table calls add to the class id, for each selector that some caller reads r1 after
+// calling through, before writing r1 or reaching a call or branch. The functions a call through such a selector
+// reaches return an unboxed record of two fields in r0 and r1.
+std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn()
+{
+	std::unordered_set<int64_t> selectors;
+	for (auto* dartFn : std::views::values(app.functions)) {
+		auto* data = dartFn->GetAnalyzedData();
+		if (data == nullptr)
+			continue;
+		const auto& asmTexts = data->asmTexts.Data();
+		for (const auto& il : data->il_insns) {
+			if (il->Kind() == ILInstr::GdtCall && readsR1AfterCall(asmTexts, il->End()))
+				selectors.insert(static_cast<GdtCallInstr*>(il.get())->Offset());
+		}
+	}
+	return selectors;
 }
 
 void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartDir)
@@ -1155,6 +1180,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
 	const auto withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
+	const auto selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1210,7 +1236,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					if (dartFn->NumOptionalParam() == 0)
 						for (int i = dartFn->NumImplicitParam(); i < dartFn->NumParam(); i++)
 							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
-					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered);
+					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, withUnboxedRecordReturn, selectorsWithUnboxedRecordReturn);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);

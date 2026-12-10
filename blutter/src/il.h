@@ -346,6 +346,8 @@ public:
 		return std::format("r0 = GDT[cid_x0 + {:#x}]()", offset);
 	}
 
+	int64_t Offset() const { return offset; }
+
 protected:
 	int64_t offset;
 };
