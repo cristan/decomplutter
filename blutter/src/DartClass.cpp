@@ -219,10 +219,6 @@ void DartClass::PrintHead(std::ostream& of)
 		of << std::format("\n// class id: {}, size: {:#x}\n", id, size);
 	else
 		of << std::format("\n// class id: {}, size: {:#x}, field offset: {:#x}\n", id, size, superCls->size);
-	if (dart::ClassTable::IsTopLevelCid(id)) {
-		of << "class :: {\n";
-		return;
-	}
 	if (superCls == NULL) {
 		of << std::format("class {};\n", name.c_str());
 		return;
@@ -269,10 +265,5 @@ void DartClass::PrintHead(std::ostream& of)
 		}
 	}
 	
-	of << " {\n";
-}
-
-void DartClass::PrintFoot(std::ostream& of)
-{
-	of << "}\n";
+	of << "\n";
 }

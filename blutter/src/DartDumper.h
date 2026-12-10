@@ -12,7 +12,7 @@ public:
 
 	std::vector<std::pair<intptr_t, std::string>> DumpStructHeaderFile(std::string outFile);
 
-	void DumpCode(const char* asmDir, const std::filesystem::path& dartDir);
+	void DumpCode(const std::filesystem::path& dartDir);
 
 	void DumpObjectPool(const char* filename);
 	void DumpObjectPoolXref(const char* filename);

@@ -48,12 +48,8 @@ int main(int argc, char** argv)
 #ifndef NO_CODE_ANALYSIS
 		dumper.DumpObjectPoolXref((outDir / "pp_xref.txt").string().c_str());
 #endif
-#ifndef NO_CODE_ANALYSIS
-		std::cout << "Generating application assemblies\n";
-#else
-		std::cout << "Generating application functions in asm folder\n";
-#endif
-		dumper.DumpCode((outDir / "asm").string().c_str(), outDir / "dart");
+		std::cout << "Generating Dart files\n";
+		dumper.DumpCode(outDir / "dart");
 		dumper.Dump4Ida(outDir / "ida_script");
 
 		std::cout << "Generating Frida script\n";

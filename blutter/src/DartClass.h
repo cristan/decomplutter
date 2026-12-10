@@ -56,7 +56,6 @@ public:
 	std::vector<DartFunction*>& Functions() { return functions; };
 
 	void PrintHead(std::ostream& of);
-	void PrintFoot(std::ostream& of);
 
 private:
 	const DartLibrary& lib;

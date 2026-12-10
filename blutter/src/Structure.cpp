@@ -421,7 +421,6 @@ public:
 		StructureAnnotations out;
 		if (tree.root == -1)
 			return out;
-		out.structured = true;
 		walk(tree.root, 0);
 
 		// Several regions can open, and several can close, at one address. Open markers print
