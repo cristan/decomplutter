@@ -854,6 +854,13 @@ bool hasPrivateName(const std::string& type)
 	return std::regex_search(type, privateName);
 }
 
+// Returns the function itself, or its tear-off when the app lost the function's type,
+// which an AOT app keeps for every closure, like `Frame Function(String)` for qlango's `Frame.parseVM`.
+dart::FunctionPtr functionWithType(const dart::Function& func)
+{
+	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
+}
+
 // Returns the Dart type of what produced a returned value, such as `String` for a string literal,
 // or nothing when that doesn't show a type.
 std::optional<std::string> returnedValueType(const ReturnedValue& returned, DartTypeDb& typeDb)
@@ -878,7 +885,7 @@ std::optional<std::string> returnedValueType(const ReturnedValue& returned, Dart
 		auto* callee = returned.callee->AsFunction();
 		if (callee->Ptr() == dart::Function::null())
 			return std::nullopt;
-		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(callee->Ptr()).signature());
+		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(callee->Ptr()))).signature());
 		if (sig.IsNull())
 			return std::nullopt;
 		// A type parameter in the callee's return type stands for a type argument of the object it is called on or of the call,
@@ -1058,7 +1065,7 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
-// When the app lost all of a function's types, its parameters are marked unknown,
+// When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are marked unknown,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
@@ -1102,7 +1109,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 			&& isNamedAfterItsClass(*fn);
 		if (!canDeclareTypeParameters(*fn) && !isConstructorTearOff)
 			continue;
-		const auto& fnSig = dart::FunctionType::Handle(zone, dart::Function::Handle(zone, fn->Ptr()).signature());
+		const auto& fnSig = dart::FunctionType::Handle(zone, dart::Function::Handle(zone, functionWithType(dart::Function::Handle(zone, fn->Ptr()))).signature());
 		if (fnSig.IsNull() || fnSig.NumTypeParameters() == 0)
 			continue;
 		const auto& typeParams = dart::TypeParameters::Handle(zone, fnSig.type_parameters());
@@ -1112,7 +1119,8 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 			scope.functionTypeParams[base + i] = dart::String::Handle(zone, typeParams.NameAt(i)).ToCString();
 	}
 
-	const auto& sig = dart::FunctionType::Handle(zone, func.signature());
+	const auto& signatureFunc = dart::Function::Handle(zone, functionWithType(func));
+	const auto& sig = dart::FunctionType::Handle(zone, signatureFunc.signature());
 	std::string typeParamList;
 	if (canDeclareTypeParameters(dartFn) && !sig.IsNull() && sig.NumTypeParameters() > 0) {
 		const auto& typeParams = dart::TypeParameters::Handle(zone, sig.type_parameters());
@@ -1134,7 +1142,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 		// The tear-off of an instance method has `Object?` for each covariant parameter,
 		// like for the `Map<K, V>?` parameters of package:collection's `MapEquality<K, V>.equals`,
 		// so there `Object?` can stand for any type.
-		const bool isInstanceTearOff = func.IsImplicitInstanceClosureFunction();
+		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
 		std::string required, optional;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
 			const auto& paramType = dart::AbstractType::Handle(zone, sig.ParameterTypeAt(i));
