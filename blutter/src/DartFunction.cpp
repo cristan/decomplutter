@@ -222,7 +222,6 @@ void DartFunction::PrintHead(std::ostream& of) const
 	if (ptr != dart::Function::null())
 		sig = func.signature();
 
-	of << "  "; // indentation
 	if (is_closure)
 		of << "[closure] ";
 
@@ -277,12 +276,4 @@ void DartFunction::PrintHead(std::ostream& of) const
 	if (is_async) {
 		of << " async";
 	}
-	of << " {\n";
-
-	of << std::format("    // ** addr: {:#x}, size: {:#x}\n", ep_addr, size);
-}
-
-void DartFunction::PrintFoot(std::ostream& of) const
-{
-	of << "  }\n";
 }

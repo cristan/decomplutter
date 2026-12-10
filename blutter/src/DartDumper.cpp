@@ -800,14 +800,6 @@ static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<IL
 	return out;
 }
 
-static std::string recoveredFunctionAnchorLine(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
-{
-	const auto anchors = recoveredFunctionAnchors(il_insns);
-	if (anchors.empty())
-		return {};
-	return "    // anchors:" + anchors + "\n";
-}
-
 // The bl target of a call to a recovered function (one with no name of its own), or
 // nothing otherwise. The target is the callee's entry address.
 static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
@@ -992,7 +984,7 @@ struct ExtensionMember {
 	std::string name;
 };
 
-// Returns the parts of an extension member's name as asm/ writes it, like LocalSend's `FavoriteDevicesExt.findDevice`,
+// Returns the parts of an extension member's name, like LocalSend's `FavoriteDevicesExt.findDevice`,
 // or nothing when the name has no extension, as in obfuscated apps.
 // An extension without a name, which the compiler calls `_extension#0`, `_extension#1` and so on, is named `_Extension0`, `_Extension1`.
 std::optional<ExtensionMember> extensionMember(const std::string& name)
@@ -1067,7 +1059,7 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are marked unknown,
 // except for setters and operators, whose number of parameters Dart fixes.
-// A function without a Function object is named after its address, like the `fn_0x451e94` that asm/ shows where it's called.
+// A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
 // A field initializer's first line declares its field, with a value that a function called in place computes,
 // like LocalSend's `late final StateProvider<bool> sleepProvider = (()`.
@@ -1254,26 +1246,24 @@ std::optional<std::string> dartFieldDeclaration(const DartField& dartField, bool
 		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb, DartTypeScope{ &dartField.cls }), dartField.Name(), dartFieldComment(field));
 }
 
-// Returns a class's head from asm/ as Dart comments, without its opening brace:
+// Returns a class's head as Dart comments:
 // its class id, size and where its fields start, then its declaration, which can take more than one line,
 // such as `// class SimpleDelimiter extends Object` and `//     implements Delimiter` for the markdown package's SimpleDelimiter.
-std::string asmClassComment(DartClass& dartCls)
+std::string classHeadComment(DartClass& dartCls)
 {
-	std::ostringstream asmHead;
-	dartCls.PrintHead(asmHead);
-	std::istringstream lines(asmHead.str());
+	std::ostringstream head;
+	dartCls.PrintHead(head);
+	std::istringstream lines(head.str());
 	std::string comment;
 	for (std::string line; std::getline(lines, line);) {
 		if (line.empty())
 			continue;
-		if (line.ends_with(" {"))
-			line.resize(line.size() - 2);
 		comment += (comment.empty() ? "" : "\n") + (line.starts_with("//") ? line : "// " + line);
 	}
 	return comment;
 }
 
-// Returns the opening lines of a class's Dart source: the class's head from asm/ as comments,
+// Returns the opening lines of a class's Dart source: the class's head as comments,
 // then a header such as `class MainApp {` for the test app's MainApp, or `enum FileStatus {` for LocalSend's FileStatus.
 // A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
@@ -1292,7 +1282,7 @@ std::optional<std::string> dartClassHeader(DartClass& dartCls, DartTypeDb& typeD
 	}
 	if (!typeParams.empty())
 		typeParams += ">";
-	return std::format("{}\n{} {}{} {{\n", asmClassComment(dartCls), keyword, dartCls.Name(), typeParams);
+	return std::format("{}\n{} {}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams);
 }
 
 // Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
@@ -1350,10 +1340,10 @@ struct DartFunctionSource {
 	std::string body;
 };
 
-// Returns a function's assembly from asm/ as Dart comments, indented two less.
+// Returns a function's assembly as Dart comments, indented two less.
 std::string asmComments(const std::string& asmBody)
 {
-	// Dart ends a comment at a carriage return, and asm/ prints some string literals with raw ones.
+	// Dart ends a comment at a carriage return, and the assembly shows some string literals with raw ones.
 	auto comments = dedentedByTwo(asmBody);
 	for (auto pos = comments.find('\r'); pos != std::string::npos; pos = comments.find('\r', pos))
 		comments.replace(pos, 1, "\\r");
@@ -1380,16 +1370,13 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 		body + (isFieldInitializer ? "})();\n" : "}\n") };
 }
 
-// Returns the comment block of a function without Dart: its size and address, its line from asm/, then its assembly,
+// Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
 // such as `// const get _ canClose(/* No info */)` for the getter of the markdown package's SimpleDelimiter.canClose.
 std::string commentedFunction(const DartFunction& dartFn, const std::string& asmBody)
 {
 	std::ostringstream head;
 	dartFn.PrintHead(head);
-	std::string line;
-	std::getline(std::istringstream(head.str()) >> std::ws, line);
-	line.resize(line.size() - 2);
-	return std::format("\n// {:#x} bytes at {:#x}\n// {}\n{}", dartFn.PayloadSize(), dartFn.Address(), line, dedentedByTwo(asmComments(asmBody)));
+	return std::format("\n// {:#x} bytes at {:#x}\n// {}\n{}", dartFn.PayloadSize(), dartFn.Address(), head.str(), dedentedByTwo(asmComments(asmBody)));
 }
 
 // Returns the opening line of the block that a member of an extension or extension type goes in,
@@ -1439,7 +1426,7 @@ std::string sourceWithClosures(DartFunction* dartFn, const DartLibrary& surround
 // as comments with their assembly, each followed by the Dart of its closures.
 // When they are members, header holds the opening lines of the class, enum or extension, and they go after it, indented.
 // A class other than a library's top-level class that has no header declares nothing:
-// its declarations are its head and fields from asm/, as comments.
+// its declarations are its head and fields, as comments.
 struct DartClassSource {
 	std::optional<std::string> header;
 	std::vector<std::string> declarations;
@@ -1524,7 +1511,7 @@ std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> DartDumper::enumCon
 // Returns the lines of an enum's Dart source that come before its functions: its values, and its own fields and constructor if it has any.
 // The values come from the enum's constant objects, such as `queue,` up to `finished;` for LocalSend's FileStatus.
 // A value the compiler dropped before the last value it kept is named after its index, like `_value2`; one after it is left out.
-// The enum's own fields are written with the types asm/ shows, and a const constructor takes them,
+// The enum's own fields are written with types that fit the values their constant objects hold, and a const constructor takes them,
 // so each value passes what its constant object holds in them, like `zhTw("zh", null, "TW")`.
 // For now, returns nothing for an enum with fields that has a value named after its index, and for an enum with a field value that fieldValueLiteral can't write.
 std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants)
@@ -1670,12 +1657,8 @@ std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn
 	return selectors;
 }
 
-void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartDir)
+void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
-	std::filesystem::create_directory(asmDir);
-
-	Disassembler disasmer;
-
 	std::unordered_set<std::string> takenPaths;
 	const auto closures = closuresByParent();
 	const auto enumConstantsByCid = enumConstants();
@@ -1703,17 +1686,14 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		if (dartLib->isInternal)
 			continue;
 
-		auto out_file = dartLib->CreatePath(asmDir);
+		auto out_file = dartLib->FilePath(dartDir.string());
 		if (takenPaths.contains(toLower(out_file)))
 			out_file.insert(out_file.length() - 5, "_" + casePattern(dartLib->url));
 		takenPaths.insert(toLower(out_file));
-		std::ofstream of(out_file);
-		dartLib->PrintCommentInfo(of);
 
 		std::vector<DartClassSource> dartClasses;
 
 		for (auto dartCls : dartLib->classes) {
-			dartCls->PrintHead(of);
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
 			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
@@ -1733,19 +1713,10 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			};
 			std::vector<dart::FieldPtr> initializedFields;
 
-			if (!dartCls->Fields().empty())
-				of << "\n";
-			for (auto dartField : dartCls->Fields()) {
-				dartField->Print(of);
-			}
-
-			if (!dartCls->Functions().empty())
-				of << "\n";
 			for (auto dartFn : dartCls->Functions()) {
 				std::ostringstream asmBody;
 				std::optional<std::vector<std::string>> decompiledBody;
 				std::optional<std::string> inferredType;
-				dartFn->PrintHead(of);
 
 #ifndef NO_CODE_ANALYSIS
 				// use as app is loaded at zero
@@ -1754,8 +1725,6 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 					const bool isRecovered = dartFn->Name() == "__unknown_function__";
 					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, isRecovered);
-					if (isRecovered)
-						of << recoveredFunctionAnchorLine(il_insns);
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 					std::map<int, int> stackParamOffsets;
 					if (dartFn->NumOptionalParam() == 0)
@@ -1766,23 +1735,9 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);
 					const auto structMarks = RenderStructureComments(structure, cfg, asmTexts, structStats);
-					if (cfg.ReachableBlockCount() > 1) {
-						const int loops = cfg.LoopCount();
-						of << std::format("    // control flow: {} blocks, {} loop{}\n", cfg.ReachableBlockCount(), loops, loops == 1 ? "" : "s");
-						if (structMarks.structured)
-							of << "    // structure: structured\n";
-					}
 					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, emitStats);
 					if (!withUnboxedRecordReturn.contains(dartFn))
 						inferredType = inferredReturnType(il_insns, asmTexts, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
-					if (decompiledBody) {
-						of << "    // dart:";
-						for (const auto& statement : *decompiledBody)
-							of << " " << statement;
-						of << "\n";
-					}
-					else if (structMarks.structured)
-						of << "    // dart: " << UnimplementedStatement(fnAddr) << "\n";
 					const auto branchConds = cfg.RecoveredConditions();
 					const auto literalOf = [&](uint64_t a) -> std::string {
 						const auto it = literals.find(a);
@@ -1885,11 +1840,8 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 						if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
 							asmBody << cm->second;
 					}
-					of << asmBody.str();
 				}
 #endif // NO_CODE_ANALYSIS
-
-				dartFn->PrintFoot(of);
 
 				const bool isClosure = isNonImplicitClosure(*dartFn);
 				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
@@ -1915,7 +1867,6 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				}
 			}
 
-			dartCls->PrintFoot(of);
 			// A field whose initializer is written is already declared by it.
 			if (classHeader && !isEnum) {
 				std::string constantFieldParameters;
@@ -1932,11 +1883,11 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 					dartClass.declarations.push_back(std::format("const {}({});", dartCls->Name(), constantFieldParameters));
 			}
 			if (!classHeader) {
-				dartClass.declarations.push_back(asmClassComment(*dartCls));
+				dartClass.declarations.push_back(classHeadComment(*dartCls));
 				for (auto dartField : dartCls->Fields()) {
 					std::ostringstream field;
 					dartField->Print(field);
-					dartClass.declarations.push_back("// " + field.str().substr(2, field.str().size() - 3));
+					dartClass.declarations.push_back("// " + field.str());
 				}
 			}
 			if (dartClass.header || !dartClass.declarations.empty() || !dartClass.functions.empty() || !dartClass.functionsWithoutDart.empty())
@@ -1946,7 +1897,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 		}
 
 		if (!dartClasses.empty())
-			dartFiles.emplace_back(dartDir / std::filesystem::path(out_file).lexically_relative(asmDir), std::move(dartClasses));
+			dartFiles.emplace_back(out_file, std::move(dartClasses));
 	}
 
 	// The functions written as Dart inside a class: its functions, with the closures written inside them.

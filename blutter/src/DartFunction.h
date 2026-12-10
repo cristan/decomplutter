@@ -95,7 +95,6 @@ public:
 
 	std::string ToCallStatement(const std::vector<std::shared_ptr<VarItem>>& args) const;
 	void PrintHead(std::ostream& of) const;
-	void PrintFoot(std::ostream& of) const;
 
 private:
 	DartClass& cls;

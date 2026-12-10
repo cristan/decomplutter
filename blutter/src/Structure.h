@@ -75,7 +75,6 @@ StructureTree BuildStructure(const FunctionCfg& cfg, const std::vector<std::uniq
 struct StructureAnnotations {
 	std::unordered_map<uint64_t, std::string> openMarker;
 	std::unordered_map<uint64_t, std::string> closeMarker;
-	bool structured = false;
 };
 
 StructureAnnotations RenderStructureComments(const StructureTree& tree, const FunctionCfg& cfg,

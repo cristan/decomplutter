@@ -530,10 +530,6 @@ bool FunctionCfg::Dominates(int dominator, int block) const {
 	}
 }
 
-int FunctionCfg::ReachableBlockCount() const {
-	return (int)std::count_if(idom.begin(), idom.end(), [](int d) { return d != -1; });
-}
-
 std::string BranchCondition::ToString() const {
 	switch (cond) {
 	case BranchCond::Eq: return std::format("{} == {}", lhs, rhs);
