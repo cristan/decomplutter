@@ -1029,7 +1029,7 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a function that only exists as its tear-off, whose first line is that function's,
 // and a constructor's that of a factory, like OOCL's `factory Zxb()`.
-// An extension member is the static function the compiler makes of it,
+// An extension or extension type member is the static function the compiler makes of it,
 // so an instance getter such as LocalSend's `IterableDoubleExtension.sum` is a static method of its extension.
 // For now, it returns nothing for names that aren't Dart and for extension members whose names lost their extension, as in obfuscated apps.
 std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff,
@@ -1045,9 +1045,8 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
 	if (!(hasSource || onlyExistsAsTearOff))
 		return std::nullopt;
-	const bool isExtensionMember = func.is_extension_member();
-	const auto member = isExtensionMember ? extensionMember(dartFn.Name()) : std::nullopt;
-	if (isExtensionMember && !member)
+	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
+	if (func.is_extension_member() && !member)
 		return std::nullopt;
 
 	const auto& sig = dart::FunctionType::Handle(zone, func.signature());
@@ -1079,6 +1078,15 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 			const auto brackets = sig.HasOptionalPositionalParameters() ? "[]" : "{}";
 			params += std::format("{}{}{}{}", required.empty() ? "" : ", ", brackets[0], optional, brackets[1]);
 		}
+	}
+
+	// The compiler names an extension type's constructor like `JStaticMethodId|constructor#_`, or `_AxisSize|constructor#` without a name of its own.
+	if (member && func.is_extension_type_member() && std::string(dart::String::Handle(zone, func.name()).ToCString()).find("|constructor#") != std::string::npos) {
+		if (member->name.empty())
+			return std::format("{}({})", member->extension, params);
+		if (!Util::IsDartIdentifier(member->name))
+			return std::nullopt;
+		return std::format("{}.{}({})", member->extension, member->name, params);
 	}
 
 	const auto name = member ? member->name : dartFn.Name();
@@ -1294,9 +1302,22 @@ std::string commentedFunction(const DartFunction& dartFn, const std::string& asm
 	return std::format("\n// {:#x} bytes at {:#x}\n// {}\n{}", dartFn.PayloadSize(), dartFn.Address(), line, dedentedByTwo(asmComments(asmBody)));
 }
 
-bool isExtensionMember(const DartFunction& dartFn)
+// Returns the opening line of the block that a member of an extension or extension type goes in,
+// such as `extension FavoriteDevicesExt on dynamic {` for LocalSend's `FavoriteDevicesExt.findDevice`
+// or `extension type JniFlutterPlugin(dynamic representation) {` for the jni_flutter package's `JniFlutterPlugin._class`,
+// or nothing for other functions and for members whose names lost their extension, as in obfuscated apps.
+std::optional<std::string> extensionHeader(const DartFunction& dartFn)
 {
-	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).is_extension_member();
+	if (dartFn.Ptr() == dart::Function::null())
+		return std::nullopt;
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (!func.is_extension_member() && !func.is_extension_type_member())
+		return std::nullopt;
+	const auto member = extensionMember(dartFn.Name());
+	if (!member)
+		return std::nullopt;
+	return func.is_extension_member() ? std::format("extension {} on dynamic {{\n", member->extension)
+		: std::format("extension type {}(dynamic representation) {{\n", member->extension);
 }
 
 bool isNonImplicitClosure(const DartFunction& dartFn)
@@ -1614,10 +1635,10 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				dartClass.declarations = *enumLines;
 			std::vector<DartClassSource> extensions;
 			std::unordered_map<std::string, size_t> extensionIndex;
-			const auto extensionSource = [&](const std::string& extension) -> DartClassSource& {
-				const auto [it, added] = extensionIndex.try_emplace(extension, extensions.size());
+			const auto extensionSource = [&](const std::string& header) -> DartClassSource& {
+				const auto [it, added] = extensionIndex.try_emplace(header, extensions.size());
 				if (added)
-					extensions.push_back({ std::format("extension {} on dynamic {{\n", extension) });
+					extensions.push_back({ header });
 				return extensions[it->second];
 			};
 			std::vector<dart::FieldPtr> initializedFields;
@@ -1793,8 +1814,8 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				if (signature) {
 					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
 					if (!isClosure) {
-						const auto member = isExtensionMember(*dartFn) ? extensionMember(dartFn->Name()) : std::nullopt;
-						(member ? extensionSource(member->extension) : dartClass).functions.push_back(dartFn);
+						const auto header = extensionHeader(*dartFn);
+						(header ? extensionSource(*header) : dartClass).functions.push_back(dartFn);
 					}
 					if (dartFn->Ptr() != dart::Function::null()) {
 						const auto& func = dart::Function::Handle(dartFn->Ptr());
