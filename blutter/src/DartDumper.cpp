@@ -1306,7 +1306,8 @@ DartFunctionSource dartFunctionSource(const std::string& signature, const DartFu
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";
-	return { std::format("\n// {:#x} bytes at {:#x}\n{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature, opening),
+	const auto marker = func.IsNull() ? "" : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
+	return { std::format("\n// {:#x} bytes at {:#x}\n{}{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature, marker, opening),
 		body + (isFieldInitializer ? "})();\n" : "}\n") };
 }
 
