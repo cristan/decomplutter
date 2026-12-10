@@ -1306,16 +1306,19 @@ bool isNonImplicitClosure(const DartFunction& dartFn)
 
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
 // leaving out a closure that dartFn is itself written inside.
-std::string sourceWithClosures(DartFunction* dartFn, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
+// A closure of another library than surroundingLibrary, the library of the code it is written inside,
+// starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
+std::string sourceWithClosures(DartFunction* dartFn, const DartLibrary& surroundingLibrary, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
 	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures, std::vector<DartFunction*> enclosing = {})
 {
 	const auto& source = sources.at(dartFn);
-	std::string result = source.head;
+	const auto& library = dartFn->Class().Library();
+	std::string result = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url) + source.head;
 	enclosing.push_back(dartFn);
 	if (const auto it = closures.find(dartFn); it != closures.end())
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end())
-				result += indentedByTwo(sourceWithClosures(closure, sources, closures, enclosing));
+				result += indentedByTwo(sourceWithClosures(closure, library, sources, closures, enclosing));
 	return result + source.body;
 }
 
@@ -1863,7 +1866,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			else if (!declarations.empty())
 				file << "\n" << declarations;
 			for (const auto dartFn : dartClass.functions) {
-				const auto source = sourceWithClosures(dartFn, dartSources, closures);
+				const auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures);
 				file << (dartClass.header ? indentedByTwo(source) : source);
 			}
 			for (const auto dartFn : dartClass.functionsWithoutDart) {
@@ -1874,7 +1877,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 				if (const auto it = closures.find(dartFn); it != closures.end())
 					for (const auto closure : it->second)
 						if (dartSources.contains(closure))
-							source += sourceWithClosures(closure, dartSources, closures);
+							source += sourceWithClosures(closure, dartFn->Class().Library(), dartSources, closures);
 				file << (dartClass.header ? indentedByTwo(source) : source);
 			}
 			if (dartClass.header)
