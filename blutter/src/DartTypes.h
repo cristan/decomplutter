@@ -36,9 +36,10 @@ public:
 	bool IsNullable() const { return nullable; }
 
 	virtual std::string ToString() const = 0;
-	// Returns the type in Dart's syntax, such as `Map<String, int>?`.
+	// Returns the type in Dart's syntax, such as `JniResult Function(Pointer<Void>, Pointer<jmethodID_>)`
+	// for the jni_flutter package's field `JniFlutterPlugin._get$applicationContext`.
 	// Returns nothing for a type with a type parameter in it, such as `X0` in `List<X0>`, which dart/ doesn't declare,
-	// for a type with a function type or a record type in it, since those aren't written yet,
+	// for a type with a generic function type in it, since those aren't written yet,
 	// and for a type with a TypeRef in it, which older Dart versions use where a type refers to itself.
 	virtual std::optional<std::string> ToDartSyntax() const = 0;
 
@@ -191,10 +192,13 @@ public:
 		DartAbstractType* type;
 	};
 	struct OptionalParameter : public Parameter {
-		OptionalParameter(std::string name, DartAbstractType* type, void* defaultValue) : Parameter(std::move(name), type), defaultValue(defaultValue) {}
+		OptionalParameter(std::string name, DartAbstractType* type, void* defaultValue, bool isRequired)
+			: Parameter(std::move(name), type), defaultValue(defaultValue), isRequired(isRequired) {}
 
 		// Note: parameter default value is compiled into ObjectPool and code
 		void* defaultValue;
+		// Whether it is a named parameter marked `required`.
+		bool isRequired;
 	};
 
 protected:

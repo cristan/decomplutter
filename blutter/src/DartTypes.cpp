@@ -103,7 +103,24 @@ std::string DartRecordType::ToString() const
 
 std::optional<std::string> DartRecordType::ToDartSyntax() const
 {
-	return std::nullopt;
+	const size_t numPositional = fieldTypes.size() - fieldNames.size();
+	std::vector<std::string> positional, named;
+	for (size_t i = 0; i < fieldTypes.size(); i++) {
+		const auto field = fieldTypes[i]->ToDartSyntax();
+		if (!field)
+			return std::nullopt;
+		if (i < numPositional)
+			positional.push_back(*field);
+		else
+			named.push_back(*field + " " + fieldNames[i - numPositional]);
+	}
+	std::string fields = joined(positional);
+	if (!named.empty())
+		fields += (fields.empty() ? "{" : ", {") + joined(named) + "}";
+	// A record of one positional field and no named ones needs a comma, which tells it from a parenthesized type.
+	else if (positional.size() == 1)
+		fields += ",";
+	return "(" + fields + ")" + (IsNullable() ? "?" : "");
 }
 #endif
 
@@ -203,7 +220,29 @@ std::string DartFunctionType::ToString() const
 
 std::optional<std::string> DartFunctionType::ToDartSyntax() const
 {
-	return std::nullopt;
+	if (!typeParams.empty())
+		return std::nullopt;
+	const auto result = resultType->ToDartSyntax();
+	if (!result)
+		return std::nullopt;
+	std::vector<std::string> fixed, optional;
+	// The implicit parameter is the closure itself, which Dart's syntax leaves out.
+	for (size_t i = hasImplicitParam ? 1 : 0; i < params.size(); i++) {
+		const auto param = params[i].type->ToDartSyntax();
+		if (!param)
+			return std::nullopt;
+		fixed.push_back(*param);
+	}
+	for (const auto& optionalParam : optionalParams) {
+		const auto param = optionalParam.type->ToDartSyntax();
+		if (!param)
+			return std::nullopt;
+		optional.push_back(hasNamedParam ? std::string(optionalParam.isRequired ? "required " : "") + *param + " " + optionalParam.name : *param);
+	}
+	std::string paramList = joined(fixed);
+	if (!optional.empty())
+		paramList += std::string(paramList.empty() ? "" : ", ") + (hasNamedParam ? "{" : "[") + joined(optional) + (hasNamedParam ? "}" : "]");
+	return std::format("{} Function({}){}", *result, paramList, IsNullable() ? "?" : "");
 }
 
 DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)
@@ -347,7 +386,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 				name = fnType.ParameterNameAt(i);
 				tmp = name.ToCString();
 			}
-			dartFnType->optionalParams.emplace_back(tmp, FindOrAdd(fnType.ParameterTypeAt(i)), nullptr);
+			dartFnType->optionalParams.emplace_back(tmp, FindOrAdd(fnType.ParameterTypeAt(i)), nullptr, fnType.IsRequiredAt(i));
 		}
 	}
 
