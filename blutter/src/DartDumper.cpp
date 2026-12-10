@@ -840,10 +840,11 @@ bool isDartType(const std::string& type)
 	return depth == 0 && Util::IsDartIdentifier(type.substr(0, type.find_first_of("<?")));
 }
 
-// Returns a type the way dart/ writes it: in Dart's syntax, or `dynamic` when ToDartSyntax returns nothing for it.
-std::string dartTypeName(dart::AbstractTypePtr type, DartTypeDb& typeDb)
+// Returns a type the way dart/ writes it in the code of the class scope, or in code that can go in any class when scope is nullptr:
+// in Dart's syntax, or `dynamic` when ToDartSyntax returns nothing for it.
+std::string dartTypeName(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartClass* scope)
 {
-	return typeDb.FindOrAdd(type)->ToDartSyntax().value_or("dynamic");
+	return typeDb.FindOrAdd(type)->ToDartSyntax(scope).value_or("dynamic");
 }
 
 // Returns whether any class in a type is private, such as dart:core's `_RegExp`, which can't be named outside its library.
@@ -880,7 +881,9 @@ std::optional<std::string> returnedValueType(const ReturnedValue& returned, Dart
 		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(callee->Ptr()).signature());
 		if (sig.IsNull())
 			return std::nullopt;
-		const auto type = dartTypeName(sig.result_type(), typeDb);
+		// A class type parameter in the callee's return type stands for a type argument of the object it is called on,
+		// which the caller's code can't name.
+		const auto type = dartTypeName(sig.result_type(), typeDb, nullptr);
 		return type == "dynamic" || hasPrivateName(type) ? std::nullopt : std::optional<std::string>(type);
 	}
 	case ReturnedValue::Unknown:
@@ -1045,6 +1048,13 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
 	if (!(hasSource || onlyExistsAsTearOff))
 		return std::nullopt;
+	// A closure is written with its parent function, and one without a known parent inside every function creating it,
+	// which can be of any class.
+	const DartFunction* outermost = &dartFn;
+	while (outermost->ParentFunction() != nullptr)
+		outermost = outermost->ParentFunction();
+	const bool isWrittenInCreators = dart::Function::Handle(zone, outermost->Ptr()).kind() == dart::UntaggedFunction::kClosureFunction;
+	const DartClass* scope = isWrittenInCreators ? nullptr : &dartFn.Class();
 	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
 	if (func.is_extension_member() && !member)
 		return std::nullopt;
@@ -1053,7 +1063,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 	std::string returnType = inferredType.value_or("dynamic");
 	std::string params = kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0" : unknownParameters(decompiledBody);
 	if (!sig.IsNull()) {
-		returnType = dartTypeName(sig.result_type(), typeDb);
+		returnType = dartTypeName(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();
 		const auto numFixed = sig.num_fixed_parameters();
 		// The tear-off of an instance method has `Object?` for each covariant parameter,
@@ -1063,7 +1073,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 		std::string required, optional;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
 			const auto& paramType = dart::AbstractType::Handle(zone, sig.ParameterTypeAt(i));
-			const auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? "dynamic" : dartTypeName(paramType.ptr(), typeDb);
+			const auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? "dynamic" : dartTypeName(paramType.ptr(), typeDb, scope);
 			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
 				auto& part = i < numFixed ? required : optional;
 				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type, i - numImplicit);
@@ -1121,7 +1131,7 @@ std::optional<std::string> dartSignature(const DartFunction& dartFn, bool onlyEx
 		if (!Util::IsDartIdentifier(fieldName))
 			return std::nullopt;
 		return std::format("{}{}{}{} {} = (()", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
-			dartTypeName(field.type(), typeDb), fieldName);
+			dartTypeName(field.type(), typeDb, scope), fieldName);
 	}
 	default:
 		if (const auto op = dartOperator(name)) {
@@ -1172,7 +1182,7 @@ std::optional<std::string> dartFieldDeclaration(const DartField& dartField, bool
 		return std::nullopt;
 	const auto& field = dart::Field::Handle(dartField.Ptr());
 	return std::format("{}{}{}{} {}; // {}", dartField.IsStatic() && !isTopLevel ? "static " : "", dartField.IsLate() ? "late " : "",
-		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb), dartField.Name(), dartFieldComment(field));
+		dartField.IsFinal() ? "final " : "", dartTypeName(field.type(), typeDb, &dartField.cls), dartField.Name(), dartFieldComment(field));
 }
 
 // Returns a class's head from asm/ as Dart comments, without its opening brace:
@@ -1196,14 +1206,24 @@ std::string asmClassComment(DartClass& dartCls)
 
 // Returns the opening lines of a class's Dart source: the class's head from asm/ as comments,
 // then a header such as `class MainApp {` for the test app's MainApp, or `enum FileStatus {` for LocalSend's FileStatus.
+// A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
-std::optional<std::string> dartClassHeader(DartClass& dartCls)
+std::optional<std::string> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb)
 {
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
 	const auto keyword = cls.is_enum_class() ? "enum" : cls.is_abstract() ? "abstract class" : "class";
-	return std::format("{}\n{} {} {{\n", asmClassComment(dartCls), keyword, dartCls.Name());
+	std::string typeParams;
+	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
+	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
+		const auto bound = typeDb.FindOrAdd(params.BoundAt(i))->ToDartSyntax(&dartCls);
+		typeParams += std::format("{}{}{}", i == 0 ? "<" : ", ", dart::String::Handle(params.NameAt(i)).ToCString(),
+			bound && *bound != "Object?" ? " extends " + *bound : "");
+	}
+	if (!typeParams.empty())
+		typeParams += ">";
+	return std::format("{}\n{} {}{} {{\n", asmClassComment(dartCls), keyword, dartCls.Name(), typeParams);
 }
 
 // Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
@@ -1629,7 +1649,7 @@ void DartDumper::DumpCode(const char* asmDir, const std::filesystem::path& dartD
 			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
 				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
 			const auto classHeader = isTopLevel ? std::optional<std::string>("")
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls);
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb());
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			if (enumLines)
 				dartClass.declarations = *enumLines;

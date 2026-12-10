@@ -53,7 +53,7 @@ std::string DartType::ToString(bool showTypeArgs) const
 	return txt;
 }
 
-std::optional<std::string> DartType::ToDartSyntax() const
+std::optional<std::string> DartType::ToDartSyntax(const DartClass* scope) const
 {
 	std::string txt = cls.Name();
 	// A generic class's type without stored type arguments has `dynamic` for each of them.
@@ -62,7 +62,7 @@ std::optional<std::string> DartType::ToDartSyntax() const
 	else if (args->Length() > 0) {
 		std::vector<std::string> typeArgs;
 		for (size_t i = 0; i < args->Length(); i++) {
-			const auto arg = args->At(i).ToDartSyntax();
+			const auto arg = args->At(i).ToDartSyntax(scope);
 			if (!arg)
 				return std::nullopt;
 			typeArgs.push_back(*arg);
@@ -101,12 +101,12 @@ std::string DartRecordType::ToString() const
 	return txt;
 }
 
-std::optional<std::string> DartRecordType::ToDartSyntax() const
+std::optional<std::string> DartRecordType::ToDartSyntax(const DartClass* scope) const
 {
 	const size_t numPositional = fieldTypes.size() - fieldNames.size();
 	std::vector<std::string> positional, named;
 	for (size_t i = 0; i < fieldTypes.size(); i++) {
-		const auto field = fieldTypes[i]->ToDartSyntax();
+		const auto field = fieldTypes[i]->ToDartSyntax(scope);
 		if (!field)
 			return std::nullopt;
 		if (i < numPositional)
@@ -130,15 +130,21 @@ std::string DartTypeRef::ToString() const
 	return type.ToString(false);
 }
 
-std::optional<std::string> DartTypeRef::ToDartSyntax() const
+std::optional<std::string> DartTypeRef::ToDartSyntax(const DartClass* scope) const
 {
 	return std::nullopt;
 }
 #endif
 
-std::optional<std::string> DartTypeParameter::ToDartSyntax() const
+std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartClass* scope) const
 {
-	return std::nullopt;
+	// In a class's code, a class type parameter's index is its position among the class's type arguments,
+	// where those of its superclasses come first, and base is where the class's own start.
+	if (!isClassTypeParam || scope == nullptr
+		|| base != scope->NumTypeArguments() - scope->NumTypeParameters() || index - base >= scope->NumTypeParameters())
+		return std::nullopt;
+	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(scope->Ptr()).type_parameters());
+	return std::string(dart::String::Handle(names.NameAt(index - base)).ToCString()) + (IsNullable() ? "?" : "");
 }
 
 std::string DartTypeParameter::ToString() const
@@ -218,23 +224,23 @@ std::string DartFunctionType::ToString() const
 	return txt;
 }
 
-std::optional<std::string> DartFunctionType::ToDartSyntax() const
+std::optional<std::string> DartFunctionType::ToDartSyntax(const DartClass* scope) const
 {
 	if (!typeParams.empty())
 		return std::nullopt;
-	const auto result = resultType->ToDartSyntax();
+	const auto result = resultType->ToDartSyntax(scope);
 	if (!result)
 		return std::nullopt;
 	std::vector<std::string> fixed, optional;
 	// The implicit parameter is the closure itself, which Dart's syntax leaves out.
 	for (size_t i = hasImplicitParam ? 1 : 0; i < params.size(); i++) {
-		const auto param = params[i].type->ToDartSyntax();
+		const auto param = params[i].type->ToDartSyntax(scope);
 		if (!param)
 			return std::nullopt;
 		fixed.push_back(*param);
 	}
 	for (const auto& optionalParam : optionalParams) {
-		const auto param = optionalParam.type->ToDartSyntax();
+		const auto param = optionalParam.type->ToDartSyntax(scope);
 		if (!param)
 			return std::nullopt;
 		optional.push_back(hasNamedParam ? std::string(optionalParam.isRequired ? "required " : "") + *param + " " + optionalParam.name : *param);
