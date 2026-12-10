@@ -232,21 +232,33 @@ std::string DartFunctionType::ToString() const
 
 std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& scope) const
 {
-	if (!typeParams.empty())
-		return std::nullopt;
-	const auto result = resultType->ToDartSyntax(scope);
+	// The function type's own type parameters are in scope in it, after those of the functions around it.
+	auto inner = scope;
+	std::vector<std::string> declared;
+	if (!typeParams.empty()) {
+		inner.functionTypeParams.resize(std::max<size_t>(inner.functionTypeParams.size(), typeParams.back()->index + 1));
+		for (size_t i = 0; i < typeParams.size(); i++)
+			inner.functionTypeParams[typeParams[i]->index] = typeParamNames[i];
+		for (size_t i = 0; i < typeParams.size(); i++) {
+			const auto bound = typeParams[i]->bound->ToDartSyntax(inner);
+			if (!bound)
+				return std::nullopt;
+			declared.push_back(typeParamNames[i] + (*bound == "Object?" ? "" : " extends " + *bound));
+		}
+	}
+	const auto result = resultType->ToDartSyntax(inner);
 	if (!result)
 		return std::nullopt;
 	std::vector<std::string> fixed, optional;
 	// The implicit parameter is the closure itself, which Dart's syntax leaves out.
 	for (size_t i = hasImplicitParam ? 1 : 0; i < params.size(); i++) {
-		const auto param = params[i].type->ToDartSyntax(scope);
+		const auto param = params[i].type->ToDartSyntax(inner);
 		if (!param)
 			return std::nullopt;
 		fixed.push_back(*param);
 	}
 	for (const auto& optionalParam : optionalParams) {
-		const auto param = optionalParam.type->ToDartSyntax(scope);
+		const auto param = optionalParam.type->ToDartSyntax(inner);
 		if (!param)
 			return std::nullopt;
 		optional.push_back(hasNamedParam ? std::string(optionalParam.isRequired ? "required " : "") + *param + " " + optionalParam.name : *param);
@@ -254,7 +266,8 @@ std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& s
 	std::string paramList = joined(fixed);
 	if (!optional.empty())
 		paramList += std::string(paramList.empty() ? "" : ", ") + (hasNamedParam ? "{" : "[") + joined(optional) + (hasNamedParam ? "}" : "]");
-	return std::format("{} Function({}){}", *result, paramList, IsNullable() ? "?" : "");
+	const auto typeParamList = declared.empty() ? std::string() : "<" + joined(declared) + ">";
+	return std::format("{} Function{}({}){}", *result, typeParamList, paramList, IsNullable() ? "?" : "");
 }
 
 DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)
@@ -358,6 +371,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 
 	// handle function type parameters
 	std::vector<DartTypeParameter*> typeParams;
+	std::vector<std::string> typeParamNames;
 	if (fnType.NumTypeParameters() != 0) {
 		const auto& type_params = dart::TypeParameters::Handle(fnType.type_parameters());
 		RELEASE_ASSERT(!type_params.IsNull());
@@ -367,6 +381,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 		for (intptr_t i = 0; i < num_type_params; i++) {
 			auto dartTypeParam = new DartTypeParameter(false, (uint16_t)base, (uint16_t)(base + i), kIsClassTypeParameter);
 			dartTypeParam->bound = FindOrAdd(type_params.BoundAt(i));
+			typeParamNames.push_back(dart::String::Handle(type_params.NameAt(i)).ToCString());
 			// Note: there might be defaults to
 
 			typeParams.push_back(dartTypeParam);
@@ -375,6 +390,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 
 	// Add it to DB first. the bound might be many recursive calls
 	auto dartFnType = new DartFunctionType(fnType.IsNullable(), fnType.num_implicit_parameters() != 0, fnType.HasOptionalNamedParameters(), std::move(typeParams));
+	dartFnType->typeParamNames = std::move(typeParamNames);
 	typesMap[ptr] = dartFnType;
 
 	dartFnType->resultType = FindOrAdd(fnType.result_type());

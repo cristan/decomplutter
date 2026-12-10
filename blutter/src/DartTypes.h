@@ -49,7 +49,6 @@ public:
 	// for the jni_flutter package's field `JniFlutterPlugin._get$applicationContext`.
 	// A type parameter in scope is written by its name, such as `T` in `late T _state;` of the refena package's `BaseNotifier<T>`.
 	// Returns nothing for a type with any other type parameter in it, which code there can't name,
-	// for a type with a generic function type in it, since those aren't written yet,
 	// and for a type with a TypeRef in it, which older Dart versions use where a type refers to itself.
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const = 0;
 
@@ -185,6 +184,7 @@ protected:
 	DartAbstractType* bound;
 
 	friend class DartTypeDb;
+	friend class DartFunctionType;
 };
 
 class DartFunctionType : public DartAbstractType {
@@ -222,6 +222,7 @@ protected:
 	bool hasNamedParam;
 
 	std::vector<DartTypeParameter*> typeParams; // function type parameters in "<>"
+	std::vector<std::string> typeParamNames;
 	DartAbstractType *resultType; // function return type
 
 	std::vector<Parameter> params; // fixed function parameters
