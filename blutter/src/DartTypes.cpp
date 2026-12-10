@@ -53,7 +53,7 @@ std::string DartType::ToString(bool showTypeArgs) const
 	return txt;
 }
 
-std::optional<std::string> DartType::ToDartSyntax(const DartClass* scope) const
+std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) const
 {
 	std::string txt = cls.Name();
 	// A generic class's type without stored type arguments has `dynamic` for each of them.
@@ -101,7 +101,7 @@ std::string DartRecordType::ToString() const
 	return txt;
 }
 
-std::optional<std::string> DartRecordType::ToDartSyntax(const DartClass* scope) const
+std::optional<std::string> DartRecordType::ToDartSyntax(const DartTypeScope& scope) const
 {
 	const size_t numPositional = fieldTypes.size() - fieldNames.size();
 	std::vector<std::string> positional, named;
@@ -130,21 +130,27 @@ std::string DartTypeRef::ToString() const
 	return type.ToString(false);
 }
 
-std::optional<std::string> DartTypeRef::ToDartSyntax(const DartClass* scope) const
+std::optional<std::string> DartTypeRef::ToDartSyntax(const DartTypeScope& scope) const
 {
 	return std::nullopt;
 }
 #endif
 
-std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartClass* scope) const
+std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& scope) const
 {
+	const auto suffix = IsNullable() ? "?" : "";
+	if (!isClassTypeParam) {
+		if (index >= scope.functionTypeParams.size() || scope.functionTypeParams[index].empty())
+			return std::nullopt;
+		return scope.functionTypeParams[index] + suffix;
+	}
 	// In a class's code, a class type parameter's index is its position among the class's type arguments,
 	// where those of its superclasses come first, and base is where the class's own start.
-	if (!isClassTypeParam || scope == nullptr
-		|| base != scope->NumTypeArguments() - scope->NumTypeParameters() || index - base >= scope->NumTypeParameters())
+	const auto* cls = scope.cls;
+	if (cls == nullptr || base != cls->NumTypeArguments() - cls->NumTypeParameters() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
-	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(scope->Ptr()).type_parameters());
-	return std::string(dart::String::Handle(names.NameAt(index - base)).ToCString()) + (IsNullable() ? "?" : "");
+	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(cls->Ptr()).type_parameters());
+	return std::string(dart::String::Handle(names.NameAt(index - base)).ToCString()) + suffix;
 }
 
 std::string DartTypeParameter::ToString() const
@@ -224,7 +230,7 @@ std::string DartFunctionType::ToString() const
 	return txt;
 }
 
-std::optional<std::string> DartFunctionType::ToDartSyntax(const DartClass* scope) const
+std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& scope) const
 {
 	if (!typeParams.empty())
 		return std::nullopt;
