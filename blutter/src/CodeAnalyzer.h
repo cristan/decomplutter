@@ -66,6 +66,8 @@ struct FnParamInfo {
 	int32_t localOffset{ 0 }; // offset from FP (local variable)
 	DartType* type{ nullptr };
 	std::string name;
+	// Whether it is a required named parameter, whose name the function never compares with those in the arguments descriptor.
+	bool isRequired{ false };
 	std::unique_ptr<VarValue> val;
 
 	explicit FnParamInfo() {}

@@ -269,6 +269,7 @@ public:
 	void handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt = 0);
 	void handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg);
 	void handleOptionalNamedParameters(AsmIterator& insn, arm64_reg paramCntReg);
+	void nameRequiredNamedParameters();
 	void handleArgumentsDescriptorTypeArguments(AsmIterator& insn);
 	void handleParameterRegisters(AsmIterator& insn);
 
@@ -1204,7 +1205,8 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			// there might be "required" named parameter but not used in a function
 			// then, the Dart compiler skips the parameter loading to the next parameter
 			while (offset >= AOT_ArgumentsDescriptor_named_entry_size) {
-				fnInfo->params.add(FnParamInfo{ "required" });
+				fnInfo->params.add(FnParamInfo{});
+				fnInfo->params.back().isRequired = true;
 				offset -= AOT_ArgumentsDescriptor_named_entry_size;
 			}
 			if (offset == expectedOffset) {
@@ -1334,7 +1336,6 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			++insn;
 		}
 		else {
-			paramName = "required"; // TODO: should be flag for "required" attribute
 			nameMismatchAddr = 0;
 		}
 
@@ -1388,6 +1389,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			auto val = fnInfo->Vars()->ValParam(fnInfo->params.NumParam());
 			fnInfo->State()->SetRegister(valReg, val);
 			fnInfo->params.add(FnParamInfo{ A64::Register{valReg}, std::move(paramName) });
+			fnInfo->params.back().isRequired = isRequired;
 
 			const auto storeRes = handleStoreLocal(insn, valReg);
 			if (storeRes.fpOffset != 0)
@@ -1395,6 +1397,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 		}
 		else {
 			fnInfo->params.add(FnParamInfo{ std::move(paramName) });
+			fnInfo->params.back().isRequired = isRequired;
 		}
 
 		// for the first parameter name, this will be set with MOVZ (after unboxing)
@@ -1555,11 +1558,48 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 	}
 
 	fnInfo->params.isNamedParam = true;
+	nameRequiredNamedParameters();
 	// remove all reference to temporary variables for loading named parameters
 	for (auto& reg : fnInfo->State()->regs) {
 		if (reg && reg->RawTypeId() > VtNameBegin && reg->RawTypeId() < VtNameEnd)
 			reg = nullptr;
 	}
+}
+
+// Names the required named parameters, whose names the function never compares with those in the arguments descriptor,
+// from the function's signature, which the compiled app keeps for every function with a required named parameter.
+// The arguments descriptor lists named arguments in the order of their names, and only named parameters have a name in the signature.
+// The function skips a required parameter it doesn't use, so a run of nameless parameters gets names
+// only when the sorted signature has exactly as many parameters between the names on either side of the run.
+void FunctionAnalyzer::nameRequiredNamedParameters()
+{
+	std::vector<const FnParam*> signatureParams;
+	for (const auto& param : dartFn->Signature().Params())
+		if (!param.name.empty())
+			signatureParams.push_back(&param);
+	std::ranges::sort(signatureParams, {}, &FnParam::name);
+
+	size_t next = 0;
+	std::vector<FnParamInfo*> namelessParams;
+	const auto nameNamelessParams = [&](size_t end) {
+		if (namelessParams.size() == end - next)
+			for (size_t i = 0; i < namelessParams.size(); i++)
+				namelessParams[i]->name = signatureParams[next + i]->name;
+		namelessParams.clear();
+	};
+	for (int i = fnInfo->params.numFixedParam; i < fnInfo->params.NumParam(); i++) {
+		auto& param = fnInfo->params[i];
+		if (param.isRequired) {
+			namelessParams.push_back(&param);
+			continue;
+		}
+		const auto found = std::find_if(signatureParams.begin() + next, signatureParams.end(), [&](const FnParam* p) { return p->name == param.name; });
+		if (found == signatureParams.end())
+			return;
+		nameNamelessParams(found - signatureParams.begin());
+		next = found - signatureParams.begin() + 1;
+	}
+	nameNamelessParams(signatureParams.size());
 }
 
 void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)

@@ -37,7 +37,8 @@ void CodeAnalyzer::AnalyzeAll()
 
 std::string FnParamInfo::ToString() const
 {
-	std::string txt = type ? type->ToString() : "dynamic";
+	std::string txt = isRequired ? "required " : "";
+	txt += type ? type->ToString() : "dynamic";
 	txt += ' ';
 	txt += name.empty() ? "_" : name;
 	if (val) {
