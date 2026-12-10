@@ -126,8 +126,7 @@ python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 ```
 
 ## Output files
-- **asm/\*** libapp assemblies with symbols
-- **dart/\*** the functions of asm/\* that can be written as Dart so far, in their classes; the ones not decompiled yet throw
+- **dart/\*** the app's libraries as Dart files; what isn't decompiled yet is there as comments
 - **blutter_frida.js** the frida script template for the target application
 - **objs.txt** complete (nested) dump of Object from Object Pool
 - **pp.txt** all Dart objects in Object Pool

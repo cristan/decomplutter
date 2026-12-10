@@ -49,7 +49,6 @@ class FunctionCfg {
 public:
 	static FunctionCfg Build(AnalyzedFnData& fnData);
 
-	int ReachableBlockCount() const;
 	int LoopCount() const;
 	// Terminator address -> rendered taken-edge condition, for the resolved branches only.
 	std::unordered_map<uint64_t, std::string> RecoveredConditions() const;

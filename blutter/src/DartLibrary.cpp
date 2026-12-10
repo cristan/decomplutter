@@ -1,13 +1,10 @@
 #include "pch.h"
 #include "DartLibrary.h"
 #include "DartClass.h"
-#include <filesystem>
 
 DartLibrary::DartLibrary(const dart::Library& lib) : ptr(lib.ptr()), topClass(NULL)
 {
 	auto& dtext = dart::String::Handle();
-	dtext = lib.name();
-	name = dtext.ToCString();
 	dtext = lib.url();
 	url = dtext.ToCString();
 
@@ -56,7 +53,6 @@ DartLibrary::~DartLibrary()
 
 std::string DartLibrary::GetName()
 {
-	// name is empty for non-internal dart lib
 	std::string out;
 	if (url.starts_with("package:")) {
 		//out = url.substr(8, url.find('/', 8) - 8);
@@ -105,9 +101,8 @@ static std::vector<std::string> safePathParts(std::string_view path)
 	return parts;
 }
 
-std::string DartLibrary::CreatePath(const char* base_dir)
+std::string DartLibrary::FilePath(const std::string& baseDir)
 {
-	// create subdirectories for the library file
 	std::string_view lib_path = url;
 	std::vector<std::string> parts;
 	std::string ext;
@@ -135,14 +130,8 @@ std::string DartLibrary::CreatePath(const char* base_dir)
 		ext = ".dart";
 	}
 
-	std::string path = base_dir;
-	for (size_t i = 0; i + 1 < parts.size(); i++)
-		path.append("/").append(parts[i]);
-	std::filesystem::create_directories(path);
-	return path.append("/").append(parts.back()).append(ext);
-}
-
-void DartLibrary::PrintCommentInfo(std::ostream& of)
-{
-	of << std::format("// lib: {}, url: {}\n", name.c_str(), url.c_str());
+	std::string path = baseDir;
+	for (const auto& part : parts)
+		path.append("/").append(part);
+	return path.append(ext);
 }
