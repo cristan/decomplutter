@@ -280,6 +280,12 @@ public:
 	void nameRequiredNamedParameters();
 	void handleArgumentsDescriptorTypeArguments(AsmIterator& insn);
 	void handleParameterRegisters(AsmIterator& insn);
+	struct TmpParamReg {
+		A64::Register reg;
+		int localOffset;
+		A64::Register dstReg;
+	};
+	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
 
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
@@ -1773,11 +1779,6 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	// assume there is only 2 cases
 	// - mov to dstReg
 	// - mov to TMP then mov to dstReg
-	struct TmpParamReg {
-		A64::Register reg;
-		int localOffset;
-		A64::Register dstReg;
-	};
 	std::vector<TmpParamReg> paramRegs;
 	const auto getParamReg = [&](A64::Register reg) -> TmpParamReg& {
 		// check from dstReg first because it is the current owner
@@ -1882,6 +1883,11 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	}
 	clearAliases();
 
+	addRegisterParameters(paramRegs);
+}
+
+void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs)
+{
 	if (!paramRegs.empty()) {
 		// sort paramRegs first
 		std::ranges::sort(paramRegs, {}, &TmpParamReg::reg);
