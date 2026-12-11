@@ -3004,9 +3004,10 @@ std::unique_ptr<LoadStackSlotInstr> FunctionAnalyzer::processLoadStackSlotInstr(
 	if (insn.id() != ARM64_INS_LDR || insn.writeback() || insn.ops(1).mem.base != CSREG_DART_SP)
 		return nullptr;
 	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	const int slot = insn.ops(1).mem.disp / dart::kWordSize;
 	const auto ins0_addr = insn.address();
 	++insn;
-	return std::make_unique<LoadStackSlotInstr>(insn.Wrap(ins0_addr), dstReg);
+	return std::make_unique<LoadStackSlotInstr>(insn.Wrap(ins0_addr), dstReg, slot);
 }
 
 // A move of a whole register to another, neither of which is SP or fp.
