@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,7 @@
 // What decompiled Dart writes for the arguments of a call it can't write them for.
 inline constexpr std::string_view UnknownArguments = "/* unknown arguments */";
 
+class DartClass;
 class FunctionCfg;
 class ILInstr;
 struct StructureTree;
@@ -39,6 +41,12 @@ struct EmitterStats {
 	int treeDeclined = 0;
 };
 
+// The Dart statements of a function's body, and the classes they name.
+struct DecompiledBody {
+	std::vector<std::string> statements;
+	std::set<const DartClass*> namedClasses;
+};
+
 // Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
 // It returns them for a branch-free, loop-free function whose reachable code has no effect
 // other than calls to top-level functions, static methods, functions without a name
@@ -51,7 +59,7 @@ struct EmitterStats {
 // Nor does it for a function with unreachable code, such as a catch handler,
 // unless that code is only the slow path of its stack-overflow check.
 // Keys off tree.root != -1, so single-block functions are in scope.
-std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, EmitterStats& stats);
 

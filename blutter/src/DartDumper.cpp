@@ -1160,12 +1160,12 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 
 // Returns the parameter list of a function whose parameters the compiled app lost,
 // naming the ones its decompiled body uses, such as `/* unknown parameters, including arg0 */`.
-std::string unknownParameters(const std::optional<std::vector<std::string>>& decompiledBody)
+std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBody)
 {
 	std::set<std::string> used;
 	static const std::regex param(R"(\barg\d+\b)");
 	if (decompiledBody)
-		for (const auto& statement : *decompiledBody)
+		for (const auto& statement : decompiledBody->statements)
 			for (std::sregex_iterator it(statement.begin(), statement.end(), param), end; it != end; ++it)
 				used.insert(it->str());
 	if (used.empty())
@@ -1197,7 +1197,7 @@ std::string unknownParameters(const std::optional<std::vector<std::string>>& dec
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff,
-	const std::optional<std::vector<std::string>>& decompiledBody, const std::optional<DartCode>& inferredType, DartTypeDb& typeDb)
+	const std::optional<DecompiledBody>& decompiledBody, const std::optional<DartCode>& inferredType, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null())
@@ -1488,12 +1488,12 @@ std::string asmComments(const std::string& asmBody)
 }
 
 DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunction& dartFn,
-	const std::optional<std::vector<std::string>>& decompiledBody, const std::string& asmBody)
+	const std::optional<DecompiledBody>& decompiledBody, const std::string& asmBody)
 {
 	const auto commentedAsm = asmComments(asmBody);
 	std::string statements;
 	if (decompiledBody)
-		for (const auto& statement : *decompiledBody)
+		for (const auto& statement : decompiledBody->statements)
 			statements += std::format("  {}\n", statement);
 	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
 	const auto body = !decompiledBody ? std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address()))
@@ -1503,8 +1503,11 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";
 	const auto marker = func.IsNull() ? "" : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
+	auto namedClasses = signature.namedClasses;
+	if (decompiledBody)
+		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
 	return { std::format("\n// {:#x} bytes at {:#x}\n{}{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature.text, marker, opening),
-		body + (isFieldInitializer ? "})();\n" : "}\n"), signature.namedClasses };
+		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses };
 }
 
 // Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
@@ -1946,7 +1949,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 			for (auto dartFn : dartCls->Functions()) {
 				std::ostringstream asmBody;
-				std::optional<std::vector<std::string>> decompiledBody;
+				std::optional<DecompiledBody> decompiledBody;
 				std::optional<DartCode> inferredType;
 
 #ifndef NO_CODE_ANALYSIS

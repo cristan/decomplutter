@@ -104,16 +104,22 @@ bool isStackOverflowSlowPath(const FunctionCfg& cfg, const std::vector<std::uniq
 	return true;
 }
 
-// Returns the Dart text of a call to a top-level function, a static method or a function without a name,
-// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`.
+// The Dart text of a call, and the class it names, if any.
+struct DartCall {
+	std::string text;
+	const DartClass* namedClass = nullptr;
+};
+
+// Returns the Dart of a call to a top-level function, a static method or a function without a name,
+// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`, with the class of a static method.
 // Which registers and stack slots hold the arguments depends on compile-time data the app doesn't contain,
 // so the arguments are only written for a callee that takes none.
-std::optional<std::string> dartCall(DartFnBase* callee) {
+std::optional<DartCall> dartCall(DartFnBase* callee) {
 	if (callee == nullptr || callee->IsStub())
 		return std::nullopt;
 	auto* fn = static_cast<DartFunction*>(callee);
 	if (fn->Name() == "__unknown_function__")
-		return std::format("fn_{:#x}({})", fn->Address(), UnknownArguments);
+		return DartCall{ std::format("fn_{:#x}({})", fn->Address(), UnknownArguments) };
 	const auto& func = dart::Function::Handle(fn->Ptr());
 	if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
 		return std::nullopt;
@@ -122,7 +128,9 @@ std::optional<std::string> dartCall(DartFnBase* callee) {
 		return std::nullopt;
 	const auto& sig = dart::FunctionType::Handle(func.signature());
 	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? std::string_view() : UnknownArguments;
-	return std::format("{}{}({})", cls.IsTopClass() ? "" : cls.Name() + ".", fn->Name(), args);
+	if (cls.IsTopClass())
+		return DartCall{ std::format("{}({})", fn->Name(), args) };
+	return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), args), &cls };
 }
 
 // Returns the Dart text of a direct call to an instance method on `this` or a parameter, such as `arg0.toJson()`,
@@ -153,7 +161,7 @@ std::string UnimplementedStatement(uint64_t fnAddr) {
 	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
 }
 
-std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, EmitterStats& stats) {
 	if (tree.root == -1) {
@@ -222,7 +230,7 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 
 	struct Call {
 		uint64_t addr;
-		std::string text;
+		DartCall dart;
 	};
 	std::vector<Call> calls;
 	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
@@ -242,11 +250,12 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 					return RenderReturnValue(il_insns, reaching, params, isRecovered, use->second);
 				};
 				auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
-				auto text = dartCall(callee);
-				if (!text)
-					text = dartInstanceCall(callee, valueInR1);
-				if (text) {
-					calls.push_back({ il->Start(), *text });
+				auto dart = dartCall(callee);
+				if (!dart)
+					if (const auto instanceCall = dartInstanceCall(callee, valueInR1))
+						dart = DartCall{ *instanceCall };
+				if (dart) {
+					calls.push_back({ il->Start(), *dart });
 					break;
 				}
 			}
@@ -287,15 +296,18 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 		return std::nullopt;
 	}
 
-	std::vector<std::string> statements;
-	for (const auto& call : calls)
-		statements.push_back(call.text + ";");
+	DecompiledBody body;
+	for (const auto& call : calls) {
+		body.statements.push_back(call.dart.text + ";");
+		if (call.dart.namedClass != nullptr)
+			body.namedClasses.insert(call.dart.namedClass);
+	}
 	const auto finish = [&](const std::string& value) {
-		statements.push_back(returnStatement(value));
+		body.statements.push_back(returnStatement(value));
 		++stats.emittedReal;
 		if (!calls.empty())
 			++stats.emittedWithCalls;
-		return statements;
+		return body;
 	};
 
 	const auto returnedCall = std::find_if(calls.begin(), calls.end(), [&](const Call& call) {
@@ -307,9 +319,9 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 			++stats.rejectReturnUnexpressible;
 			return std::nullopt;
 		}
-		statements.pop_back();
+		body.statements.pop_back();
 		++stats.emittedReturnedCall;
-		return finish(returnedCall->text);
+		return finish(returnedCall->dart.text);
 	}
 	if (interpolation) {
 		++stats.emittedInterpolation;
