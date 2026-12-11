@@ -477,19 +477,26 @@ static std::optional<FpMemOp> parseFpMemOp(const char* asmLine)
 // string interpolation 'a${v1}b', a Map._fromLiteral call for a map literal {'a': v1},
 // or the AllocateArray itself for a list literal ['a', v1, 'b']. A string element keeps
 // its text; an int, bool, double or null element keeps its Dart literal in a list or map;
-// a runtime element is vN in a list or map. An interpolation shows every non-string
-// element as ${vN}.
+// a literal folded here that is stored as an element is shown in place, inside ${} in an interpolation;
+// another runtime element is vN in a list or map. An interpolation shows every other element
+// that isn't a string as ${vN}. The vN of a literal shown inside another are numbered on from those before it.
 //
 // A constant is tracked per register and dropped when another value overwrites that
 // register, so a register reused after its load is not read as the constant it no longer
-// holds. The array is the register its first element store writes; stores to it are
-// collected, both the array-element stores and the field stores at an element offset
-// that the element naming did not recognise as array accesses. A literal is emitted
-// only when the captured count matches the allocated length, so a build whose array is
-// spilled to a second register, or an element written twice, is left out rather than
-// shown truncated or doubled. A list literal also needs at least one constant element, so
-// an array of only runtime values is not labelled with a row of placeholders.
-static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<AsmText>& asmTexts, bool isRecovered)
+// holds. Arrays being built form a stack, as a literal's element can itself be a literal,
+// and a consumer takes the innermost. A store is to the array the SSA shows its register holds,
+// as it does after the array was spilled around the call that computes an element;
+// without that, a store is to the innermost array when its register is the one that array's
+// first element store writes. Stores are collected, both the array-element stores and
+// the field stores at an element offset that the element naming did not recognise as array accesses.
+// A literal is emitted only when the captured count matches the allocated length,
+// so a literal with an element written twice, or stored through a register neither rule
+// ties to the array, is left out rather than shown truncated or doubled.
+// A complete array is a list literal when it is stored as an element,
+// when any direct call but a consumer follows it, or when the function ends.
+// A list literal also needs at least one element that isn't a runtime value, so an array of only runtime values
+// is not labelled with a row of placeholders.
+static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<AsmText>& asmTexts, bool isRecovered, const SsaReachingDefs& reaching)
 {
 	auto escape = [](const std::string& s) {
 		std::string out;
@@ -510,16 +517,52 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 	std::unordered_map<int, std::string> regConst;
 	int64_t pendingLenSmi = -1;
 
-	bool building = false;
-	bool dirty = false;
-	int arrLen = -1;
-	int arrReg = -1;
-	uint64_t allocAddr = 0;
-	std::map<int, std::string> elems;
-	std::set<int> stringIdx;
-	std::set<int> runtimeIdx;
-	std::map<int, std::string> runtimeNames;
-	auto reset = [&]() { building = false; dirty = false; arrLen = -1; arrReg = -1; allocAddr = 0; elems.clear(); stringIdx.clear(); runtimeIdx.clear(); runtimeNames.clear(); };
+	// A literal's text, in which each placeholder is numbered where the literal is shown,
+	// so a literal shown inside another numbers its runtime elements on from those before it.
+	// A placeholder's text is the name of what it holds, when that is known, and it takes up a number either way.
+	struct Segment {
+		std::string text;
+		bool isPlaceholder = false;
+	};
+	using Literal = std::vector<Segment>;
+	const auto render = [](const Literal& literal) {
+		std::string out;
+		int placeholdersSeen = 0;
+		for (const auto& segment : literal) {
+			if (!segment.isPlaceholder) {
+				out += segment.text;
+				continue;
+			}
+			const int position = ++placeholdersSeen;
+			out += !segment.text.empty() ? segment.text : "v" + std::to_string(position);
+		}
+		return out;
+	};
+
+	struct ArrayBeingBuilt {
+		uint64_t allocAddr;
+		int arrLen;
+		// The value AllocateArray defines in r0, or null where the SSA was declined.
+		const SsaValue* arrayValue;
+		int arrReg = -1;
+		bool dirty = false;
+		std::map<int, std::string> elems;
+		std::set<int> stringIdx;
+		std::set<int> runtimeIdx;
+		std::map<int, Literal> literalElems;
+		std::map<int, std::string> runtimeNames;
+	};
+	std::vector<ArrayBeingBuilt> arraysBeingBuilt;
+	// Each literal folded so far, by the value that holds it.
+	std::unordered_map<const SsaValue*, Literal> literalOfValue;
+	const auto valueUsedAt = [&](uint64_t addr, int reg) -> const SsaValue* {
+		const auto it = reaching.useOf.find({ addr, reg });
+		return it != reaching.useOf.end() ? it->second : nullptr;
+	};
+	const auto valueDefinedAt = [&](uint64_t addr, int reg) -> const SsaValue* {
+		const auto it = reaching.defOf.find({ addr, reg });
+		return it != reaching.defOf.end() ? it->second : nullptr;
+	};
 
 	// Name a runtime slot after the parameter it provably holds. SetupParameters records
 	// where each parameter is spilled. A recovered function's parameter names are not
@@ -568,77 +611,129 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 		return priorStores == 1 ? label->second : std::string();
 	};
 
-	// Split each element into a string constant (kept raw for interpolation), another
-	// compile-time constant (an int, bool, double or null, kept as its Dart literal), or
+	// Split each element into a literal folded here, a string constant (kept raw for interpolation),
+	// another compile-time constant (an int, bool, double or null, kept as its Dart literal), or
 	// a runtime value.
-	auto record = [&](int idx, int valReg, uint64_t storeAddr) {
-		if (idx < 0 || (arrLen >= 0 && idx >= arrLen) || elems.contains(idx)) {
-			dirty = true;
+	auto record = [&](ArrayBeingBuilt& array, int idx, int valReg, uint64_t storeAddr) {
+		if (idx < 0 || (array.arrLen >= 0 && idx >= array.arrLen) || array.elems.contains(idx)) {
+			array.dirty = true;
 			return;
 		}
-		if (const auto it = regStr.find(valReg); it != regStr.end()) {
-			elems[idx] = it->second;
-			stringIdx.insert(idx);
+		const auto* value = valueUsedAt(storeAddr, valReg);
+		if (const auto it = value != nullptr ? literalOfValue.find(value) : literalOfValue.end(); it != literalOfValue.end()) {
+			array.elems[idx] = std::string();
+			array.literalElems[idx] = it->second;
+		}
+		else if (const auto it = regStr.find(valReg); it != regStr.end()) {
+			array.elems[idx] = it->second;
+			array.stringIdx.insert(idx);
 		}
 		else if (const auto it = regConst.find(valReg); it != regConst.end())
-			elems[idx] = it->second;
+			array.elems[idx] = it->second;
 		else {
-			elems[idx] = std::string();
-			runtimeIdx.insert(idx);
+			array.elems[idx] = std::string();
+			array.runtimeIdx.insert(idx);
 			if (auto name = nameRuntimeElement(storeAddr, valReg); !name.empty())
-				runtimeNames[idx] = std::move(name);
+				array.runtimeNames[idx] = std::move(name);
 		}
 	};
 
-	auto isComplete = [&]() {
-		return building && !dirty && arrLen > 0 && (int)elems.size() == arrLen;
+	auto isComplete = [&](const ArrayBeingBuilt& array) {
+		return !array.dirty && array.arrLen > 0 && (int)array.elems.size() == array.arrLen;
 	};
-	auto allRuntime = [&]() { return runtimeIdx.size() == elems.size(); };
-	auto fmtValue = [&](int idx, int& runtime) -> std::string {
-		if (runtimeIdx.contains(idx)) {
-			const int position = ++runtime;
-			const auto it = runtimeNames.find(idx);
-			return it != runtimeNames.end() ? it->second : "v" + std::to_string(position);
+	auto allRuntime = [&](const ArrayBeingBuilt& array) { return array.runtimeIdx.size() == array.elems.size(); };
+	// Appends element idx of array as a list or map shows it, or inside an interpolation,
+	// where every element but a string is a ${} and a string keeps its text.
+	auto appendElement = [&](Literal& to, const ArrayBeingBuilt& array, int idx, bool inInterpolation) {
+		const bool isString = array.stringIdx.contains(idx);
+		const auto nested = array.literalElems.find(idx);
+		const bool isPlaceholder = array.runtimeIdx.contains(idx) || (inInterpolation && !isString && nested == array.literalElems.end());
+		if (inInterpolation && !isString)
+			to.push_back({ "${" });
+		if (nested != array.literalElems.end())
+			to.insert(to.end(), nested->second.begin(), nested->second.end());
+		else if (isPlaceholder) {
+			const auto name = array.runtimeNames.find(idx);
+			to.push_back({ name != array.runtimeNames.end() ? name->second : std::string(), true });
 		}
-		return stringIdx.contains(idx) ? ("'" + elems.at(idx) + "'") : elems.at(idx);
+		else
+			to.push_back({ isString && !inInterpolation ? "'" + array.elems.at(idx) + "'" : array.elems.at(idx) });
+		if (inInterpolation && !isString)
+			to.push_back({ "}" });
+	};
+	// Shows literal at addr, and, when value holds it, keeps it to show in place where value is stored as an element.
+	auto fold = [&](uint64_t addr, const SsaValue* value, Literal literal) {
+		result[addr] = render(literal);
+		if (value != nullptr)
+			literalOfValue[value] = std::move(literal);
 	};
 
-	// A build that reaches another AllocateArray or the function's end without an
-	// _interpolate is a list literal.
-	auto emitListLiteral = [&]() {
-		if (!isComplete() || allRuntime())
+	auto emitListLiteral = [&](const ArrayBeingBuilt& array) {
+		if (!isComplete(array) || allRuntime(array))
 			return;
-		std::string out = "[";
-		int runtime = 0;
-		bool first = true;
-		for (const auto& [idx, piece] : elems) {
-			out += first ? "" : ", ";
-			first = false;
-			out += fmtValue(idx, runtime);
+		Literal literal{ { "[" } };
+		for (const int idx : array.elems | std::views::keys) {
+			if (idx != array.elems.begin()->first)
+				literal.push_back({ ", " });
+			appendElement(literal, array, idx, false);
 		}
-		result[allocAddr] = out + "]";
+		literal.push_back({ "]" });
+		fold(array.allocAddr, array.arrayValue, std::move(literal));
+	};
+	// Takes the complete array that the store at storeAddr stores as an element of another off the stack,
+	// folding it as a list literal unless all its elements are runtime values.
+	auto foldStoredArray = [&](uint64_t storeAddr, int valReg) {
+		const auto* value = valueUsedAt(storeAddr, valReg);
+		const auto stored = std::ranges::find_if(arraysBeingBuilt, [&](const ArrayBeingBuilt& array) { return value != nullptr && array.arrayValue == value; });
+		if (stored != arraysBeingBuilt.end() && isComplete(*stored)) {
+			emitListLiteral(*stored);
+			arraysBeingBuilt.erase(stored);
+		}
+	};
+	// Returns the array that a store through reg writes to: the one the SSA shows reg holds,
+	// or otherwise the innermost one when reg is its array register,
+	// which the first store to it that the SSA doesn't tie to an array sets. A store to neither marks the innermost array as dirty.
+	auto storeTarget = [&](uint64_t storeAddr, int reg) -> ArrayBeingBuilt* {
+		if (arraysBeingBuilt.empty())
+			return nullptr;
+		const auto* target = valueUsedAt(storeAddr, reg);
+		for (auto& array : arraysBeingBuilt | std::views::reverse)
+			if (target != nullptr && array.arrayValue == target)
+				return &array;
+		ArrayBeingBuilt& innermost = arraysBeingBuilt.back();
+		if (innermost.arrReg == -1)
+			innermost.arrReg = reg;
+		if (reg == innermost.arrReg)
+			return &innermost;
+		innermost.dirty = true;
+		return nullptr;
 	};
 
 	for (const auto& ilp : il_insns) {
 		ILInstr* il = ilp.get();
 		const auto kind = il->Kind();
 
-		if (building) {
+		if (!arraysBeingBuilt.empty()) {
 			if (kind == ILInstr::StoreArrayElement) {
 				auto* sa = static_cast<StoreArrayElementInstr*>(il);
-				const int reg = (int)sa->arrReg;
-				if (arrReg == -1)
-					arrReg = reg;
-				if (reg == arrReg && sa->idx.kind == VarStorage::SmallImm)
-					record(sa->idx.offset, (int)sa->valReg, sa->Start());
-				else
-					dirty = true;
+				foldStoredArray(sa->Start(), (int)sa->valReg);
+				if (ArrayBeingBuilt* array = storeTarget(sa->Start(), (int)sa->arrReg)) {
+					if (sa->idx.kind == VarStorage::SmallImm)
+						record(*array, sa->idx.offset, (int)sa->valReg, sa->Start());
+					else
+						array->dirty = true;
+				}
 			}
-			else if (kind == ILInstr::StoreField && arrReg != -1) {
+			else if (kind == ILInstr::StoreField) {
 				auto* sf = static_cast<StoreFieldInstr*>(il);
-				if ((int)sf->objReg == arrReg && sf->offset >= arrDataOffset &&
-					(sf->offset - arrDataOffset) % elemStride == 0)
-					record((int)((sf->offset - arrDataOffset) / elemStride), (int)sf->valReg, sf->Start());
+				const auto* object = valueUsedAt(sf->Start(), (int)sf->objReg);
+				const bool toArray = std::ranges::any_of(arraysBeingBuilt, [&](const ArrayBeingBuilt& array) { return object != nullptr && array.arrayValue == object; })
+					|| (arraysBeingBuilt.back().arrReg != -1 && (int)sf->objReg == arraysBeingBuilt.back().arrReg);
+				if (toArray && sf->offset >= arrDataOffset && (sf->offset - arrDataOffset) % elemStride == 0) {
+					foldStoredArray(sf->Start(), (int)sf->valReg);
+					if (ArrayBeingBuilt* array = storeTarget(sf->Start(), (int)sf->objReg))
+						record(*array, (int)((sf->offset - arrDataOffset) / elemStride), (int)sf->valReg, sf->Start());
+				}
 			}
 		}
 
@@ -646,55 +741,57 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 			auto* fn = static_cast<CallInstr*>(il)->GetFunction();
 			const auto name = fn != nullptr ? fn->Name() : std::string();
 			if (name == "AllocateArray") {
-				emitListLiteral();
-				reset();
-				building = true;
-				allocAddr = il->Start();
+				if (!arraysBeingBuilt.empty() && isComplete(arraysBeingBuilt.back())) {
+					emitListLiteral(arraysBeingBuilt.back());
+					arraysBeingBuilt.pop_back();
+				}
 				// AllocateArray takes the element count in R2 as a tagged Smi.
-				if (pendingLenSmi > 0 && (pendingLenSmi & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) == 0)
-					arrLen = (int)(pendingLenSmi >> dart::kSmiTagSize);
+				const bool lengthKnown = pendingLenSmi > 0 && (pendingLenSmi & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) == 0;
+				arraysBeingBuilt.push_back(ArrayBeingBuilt{ il->Start(), lengthKnown ? (int)(pendingLenSmi >> dart::kSmiTagSize) : -1, valueDefinedAt(il->Start(), 0) });
 				pendingLenSmi = -1;
 				regStr.clear();
 				regConst.clear();
 				continue;
 			}
 			if (name == "_interpolate") {
-				if (isComplete()) {
-					std::string tmpl;
-					int runtime = 0;
-					for (const auto& [idx, piece] : elems) {
-						if (stringIdx.contains(idx)) {
-							tmpl += piece;
-							continue;
-						}
-						const int position = ++runtime;
-						const auto it = runtimeNames.find(idx);
-						tmpl += "${" + (it != runtimeNames.end() ? it->second : "v" + std::to_string(position)) + "}";
-					}
-					result[il->Start()] = "'" + tmpl + "'";
+				if (!arraysBeingBuilt.empty() && isComplete(arraysBeingBuilt.back())) {
+					const ArrayBeingBuilt& array = arraysBeingBuilt.back();
+					Literal literal{ { "'" } };
+					for (const int idx : array.elems | std::views::keys)
+						appendElement(literal, array, idx, true);
+					literal.push_back({ "'" });
+					fold(il->Start(), valueDefinedAt(il->Start(), 0), std::move(literal));
 				}
-				reset();
+				if (!arraysBeingBuilt.empty())
+					arraysBeingBuilt.pop_back();
 				regStr.clear();
 				regConst.clear();
 				continue;
 			}
 			// A map literal passes the array of alternating key, value elements to this.
 			if (name == "Map._fromLiteral") {
-				if (isComplete() && arrLen % 2 == 0 && !allRuntime()) {
-					std::string out = "{";
-					int runtime = 0;
-					for (int i = 0; i < arrLen; i += 2) {
-						out += i == 0 ? "" : ", ";
-						const std::string key = fmtValue(i, runtime);
-						const std::string value = fmtValue(i + 1, runtime);
-						out += key + ": " + value;
+				if (!arraysBeingBuilt.empty() && isComplete(arraysBeingBuilt.back()) && arraysBeingBuilt.back().arrLen % 2 == 0 && !allRuntime(arraysBeingBuilt.back())) {
+					const ArrayBeingBuilt& array = arraysBeingBuilt.back();
+					Literal literal{ { "{" } };
+					for (int i = 0; i < array.arrLen; i += 2) {
+						if (i != 0)
+							literal.push_back({ ", " });
+						appendElement(literal, array, i, false);
+						literal.push_back({ ": " });
+						appendElement(literal, array, i + 1, false);
 					}
-					result[il->Start()] = out + "}";
+					literal.push_back({ "}" });
+					fold(il->Start(), valueDefinedAt(il->Start(), 0), std::move(literal));
 				}
-				reset();
+				if (!arraysBeingBuilt.empty())
+					arraysBeingBuilt.pop_back();
 				regStr.clear();
 				regConst.clear();
 				continue;
+			}
+			if (!arraysBeingBuilt.empty() && isComplete(arraysBeingBuilt.back())) {
+				emitListLiteral(arraysBeingBuilt.back());
+				arraysBeingBuilt.pop_back();
 			}
 		}
 
@@ -745,7 +842,8 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 			}
 		}
 	}
-	emitListLiteral();
+	for (const auto& array : arraysBeingBuilt)
+		emitListLiteral(array);
 	return result;
 }
 
@@ -1857,13 +1955,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 					auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 					const bool isRecovered = dartFn->Name() == "__unknown_function__";
-					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, isRecovered);
 					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 					std::map<int, int> stackParamOffsets;
 					if (dartFn->NumOptionalParam() == 0)
 						for (int i = dartFn->NumImplicitParam(); i < dartFn->NumParam(); i++)
 							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
 					const auto ssa = BuildSsaAnnotations(cfg, asmTexts, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, withUnboxedRecordReturn, selectorsWithUnboxedRecordReturn);
+					const auto literals = reconstructArrayLiterals(il_insns, asmTexts, isRecovered, ssa.reaching);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);
