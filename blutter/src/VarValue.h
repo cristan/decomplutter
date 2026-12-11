@@ -145,10 +145,13 @@ struct VarString : public VarValue {
 };
 
 struct VarFunctionCode : public VarValue {
-	explicit VarFunctionCode(DartFnBase& fn) : VarValue(dart::kFunctionCid, true), fn(fn) {}
-	virtual std::string ToString() { return fn.FullName(); }
+	explicit VarFunctionCode(DartFnBase& fn, std::string dynamicCallSelector = {})
+		: VarValue(dart::kFunctionCid, true), fn(fn), dynamicCallSelector(std::move(dynamicCallSelector)) {}
+	virtual std::string ToString() { return dynamicCallSelector.empty() ? fn.FullName() : fn.FullName() + ", the dynamic call of " + dynamicCallSelector; }
 
 	DartFnBase& fn;
+	// When fn is the target of a dynamic call, the name of what it calls, like `dyn:toInt`. Empty otherwise.
+	std::string dynamicCallSelector;
 };
 
 struct VarField : public VarValue {
