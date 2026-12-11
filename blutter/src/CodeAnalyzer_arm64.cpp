@@ -286,6 +286,7 @@ public:
 		A64::Register dstReg;
 	};
 	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
+	void addParametersReadAtEntry(AsmIterator& insn);
 
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
@@ -895,6 +896,7 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		if (!ilEnter) {
 			// no EnterFrame at a beginning of function. likely to be leaf function.
 			// TODO:
+			addParametersReadAtEntry(insn);
 			return;
 		}
 		fnInfo->AddIL(std::move(ilEnter));
@@ -904,6 +906,7 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		auto ilAlloc = processAllocateStackInstr(insn);
 		if (!ilAlloc) {
 			// no local variable (very rare)
+			addParametersReadAtEntry(insn);
 			return;
 		}
 		fnInfo->AddIL(std::move(ilAlloc));
@@ -1771,10 +1774,51 @@ static bool isTmpForwardingRegister(A64::Register reg)
 	return reg == A64::Register::TMP || reg == A64::Register::TMP2 || reg == A64::Register::VTMP;
 }
 
+static bool writesFirstOperand(const AsmIterator& i);
+
+// Returns the parameter registers that a function reads before writing them,
+// following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
+// Compiled code only depends on such a register's value when the caller passed an argument in it.
+static std::vector<A64::Register> parameterRegistersReadAtEntry(AsmIterator& it)
+{
+	std::vector<A64::Register> read, written;
+	const auto recordRead = [&](arm64_reg csReg) {
+		const A64::Register reg{ csReg };
+		if (isAllowedParameterRegister(reg) && std::ranges::find(written, reg) == written.end() && std::ranges::find(read, reg) == read.end())
+			read.push_back(reg);
+	};
+	for (; !it.IsEnd(); ++it) {
+		switch (it.id()) {
+		case ARM64_INS_BL: case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
+			return read;
+		}
+		if (it.IsBranch())
+			return read;
+		const bool isLoadPair = it.id() == ARM64_INS_LDP || it.id() == ARM64_INS_LDNP || it.id() == ARM64_INS_LDPSW;
+		// Xoring a register with itself, which Dart does to zero it, doesn't depend on what the register held.
+		const bool zeroes = it.id() == ARM64_INS_EOR && it.op_count() == 3 && it.ops(1).type == ARM64_OP_REG && it.ops(2).type == ARM64_OP_REG
+			&& it.ops(1).reg == it.ops(0).reg && it.ops(2).reg == it.ops(0).reg;
+		const int writtenOperandCount = !writesFirstOperand(it) ? 0 : isLoadPair ? 2 : 1;
+		for (int i = 0; i < it.op_count() && !zeroes; ++i) {
+			const auto& op = it.ops(i);
+			if (op.type == ARM64_OP_MEM) {
+				recordRead(op.mem.base);
+				recordRead(op.mem.index);
+			}
+			else if (op.type == ARM64_OP_REG && i >= writtenOperandCount)
+				recordRead(op.reg);
+		}
+		for (int i = 0; i < writtenOperandCount && i < it.op_count(); ++i)
+			if (it.ops(i).type == ARM64_OP_REG)
+				written.push_back(A64::Register{ it.ops(i).reg });
+	}
+	return read;
+}
+
 void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 {
 	// since Dart 3.4, some function call might use register for passing parameters
-	// these parameter registers are always stored into stack before using
+	// a function moves or stores some of these parameter registers in its prologue, and reads the others in the register they arrive in
 
 	// assume there is only 2 cases
 	// - mov to dstReg
@@ -1883,7 +1927,27 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	}
 	clearAliases();
 
+	AsmIterator entry(insn, asm_insns.FirstPtr()->address);
+	for (const auto reg : parameterRegistersReadAtEntry(entry))
+		if (std::ranges::none_of(paramRegs, [&](const TmpParamReg& param) { return param.reg == reg; }))
+			paramRegs.push_back(TmpParamReg{ .reg = reg });
+
 	addRegisterParameters(paramRegs);
+}
+
+// Adds the register parameters of a function whose prologue has no stack allocation and so no parameter handling,
+// which reads each in the register it arrives in.
+void FunctionAnalyzer::addParametersReadAtEntry(AsmIterator& insn)
+{
+	fnInfo->InitVars();
+	fnInfo->InitState();
+	AsmIterator entry(insn, asm_insns.FirstPtr()->address);
+	std::vector<TmpParamReg> paramRegs;
+	for (const auto reg : parameterRegistersReadAtEntry(entry))
+		paramRegs.push_back(TmpParamReg{ .reg = reg });
+	addRegisterParameters(paramRegs);
+	fnInfo->DestroyState();
+	fnInfo->DestroyVars();
 }
 
 void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs)
