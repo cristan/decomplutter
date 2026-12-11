@@ -102,14 +102,16 @@ bool isStackOverflowSlowPath(const FunctionCfg& cfg, const std::vector<std::uniq
 	return true;
 }
 
-// The Dart text of a call, and the class it names, if any.
+// The Dart text of a call, and the class or top-level function it names, if any.
 struct DartCall {
 	std::string text;
 	const DartClass* namedClass = nullptr;
+	DartFunction* namedFunction = nullptr;
 };
 
 // Returns the Dart of a call to a top-level function, a static method or a function without a name,
-// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`, with the class of a static method.
+// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`, with the class of a static method
+// or the function of the others.
 // Which registers and stack slots hold the arguments depends on compile-time data the app doesn't contain,
 // so the arguments are only written for a callee that takes none.
 std::optional<DartCall> dartCall(DartFnBase* callee) {
@@ -117,7 +119,7 @@ std::optional<DartCall> dartCall(DartFnBase* callee) {
 		return std::nullopt;
 	auto* fn = static_cast<DartFunction*>(callee);
 	if (fn->Name() == "__unknown_function__")
-		return DartCall{ std::format("fn_{:#x}({})", fn->Address(), UnknownArguments) };
+		return DartCall{ std::format("fn_{:#x}({})", fn->Address(), UnknownArguments), nullptr, fn };
 	const auto& func = dart::Function::Handle(fn->Ptr());
 	if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
 		return std::nullopt;
@@ -127,7 +129,7 @@ std::optional<DartCall> dartCall(DartFnBase* callee) {
 	const auto& sig = dart::FunctionType::Handle(func.signature());
 	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? std::string_view() : UnknownArguments;
 	if (cls.IsTopClass())
-		return DartCall{ std::format("{}({})", fn->Name(), args) };
+		return DartCall{ std::format("{}({})", fn->Name(), args), nullptr, fn };
 	return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), args), &cls };
 }
 
@@ -325,6 +327,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		body.statements.push_back(call.dart.text + ";");
 		if (call.dart.namedClass != nullptr)
 			body.namedClasses.insert(call.dart.namedClass);
+		if (call.dart.namedFunction != nullptr)
+			body.namedFunctions.insert(call.dart.namedFunction);
 	}
 	const auto allNameable = [&](const std::set<const DartClass*>& classes) {
 		return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
