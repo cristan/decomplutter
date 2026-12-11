@@ -250,8 +250,15 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			return new VarInteger(dart::RawSmiValue(dart::Smi::RawCast(ptr)), dart::kSmiCid);
 		}
 
-		if (ptr.IsRawNull())
-			return new VarNull();
+		// A type check loads the cache of its type testing stub, which the pool holds as null, into kSubtypeTestCacheReg.
+		// The name of the value it checks, which no code loads, is in the next slot.
+		if (ptr.IsRawNull()) {
+			if (dstReg != A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg } || idx + 1 >= pool.Length()
+				|| pool.TypeAt(idx + 1) != dart::ObjectPool::EntryType::kTaggedObject)
+				return new VarNull();
+			const auto& next = dart::Object::Handle(pool.ObjectAt(idx + 1));
+			return next.IsString() ? new VarNull(next.ToCString()) : new VarNull();
+		}
 
 		auto& obj = dart::Object::Handle(ptr);
 		if (obj.IsString()) {

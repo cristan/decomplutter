@@ -3,6 +3,7 @@
 #include "DartStub.h"
 #include "Util.h"
 #include "Disassembler.h"
+#include <optional>
 
 struct VarStorage {
 	enum Kind : int32_t {
@@ -95,8 +96,14 @@ struct VarValue {
 };
 
 struct VarNull : public VarValue {
-	explicit VarNull() : VarValue(dart::kNullCid, true) {}
-	virtual std::string ToString() { return "Null"; }
+	explicit VarNull(std::optional<std::string> typeCheckedValueName = std::nullopt) : VarValue(dart::kNullCid, true), typeCheckedValueName(std::move(typeCheckedValueName)) {}
+	virtual std::string ToString() {
+		return typeCheckedValueName ? std::format("Null, the cache of the type check of {}", Util::UnescapeWithQuote(typeCheckedValueName->c_str())) : "Null";
+	}
+
+	// When this is the cache of a type check, the name the TypeError it throws gives the value it checks,
+	// such as a parameter's or field's name, " in type cast" for a cast, or empty. Nothing when this isn't such a cache.
+	std::optional<std::string> typeCheckedValueName;
 };
 
 struct VarBoolean : public VarValue {
