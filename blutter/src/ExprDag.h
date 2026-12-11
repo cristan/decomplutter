@@ -27,8 +27,12 @@ std::unordered_map<uint64_t, std::string> BuildExpressions(
 // false when the bytes are not valid UTF-8, since then the code units are uncertain.
 bool encodeDartString(const std::string& bytes, std::string& out);
 
+// A Dart double literal that strtod parses back to the exact same bits; grounded is cleared when it
+// does not round-trip.
+std::string renderDartDouble(double val, bool& grounded);
+
 enum class ReturnValueKind {
-	Literal,        // int, bool or null literal, or an enum value
+	Literal,        // int, bool or null literal, an enum value, or a const list, map or set
 	Double,         // double literal
 	StringLiteral,  // String literal
 	Param,          // a function parameter
@@ -45,8 +49,8 @@ struct ReturnValueRender {
 	std::string text;
 	bool grounded;
 	ReturnValueKind kind;
-	// The class that text names, such as the enum of an enum value.
-	const DartClass* namedClass = nullptr;
+	// The classes that text names, such as the enum of an enum value.
+	std::set<const DartClass*> namedClasses;
 };
 
 ReturnValueRender RenderReturnValue(

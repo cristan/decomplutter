@@ -67,6 +67,7 @@ struct VarValue {
 		// it will a number of passing named parameter. no use after loading all named parameters but some function stores it into stack without use.
 		// so, we need it to suppress an error about use without define.
 		CurrNumNameParam,
+		DartConstant,
 	};
 
 	VarValue(ValueType typeId, bool hasValue = false) : typeId(typeId), hasValue(hasValue) {}
@@ -218,6 +219,17 @@ struct VarUnlinkedCall : public VarValue {
 	virtual std::string ToString() { return std::format("UnlinkedCall_{:#x}", stub.Address()); }
 
 	DartStub& stub;
+};
+
+// A constant from the object pool that Dart can write: a const list, map or set, like `const <String, String>{"Accept": "*/*"}`.
+struct VarConstant : public VarValue {
+	explicit VarConstant(std::string text, std::set<const DartClass*> namedClasses)
+		: VarValue(DartConstant, true), text(std::move(text)), namedClasses(std::move(namedClasses)) {}
+	virtual std::string ToString() { return text; }
+
+	std::string text;
+	// The classes text names, such as those of its type arguments and enum values.
+	std::set<const DartClass*> namedClasses;
 };
 
 // object instance

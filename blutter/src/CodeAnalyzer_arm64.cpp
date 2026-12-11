@@ -3,6 +3,7 @@
 #include "DartApp.h"
 #include "VarValue.h"
 #include "DartThreadInfo.h"
+#include "ExprDag.h"
 #include <vm/stub_code.h>
 #include <source_location>
 #include <unordered_set>
@@ -75,6 +76,111 @@ static std::string enumValueName(DartApp& app, const dart::Object& obj, const Da
 	return strings.size() == 1 ? strings[0] : std::string();
 }
 
+// Returns the type arguments of a const collection in Dart's syntax, such as `<String, String>`, and adds the classes they name,
+// or nothing when a list has none, as an arguments descriptor in the object pool doesn't, or when one has no Dart syntax.
+static std::optional<std::string> dartTypeArguments(DartApp& app, dart::TypeArgumentsPtr typeArgsPtr, std::set<const DartClass*>& namedClasses)
+{
+	const auto* typeArgs = app.TypeDb()->FindOrAdd(typeArgsPtr);
+	if (typeArgs->Length() == 0)
+		return std::nullopt;
+	std::string text = "<";
+	for (size_t i = 0; i < typeArgs->Length(); i++) {
+		const auto type = typeArgs->At(i).ToDartSyntax(DartTypeScope{});
+		if (!type)
+			return std::nullopt;
+		text += (i == 0 ? "" : ", ") + *type;
+		namedClasses.merge(typeArgs->At(i).NamedClasses());
+	}
+	return text + ">";
+}
+
+// Returns obj in Dart's syntax when it is a string, number, bool, null or enum value that Dart can write,
+// or a const list, map or set of such values or collections whose type arguments Dart can write too,
+// like `const <String, String>{"Accept": "*/*"}`, and adds the classes it names to namedClasses.
+// An element of a const collection leaves out const, as it is const already. Returns nothing otherwise.
+static std::optional<std::string> dartConstant(DartApp& app, const dart::Object& obj, bool isElement, std::set<const DartClass*>& namedClasses)
+{
+	const std::string constKeyword = isElement ? "" : "const ";
+	const auto element = [&](dart::ObjectPtr ptr) { return dartConstant(app, dart::Object::Handle(ptr), true, namedClasses); };
+	switch (obj.GetClassId()) {
+	case dart::kSmiCid:
+		return std::to_string(dart::Smi::Cast(obj).Value());
+	case dart::kMintCid:
+		return std::to_string(MintValue(dart::Mint::Cast(obj)));
+	case dart::kDoubleCid: {
+		bool grounded;
+		auto text = renderDartDouble(dart::Double::Cast(obj).value(), grounded);
+		return grounded ? std::optional<std::string>(text) : std::nullopt;
+	}
+	case dart::kBoolCid:
+		return dart::Bool::Cast(obj).value() ? "true" : "false";
+	case dart::kNullCid:
+		return "null";
+	case dart::kOneByteStringCid:
+	case dart::kTwoByteStringCid: {
+		const auto& str = dart::String::Cast(obj);
+		for (intptr_t i = 0; i < str.Length(); ++i)
+			if (str.CharAt(i) == 0)
+				return std::nullopt;
+		std::string text;
+		return encodeDartString(str.ToCString(), text) ? std::optional<std::string>(text) : std::nullopt;
+	}
+	case dart::kImmutableArrayCid: {
+		const auto& arr = dart::Array::Cast(obj);
+		auto text = dartTypeArguments(app, arr.GetTypeArguments(), namedClasses);
+		if (!text)
+			return std::nullopt;
+		*text = constKeyword + *text + "[";
+		for (intptr_t i = 0; i < arr.Length(); i++) {
+			const auto item = element(arr.At(i));
+			if (!item)
+				return std::nullopt;
+			*text += (i == 0 ? "" : ", ") + *item;
+		}
+		return *text + "]";
+	}
+	case dart::kConstMapCid: {
+		const auto& map = dart::Map::Cast(obj);
+		auto text = dartTypeArguments(app, map.GetTypeArguments(), namedClasses);
+		if (!text)
+			return std::nullopt;
+		*text = constKeyword + *text + "{";
+		dart::Map::Iterator iter(map);
+		for (bool first = true; iter.MoveNext(); first = false) {
+			const auto key = element(iter.CurrentKey());
+			const auto value = element(iter.CurrentValue());
+			if (!key || !value)
+				return std::nullopt;
+			*text += (first ? "" : ", ") + *key + ": " + *value;
+		}
+		return *text + "}";
+	}
+	case dart::kConstSetCid: {
+		const auto& set = dart::Set::Cast(obj);
+		auto text = dartTypeArguments(app, set.GetTypeArguments(), namedClasses);
+		if (!text)
+			return std::nullopt;
+		*text = constKeyword + *text + "{";
+		dart::Set::Iterator iter(set);
+		for (bool first = true; iter.MoveNext(); first = false) {
+			const auto item = element(iter.CurrentKey());
+			if (!item)
+				return std::nullopt;
+			*text += (first ? "" : ", ") + *item;
+		}
+		return *text + "}";
+	}
+	}
+	if (!obj.IsInstance() || obj.GetClassId() < dart::kNumPredefinedCids)
+		return std::nullopt;
+	auto* cls = app.GetClass(obj.GetClassId());
+	const auto name = enumValueName(app, obj, *cls);
+	if (name.empty() || !Util::IsDartIdentifier(cls->Name()) || !Util::IsDartIdentifier(name))
+		return std::nullopt;
+	namedClasses.insert(cls);
+	return cls->Name() + "." + name;
+}
+
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
 {
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
@@ -135,14 +241,18 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		}
 		case dart::kArrayCid:
 		case dart::kImmutableArrayCid:
-			return new VarArray(dart::Array::Cast(obj).ptr());
+		case dart::kConstMapCid:
+		case dart::kConstSetCid: {
+			std::set<const DartClass*> namedClasses;
+			if (const auto text = dartConstant(app, obj, false, namedClasses))
+				return new VarConstant(*text, std::move(namedClasses));
+			if (obj.GetClassId() == dart::kArrayCid || obj.GetClassId() == dart::kImmutableArrayCid)
+				return new VarArray(dart::Array::Cast(obj).ptr());
+			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
+		}
 		// should function and closure be their var types?
 		case dart::kFunctionCid:
 		case dart::kClosureCid:
-		case dart::kConstMapCid:
-			// TODO: map
-		case dart::kConstSetCid:
-			// TODO: set
 			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
 #ifdef HAS_RECORD_TYPE
 		case dart::kRecordCid: {
