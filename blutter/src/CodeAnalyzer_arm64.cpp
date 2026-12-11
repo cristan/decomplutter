@@ -379,8 +379,15 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		auto imm = pool.RawValueAt(idx);
 		if (dstReg.IsDecimal())
 			return new VarDouble(*((double*)&imm), VarType::NativeDouble);
-		if (auto dartFn = app.FunctionStartingAt(imm - app.base()))
+		if (auto dartFn = app.FunctionStartingAt(imm - app.base())) {
+			// A dynamic call loads the stub it calls first and the slot after it, an UnlinkedCall that names what it calls, as one pair.
+			if (idx + 1 < pool.Length() && pool.TypeAt(idx + 1) == dart::ObjectPool::EntryType::kTaggedObject) {
+				const auto& next = dart::Object::Handle(pool.ObjectAt(idx + 1));
+				if (next.IsUnlinkedCall())
+					return new VarFunctionCode(*dartFn, dart::String::Handle(dart::UnlinkedCall::Cast(next).target_name()).ToCString());
+			}
 			return new VarFunctionCode(*dartFn);
+		}
 		return new VarInteger(imm, VarValue::NativeInt);
 	}
 	else if (objType == dart::ObjectPool::EntryType::kNativeFunction) {
