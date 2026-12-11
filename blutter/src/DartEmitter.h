@@ -12,6 +12,7 @@
 inline constexpr std::string_view UnknownArguments = "/* unknown arguments */";
 
 class DartClass;
+class DartFunction;
 class FunctionCfg;
 class ILInstr;
 struct MachineInstr;
@@ -44,10 +45,11 @@ struct EmitterStats {
 	int treeDeclined = 0;
 };
 
-// The Dart statements of a function's body, and the classes they name.
+// The Dart statements of a function's body, and the classes and top-level functions they name.
 struct DecompiledBody {
 	std::vector<std::string> statements;
 	std::set<const DartClass*> namedClasses;
+	std::set<DartFunction*> namedFunctions;
 };
 
 // Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
