@@ -181,6 +181,48 @@ static std::optional<std::string> dartConstant(DartApp& app, const dart::Object&
 	return cls->Name() + "." + name;
 }
 
+// Returns a constant object as its type and the values of its fields, like LocalSend's `EdgeInsets{field_8: 10.0, field_10: 20.0, field_18: 10.0, field_20: 20.0}`.
+// A field is named by its name when the app kept it, otherwise after its offset, as dart/ names the fields it declares.
+// An unboxed value is shown as an int when its bits are at most 0x1000_0000_0000_0000 or within 0x10000 of the top,
+// and as a double otherwise, as for pp.txt, so 0.0 shows as 0.
+// Another value is written as dartConstant writes it, a constant object in this form, and anything else as the VM shows it.
+static std::string constantObjectText(DartApp& app, const dart::Instance& obj, const DartClass& cls)
+{
+	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
+	const auto bitmap = cls.UnboxedFieldsBitmap();
+	std::string fieldsText;
+	for (intptr_t offset = dart::Instance::NextFieldOffset(); offset < cls.Size(); offset += dart::kCompressedWordSize) {
+		if (offset == cls.TypeArgumentsOffset())
+			continue;
+		const DartField* field = nullptr;
+		for (const DartClass* owner = &cls; owner != nullptr && field == nullptr; owner = owner->Parent())
+			field = const_cast<DartClass*>(owner)->FindField(offset);
+		const auto name = field != nullptr && field->Ptr() != nullptr && Util::IsDartIdentifier(field->Name())
+			? field->Name() : std::format("field_{:x}", offset);
+		std::string value;
+		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
+			const auto bits = *reinterpret_cast<uint64_t*>(ptr + offset);
+			const bool isDouble = bits > 0x1000000000000000 && bits < 0xffffffffffff0000;
+			bool grounded;
+			value = isDouble ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
+			offset += dart::kCompressedWordSize;
+		}
+		else {
+			const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
+			const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
+			std::set<const DartClass*> namedClasses;
+			if (const auto text = dartConstant(app, fieldValue, true, namedClasses))
+				value = *text;
+			else if (fieldValue.IsInstance() && fieldValue.GetClassId() >= dart::kNumPredefinedCids)
+				value = constantObjectText(app, dart::Instance::Cast(fieldValue), *app.GetClass(fieldValue.GetClassId()));
+			else
+				value = fieldValue.ToCString();
+		}
+		fieldsText += (fieldsText.empty() ? "" : ", ") + name + ": " + value;
+	}
+	return app.TypeDb()->FindOrAdd(const_cast<DartClass&>(cls), obj)->ToString() + "{" + fieldsText + "}";
+}
+
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
 {
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
@@ -302,7 +344,9 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			if (dartCls->Id() < dart::kNumPredefinedCids) {
 				std::cerr << std::format("Unhandle predefined class {} ({})\n", dartCls->Name(), dartCls->Id());
 			}
-			return new VarInstance(dartCls, enumValueName(app, obj, *dartCls));
+			auto enumName = enumValueName(app, obj, *dartCls);
+			auto text = enumName.empty() ? constantObjectText(app, dart::Instance::Cast(obj), *dartCls) : std::string();
+			return new VarInstance(dartCls, std::move(enumName), std::move(text));
 		}
 
 		throw std::runtime_error("unhandle object class in getPoolObject");
