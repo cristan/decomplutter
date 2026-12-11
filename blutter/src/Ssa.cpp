@@ -86,12 +86,12 @@ std::vector<int> argumentRegisters(ILInstr* il) {
 
 class SsaBuilder {
 public:
-	SsaBuilder(const FunctionCfg& cfg,
+	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 		const std::map<int, int>& stackParamOffsets, bool isRecovered,
 		const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
 		const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn)
-		: cfg(cfg), il_insns(il_insns), params(params),
+		: cfg(cfg), machineInstrs(machineInstrs), il_insns(il_insns), params(params),
 		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), withUnboxedRecordReturn(withUnboxedRecordReturn),
 		selectorsWithUnboxedRecordReturn(selectorsWithUnboxedRecordReturn) {}
 
@@ -99,6 +99,7 @@ public:
 
 private:
 	const FunctionCfg& cfg;
+	const std::vector<MachineInstr>& machineInstrs;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	FnParams& params;
 	const std::map<int, int>& stackParamOffsets;
@@ -126,6 +127,9 @@ private:
 	std::map<int, SsaValue*> pushedValues;
 	std::unordered_set<uint64_t> addrsOfIlLines;
 	std::vector<uint64_t> blockStart;
+	// The addresses of the instructions that run while SP still holds its value at the function's entry:
+	// none before them on any path moves SP.
+	std::unordered_set<uint64_t> addrsWithEntrySp;
 
 	struct UseRecord {
 		uint64_t addr;
@@ -326,6 +330,37 @@ private:
 		recordUse(addr, slotName(fpOffset), value);
 	}
 
+	void findAddrsWithEntrySp() {
+		std::vector<std::vector<const MachineInstr*>> instrsOfBlock(numBlocks);
+		for (const auto& instr : machineInstrs)
+			if (const int block = blockContaining(instr.addr); block >= 0)
+				instrsOfBlock[block].push_back(&instr);
+		const auto movesSp = [](const MachineInstr* instr) { return instr->writes[A64::SP_REG]; };
+		std::vector<bool> entrySpAtStart(numBlocks, true);
+		std::vector<bool> entrySpAtEnd(numBlocks, true);
+		const auto& postorder = cfg.PostOrder();
+		for (bool changed = true; changed; ) {
+			changed = false;
+			for (auto it = postorder.rbegin(); it != postorder.rend(); ++it) {
+				const int block = *it;
+				const bool atStart = std::ranges::all_of(reachablePreds[block], [&](int pred) { return entrySpAtEnd[pred]; });
+				const bool atEnd = atStart && std::ranges::none_of(instrsOfBlock[block], movesSp);
+				changed |= atStart != entrySpAtStart[block] || atEnd != entrySpAtEnd[block];
+				entrySpAtStart[block] = atStart;
+				entrySpAtEnd[block] = atEnd;
+			}
+		}
+		for (const int block : postorder) {
+			if (!entrySpAtStart[block])
+				continue;
+			for (const MachineInstr* instr : instrsOfBlock[block]) {
+				if (movesSp(instr))
+					break;
+				addrsWithEntrySp.insert(instr->addr);
+			}
+		}
+	}
+
 	void applyInstr(ILInstr* il, int block) {
 		const uint64_t addr = il->Start();
 		switch (il->Kind()) {
@@ -374,7 +409,12 @@ private:
 		}
 		case ILInstr::LoadStackSlot: {
 			auto* load = static_cast<LoadStackSlotInstr*>(il);
-			defineRegister((int)load->dstReg, block, addr);
+			// A frame puts fp 16 bytes below SP's value at entry, under the saved fp and lr.
+			const int fpOffset = load->slot * (int)dart::kWordSize + 16;
+			if (addrsWithEntrySp.contains(addr) && std::ranges::any_of(stackParamOffsets, [&](const auto& param) { return param.second == fpOffset; }))
+				loadSlot((int)load->dstReg, fpOffset, block, addr);
+			else
+				defineRegister((int)load->dstReg, block, addr);
 			break;
 		}
 		case ILInstr::FfiCall:
@@ -671,6 +711,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (const auto& il : il_insns)
 		if (il->HasOwnLine())
 			addrsOfIlLines.insert(il->Start());
+	findAddrsWithEntrySp();
 
 	uint64_t rangeEnd = 0;
 	for (const auto& il : il_insns) {
@@ -727,11 +768,11 @@ SsaAnnotations SsaBuilder::Build() {
 
 } // namespace
 
-SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg,
+SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
 	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
 	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn) {
-	return SsaBuilder(cfg, il_insns, params, stackParamOffsets, isRecovered, withUnboxedRecordReturn,
+	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, withUnboxedRecordReturn,
 		selectorsWithUnboxedRecordReturn).Build();
 }

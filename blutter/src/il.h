@@ -384,20 +384,21 @@ public:
 	std::vector<A64::Register> srcRegs;
 };
 
-// Loads a slot at SP or above.
+// Loads the slot `slot` words above SP.
 class LoadStackSlotInstr : public ILInstr {
 public:
-	LoadStackSlotInstr(AddrRange addrRange, A64::Register dstReg)
-		: ILInstr(LoadStackSlot, addrRange), dstReg(dstReg) {}
+	LoadStackSlotInstr(AddrRange addrRange, A64::Register dstReg, int slot)
+		: ILInstr(LoadStackSlot, addrRange), dstReg(dstReg), slot(slot) {}
 	LoadStackSlotInstr() = delete;
 	LoadStackSlotInstr(LoadStackSlotInstr&&) = delete;
 	LoadStackSlotInstr& operator=(const LoadStackSlotInstr&) = delete;
 
 	virtual std::string ToString() {
-		return std::format("LoadStackSlot: {}", dstReg.Name());
+		return std::format("LoadStackSlot: {} = SP[{}]", dstReg.Name(), slot);
 	}
 
 	A64::Register dstReg;
+	int slot;
 };
 
 // Calls native code through FFI. The code may change r0 to r18,

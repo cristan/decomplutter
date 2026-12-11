@@ -11,6 +11,7 @@
 class DartFnBase;
 class FunctionCfg;
 class ILInstr;
+struct MachineInstr;
 struct FnParams;
 
 // The SSA variable domain: one physical register, or one fp-relative frame slot keyed by its offset.
@@ -59,7 +60,7 @@ struct SsaAnnotations {
 // withUnboxedRecordReturn holds the functions a caller reads r1 from right after calling them:
 // such a function returns an unboxed record of two fields in r0 and r1.
 // selectorsWithUnboxedRecordReturn holds the same for dispatch table calls: the offsets such a call adds to the class id.
-SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg,
+SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
 	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,

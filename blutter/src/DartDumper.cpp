@@ -1917,7 +1917,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					if (dartFn->NumOptionalParam() == 0)
 						for (int i = 0; i < dartFn->NumParam(); i++)
 							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
-					const auto ssa = BuildSsaAnnotations(cfg, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, withUnboxedRecordReturn, selectorsWithUnboxedRecordReturn);
+					const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, withUnboxedRecordReturn, selectorsWithUnboxedRecordReturn);
 					const auto literals = reconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
