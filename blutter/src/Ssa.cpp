@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Ssa.h"
 #include "CodeAnalyzer.h"
+#include "DartFunction.h"
 #include "FunctionCfg.h"
 #include "il.h"
 #include <cctype>
@@ -182,6 +183,20 @@ bool callsSubtypeTestCacheStub(ILInstr* il) {
 		return false;
 	auto* fn = static_cast<CallInstr*>(il)->GetFunction();
 	return fn != nullptr && std::regex_match(fn->FullName(), stubNames);
+}
+
+// The registers a direct call passes arguments in: those the called function reads its parameters from.
+std::vector<int> argumentRegisters(ILInstr* il) {
+	std::vector<int> regs;
+	if (il->Kind() != ILInstr::Call)
+		return regs;
+	auto* callee = static_cast<CallInstr*>(il)->GetFunction();
+	if (callee == nullptr || callee->IsStub() || callee->AsFunction()->GetAnalyzedData() == nullptr)
+		return regs;
+	for (const auto& param : callee->AsFunction()->GetAnalyzedData()->params.params)
+		if (param.paramReg.IsSet())
+			regs.push_back((int)param.paramReg);
+	return regs;
 }
 
 class SsaBuilder {
@@ -633,6 +648,8 @@ private:
 			}
 			if (IsCallTo(il, "AllocateArrayStub"))
 				useRegister(2, block, true, addr);   // the element count, as a Smi
+			for (int reg : argumentRegisters(il))
+				useRegister(reg, block, true, addr);
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
 			if (il->Kind() == ILInstr::Call && withUnboxedRecordReturn.contains(static_cast<CallInstr*>(il)->GetFunction()))
