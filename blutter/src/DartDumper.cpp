@@ -2255,10 +2255,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #endif
 }
 
-// collect instance ptr to dump the full contents in DumpObjects()
-static std::set<intptr_t> knownObjectPtrs;
-
-std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool nestedObj, int depth)
+std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, int depth)
 {
 	const auto cid = obj.GetClassId();
 	//auto dartCls = app_.classes[obj.GetClassId()];
@@ -2416,7 +2413,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 
 				if (arrPtr->IsHeapObject()) {
 					obj = arrPtr->Decompress(app.heap_base());
-					ss << ObjectToString(obj, simpleForm, nestedObj, depth + 1);
+					ss << ObjectToString(obj, simpleForm, depth + 1);
 				}
 				else {
 					obj = arrPtr->DecompressSmi();
@@ -2438,7 +2435,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 		for (intptr_t i = 0; i < num_fields; i++) {
 			if (i != 0) ss << ", ";
 			field = record.FieldAt(i);
-			ss << ObjectToString(field, simpleForm, nestedObj, depth + 1);
+			ss << ObjectToString(field, simpleForm, depth + 1);
 		}
 		ss << ")";
 		return ss.str();
@@ -2484,7 +2481,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 			key = iter.CurrentKey();
 			val = iter.CurrentValue();
 			// key always be simple form
-			ss << indent << ObjectToString(key, true, false, depth + 1) << ": " << ObjectToString(val, simpleForm, nestedObj, depth + 1);
+			ss << indent << ObjectToString(key, true, depth + 1) << ": " << ObjectToString(val, simpleForm, depth + 1);
 		}
 		if (cnt) ss << "\n";
 		ss << std::string(depth * 2, ' ') << "}";
@@ -2505,7 +2502,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 			if (cnt++)
 				ss << ", ";
 			key = iter.CurrentKey();
-			ss << ObjectToString(key, simpleForm, nestedObj, depth + 1);
+			ss << ObjectToString(key, simpleForm, depth + 1);
 		}
 		ss << " }";
 		return ss.str();
@@ -2549,11 +2546,10 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, bool 
 	}
 
 	// TODO: print library and package prefix
-	knownObjectPtrs.insert((intptr_t)obj.ptr());
-	return dumpInstance(obj, simpleForm, nestedObj, depth);
+	return dumpInstance(obj, simpleForm, depth);
 }
 
-std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, bool nestedObj, int depth)
+std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, int depth)
 {
 	auto dartCls = app.classes[obj.GetClassId()];
 	ASSERT(dartCls->Id() >= dart::kNumPredefinedCids);
@@ -2563,7 +2559,7 @@ std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, bool ne
 
 	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
 	DartType* dtype = app.typeDb->FindOrAdd(*dartCls, dart::Instance::Cast(obj));
-	if (simpleForm || (!nestedObj && depth > 0)) {
+	if (simpleForm || depth > 0) {
 		return std::format("Obj!{}@{:x}", dtype->ToString(), (uint32_t)(intptr_t)obj.ptr());
 	}
 
@@ -2581,7 +2577,7 @@ std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, bool ne
 	for (auto parent : parents | std::views::reverse) {
 		if (offset < parent->Size()) {
 			// parent fields depth MUST increment by 2 because 1 is for "Super!..."
-			auto txt = dumpInstanceFields(obj, *parent, ptr, offset, simpleForm, nestedObj, depth + 2);
+			auto txt = dumpInstanceFields(obj, *parent, ptr, offset, simpleForm, depth + 2);
 			offset = parent->Size();
 			if (!txt.empty()) {
 				if (fieldCnt++)
@@ -2593,7 +2589,7 @@ std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, bool ne
 		}
 	}
 
-	auto fieldTxt = dumpInstanceFields(obj, *dartCls, ptr, offset, simpleForm, nestedObj, depth + 1);
+	auto fieldTxt = dumpInstanceFields(obj, *dartCls, ptr, offset, simpleForm, depth + 1);
 	if (!fieldTxt.empty()) {
 		if (fieldCnt++)
 			ss << ",\n";
@@ -2606,7 +2602,7 @@ std::string DartDumper::dumpInstance(dart::Object& obj, bool simpleForm, bool ne
 	return ss.str();
 }
 
-std::string DartDumper::dumpInstanceFields(dart::Object& obj, DartClass& dartCls, intptr_t ptr, intptr_t offset, bool simpleForm, bool nestedObj, int depth)
+std::string DartDumper::dumpInstanceFields(dart::Object& obj, DartClass& dartCls, intptr_t ptr, intptr_t offset, bool simpleForm, int depth)
 {
 	std::stringstream ss;
 	std::string indent(depth * 2, ' ');
@@ -2639,9 +2635,9 @@ std::string DartDumper::dumpInstanceFields(dart::Object& obj, DartClass& dartCls
 					if (objPtr2 != nullptr && objPtr2.GetClassId() != dart::kNullCid) {
 						obj = objPtr2;
 						if (simpleForm || objPtr2.GetClassId() < dart::kNumPredefinedCids)
-							txtField = std::format("off_{:x}: {}", offset, ObjectToString(obj, simpleForm, nestedObj, depth));
+							txtField = std::format("off_{:x}: {}", offset, ObjectToString(obj, simpleForm, depth));
 						else
-							txtField = std::format("off_{:x}_{}", offset, ObjectToString(obj, simpleForm, nestedObj, depth));
+							txtField = std::format("off_{:x}_{}", offset, ObjectToString(obj, simpleForm, depth));
 					}
 				}
 				else {
@@ -2662,7 +2658,7 @@ std::string DartDumper::dumpInstanceFields(dart::Object& obj, DartClass& dartCls
 	return ss.str();
 }
 
-std::string DartDumper::getPoolObjectDescription(intptr_t offset, bool simpleForm, bool nestedObj)
+std::string DartDumper::getPoolObjectDescription(intptr_t offset)
 {
 	const auto& pool = app.GetObjectPool();
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
@@ -2686,10 +2682,10 @@ std::string DartDumper::getPoolObjectDescription(intptr_t offset, bool simpleFor
 			else {
 				ASSERT(unlinkTargetType == dart::ObjectPool::EntryType::kTaggedObject);
 				auto& obj2 = dart::Object::Handle(pool.ObjectAt(idx + 1));
-				return std::format("[pp+{:#x}] UnlinkedCall: {}", offset, ObjectToString(obj2, simpleForm, nestedObj));
+				return std::format("[pp+{:#x}] UnlinkedCall: {}", offset, ObjectToString(obj2, true));
 			}
 		}
-		return std::format("[pp+{:#x}] {}", offset, ObjectToString(obj, simpleForm, nestedObj));
+		return std::format("[pp+{:#x}] {}", offset, ObjectToString(obj, true));
 	}
 	else if (objType == dart::ObjectPool::EntryType::kImmediate) {
 		dart::uword imm = pool.RawValueAt(idx);
@@ -2718,87 +2714,5 @@ std::string DartDumper::getPoolObjectDescription(intptr_t offset, bool simpleFor
 	}
 	else {
 		throw std::runtime_error(std::format("unknown pool object type: {}", (int)objType).c_str());
-	}
-}
-
-void DartDumper::DumpObjectPool(const char* filename)
-{
-	std::ofstream of(filename);
-	const auto& pool = app.GetObjectPool();
-	intptr_t num = pool.Length();
-
-	const auto& rawObj = pool.ptr()->untag();
-	const auto raw_addr = dart::UntaggedObject::ToAddr(rawObj);
-	of << std::format("pool heap offset: {:#x}\n", raw_addr - app.heap_base());
-
-	for (intptr_t i = 0; i < num; i++) {
-		// offset here is from ObjectPool pointer subtracted by kHeapObjectTag
-		// add 1 to make the offset value same as offset in compiled code
-		intptr_t offset = dart::ObjectPool::OffsetFromIndex(i);
-		auto txt = getPoolObjectDescription(offset + 1, false, true);
-		of << txt << "\n";
-		if (txt.compare(txt.find(']'), 15, "] UnlinkedCall:") == 0)
-			i++;
-	}
-}
-
-void DartDumper::DumpObjectPoolXref(const char* filename)
-{
-	// pool slot offset (same value as in the code) -> loads, contiguous per function
-	std::map<intptr_t, std::vector<std::pair<DartFunction*, uint64_t>>> xrefs;
-
-	for (auto dartLib : app.libs) {
-		for (auto dartCls : dartLib->classes) {
-			for (auto dartFn : dartCls->Functions()) {
-				auto analyzed = dartFn->GetAnalyzedData();
-				if (analyzed == nullptr)
-					continue;
-				for (auto& asmText : analyzed->asmTexts.Data()) {
-					if (asmText.dataType == AsmText::PoolOffset)
-						xrefs[asmText.poolOffset].emplace_back(dartFn, asmText.addr);
-				}
-			}
-		}
-	}
-
-	std::ofstream of(filename);
-	of << "object pool cross-reference: each slot is followed by the functions that load it\n";
-	of << "only slots loaded by at least one analyzed function are listed\n";
-	of << "a string assembled at runtime is not a single slot and does not appear here\n\n";
-
-	for (const auto& [offset, refs] : xrefs) {
-		auto preview = getPoolObjectDescription(offset, true);
-		constexpr size_t kMaxPreview = 120;
-		if (preview.length() > kMaxPreview)
-			preview = preview.substr(0, kMaxPreview) + "...";
-		of << preview << "\n";
-
-		DartFunction* lastFn = nullptr;
-		for (const auto& [fn, codeAddr] : refs) {
-			if (fn != lastFn) {
-				if (lastFn != nullptr)
-					of << "\n";
-				of << std::format("    {} (fn={:#x}) at {:#x}", fn->FullName(), fn->Address(), codeAddr);
-				lastFn = fn;
-			}
-			else {
-				of << std::format(", {:#x}", codeAddr);
-			}
-		}
-		of << "\n\n";
-	}
-}
-
-void DartDumper::DumpObjects(const char* filename)
-{
-	std::ofstream of(filename);
-
-	auto& obj = dart::Object::Handle();
-	for (auto objPtr : knownObjectPtrs) {
-		obj = dart::ObjectPtr(objPtr);
-		const bool simpleForm = false;
-		const bool nestedObj = true;
-		of << dumpInstance(obj, simpleForm, nestedObj, 0);
-		of << "\n\n";
 	}
 }

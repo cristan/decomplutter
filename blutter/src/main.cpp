@@ -42,12 +42,6 @@ int main(int argc, char** argv)
 #endif
 
 		DartDumper dumper{ app };
-		std::cout << "Dumping Object Pool\n";
-		dumper.DumpObjectPool((outDir / "pp.txt").string().c_str());
-		dumper.DumpObjects((outDir / "objs.txt").string().c_str());
-#ifndef NO_CODE_ANALYSIS
-		dumper.DumpObjectPoolXref((outDir / "pp_xref.txt").string().c_str());
-#endif
 		std::cout << "Generating Dart files\n";
 		dumper.DumpCode(outDir / "dart");
 		dumper.Dump4Ida(outDir / "ida_script");

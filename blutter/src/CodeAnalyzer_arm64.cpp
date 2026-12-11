@@ -191,7 +191,7 @@ static std::optional<std::string> dartConstant(DartApp& app, const dart::Object&
 // Returns a constant object as its type and the values of its fields, like LocalSend's `EdgeInsets{field_8: 10.0, field_10: 20.0, field_18: 10.0, field_20: 20.0}`.
 // A field is named by its name when the app kept it, otherwise after its offset, as dart/ names the fields it declares.
 // An unboxed value is shown as an int when its bits are at most 0x1000_0000_0000_0000 or within 0x10000 of the top,
-// and as a double otherwise, as for pp.txt, so 0.0 shows as 0.
+// and as a double otherwise, as DartApp types such fields, so 0.0 shows as 0.
 // Another value is written as constantCommentText writes it.
 static std::string constantObjectText(DartApp& app, const dart::Instance& obj, const DartClass& cls)
 {
