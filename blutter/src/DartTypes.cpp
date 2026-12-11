@@ -74,6 +74,14 @@ std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) co
 	return txt;
 }
 
+std::set<const DartClass*> DartType::NamedClasses() const
+{
+	std::set<const DartClass*> classes{ &cls };
+	for (size_t i = 0; i < args->Length(); i++)
+		classes.merge(args->At(i).NamedClasses());
+	return classes;
+}
+
 #ifdef HAS_RECORD_TYPE
 std::string DartRecordType::ToString() const
 {
@@ -122,6 +130,14 @@ std::optional<std::string> DartRecordType::ToDartSyntax(const DartTypeScope& sco
 		fields += ",";
 	return "(" + fields + ")" + (IsNullable() ? "?" : "");
 }
+
+std::set<const DartClass*> DartRecordType::NamedClasses() const
+{
+	std::set<const DartClass*> classes;
+	for (const auto fieldType : fieldTypes)
+		classes.merge(fieldType->NamedClasses());
+	return classes;
+}
 #endif
 
 #ifdef HAS_TYPE_REF
@@ -133,6 +149,11 @@ std::string DartTypeRef::ToString() const
 std::optional<std::string> DartTypeRef::ToDartSyntax(const DartTypeScope& scope) const
 {
 	return std::nullopt;
+}
+
+std::set<const DartClass*> DartTypeRef::NamedClasses() const
+{
+	return { &type.Class() };
 }
 #endif
 
@@ -151,6 +172,11 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 		return std::nullopt;
 	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(cls->Ptr()).type_parameters());
 	return std::string(dart::String::Handle(names.NameAt(index - base)).ToCString()) + suffix;
+}
+
+std::set<const DartClass*> DartTypeParameter::NamedClasses() const
+{
+	return {};
 }
 
 std::string DartTypeParameter::ToString() const
@@ -268,6 +294,18 @@ std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& s
 		paramList += std::string(paramList.empty() ? "" : ", ") + (hasNamedParam ? "{" : "[") + joined(optional) + (hasNamedParam ? "}" : "]");
 	const auto typeParamList = declared.empty() ? std::string() : "<" + joined(declared) + ">";
 	return std::format("{} Function{}({}){}", *result, typeParamList, paramList, IsNullable() ? "?" : "");
+}
+
+std::set<const DartClass*> DartFunctionType::NamedClasses() const
+{
+	auto classes = resultType->NamedClasses();
+	for (const auto typeParam : typeParams)
+		classes.merge(typeParam->bound->NamedClasses());
+	for (size_t i = hasImplicitParam ? 1 : 0; i < params.size(); i++)
+		classes.merge(params[i].type->NamedClasses());
+	for (const auto& optionalParam : optionalParams)
+		classes.merge(optionalParam.type->NamedClasses());
+	return classes;
 }
 
 DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)

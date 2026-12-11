@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <set>
 
 // forward declaration
 class DartClass;
@@ -51,6 +52,8 @@ public:
 	// Returns nothing for a type with any other type parameter in it, which code there can't name,
 	// and for a type with a TypeRef in it, which older Dart versions use where a type refers to itself.
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const = 0;
+	// Returns the classes the type is made of, such as `List` and `Country` for Maersk's `List<Country>?`.
+	virtual std::set<const DartClass*> NamedClasses() const = 0;
 
 	bool IsType() const { return kind == Kind::Type; }
 	bool IsTypeParameter() const { return kind == Kind::TypeParam; }
@@ -113,6 +116,7 @@ public:
 	virtual std::string ToString() const;
 	std::string ToString(bool showTypeArgs) const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
+	virtual std::set<const DartClass*> NamedClasses() const;
 
 protected:
 	explicit DartType(bool nullable, DartClass& cls, const DartTypeArguments* args) : DartAbstractType(Kind::Type, nullable), cls(cls), args(args) {}
@@ -134,6 +138,7 @@ public:
 
 	virtual std::string ToString() const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
+	virtual std::set<const DartClass*> NamedClasses() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -154,6 +159,7 @@ public:
 
 	virtual std::string ToString() const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
+	virtual std::set<const DartClass*> NamedClasses() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -171,6 +177,7 @@ public:
 
 	virtual std::string ToString() const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
+	virtual std::set<const DartClass*> NamedClasses() const;
 
 protected:
 	// incomplete initialization. we need it to prevent infinite loop when creating a new type
@@ -193,6 +200,7 @@ public:
 
 	virtual std::string ToString() const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
+	virtual std::set<const DartClass*> NamedClasses() const;
 
 	// Note: positional parameter names are removed in AOT
 	struct Parameter {
