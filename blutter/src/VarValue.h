@@ -222,12 +222,15 @@ struct VarUnlinkedCall : public VarValue {
 
 // object instance
 struct VarInstance : public VarValue {
-	explicit VarInstance(DartClass* cls) : VarValue(dart::kInstanceCid, true), cls(cls) {}
+	explicit VarInstance(DartClass* cls, std::string enumValueName = {}) : VarValue(dart::kInstanceCid, true), cls(cls), enumValueName(std::move(enumValueName)) {}
 	explicit VarInstance() : VarValue(dart::kInstanceCid, false), cls(nullptr) {}
 	virtual ValueType TypeId() { return cls->Id(); }
-	virtual std::string ToString() { return std::format("Instance_{}", cls->Name()); }
+	// An enum value is written as Dart, such as `ThemeMode.dark`.
+	virtual std::string ToString() { return enumValueName.empty() ? std::format("Instance_{}", cls->Name()) : cls->Name() + "." + enumValueName; }
 
 	DartClass* cls;
+	// The name of the enum value this is, or empty when it isn't one.
+	std::string enumValueName;
 	//TODO: TypeArguments;
 };
 

@@ -7,6 +7,7 @@
 #include <vector>
 #include <memory>
 
+class DartClass;
 class DartFnBase;
 class ILInstr;
 struct SsaReachingDefs;
@@ -27,7 +28,7 @@ std::unordered_map<uint64_t, std::string> BuildExpressions(
 bool encodeDartString(const std::string& bytes, std::string& out);
 
 enum class ReturnValueKind {
-	Literal,        // int, bool or null literal
+	Literal,        // int, bool or null literal, or an enum value
 	Double,         // double literal
 	StringLiteral,  // String literal
 	Param,          // a function parameter
@@ -44,6 +45,8 @@ struct ReturnValueRender {
 	std::string text;
 	bool grounded;
 	ReturnValueKind kind;
+	// The class that text names, such as the enum of an enum value.
+	const DartClass* namedClass = nullptr;
 };
 
 ReturnValueRender RenderReturnValue(

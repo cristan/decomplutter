@@ -3,6 +3,8 @@
 #include "CodeAnalyzer.h"
 #include "Ssa.h"
 #include "il.h"
+#include "Util.h"
+#include "DartClass.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -425,6 +427,13 @@ private:
 			bool grounded;
 			std::string text = renderDartDouble(static_cast<VarDouble*>(value)->val, grounded);
 			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::Double };
+		}
+		case dart::kInstanceCid: {
+			auto* instance = static_cast<VarInstance*>(value);
+			const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
+				&& Util::IsDartIdentifier(instance->enumValueName);
+			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, instance->cls }
+				: ReturnValueRender{ "", false, ReturnValueKind::ConstObject };
 		}
 		case dart::kStringCid: {
 			auto* str = static_cast<VarString*>(value);

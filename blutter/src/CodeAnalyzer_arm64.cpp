@@ -50,6 +50,31 @@ public:
 	if (!(cond)) throw InsnException(#cond, insn); \
   } while (false)
 
+// Returns the name of the enum value obj, the one String among the fields of dart:core's _Enum,
+// which every enum class extends, or nothing when obj isn't an enum value.
+static std::string enumValueName(DartApp& app, const dart::Object& obj, const DartClass& cls)
+{
+	const DartClass* enumCls = &cls;
+	while (enumCls != nullptr && !(enumCls->Name() == "_Enum" && enumCls->Library().url == "dart:core"))
+		enumCls = enumCls->Parent();
+	if (enumCls == nullptr)
+		return {};
+	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
+	const auto bitmap = enumCls->UnboxedFieldsBitmap();
+	std::vector<std::string> strings;
+	for (intptr_t offset = enumCls->Parent()->Size(); offset < enumCls->Size(); offset += dart::kCompressedWordSize) {
+		if (bitmap.Get(offset / dart::kCompressedWordSize))
+			continue;
+		const auto p = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
+		if (!p->IsHeapObject())
+			continue;
+		const auto& field = dart::Object::Handle(p->Decompress(app.heap_base()));
+		if (field.IsString())
+			strings.push_back(field.ToCString());
+	}
+	return strings.size() == 1 ? strings[0] : std::string();
+}
+
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
 {
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
@@ -167,7 +192,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			if (dartCls->Id() < dart::kNumPredefinedCids) {
 				std::cerr << std::format("Unhandle predefined class {} ({})\n", dartCls->Name(), dartCls->Id());
 			}
-			return new VarInstance(dartCls);
+			return new VarInstance(dartCls, enumValueName(app, obj, *dartCls));
 		}
 
 		throw std::runtime_error("unhandle object class in getPoolObject");

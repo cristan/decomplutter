@@ -332,6 +332,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
 		++stats.emittedLiteral;
+		if (value.namedClass != nullptr)
+			body.namedClasses.insert(value.namedClass);
 		return finish(value.text);
 	case ReturnValueKind::Param:
 		++stats.emittedParam;
