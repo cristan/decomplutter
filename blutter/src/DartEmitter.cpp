@@ -9,6 +9,7 @@
 #include "DartClass.h"
 #include "Util.h"
 #include <format>
+#include <functional>
 #include <optional>
 #include <regex>
 #include <string>
@@ -124,6 +125,28 @@ std::optional<std::string> dartCall(DartFnBase* callee) {
 	return std::format("{}{}({})", cls.IsTopClass() ? "" : cls.Name() + ".", fn->Name(), args);
 }
 
+// Returns the Dart text of a direct call to an instance method on `this` or a parameter, such as `arg0.toJson()`,
+// or nothing when it can't write the call.
+// valueInR1 gives the value in r1 at the call.
+// As for dartCall, the arguments are only written for a method that takes none.
+std::optional<std::string> dartInstanceCall(DartFnBase* callee, const std::function<ReturnValueRender()>& valueInR1) {
+	if (callee == nullptr || callee->IsStub())
+		return std::nullopt;
+	auto* fn = static_cast<DartFunction*>(callee);
+	const auto& func = dart::Function::Handle(fn->Ptr());
+	if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
+		return std::nullopt;
+	auto* analyzed = fn->GetAnalyzedData();
+	if (analyzed == nullptr || analyzed->params.empty() || analyzed->params[0].paramReg != A64::Register::R1)
+		return std::nullopt;
+	const auto receiver = valueInR1();
+	if (receiver.kind != ReturnValueKind::Param)
+		return std::nullopt;
+	const auto& sig = dart::FunctionType::Handle(func.signature());
+	const auto args = !sig.IsNull() && sig.NumParameters() == sig.num_implicit_parameters() && !func.IsGeneric() ? std::string_view() : UnknownArguments;
+	return std::format("{}.{}({})", receiver.text, fn->Name(), args);
+}
+
 }  // namespace
 
 std::string UnimplementedStatement(uint64_t fnAddr) {
@@ -211,11 +234,22 @@ std::optional<std::vector<std::string>> EmitFunctionDart(const StructureTree& tr
 			continue;
 		switch (classifyIl(il.get())) {
 		case IlClass::Call:
-			if (il->Kind() == ILInstr::Call)
-				if (const auto text = dartCall(static_cast<CallInstr*>(il.get())->GetFunction())) {
+			if (il->Kind() == ILInstr::Call) {
+				const auto valueInR1 = [&]() -> ReturnValueRender {
+					const auto use = reaching.useOf.find({ il->Start(), A64::Register::R1 });
+					if (use == reaching.useOf.end())
+						return { "", false, ReturnValueKind::Unrecovered };
+					return RenderReturnValue(il_insns, reaching, params, isRecovered, use->second);
+				};
+				auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+				auto text = dartCall(callee);
+				if (!text)
+					text = dartInstanceCall(callee, valueInR1);
+				if (text) {
 					calls.push_back({ il->Start(), *text });
 					break;
 				}
+			}
 			hasCall = true;
 			break;
 		case IlClass::SpStore:
