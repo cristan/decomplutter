@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <functional>
 #include <vm/symbols.h>
+#include <vm/version.h>
 #include "Disassembler.h"
 #include "DartThreadInfo.h"
 #include "CodeAnalyzer.h"
@@ -1476,18 +1477,29 @@ struct DartClassSource {
 	std::vector<DartFunction*> functionsWithoutDart;
 };
 
-// Returns the imports that the Dart file at path, of library, starts with, such as
-// `import '../app/config_service.dart' show ConfigService;` in Maersk's service_initializer.dart.
+// Returns the URI to import the library at url from: package:flutter/<directory>.dart for a library in a directory of package:flutter/src/,
+// such as package:flutter/widgets.dart for package:flutter/src/widgets/framework.dart, and url itself for others.
+std::string uriToImport(const std::string& url)
+{
+	static const std::regex inSourceDirectory(R"(^package:flutter/src/([^/]+)/)");
+	std::smatch directory;
+	return std::regex_search(url, directory, inSourceDirectory) ? std::format("package:flutter/{}.dart", directory[1].str()) : url;
+}
+
+// Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
+// such as `ConfigService` from `../app/config_service.dart` for Maersk's service_initializer.dart.
 // The file imports each of namedClasses that is of another library: from the class's file when dart/ declares it,
-// or from its library when that is of the Dart SDK, unless that is dart:core, which every library imports.
+// or otherwise, when its library is of the Dart or Flutter SDK, from the URI that uriToImport returns for it, unless that is dart:core,
+// which every library imports. A directory of package:flutter/src/ is imported from the library Flutter has for it,
+// because Flutter moves classes between the files of a directory from one version to the next.
 // It doesn't import a name that two of namedClasses have, which the code can't tell apart, nor the name of a class the file declares,
-// nor a private name, which only its own library can use.
-// In an obfuscated app, the obfuscator renamed the SDK's classes too, except those the VM has a symbol for, such as Future.
-// There, only those are imported from the SDK.
-// For now, nothing is imported from Flutter's libraries, which include dart:ui, nor from the SDK's private libraries, such as dart:_http.
-std::string dartImports(const std::filesystem::path& path, const DartLibrary& library, const std::set<const DartClass*>& namedClasses,
-	const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary, const std::unordered_set<const DartClass*>& declaredClasses,
-	bool isObfuscated)
+// nor a private name, which only its own library can use, nor classes such as void and dynamic, which aren't in a library of the snapshot.
+// In an obfuscated app, the obfuscator renamed the classes of the SDK and of Flutter too, except those the VM has a symbol for, such as Future,
+// so only those are imported from the SDK and Flutter. Most of Flutter's libraries got renamed URLs as well, so dart/ declares their classes.
+// For now, nothing is imported from the SDK's private libraries, such as dart:_http.
+std::map<std::string, std::set<std::string>> importedNames(const std::filesystem::path& path, const DartLibrary& library,
+	const std::set<const DartClass*>& namedClasses, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
+	const std::unordered_set<const DartClass*>& declaredClasses, bool isObfuscated)
 {
 	static const std::unordered_set<std::string_view> vmSymbols{
 #define SYMBOL_LITERAL(symbol, literal) literal,
@@ -1509,11 +1521,16 @@ std::string dartImports(const std::filesystem::path& path, const DartLibrary& li
 			continue;
 		if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end() && declaredClasses.contains(dartCls))
 			namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
-		else if (classLibrary.url.starts_with("dart:") && !classLibrary.url.starts_with("dart:_") && classLibrary.url != "dart:core" && classLibrary.url != "dart:ui"
+		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && !classLibrary.url.starts_with("dart:_") && classLibrary.url != "dart:core"
 			&& (!isObfuscated || vmSymbols.contains(name)))
-			namesOfImport[classLibrary.url].insert(name);
+			namesOfImport[uriToImport(classLibrary.url)].insert(name);
 	}
+	return namesOfImport;
+}
 
+// Returns the import directives of the names to import from each URI.
+std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport)
+{
 	std::string imports;
 	for (const auto& [uri, names] : namesOfImport) {
 		std::string shown;
@@ -1522,6 +1539,27 @@ std::string dartImports(const std::filesystem::path& path, const DartLibrary& li
 		imports += std::format("import '{}' show {};\n", uri, shown);
 	}
 	return imports;
+}
+
+// Returns the pubspec.yaml of dart/. Its SDK constraint starts at the major and minor version of dartVersion, the app's Dart version,
+// which makes that the language version of dart/. It depends on the packages of the Flutter SDK that importedUris are of,
+// and on package:flutter when they include dart:ui, which comes with it.
+std::string pubspec(std::string_view dartVersion, const std::set<std::string>& importedUris)
+{
+	std::set<std::string> flutterPackages;
+	for (const auto& uri : importedUris) {
+		if (uri == "dart:ui")
+			flutterPackages.insert("flutter");
+		else if (uri.starts_with("package:"))
+			flutterPackages.insert(uri.substr(8, uri.find('/') - 8));
+	}
+	const auto minorEnd = dartVersion.find('.', dartVersion.find('.') + 1);
+	auto yaml = std::format("name: decompiled\nenvironment:\n  sdk: ^{}.0\n", dartVersion.substr(0, minorEnd));
+	if (!flutterPackages.empty())
+		yaml += "dependencies:\n";
+	for (const auto& package : flutterPackages)
+		yaml += std::format("  {}:\n    sdk: flutter\n", package);
+	return yaml;
 }
 
 } // namespace
@@ -2017,6 +2055,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	// The library of recovered functions, which isn't in the snapshot, has none either.
 	const bool isObfuscated = std::ranges::any_of(app.libs,
 		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
+	std::set<std::string> importedUris;
 	for (const auto& [dartFile, dartLib, dartClasses] : dartFiles) {
 		std::ostringstream file;
 		std::set<const DartClass*> namedClasses;
@@ -2055,8 +2094,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				file << "}\n";
 		}
 		std::filesystem::create_directories(dartFile.parent_path());
-		std::ofstream(dartFile) << dartImports(dartFile, *dartLib, namedClasses, fileOfLibrary, declaredClasses, isObfuscated) << file.str();
+		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, fileOfLibrary, declaredClasses, isObfuscated);
+		for (const auto& [uri, _] : namesOfImport)
+			importedUris.insert(uri);
+		std::ofstream(dartFile) << importDirectives(namesOfImport) << file.str();
 	}
+	const std::string_view version = dart::Version::String();
+	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
 	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
