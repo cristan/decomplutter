@@ -476,7 +476,7 @@ static std::optional<FpMemOp> parseFpMemOp(const char* asmLine)
 // the call address of what consumes the array: a _StringBase::_interpolate call for a
 // string interpolation 'a${v1}b', a Map._fromLiteral call for a map literal {'a': v1},
 // or the AllocateArray itself for a list literal ['a', v1, 'b']. A string element keeps
-// its text; an int, bool, double or null element keeps its Dart literal in a list or map;
+// its text; an int, bool, double or null element, or a const list, map or set, keeps its Dart literal in a list or map;
 // a literal folded here that is stored as an element is shown in place, inside ${} in an interpolation;
 // another runtime element is vN in a list or map. An interpolation shows every other element
 // that isn't a string as ${vN}. The vN of a literal shown inside another are numbered on from those before it.
@@ -806,6 +806,8 @@ static std::unordered_map<uint64_t, std::string> reconstructArrayLiterals(const 
 			else if (cid == dart::kNullCid)
 				regConst[reg] = "null";
 			else if (cid == dart::kBoolCid || cid == dart::kIntegerCid)
+				regConst[reg] = loaded.value->ToString();
+			else if (cid == VarValue::DartConstant)
 				regConst[reg] = loaded.value->ToString();
 			else if (cid == dart::kDoubleCid) {
 				auto text = std::format("{}", reinterpret_cast<VarDouble*>(loaded.value)->val);

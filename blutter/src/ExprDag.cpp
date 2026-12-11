@@ -50,24 +50,6 @@ std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
 }
 
-// A Dart double literal that strtod parses back to the exact same bits; grounded is cleared when it
-// does not round-trip.
-std::string renderDartDouble(double val, bool& grounded) {
-	grounded = true;
-	if (std::isnan(val))
-		return "double.nan";
-	if (std::isinf(val))
-		return val < 0 ? "-double.infinity" : "double.infinity";
-	char buf[64];
-	std::snprintf(buf, sizeof(buf), "%.17g", val);
-	std::string text(buf);
-	if (text.find_first_of(".eE") == std::string::npos)
-		text += ".0";
-	const double back = std::strtod(text.c_str(), nullptr);
-	if (std::memcmp(&back, &val, sizeof(double)) != 0)
-		grounded = false;
-	return text;
-}
 
 // Dart source is UTF-8 and dart::String::ToCString() already hands back UTF-8, so a valid multi-byte
 // sequence reproduces its code units when passed through verbatim. A malformed sequence has no
@@ -103,6 +85,23 @@ bool isValidUtf8(const std::string& bytes) {
 }
 
 }  // namespace
+
+std::string renderDartDouble(double val, bool& grounded) {
+	grounded = true;
+	if (std::isnan(val))
+		return "double.nan";
+	if (std::isinf(val))
+		return val < 0 ? "-double.infinity" : "double.infinity";
+	char buf[64];
+	std::snprintf(buf, sizeof(buf), "%.17g", val);
+	std::string text(buf);
+	if (text.find_first_of(".eE") == std::string::npos)
+		text += ".0";
+	const double back = std::strtod(text.c_str(), nullptr);
+	if (std::memcmp(&back, &val, sizeof(double)) != 0)
+		grounded = false;
+	return text;
+}
 
 bool encodeDartString(const std::string& bytes, std::string& out) {
 	if (!isValidUtf8(bytes))
@@ -432,8 +431,12 @@ private:
 			auto* instance = static_cast<VarInstance*>(value);
 			const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
 				&& Util::IsDartIdentifier(instance->enumValueName);
-			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, instance->cls }
+			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls } }
 				: ReturnValueRender{ "", false, ReturnValueKind::ConstObject };
+		}
+		case VarValue::DartConstant: {
+			auto* constant = static_cast<VarConstant*>(value);
+			return { constant->text, true, ReturnValueKind::Literal, constant->namedClasses };
 		}
 		case dart::kStringCid: {
 			auto* str = static_cast<VarString*>(value);

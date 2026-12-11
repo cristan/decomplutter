@@ -338,13 +338,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
-		if (value.namedClass != nullptr && !isNameable(*value.namedClass)) {
+		if (!allNameable(value.namedClasses)) {
 			++stats.rejectUnnameableClass;
 			return std::nullopt;
 		}
 		++stats.emittedLiteral;
-		if (value.namedClass != nullptr)
-			body.namedClasses.insert(value.namedClass);
+		body.namedClasses.insert(value.namedClasses.begin(), value.namedClasses.end());
 		return finish(value.text);
 	case ReturnValueKind::Param:
 		++stats.emittedParam;
