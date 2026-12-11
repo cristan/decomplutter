@@ -1587,6 +1587,26 @@ std::string uriToImport(const std::string& url)
 	return std::regex_search(url, directory, inSourceDirectory) ? std::format("package:flutter/{}.dart", directory[1].str()) : url;
 }
 
+// Returns whether dart/ can import a class into the files of other libraries:
+// not when its name is private, which only its own library can use,
+// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
+// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
+// the obfuscator renamed the others too.
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+{
+	static const std::unordered_set<std::string_view> vmSymbols{
+#define SYMBOL_LITERAL(symbol, literal) literal,
+		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
+#undef SYMBOL_LITERAL
+	};
+	const auto& library = dartCls.Library();
+	if (dartCls.Name().starts_with('_'))
+		return false;
+	if (!library.isInternal)
+		return true;
+	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
+}
+
 // Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
 // such as `ConfigService` from `../app/config_service.dart` for Maersk's service_initializer.dart.
 // The file imports each of namedClasses that is of another library: from the class's file when dart/ declares it,
@@ -1594,19 +1614,12 @@ std::string uriToImport(const std::string& url)
 // which every library imports. A directory of package:flutter/src/ is imported from the library Flutter has for it,
 // because Flutter moves classes between the files of a directory from one version to the next.
 // It doesn't import a name that two of namedClasses have, which the code can't tell apart, nor the name of a class the file declares,
-// nor a private name, which only its own library can use, nor classes such as void and dynamic, which aren't in a library of the snapshot.
-// In an obfuscated app, the obfuscator renamed the classes of the SDK and of Flutter too, except those the VM has a symbol for, such as Future,
-// so only those are imported from the SDK and Flutter. Most of Flutter's libraries got renamed URLs as well, so dart/ declares their classes.
-// For now, nothing is imported from the SDK's private libraries, such as dart:_http.
+// nor a class that isNameableOutsideItsLibrary says other libraries can't name, nor classes such as void and dynamic,
+// which aren't in a library of the snapshot. In an obfuscated app, most of Flutter's libraries got renamed URLs, so dart/ declares their classes.
 std::map<std::string, std::set<std::string>> importedNames(const std::filesystem::path& path, const DartLibrary& library,
 	const std::set<const DartClass*>& namedClasses, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
 	const std::unordered_set<const DartClass*>& declaredClasses, bool isObfuscated)
 {
-	static const std::unordered_set<std::string_view> vmSymbols{
-#define SYMBOL_LITERAL(symbol, literal) literal,
-		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
-#undef SYMBOL_LITERAL
-	};
 	std::unordered_map<std::string, int> classesWithName;
 	for (const auto dartCls : namedClasses)
 		classesWithName[dartCls->Name()]++;
@@ -1618,12 +1631,11 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto dartCls : namedClasses) {
 		const auto& classLibrary = dartCls->Library();
 		const auto& name = dartCls->Name();
-		if (&classLibrary == &library || classesWithName.at(name) > 1 || name.starts_with('_'))
+		if (&classLibrary == &library || classesWithName.at(name) > 1 || !isNameableOutsideItsLibrary(*dartCls, isObfuscated))
 			continue;
 		if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end() && declaredClasses.contains(dartCls))
 			namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
-		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && !classLibrary.url.starts_with("dart:_") && classLibrary.url != "dart:core"
-			&& (!isObfuscated || vmSymbols.contains(name)))
+		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && classLibrary.url != "dart:core")
 			namesOfImport[uriToImport(classLibrary.url)].insert(name);
 	}
 	return namesOfImport;
@@ -1896,6 +1908,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	std::unordered_set<const DartClass*> declaredClasses;
+	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
+	// The library of recovered functions, which isn't in the snapshot, has none either.
+	const bool isObfuscated = std::ranges::any_of(app.libs,
+		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
 
 #ifndef NO_CODE_ANALYSIS
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
@@ -1969,7 +1985,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
 					const auto structure = BuildStructure(cfg, il_insns, structStats);
 					const auto structMarks = RenderStructureComments(structure, cfg, asmTexts, structStats);
-					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, emitStats);
+					const auto isNameable = [&](const DartClass& dartCls) {
+						return &dartCls.Library() == &dartFn->Class().Library() || isNameableOutsideItsLibrary(dartCls, isObfuscated);
+					};
+					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, isNameable, emitStats);
 					if (!withUnboxedRecordReturn.contains(dartFn))
 						inferredType = inferredReturnType(il_insns, asmTexts, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 					const auto branchConds = cfg.RecoveredConditions();
@@ -2152,10 +2171,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			for (const auto dartFn : dartClass.functions)
 				addWithClosures(dartFn);
 
-	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
-	// The library of recovered functions, which isn't in the snapshot, has none either.
-	const bool isObfuscated = std::ranges::any_of(app.libs,
-		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
 	std::set<std::string> importedUris;
 	for (const auto& [dartFile, dartLib, dartClasses] : dartFiles) {
 		std::ostringstream file;
@@ -2223,16 +2238,17 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		structStats.bracedRegions, structStats.braceBalanceViolations);
 
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
-		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable;
+		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
+		+ emitStats.rejectUnnameableClass;
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls), {} gate-pass\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, gatePass);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} returned-call={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
 		emitStats.emittedInterpolation, emitStats.emittedReturnedCall);
-	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={}\n",
+	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
-		emitStats.rejectUnreachableCode);
+		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass);
 	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
 #endif
 }

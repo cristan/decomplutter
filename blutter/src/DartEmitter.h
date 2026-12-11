@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -18,7 +19,7 @@ struct SsaReachingDefs;
 struct FnParams;
 
 // Per-dump tallies of the `// dart:` emitter's outcome, reported once at the end. gate-pass (the
-// functions that cleared the structural gate) is emitted-real plus the four reject-return counts.
+// functions that cleared the structural gate) is emitted-real plus the four reject-return counts and the unnameable-class count.
 struct EmitterStats {
 	int emittedReal = 0;
 	int emittedLiteral = 0;
@@ -38,6 +39,7 @@ struct EmitterStats {
 	int rejectDoubleNonRoundtrip = 0;
 	int rejectStringUnencodable = 0;
 	int rejectUnreachableCode = 0;
+	int rejectUnnameableClass = 0;
 	int treeDeclined = 0;
 };
 
@@ -58,9 +60,10 @@ struct DecompiledBody {
 // It returns nothing for any other function.
 // Nor does it for a function with unreachable code, such as a catch handler,
 // unless that code is only the slow path of its stack-overflow check.
+// Nor for a function whose statements name a class that isNameable says its code can't name.
 // Keys off tree.root != -1, so single-block functions are in scope.
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, EmitterStats& stats);
+	FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats);
 
 std::string UnimplementedStatement(uint64_t fnAddr);

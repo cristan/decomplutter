@@ -163,7 +163,7 @@ std::string UnimplementedStatement(uint64_t fnAddr) {
 
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, EmitterStats& stats) {
+	FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -302,6 +302,13 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (call.dart.namedClass != nullptr)
 			body.namedClasses.insert(call.dart.namedClass);
 	}
+	const auto allNameable = [&](const std::set<const DartClass*>& classes) {
+		return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
+	};
+	if (!allNameable(body.namedClasses)) {
+		++stats.rejectUnnameableClass;
+		return std::nullopt;
+	}
 	const auto finish = [&](const std::string& value) {
 		body.statements.push_back(returnStatement(value));
 		++stats.emittedReal;
@@ -331,6 +338,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
+		if (value.namedClass != nullptr && !isNameable(*value.namedClass)) {
+			++stats.rejectUnnameableClass;
+			return std::nullopt;
+		}
 		++stats.emittedLiteral;
 		if (value.namedClass != nullptr)
 			body.namedClasses.insert(value.namedClass);
