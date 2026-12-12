@@ -11,20 +11,24 @@ On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a re
 
 The original source:
 ```dart
-String get asReadableFileSize {
-  if (this < 1000) {
-    return '$this B';
-  } else if (this < 1000 * 1000) {
-    return '${(this / 1000).toStringAsFixed(1)} KB';
-  } else if (this < 1000 * 1000 * 1000) {
-    return '${(this / (1000 * 1000)).toStringAsFixed(1)} MB';
-  } else {
-    return '${(this / (1000 * 1000 * 1000)).toStringAsFixed(1)} GB';
+extension IntFileSize on int {
+  /// Converts the integer representing bytes to a readable string
+  /// using decimal units (1 KB = 1000 B).
+  String get asReadableFileSize {
+    if (this < 1000) {
+      return '$this B';
+    } else if (this < 1000 * 1000) {
+      return '${(this / 1000).toStringAsFixed(1)} KB';
+    } else if (this < 1000 * 1000 * 1000) {
+      return '${(this / (1000 * 1000)).toStringAsFixed(1)} MB';
+    } else {
+      return '${(this / (1000 * 1000 * 1000)).toStringAsFixed(1)} GB';
+    }
   }
 }
 ```
 
-B(l)utter only outputs assembly. A part:
+B(l)utter outputs only assembly. A part:
 ```
   static String IntFileSize.asReadableFileSize(int) {
     // ** addr: 0x71e3c8, size: 0x254
@@ -54,7 +58,7 @@ B(l)utter only outputs assembly. A part:
     // 0x71e408: stur            x0, [fp, #-8]
 ```
 
-Decomplutter actually decompiles this to Dart:
+Decomplutter decompiles this to actually working Dart:
 ```dart
 extension IntFileSize on dynamic {
   static String asReadableFileSize(int arg0) {
