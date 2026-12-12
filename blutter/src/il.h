@@ -859,8 +859,8 @@ public:
 		}
 	};
 
-	CompareInstr(AddrRange addrRange, Op op, Operand lhs, Operand rhs)
-		: ILInstr(Compare, addrRange), op(op), lhs(lhs), rhs(rhs) {}
+	CompareInstr(AddrRange addrRange, Op op, uint8_t width, Operand lhs, Operand rhs)
+		: ILInstr(Compare, addrRange), op(op), width(width), lhs(lhs), rhs(rhs) {}
 	CompareInstr() = delete;
 	CompareInstr(CompareInstr&&) = delete;
 	CompareInstr& operator=(const CompareInstr&) = delete;
@@ -875,6 +875,7 @@ public:
 	}
 
 	Op op;
+	uint8_t width;
 	Operand lhs;
 	Operand rhs;
 };
