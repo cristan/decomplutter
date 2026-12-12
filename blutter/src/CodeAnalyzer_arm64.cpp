@@ -3185,14 +3185,21 @@ std::unique_ptr<GdtCallInstr> FunctionAnalyzer::processGdtCallInstr(AsmIterator&
 	// 0x220288: add  x30, x0, x17
 	// 0x22028c: ldr  x30, [x21, x30, lsl #3]
 	// 0x220290: blr  x30
-	if (insn.ops(0).reg == CSREG_DART_LR && (insn.id() == ARM64_INS_ADD || insn.id() == ARM64_INS_SUB) &&
+	//   or, when the offset is 0
+	// 0xa91f5c: mov  x30, x0
+	// 0xa91f60: ldr  x30, [x21, x30, lsl #3]
+	// 0xa91f64: blr  x30
+	if (insn.ops(0).reg == CSREG_DART_LR && (insn.id() == ARM64_INS_ADD || insn.id() == ARM64_INS_SUB || insn.id() == ARM64_INS_MOV) &&
 		insn.ops(1).reg == ToCapstoneReg(dart::DispatchTableNullErrorABI::kClassIdReg))
 	{
 		// this is GDT call
 		auto insn0_addr = insn.address();
 		int64_t offset = 0;
 
-		if (insn.ops(2).type == ARM64_OP_IMM) {
+		if (insn.id() == ARM64_INS_MOV) {
+			++insn;
+		}
+		else if (insn.ops(2).type == ARM64_OP_IMM) {
 			//cidReg = insn.ops(1).reg;
 			offset = insn.ops(2).imm;
 			if (insn.ops(2).shift.type != ARM64_SFT_INVALID) {
