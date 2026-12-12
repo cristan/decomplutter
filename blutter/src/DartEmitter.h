@@ -22,8 +22,10 @@ struct FnParams;
 
 // Per-dump tallies of the `// dart:` emitter's outcome, reported once at the end. gate-pass (the
 // functions that cleared the structural gate) is emitted-real plus the four reject-return counts and the unnameable-class count.
+// The emitted kinds count return statements, of which a function with branches has several.
 struct EmitterStats {
 	int emittedReal = 0;
+	int emittedWithBranches = 0;
 	int emittedLiteral = 0;
 	int emittedDouble = 0;
 	int emittedString = 0;
@@ -53,12 +55,14 @@ struct DecompiledBody {
 };
 
 // Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
-// It returns them for a loop-free function whose branches all lie inside one instruction, such as the argument count check of `SetupParameters`,
-// and whose reachable code has no effect
+// It returns them for a loop-free function whose reachable code has no effect
 // other than calls to top-level functions, static methods, functions without a name
-// and instance methods called directly on `this` or a parameter, and building the string interpolation it returns.
-// The function's single return becomes `return <value>;`, with a grounded literal, parameter,
-// string interpolation or the last call as the value.
+// and instance methods called directly on `this` or a parameter, and building the string interpolations it returns.
+// Its branches must each compare an int parameter with another or with a constant, such as `if (arg0 < 0) {`,
+// and no block may lie on every path from a branch to the function's returns.
+// Branches inside one instruction, such as the argument count check of `SetupParameters`, need neither.
+// Each return becomes `return <value>;`, with a grounded literal, parameter,
+// string interpolation or a call right before it as the value.
 // Every other call becomes a statement such as `TaskbarHelper.clearProgressBar();`,
 // `fn_0x4c7068(/* unknown arguments */);` or `arg0.toJson();`.
 // It returns nothing for any other function.

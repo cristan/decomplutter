@@ -2181,8 +2181,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
 		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
 		+ emitStats.rejectUnnameableClass;
-	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls), {} gate-pass\n",
-		emitStats.emittedReal, emitStats.emittedWithCalls, gatePass);
+	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with branches), {} gate-pass\n",
+		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithBranches, gatePass);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} returned-call={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
 		emitStats.emittedInterpolation, emitStats.emittedReturnedCall);

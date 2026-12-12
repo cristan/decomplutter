@@ -46,6 +46,8 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::Select:
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp:
+	// A branch becomes an if statement, or the function isn't written as Dart.
+	case ILInstr::ConditionalBranch:
 		return IlClass::Allowed;
 	case ILInstr::LoadValue:
 		// A real LoadValueInstr defines a register; StoreObjectPoolInstr shares this kind but writes
@@ -156,6 +158,19 @@ std::optional<std::string> dartInstanceCall(DartFnBase* callee, const std::funct
 }
 
 
+// A comparison of two ints in Dart, such as `arg0 < 0`.
+struct IntComparison {
+	std::string lhs;
+	std::string op;
+	std::string rhs;
+};
+
+IntComparison negated(const IntComparison& comparison) {
+	static const std::unordered_map<std::string, std::string> opposite{
+		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
+	return { comparison.lhs, opposite.at(comparison.op), comparison.rhs };
+}
+
 // Lines of Dart statements, and the address of the call the last line makes, when it is a call.
 struct StatementLines {
 	std::vector<std::string> lines;
@@ -169,18 +184,22 @@ public:
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable,
 		const std::map<uint64_t, DartCall>& callAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
 		const std::unordered_map<int, StringInterpolation>& interpolationOfBlock, EmitterStats& stats)
-		: tree(tree), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
-		isNameable(isNameable), callAt(callAt), retAddrOfBlock(retAddrOfBlock), interpolationOfBlock(interpolationOfBlock), stats(stats) {}
+		: tree(tree), cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
+		isNameable(isNameable), callAt(callAt), retAddrOfBlock(retAddrOfBlock), interpolationOfBlock(interpolationOfBlock), stats(stats) {
+		for (const auto& il : il_insns)
+			ilAt[il->Start()] = il.get();
+	}
 
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
+	bool wroteBranch = false;
 
 	// Appends the statements of the region to out, or returns false when part of it can't be written as Dart.
 	bool emit(RegionId id, StatementLines& out) {
 		const Region& region = tree.regions[id];
 		switch (region.kind) {
 		case RegionKind::Seq:
-			return emitSequence(region.children, out);
+			return emitSequence(region.children, 0, out);
 		case RegionKind::Block:
 			emitCalls(region.header, out);
 			return true;
@@ -203,6 +222,7 @@ public:
 
 private:
 	const StructureTree& tree;
+	const FunctionCfg& cfg;
 	const std::vector<CfgBlock>& blocks;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
@@ -213,13 +233,47 @@ private:
 	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
 	const std::unordered_map<int, StringInterpolation>& interpolationOfBlock;
 	EmitterStats& stats;
+	std::unordered_map<uint64_t, ILInstr*> ilAt;
 
 	uint64_t blockEnd(int block) const {
 		return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : il_insns.back()->End();
 	}
 
-	bool emitSequence(const std::vector<RegionId>& children, StatementLines& out) {
-		return std::ranges::all_of(children, [&](RegionId child) { return emit(child, out); });
+	// Appends the statements of the regions from children[first] on, which run one after another.
+	// A branch whose two edges never meet again is the last of them that runs:
+	// the regions after it are what runs when it isn't taken, so they go in the if statement and its taken arm after it,
+	// the order in which the code lays them out.
+	bool emitSequence(const std::vector<RegionId>& children, size_t first, StatementLines& out) {
+		for (size_t i = first; i < children.size(); ++i) {
+			const Region& child = tree.regions[children[i]];
+			if (!isBranchWithoutJoin(child)) {
+				if (!emit(children[i], out))
+					return false;
+				continue;
+			}
+			emitCalls(child.header, out);
+			const auto taken = takenComparison(child.header);
+			if (!taken) {
+				++stats.rejectBranch;
+				return false;
+			}
+			StatementLines notTaken;
+			if (!emitSequence(children, i + 1, notTaken))
+				return false;
+			const auto condition = negated(*taken);
+			out.lines.push_back(std::format("if ({} {} {}) {{", condition.lhs, condition.op, condition.rhs));
+			for (const auto& line : notTaken.lines)
+				out.lines.push_back("  " + line);
+			out.lines.push_back("}");
+			out.lastLineCall.reset();
+			wroteBranch = true;
+			return emit(child.thenArm, out);
+		}
+		return true;
+	}
+
+	bool isBranchWithoutJoin(const Region& region) const {
+		return region.kind == RegionKind::IfThen && blocks[region.header].branch && cfg.Ipdom()[region.header] == -1;
 	}
 
 	// Returns whether the region is a branch inside one instruction, such as the check of how many arguments came in that `SetupParameters` makes for an optional parameter:
@@ -262,6 +316,72 @@ private:
 			out.lines.push_back(call->second.text + ";");
 			out.lastLineCall = call->first;
 		}
+	}
+
+	// Returns the comparison of ints under which the branch that ends the block is taken, or nothing when it isn't one.
+	std::optional<IntComparison> takenComparison(int block) {
+		const auto& condition = *blocks[block].branch;
+		auto* branch = static_cast<ConditionalBranchInstr*>(ilAt.at(condition.terminatorAddr));
+		using Form = ConditionalBranchInstr::Form;
+		switch (branch->form) {
+		case Form::Cbz:
+		case Form::Cbnz: {
+			const auto value = unboxedParamAt(branch->Start(), branch->reg);
+			if (branch->width != 8 || !value)
+				return std::nullopt;
+			return IntComparison{ *value, branch->form == Form::Cbz ? "==" : "!=", "0" };
+		}
+		case Form::Tbz:
+		case Form::Tbnz: {
+			// Bit 63 is the sign of a 64-bit int.
+			const auto value = unboxedParamAt(branch->Start(), branch->reg);
+			if (branch->width != 8 || branch->bit != 63 || !value)
+				return std::nullopt;
+			return IntComparison{ *value, branch->form == Form::Tbz ? ">=" : "<", "0" };
+		}
+		case Form::Flags:
+			// A resolved condition reads the flags of the block's last compare.
+			if (!condition.resolved)
+				return std::nullopt;
+			return comparisonOfLastCompare(block, branch->cc);
+		}
+		return std::nullopt;
+	}
+
+	std::optional<IntComparison> comparisonOfLastCompare(int block, arm64_cc cc) {
+		static const std::unordered_map<arm64_cc, std::string> signedOperators{
+			{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
+		CompareInstr* compare = nullptr;
+		for (const auto& il : il_insns)
+			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < blockEnd(block))
+				compare = static_cast<CompareInstr*>(il.get());
+		const auto op = signedOperators.find(cc);
+		if (compare->op != CompareInstr::Op::Cmp || compare->width != 8 || op == signedOperators.end())
+			return std::nullopt;
+		const auto lhs = unboxedParamAt(compare->Start(), compare->lhs.reg);
+		const auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm))
+			: unboxedParamAt(compare->Start(), compare->rhs.reg);
+		if (!lhs || !rhs)
+			return std::nullopt;
+		return IntComparison{ *lhs, op->second, *rhs };
+	}
+
+	// Returns the Dart of the parameter whose unboxed int the register holds at the address, such as `arg0`.
+	std::optional<std::string> unboxedParamAt(uint64_t addr, A64::Register reg) {
+		const auto use = reaching.useOf.find({ addr, (int)reg });
+		if (use == reaching.useOf.end() || use->second->kind != SsaValue::Def)
+			return std::nullopt;
+		const auto def = ilAt.find(use->second->defAddr);
+		if (def == ilAt.end() || def->second->Kind() != ILInstr::LoadInt32)
+			return std::nullopt;
+		auto* unbox = static_cast<LoadInt32Instr*>(def->second);
+		const auto source = reaching.useOf.find({ unbox->Start(), (int)unbox->srcObjReg });
+		if ((int)unbox->dstReg != use->second->var.reg || source == reaching.useOf.end())
+			return std::nullopt;
+		const auto param = RenderReturnValue(il_insns, reaching, params, isRecovered, source->second);
+		if (param.kind != ReturnValueKind::Param)
+			return std::nullopt;
+		return param.text;
 	}
 
 	bool emitReturn(int block, StatementLines& out) {
@@ -486,5 +606,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	++stats.emittedReal;
 	if (!callAt.empty())
 		++stats.emittedWithCalls;
+	if (emitter.wroteBranch)
+		++stats.emittedWithBranches;
 	return body;
 }

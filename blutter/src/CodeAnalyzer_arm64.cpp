@@ -4540,9 +4540,10 @@ std::unique_ptr<CompareInstr> FunctionAnalyzer::processCompareInstr(AsmIterator&
 		return nullptr;
 	}
 
+	const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);
 	const auto ins0_addr = insn.address();
 	++insn;
-	return std::make_unique<CompareInstr>(insn.Wrap(ins0_addr), op, CompareInstr::Operand::FromReg(lhsReg), rhs);
+	return std::make_unique<CompareInstr>(insn.Wrap(ins0_addr), op, width, CompareInstr::Operand::FromReg(lhsReg), rhs);
 }
 
 // A conditional branch left over after the guard matchers above (stack-overflow, Smi
