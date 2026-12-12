@@ -89,6 +89,22 @@ int blockContaining(const std::vector<CfgBlock>& blocks, uint64_t addr) {
 	return found;
 }
 
+// Returns which blocks the block reaches, itself included, following the edges to its predecessors.
+std::vector<bool> reachedBlocks(const std::vector<CfgBlock>& blocks, int start) {
+	std::vector<bool> reached(blocks.size());
+	reached[start] = true;
+	for (std::vector<int> pending{ start }; !pending.empty(); ) {
+		const int block = pending.back();
+		pending.pop_back();
+		for (int next : blocks[block].preds)
+			if (!reached[next]) {
+				reached[next] = true;
+				pending.push_back(next);
+			}
+	}
+	return reached;
+}
+
 std::string returnStatement(const std::string& value) {
 	return std::format("return {};", value);
 }
@@ -140,28 +156,6 @@ std::optional<DartCall> dartCall(DartFnBase* callee) {
 	if (cls.IsTopClass())
 		return DartCall{ std::format("{}({})", fn->Name(), args), nullptr, fn };
 	return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), args), &cls };
-}
-
-// Returns the Dart text of a direct call to an instance method on `this` or a parameter, such as `arg0.toJson()`,
-// or nothing when it can't write the call.
-// valueInR1 gives the value in r1 at the call.
-// As for dartCall, the arguments are only written for a method that takes none.
-std::optional<std::string> dartInstanceCall(DartFnBase* callee, const std::function<ReturnValueRender()>& valueInR1) {
-	if (callee == nullptr || callee->IsStub())
-		return std::nullopt;
-	auto* fn = static_cast<DartFunction*>(callee);
-	const auto& func = dart::Function::Handle(fn->Ptr());
-	if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
-		return std::nullopt;
-	auto* analyzed = fn->GetAnalyzedData();
-	if (analyzed == nullptr || analyzed->params.empty() || analyzed->params[0].paramReg != A64::Register::R1)
-		return std::nullopt;
-	const auto receiver = valueInR1();
-	if (receiver.kind != ReturnValueKind::Param)
-		return std::nullopt;
-	const auto& sig = dart::FunctionType::Handle(func.signature());
-	const auto args = !sig.IsNull() && sig.NumParameters() == sig.num_implicit_parameters() && !func.IsGeneric() ? std::string_view() : UnknownArguments;
-	return std::format("{}.{}({})", receiver.text, fn->Name(), args);
 }
 
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
@@ -264,6 +258,11 @@ private:
 	}
 };
 
+// Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
+bool mayHoldDouble(const dart::AbstractType& type) {
+	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
+}
+
 // Writes values a function computes as Dart expressions,
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
@@ -311,12 +310,105 @@ public:
 		return boxedDouble(value, consumed);
 	}
 
+	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
+	// The receiver comes in r1. When the method wasn't analyzed, the receiver and arguments are taken to come in the registers
+	// Dart passes arguments in, in order, only when no path to the call stores an argument on the stack.
+	// The arguments are written when the method has only fixed parameters, none of which may hold a double,
+	// and each argument value is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be;
+	// otherwise they are written as unknown.
+	std::optional<DartCall> InstanceCall(CallInstr* call, std::set<uint64_t>& consumed) {
+		auto* callee = call->GetFunction();
+		if (callee == nullptr || callee->IsStub())
+			return std::nullopt;
+		auto* fn = static_cast<DartFunction*>(callee);
+		const auto& func = dart::Function::Handle(fn->Ptr());
+		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
+			return std::nullopt;
+		const auto& sig = dart::FunctionType::Handle(func.signature());
+		auto* analyzed = fn->GetAnalyzedData();
+		std::vector<A64::Register> argumentRegisters;
+		if (analyzed != nullptr) {
+			if (analyzed->params.empty() || analyzed->params[0].paramReg != A64::Register::R1)
+				return std::nullopt;
+			for (const auto& param : analyzed->params.params)
+				argumentRegisters.push_back(param.paramReg);
+		}
+		else {
+			// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
+			if (sig.IsNull() || fn->Name().starts_with('_') || storesArgumentOnPathTo(call->Start()))
+				return std::nullopt;
+			for (int i = 0; i < sig.NumParameters() && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+				argumentRegisters.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
+		}
+		const auto valueIn = [&](A64::Register reg) -> SsaValue* {
+			const auto& values = analyzed != nullptr ? reaching.useOf : reaching.registerAtCall;
+			const auto it = values.find({ call->Start(), (int)reg });
+			return it != values.end() ? it->second : nullptr;
+		};
+		std::set<uint64_t> receiverConsumed;
+		SsaValue* receiverValue = valueIn(A64::Register::R1);
+		const auto receiver = receiverValue != nullptr ? ObjectValue(receiverValue, receiverConsumed) : std::nullopt;
+		if (!receiver)
+			return std::nullopt;
+		const auto arguments = argumentsText(func, sig, argumentRegisters, analyzed == nullptr, valueIn, consumed);
+		consumed.merge(receiverConsumed);
+		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
+	}
+
+	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
+	std::optional<std::string> CallResult(SsaValue* value, std::set<uint64_t>& consumed) {
+		if (value->kind != SsaValue::Def || value->var.reg != 0)
+			return std::nullopt;
+		auto* call = ilOfKind<CallInstr>(value->defAddr, ILInstr::Call);
+		const auto uses = std::ranges::count_if(reaching.useOf, [&](const auto& use) { return use.second == value; })
+			+ std::ranges::count_if(reaching.registerAtCall, [&](const auto& held) { return held.second == value; });
+		if (call == nullptr || uses != 1)
+			return std::nullopt;
+		std::set<uint64_t> callConsumed;
+		const auto instanceCall = InstanceCall(call, callConsumed);
+		if (!instanceCall || instanceCall->text.find(UnknownArguments) != std::string::npos)
+			return std::nullopt;
+		consumed.merge(callConsumed);
+		consumed.insert(call->Start());
+		return instanceCall->text;
+	}
+
+	// Returns whether the calls to Dart functions among an interpolation's elements run right before it, in the same block,
+	// with no call to a Dart function in between that the interpolation doesn't stand for.
+	bool RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed) const {
+		const uint64_t interpolate = *interpolationAddrs.rbegin();
+		const auto isCall = [](ILInstr* il) {
+			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+			return (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall;
+		};
+		const auto firstCall = std::ranges::find_if(elementsConsumed, [&](uint64_t addr) { return isCall(IlAt(addr)); });
+		if (firstCall == elementsConsumed.end())
+			return true;
+		const int block = blockContaining(cfg.Blocks(), interpolate);
+		return std::ranges::all_of(il_insns, [&](const auto& il) {
+			return il->Start() < *firstCall || il->Start() >= interpolate || !isCall(il.get())
+				|| (blockContaining(cfg.Blocks(), il->Start()) == block && (interpolationAddrs.contains(il->Start()) || elementsConsumed.contains(il->Start())));
+		}) && blockContaining(cfg.Blocks(), *firstCall) == block;
+	}
+
 	ILInstr* IlAt(uint64_t addr) const {
 		const auto it = ilAt.find(addr);
 		return it != ilAt.end() ? it->second : nullptr;
 	}
 
 private:
+	// Returns whether an instruction on a path from the function's entry to the address passes an argument on the stack.
+	bool storesArgumentOnPathTo(uint64_t addr) const {
+		const int addrBlock = blockContaining(cfg.Blocks(), addr);
+		const auto isBeforeAddr = reachedBlocks(cfg.Blocks(), addrBlock);
+		return std::ranges::any_of(il_insns, [&](const auto& il) {
+			if (il->Kind() != ILInstr::MoveArgument)
+				return false;
+			const int block = blockContaining(cfg.Blocks(), il->Start());
+			return isBeforeAddr[block] && (block != addrBlock || il->Start() < addr);
+		});
+	}
+
 	const FunctionCfg& cfg;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	std::unordered_map<uint64_t, ILInstr*> ilAt;
@@ -335,6 +427,44 @@ private:
 	std::optional<std::string> paramText(SsaValue* value) {
 		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
 		return render.kind == ReturnValueKind::Param ? std::optional(render.text) : std::nullopt;
+	}
+
+	// For a method that wasn't analyzed, argumentRegisters are those Dart passes arguments in,
+	// which a parameter that may hold a double could have been passed outside of.
+	std::optional<std::string> argumentsText(const dart::Function& func, const dart::FunctionType& sig, const std::vector<A64::Register>& argumentRegisters,
+		bool byCallingConvention, const std::function<SsaValue*(A64::Register)>& valueIn, std::set<uint64_t>& consumed) {
+		if (sig.IsNull() || func.IsGeneric() || sig.NumOptionalParameters() != 0 || (int)argumentRegisters.size() != sig.NumParameters())
+			return std::nullopt;
+		std::set<uint64_t> argumentsConsumed;
+		std::string text;
+		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i) {
+			SsaValue* value = argumentRegisters[i].IsSet() ? valueIn(argumentRegisters[i]) : nullptr;
+			if (value == nullptr || (byCallingConvention && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)))))
+				return std::nullopt;
+			auto argument = ObjectValue(value, argumentsConsumed);
+			if (!argument)
+				if (const auto intValue = IntValue(value).value_or(oddImmediate(value).value_or("")); !intValue.empty())
+					argument = Expression{ intValue, intValue.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence };
+			if (!argument)
+				return std::nullopt;
+			text += (text.empty() ? "" : ", ") + argument->text;
+		}
+		consumed.merge(argumentsConsumed);
+		return text;
+	}
+
+	// Returns an odd immediate the value was loaded as: a Smi is even, so only an unboxed int can be odd.
+	std::optional<std::string> oddImmediate(SsaValue* value) {
+		if (value->kind != SsaValue::Def)
+			return std::nullopt;
+		ILInstr* il = IlAt(value->defAddr);
+		if (il == nullptr || il->Kind() != ILInstr::LoadValue)
+			return std::nullopt;
+		const auto load = il->GetRegisterLoad();
+		if ((int)load.reg != value->var.reg || load.value == nullptr || load.value->RawTypeId() != dart::kIntegerCid
+			|| static_cast<VarInteger*>(load.value)->intTypeId != VarValue::NativeInt || (static_cast<VarInteger*>(load.value)->val & 1) == 0)
+			return std::nullopt;
+		return std::to_string(static_cast<VarInteger*>(load.value)->val);
 	}
 
 	// Returns the Dart of a double the function boxes: its inline allocation and the allocation stub its slow path calls
@@ -787,9 +917,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		const auto element = [&](SsaValue* value) -> std::optional<std::string> {
 			if (const auto object = values.ObjectValue(value, elementsConsumed))
 				return object->text;
-			return std::nullopt;
+			return values.CallResult(value, elementsConsumed);
 		};
-		if (auto interpolation = RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue->second, element)) {
+		if (auto interpolation = RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue->second, element);
+			interpolation && values.RunsInOrder(interpolation->instructionAddrs, elementsConsumed)) {
 			consumed.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
 			consumed.merge(elementsConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ std::move(interpolation->text), true });
@@ -807,19 +938,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		const int block = blockContaining(cfg.Blocks(), il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || il->Kind() != ILInstr::Call)
 			continue;
-		const auto valueInR1 = [&]() -> ReturnValueRender {
-			const auto use = reaching.useOf.find({ il->Start(), A64::Register::R1 });
-			if (use == reaching.useOf.end())
-				return { "", false, ReturnValueKind::Unrecovered };
-			return RenderReturnValue(il_insns, reaching, params, isRecovered, use->second);
-		};
-		auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
-		auto dart = dartCall(callee);
+		auto* call = static_cast<CallInstr*>(il.get());
+		std::set<uint64_t> callConsumed;
+		auto dart = dartCall(call->GetFunction());
 		if (!dart)
-			if (const auto instanceCall = dartInstanceCall(callee, valueInR1))
-				dart = DartCall{ *instanceCall };
-		if (dart)
+			dart = values.InstanceCall(call, callConsumed);
+		if (dart) {
 			callAt.emplace(il->Start(), *dart);
+			consumed.merge(callConsumed);
+		}
 	}
 
 	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
