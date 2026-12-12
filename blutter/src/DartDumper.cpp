@@ -2183,9 +2183,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		+ emitStats.rejectUnnameableClass;
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with branches), {} gate-pass\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithBranches, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} returned-call={}\n",
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} returned-call={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedReturnedCall);
+		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedReturnedCall);
 	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,

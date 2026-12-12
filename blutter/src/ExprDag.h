@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -78,6 +79,7 @@ std::vector<ReturnedValue> ReturnedValues(
 	FnParams& params, SsaValue* value);
 
 // The string interpolation that value is the result of, or nothing when this does not recognise one.
+// otherElement returns the Dart expression of an element that is neither a string constant nor a parameter, when it has one.
 std::optional<StringInterpolation> RenderStringInterpolation(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* value);
+	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<std::string>(SsaValue*)>& otherElement);

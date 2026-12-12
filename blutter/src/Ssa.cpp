@@ -423,6 +423,12 @@ private:
 			defineRegister(0, block, addr);
 			defineRegister(1, block, addr);
 			break;
+		case ILInstr::BinaryDoubleOp:
+		case ILInstr::NegateDouble:
+			break;   // they touch no SSA register
+		case ILInstr::Int64ToDouble:
+			useRegister((int)static_cast<Int64ToDoubleInstr*>(il)->srcReg, block, addr);
+			break;
 		case ILInstr::SaveRegister:
 			push(static_cast<SaveRegisterInstr*>(il)->srcRegs, block, addr);
 			break;

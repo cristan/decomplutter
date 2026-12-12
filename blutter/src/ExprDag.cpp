@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -277,7 +278,7 @@ public:
 		return out;
 	}
 
-	std::optional<StringInterpolation> renderInterpolation(SsaValue* value) {
+	std::optional<StringInterpolation> renderInterpolation(SsaValue* value, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
 		indexDefInstrs();
 		ILInstr* call = defInstrOfValue(value);
 		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
@@ -310,7 +311,7 @@ public:
 				continue;
 			if (store->idx.kind != VarStorage::SmallImm || pieceAt.contains(store->idx.offset))
 				return std::nullopt;
-			auto piece = interpolationPiece(store, il_insns[i - 1].get());
+			auto piece = interpolationPiece(store, il_insns[i - 1].get(), otherElement);
 			if (!piece)
 				return std::nullopt;
 			pieceAt[store->idx.offset] = std::move(*piece);
@@ -380,10 +381,11 @@ private:
 		return raw >> dart::kSmiTagSize;
 	}
 
-	// One element of an interpolation's array as Dart: a string constant's text, or ${parameter}.
+	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
 	// A value in a scratch register the SSA does not track counts only when precedingInstr, the
 	// instruction right before the store, loaded it.
-	std::optional<std::string> interpolationPiece(StoreArrayElementInstr* store, ILInstr* precedingInstr) {
+	std::optional<std::string> interpolationPiece(StoreArrayElementInstr* store, ILInstr* precedingInstr,
+		const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
 		ReturnValueRender element;
 		const auto use = reaching.useOf.find({ store->Start(), (int)store->valReg });
 		if (use != reaching.useOf.end())
@@ -392,16 +394,14 @@ private:
 			element = renderLiteral(precedingInstr->GetRegisterLoad().value);
 		else
 			return std::nullopt;
-		if (!element.grounded)
-			return std::nullopt;
-		switch (element.kind) {
-		case ReturnValueKind::StringLiteral:
+		if (element.grounded && element.kind == ReturnValueKind::StringLiteral)
 			return element.text.substr(1, element.text.size() - 2);
-		case ReturnValueKind::Param:
+		if (element.grounded && element.kind == ReturnValueKind::Param)
 			return "${" + element.text + "}";
-		default:
-			return std::nullopt;
-		}
+		if (use != reaching.useOf.end())
+			if (const auto text = otherElement(use->second))
+				return "${" + *text + "}";
+		return std::nullopt;
 	}
 
 	ReturnValueRender renderLiteral(VarValue* value) {
@@ -1062,7 +1062,7 @@ std::vector<ReturnedValue> ReturnedValues(
 
 std::optional<StringInterpolation> RenderStringInterpolation(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* value) {
+	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
 	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderInterpolation(value);
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderInterpolation(value, otherElement);
 }
