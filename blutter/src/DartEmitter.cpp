@@ -293,6 +293,19 @@ public:
 		return unboxedInts.contains(value) ? paramText(value) : std::nullopt;
 	}
 
+	// Returns the Dart of the int that the instruction right before the compare, in its block, loads into the register as an immediate,
+	// such as r17 in `r17 = 1000000; cmp r2, r17`.
+	std::optional<std::string> IntLoadedBefore(CompareInstr* compare, A64::Register reg) {
+		const auto it = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == compare; });
+		if (it == il_insns.begin() || blockContaining(cfg.Blocks(), (*std::prev(it))->Start()) != blockContaining(cfg.Blocks(), compare->Start()))
+			return std::nullopt;
+		const auto load = (*std::prev(it))->GetRegisterLoad();
+		if (load.reg != reg || load.value == nullptr || load.value->RawTypeId() != dart::kIntegerCid
+			|| static_cast<VarInteger*>(load.value)->intTypeId != VarValue::NativeInt)
+			return std::nullopt;
+		return std::to_string(static_cast<VarInteger*>(load.value)->val);
+	}
+
 	// Returns the Dart of an object: a parameter, a constant, or a double or int the function boxes.
 	std::optional<Expression> ObjectValue(SsaValue* value, std::set<uint64_t>& consumed) {
 		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
@@ -718,7 +731,7 @@ private:
 		switch (branch->form) {
 		case Form::Cbz:
 		case Form::Cbnz: {
-			const auto value = unboxedParamAt(branch->Start(), branch->reg);
+			const auto value = intAt(branch->Start(), branch->reg);
 			if (branch->width != 8 || !value)
 				return std::nullopt;
 			return IntComparison{ *value, branch->form == Form::Cbz ? "==" : "!=", "0" };
@@ -726,7 +739,7 @@ private:
 		case Form::Tbz:
 		case Form::Tbnz: {
 			// Bit 63 is the sign of a 64-bit int.
-			const auto value = unboxedParamAt(branch->Start(), branch->reg);
+			const auto value = intAt(branch->Start(), branch->reg);
 			if (branch->width != 8 || branch->bit != 63 || !value)
 				return std::nullopt;
 			return IntComparison{ *value, branch->form == Form::Tbz ? ">=" : "<", "0" };
@@ -750,30 +763,19 @@ private:
 		const auto op = signedOperators.find(cc);
 		if (compare->op != CompareInstr::Op::Cmp || compare->width != 8 || op == signedOperators.end())
 			return std::nullopt;
-		const auto lhs = unboxedParamAt(compare->Start(), compare->lhs.reg);
-		const auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm))
-			: unboxedParamAt(compare->Start(), compare->rhs.reg);
+		const auto lhs = intAt(compare->Start(), compare->lhs.reg);
+		auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
+		if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
+			rhs = values.IntLoadedBefore(compare, compare->rhs.reg);
 		if (!lhs || !rhs)
 			return std::nullopt;
 		return IntComparison{ *lhs, op->second, *rhs };
 	}
 
-	// Returns the Dart of the parameter whose unboxed int the register holds at the address, such as `arg0`.
-	std::optional<std::string> unboxedParamAt(uint64_t addr, A64::Register reg) {
+	// Returns the Dart of the unboxed int the register holds at the address.
+	std::optional<std::string> intAt(uint64_t addr, A64::Register reg) {
 		const auto use = reaching.useOf.find({ addr, (int)reg });
-		if (use == reaching.useOf.end() || use->second->kind != SsaValue::Def)
-			return std::nullopt;
-		ILInstr* def = values.IlAt(use->second->defAddr);
-		if (def == nullptr || def->Kind() != ILInstr::LoadInt32)
-			return std::nullopt;
-		auto* unbox = static_cast<LoadInt32Instr*>(def);
-		const auto source = reaching.useOf.find({ unbox->Start(), (int)unbox->srcObjReg });
-		if ((int)unbox->dstReg != use->second->var.reg || source == reaching.useOf.end())
-			return std::nullopt;
-		const auto param = RenderReturnValue(il_insns, reaching, params, isRecovered, source->second);
-		if (param.kind != ReturnValueKind::Param)
-			return std::nullopt;
-		return param.text;
+		return use != reaching.useOf.end() ? values.IntValue(use->second) : std::nullopt;
 	}
 
 	bool emitReturn(int block, StatementLines& out) {
