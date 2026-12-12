@@ -7,37 +7,73 @@ Compared to the original:
 
 On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a real life app: ~10× the functions, ~2× the libraries, ~50× the decompiled code, because it stops silently overwriting libraries and stops dropping release-build functions.
 
-**Much more readable output in quite a few cases**
+**Decompiling to Dart**
 
-Blutter:
-```
-mov   x2, #6
-bl    AllocateArrayStub
-ldr   x16, [PP, #0x3050]        ; "\""
-stur  w16, [x0, #0xf]
-stur  w1,  [x0, #0x13]
-add   x16, PP, #0x10, lsl #12   ; "\" is not a supported type."
-ldr   x16, [x16, #0xeb8]
-stur  w16, [x0, #0x17]
-bl    _StringBase::_interpolate
-r0 = _interpolate()
-```
-Decomplutter changes the last line into this much more useful line:
-```
-r0 = _interpolate()  // => '"${v1}" is not a supported type.'
+The original source:
+```dart
+String get asReadableFileSize {
+  if (this < 1000) {
+    return '$this B';
+  } else if (this < 1000 * 1000) {
+    return '${(this / 1000).toStringAsFixed(1)} KB';
+  } else if (this < 1000 * 1000 * 1000) {
+    return '${(this / (1000 * 1000)).toStringAsFixed(1)} MB';
+  } else {
+    return '${(this / (1000 * 1000 * 1000)).toStringAsFixed(1)} GB';
+  }
+}
 ```
 
-Blutter:
+B(l)utter only outputs assembly. A part:
 ```
-add  x0, PP, #0x6a, lsl #12   ; "default"
-ldr  x0, [x0, #0x1a0]
-ret
+  static String IntFileSize.asReadableFileSize(int) {
+    // ** addr: 0x71e3c8, size: 0x254
+    // 0x71e3c8: EnterFrame
+    //     0x71e3c8: stp             fp, lr, [SP, #-0x10]!
+    //     0x71e3cc: mov             fp, SP
+    // 0x71e3d0: AllocStack(0x10)
+    //     0x71e3d0: sub             SP, SP, #0x10
+    // 0x71e3d4: SetupParameters(dynamic _ /* r1 => r2 */)
+    //     0x71e3d4: mov             x2, x1
+    // 0x71e3d8: CheckStackOverflow
+    //     0x71e3d8: ldr             x16, [THR, #0x48]  ; THR::stack_limit
+    //     0x71e3dc: cmp             SP, x16
+    //     0x71e3e0: b.ls            #0x71e5d8
+    // 0x71e3e4: cmp             x2, #0x3e8
+    // 0x71e3e8: b.ge            #0x71e43c
+    // 0x71e3ec: r0 = BoxInt64Instr(r2)
+    //     0x71e3ec: sbfiz           x0, x2, #1, #0x1f
+    //     0x71e3f0: cmp             x2, x0, asr #1
+    //     0x71e3f4: b.eq            #0x71e400
+    //     0x71e3f8: bl              #0xda8398  ; AllocateMintSharedWithoutFPURegsStub
+    //     0x71e3fc: stur            x2, [x0, #7]
+    // 0x71e400: r1 = Null
+    //     0x71e400: mov             x1, NULL
+    // 0x71e404: r2 = 4
+    //     0x71e404: mov             x2, #4
+    // 0x71e408: stur            x0, [fp, #-8]
 ```
 
-Decomplutter adds:
+Decomplutter actually decompiles this to Dart:
+```dart
+extension IntFileSize on dynamic {
+  static String asReadableFileSize(int arg0) {
+    if (arg0 < 1000) {
+      return "${arg0} B";
+    }
+    if (arg0 < 1000000) {
+      return "${(arg0 / 1000.0).toStringAsFixed(1)} KB";
+    }
+    if (arg0 < 1000000000) {
+      return "${(arg0 / 1000000.0).toStringAsFixed(1)} MB";
+    }
+    return "${(arg0 / 1000000000.0).toStringAsFixed(1)} GB";
+  }
+}
 ```
-// dart: return "default";
-```
+
+Don't get too excited though: a lot of methods are still a lot of commented out assembly code which throws an UnimplementedError at the end. Still: the fact that this is now there within its context (the method this is in), gives way more context what's up. And this is definitely enough for an LLM to figure out what's happening.
+
 
 Currently the application supports only Android libapp.so (arm64 only).
 Also the application is currently work only against recent Dart versions.
