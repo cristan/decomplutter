@@ -77,6 +77,9 @@ public:
 		BinaryOp,
 		UnaryOp,
 		Select,
+		BinaryDoubleOp,
+		NegateDouble,
+		Int64ToDouble,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -1044,4 +1047,54 @@ public:
 	A64::Register dstReg;
 	CompareInstr::Operand trueVal;
 	CompareInstr::Operand falseVal;
+};
+
+class BinaryDoubleOpInstr : public ILInstr {
+public:
+	BinaryDoubleOpInstr(AddrRange addrRange, char op, A64::Register dstReg, A64::Register lhsReg, A64::Register rhsReg)
+		: ILInstr(BinaryDoubleOp, addrRange), op(op), dstReg(dstReg), lhsReg(lhsReg), rhsReg(rhsReg) {}
+	BinaryDoubleOpInstr() = delete;
+	BinaryDoubleOpInstr(BinaryDoubleOpInstr&&) = delete;
+	BinaryDoubleOpInstr& operator=(const BinaryDoubleOpInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("{} = {} {} {}", dstReg.Name(), lhsReg.Name(), op, rhsReg.Name());
+	}
+
+	char op;
+	A64::Register dstReg;
+	A64::Register lhsReg;
+	A64::Register rhsReg;
+};
+
+class NegateDoubleInstr : public ILInstr {
+public:
+	NegateDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(NegateDouble, addrRange), dstReg(dstReg), srcReg(srcReg) {}
+	NegateDoubleInstr() = delete;
+	NegateDoubleInstr(NegateDoubleInstr&&) = delete;
+	NegateDoubleInstr& operator=(const NegateDoubleInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("{} = -{}", dstReg.Name(), srcReg.Name());
+	}
+
+	A64::Register dstReg;
+	A64::Register srcReg;
+};
+
+class Int64ToDoubleInstr : public ILInstr {
+public:
+	Int64ToDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(Int64ToDouble, addrRange), dstReg(dstReg), srcReg(srcReg) {}
+	Int64ToDoubleInstr() = delete;
+	Int64ToDoubleInstr(Int64ToDoubleInstr&&) = delete;
+	Int64ToDoubleInstr& operator=(const Int64ToDoubleInstr&) = delete;
+
+	virtual std::string ToString() {
+		return std::format("{} = {}.toDouble()", dstReg.Name(), srcReg.Name());
+	}
+
+	A64::Register dstReg;
+	A64::Register srcReg;
 };

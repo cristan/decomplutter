@@ -26,6 +26,7 @@ struct FnParams;
 struct EmitterStats {
 	int emittedReal = 0;
 	int emittedWithBranches = 0;
+	int emittedBoxed = 0;
 	int emittedLiteral = 0;
 	int emittedDouble = 0;
 	int emittedString = 0;
@@ -60,9 +61,9 @@ struct DecompiledBody {
 // and instance methods called directly on `this` or a parameter, and building the string interpolations it returns.
 // Its branches must each compare an int parameter with another or with a constant, such as `if (arg0 < 0) {`,
 // and no block may lie on every path from a branch to the function's returns.
-// Branches inside one instruction, such as the argument count check of `SetupParameters`, need neither.
+// A branch whose arms make no call and stay in the function, such as the slow path of an allocation, needs neither.
 // Each return becomes `return <value>;`, with a grounded literal, parameter,
-// string interpolation or a call right before it as the value.
+// string interpolation, an int or double the function boxes, or a call right before it as the value.
 // Every other call becomes a statement such as `TaskbarHelper.clearProgressBar();`,
 // `fn_0x4c7068(/* unknown arguments */);` or `arg0.toJson();`.
 // It returns nothing for any other function.

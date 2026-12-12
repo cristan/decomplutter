@@ -522,6 +522,7 @@ public:
 	std::unique_ptr<LoadStackSlotInstr> processLoadStackSlotInstr(AsmIterator& insn);
 	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
 	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processDoubleInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallThroughLrInstr(AsmIterator& insn);
@@ -622,6 +623,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadStackSlotInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
+	&FunctionAnalyzer::processDoubleInstr,
 	&FunctionAnalyzer::processLoadStore,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processConditionalBranchInstr,
@@ -3046,6 +3048,28 @@ std::unique_ptr<FfiCallInstr> FunctionAnalyzer::processFfiCallInstr(AsmIterator&
 	const auto ins0_addr = insn.address();
 	++insn;
 	return std::make_unique<FfiCallInstr>(insn.Wrap(ins0_addr), targetReg);
+}
+
+std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
+{
+	static const std::unordered_map<unsigned int, char> binaryOperators{
+		{ ARM64_INS_FADD, '+' }, { ARM64_INS_FSUB, '-' }, { ARM64_INS_FMUL, '*' }, { ARM64_INS_FDIV, '/' } };
+	const auto binaryOperator = binaryOperators.find(insn.id());
+	if (binaryOperator == binaryOperators.end() && insn.id() != ARM64_INS_FNEG && insn.id() != ARM64_INS_SCVTF)
+		return nullptr;
+	if (!isDoubleRegister(insn.ops(0).reg) || insn.id() == ARM64_INS_SCVTF && GetCsRegSize(insn.ops(1).reg) != dart::kWordSize)
+		return nullptr;
+	const auto dstReg = A64::Register{ insn.ops(0).reg };
+	const auto srcReg = A64::Register{ insn.ops(1).reg };
+	const auto id = insn.id();
+	const auto rhs = insn.ops(2).reg;
+	const auto ins0_addr = insn.address();
+	++insn;
+	if (binaryOperator != binaryOperators.end())
+		return std::make_unique<BinaryDoubleOpInstr>(insn.Wrap(ins0_addr), binaryOperator->second, dstReg, srcReg, A64::Register{ rhs });
+	if (id == ARM64_INS_FNEG)
+		return std::make_unique<NegateDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
+	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
 }
 
 std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmIterator& insn)
