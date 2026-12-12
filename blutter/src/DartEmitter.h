@@ -53,7 +53,8 @@ struct DecompiledBody {
 };
 
 // Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
-// It returns them for a branch-free, loop-free function whose reachable code has no effect
+// It returns them for a loop-free function whose branches all lie inside one instruction, such as the argument count check of `SetupParameters`,
+// and whose reachable code has no effect
 // other than calls to top-level functions, static methods, functions without a name
 // and instance methods called directly on `this` or a parameter, and building the string interpolation it returns.
 // The function's single return becomes `return <value>;`, with a grounded literal, parameter,
