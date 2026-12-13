@@ -346,6 +346,8 @@ public:
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
 	// The receiver comes in r1. When the method wasn't analyzed, the receiver and arguments are taken to come in the registers
 	// Dart passes arguments in, in order, only when no path to the call stores an argument on the stack.
+	// When it was, they are taken from the registers its callers pass arguments in,
+	// or, when a parameter may hold a double, from the registers it reads.
 	// The arguments are written when the method has only fixed parameters, none of which may hold a double,
 	// and each argument value is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be;
 	// otherwise they are written as unknown.
@@ -361,10 +363,18 @@ public:
 		auto* analyzed = fn->GetAnalyzedData();
 		std::vector<A64::Register> argumentRegisters;
 		if (analyzed != nullptr) {
-			if (const auto passedRegisters = analyzed->params.ArgumentRegisters(); passedRegisters.empty() || passedRegisters[0] != A64::Register::R1)
+			const auto passedRegisters = analyzed->params.ArgumentRegisters();
+			if (passedRegisters.empty() || passedRegisters[0] != A64::Register::R1)
 				return std::nullopt;
-			for (const auto& param : analyzed->params.params)
-				argumentRegisters.push_back(param.paramReg);
+			bool anyParameterMayHoldDouble = false;
+			if (!sig.IsNull())
+				for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
+					anyParameterMayHoldDouble = anyParameterMayHoldDouble || mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)));
+			if (!anyParameterMayHoldDouble)
+				argumentRegisters = passedRegisters;
+			else
+				for (const auto& param : analyzed->params.params)
+					argumentRegisters.push_back(param.paramReg);
 		}
 		else {
 			// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
