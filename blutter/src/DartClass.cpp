@@ -200,6 +200,32 @@ DartField* DartClass::AddField(intptr_t offset, DartAbstractType* type, bool nat
 	return dartField;
 }
 
+const DartField* DartClass::InstanceField(int32_t offset) const
+{
+	const auto field = std::ranges::find_if(fields, [&](const DartField* field) { return !field->IsStatic() && (int32_t)field->Offset() == offset; });
+	return field != fields.end() ? *field : nullptr;
+}
+
+int32_t DartClass::firstOwnFieldOffset() const
+{
+	return superCls != nullptr ? superCls->Size() : (int32_t)dart::Instance::NextFieldOffset();
+}
+
+bool DartClass::HoldsDroppedField(int32_t offset) const
+{
+	return offset >= firstOwnFieldOffset() && offset < size && offset != type_argument_offset
+		&& !unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) && InstanceField(offset) == nullptr;
+}
+
+std::vector<int32_t> DartClass::DroppedFieldOffsets() const
+{
+	std::vector<int32_t> offsets;
+	for (int32_t offset = firstOwnFieldOffset(); offset < size; offset += dart::kCompressedWordSize)
+		if (HoldsDroppedField(offset))
+			offsets.push_back(offset);
+	return offsets;
+}
+
 DartField* DartClass::FindField(intptr_t offset)
 {
 	auto it = std::find_if(fields.begin(), fields.end(), [offset](const DartField* field) { return field->Offset() == offset; });

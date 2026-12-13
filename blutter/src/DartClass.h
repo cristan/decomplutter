@@ -53,7 +53,11 @@ public:
 	int32_t TypeArgumentOffset() const { return type_argument_offset; }
 
 	std::vector<DartField*>& Fields() { return fields; }
-	const std::vector<DartField*>& Fields() const { return fields; }
+	const DartField* InstanceField(int32_t offset) const;
+	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
+	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments and that no field blutter knows is at.
+	bool HoldsDroppedField(int32_t offset) const;
+	std::vector<int32_t> DroppedFieldOffsets() const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 
 	void PrintHead(std::ostream& of);
@@ -64,6 +68,8 @@ private:
 	uint32_t id; // class id
 	//uint32_t superCid; // parent class id
 	DartClass* superCls; // super class, initialized as NULL, set after all classes are loaded
+
+	int32_t firstOwnFieldOffset() const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;
