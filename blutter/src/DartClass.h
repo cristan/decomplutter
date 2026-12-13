@@ -53,6 +53,7 @@ public:
 	int32_t TypeArgumentOffset() const { return type_argument_offset; }
 
 	std::vector<DartField*>& Fields() { return fields; }
+	const std::vector<DartField*>& Fields() const { return fields; }
 	std::vector<DartFunction*>& Functions() { return functions; };
 
 	void PrintHead(std::ostream& of);
