@@ -1,4 +1,6 @@
 set(SRCS 
+    ArrayLiterals.cpp
+    ArrayLiterals.h
     CodeAnalyzer.cpp
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp
