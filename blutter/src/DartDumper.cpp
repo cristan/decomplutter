@@ -1296,6 +1296,19 @@ std::optional<DartCode> dartFieldDeclaration(const DartField& dartField, bool is
 		dartField.IsFinal() ? "final " : "", type.text, dartField.Name(), dartFieldComment(field)), { type });
 }
 
+// Returns the offsets in the part of its objects that a class adds that hold an object and that blutter knows no field at,
+// such as field_8 and field_c of LocalSend's PersistenceService, whose Field objects the compiler dropped.
+std::vector<int32_t> droppedFieldOffsets(const DartClass& dartCls)
+{
+	std::vector<int32_t> offsets;
+	const int32_t firstOffset = dartCls.Parent() != nullptr ? dartCls.Parent()->Size() : (int32_t)dart::Instance::NextFieldOffset();
+	for (int32_t offset = firstOffset; offset < dartCls.Size(); offset += dart::kCompressedWordSize)
+		if (offset != dartCls.TypeArgumentsOffset() && !dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)
+			&& std::ranges::none_of(dartCls.Fields(), [&](const DartField* field) { return !field->IsStatic() && (int32_t)field->Offset() == offset; }))
+			offsets.push_back(offset);
+	return offsets;
+}
+
 // Returns a class's head as Dart comments:
 // its class id, size and where its fields start, then its declaration, which can take more than one line,
 // such as `// class SimpleDelimiter extends Object` and `//     implements Delimiter` for the markdown package's SimpleDelimiter.
@@ -2067,9 +2080,15 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					if (dartField->Ptr() == nullptr)
 						constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
 				}
+				const bool declaresConstConstructor = !constantFieldParameters.empty();
+				for (const auto offset : droppedFieldOffsets(*dartCls)) {
+					dartClass.declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
+					if (declaresConstConstructor)
+						constantFieldParameters += std::format(", this.field_{:x}", offset);
+				}
 				// Fields known only from constant objects are set by the const constructor that made those objects,
 				// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
-				if (!constantFieldParameters.empty())
+				if (declaresConstConstructor)
 					dartClass.declarations.push_back(DartCode{ std::format("const {}({});", dartCls->Name(), constantFieldParameters) });
 			}
 			if (!classHeader) {
