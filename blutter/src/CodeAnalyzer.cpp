@@ -20,29 +20,29 @@ AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmT
 
 void CodeAnalyzer::AnalyzeAll()
 {
-	Disassembler disasmer;
-
 	for (auto lib : app.libs) {
-		if (lib->isInternal)
-			continue;
 		for (auto cls : lib->classes) {
-			for (auto dartFn : cls->Functions()) {
-				if (dartFn->Size() == 0)
-					continue;
-
-				// start from PayloadAddress or Address?
-				// the assemblies will be deleted after finish analysis because assembly with details consume too much memory
-				auto asm_insns = disasmer.Disasm((uint8_t*)dartFn->MemAddress(), dartFn->Size(), dartFn->Address());
-
-				std::vector<MachineInstr> machineInstrs;
-				for (size_t i = 0; i < asm_insns.Count(); ++i)
-					machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
-				dartFn->SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, *dartFn, convertAsm(asm_insns), std::move(machineInstrs)));
-
-				asm2il(dartFn, asm_insns);
-			}
+			for (auto dartFn : cls->Functions())
+				Analyze(*dartFn);
 		}
 	}
+}
+
+void CodeAnalyzer::Analyze(DartFunction& dartFn)
+{
+	if (dartFn.Class().Library().isInternal || dartFn.Size() == 0 || dartFn.GetAnalyzedData() != nullptr)
+		return;
+
+	// start from PayloadAddress or Address?
+	// the assemblies will be deleted after finish analysis because assembly with details consume too much memory
+	auto asm_insns = disasmer.Disasm((uint8_t*)dartFn.MemAddress(), dartFn.Size(), dartFn.Address());
+
+	std::vector<MachineInstr> machineInstrs;
+	for (size_t i = 0; i < asm_insns.Count(); ++i)
+		machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
+	dartFn.SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, dartFn, convertAsm(asm_insns), std::move(machineInstrs)));
+
+	asm2il(&dartFn, asm_insns);
 }
 
 #endif // NO_CODE_ANALYSIS
