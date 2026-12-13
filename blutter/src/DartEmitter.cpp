@@ -357,7 +357,7 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
-		const auto& sig = dart::FunctionType::Handle(func.signature());
+		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(func)).signature());
 		auto* analyzed = fn->GetAnalyzedData();
 		std::vector<A64::Register> argumentRegisters;
 		if (analyzed != nullptr) {
@@ -383,7 +383,7 @@ public:
 		const auto receiver = receiverValue != nullptr ? ObjectValue(receiverValue, receiverConsumed) : std::nullopt;
 		if (!receiver)
 			return std::nullopt;
-		const auto arguments = argumentsText(func, sig, argumentRegisters, analyzed == nullptr, valueIn, consumed);
+		const auto arguments = argumentsText(sig, argumentRegisters, analyzed == nullptr, valueIn, consumed);
 		consumed.merge(receiverConsumed);
 		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
 	}
@@ -502,9 +502,9 @@ private:
 
 	// For a method that wasn't analyzed, argumentRegisters are those Dart passes arguments in,
 	// which a parameter that may hold a double could have been passed outside of.
-	std::optional<std::string> argumentsText(const dart::Function& func, const dart::FunctionType& sig, const std::vector<A64::Register>& argumentRegisters,
+	std::optional<std::string> argumentsText(const dart::FunctionType& sig, const std::vector<A64::Register>& argumentRegisters,
 		bool byCallingConvention, const std::function<SsaValue*(A64::Register)>& valueIn, std::set<uint64_t>& consumed) {
-		if (sig.IsNull() || func.IsGeneric() || sig.NumOptionalParameters() != 0 || (int)argumentRegisters.size() != sig.NumParameters())
+		if (sig.IsNull() || sig.IsGeneric() || sig.NumOptionalParameters() != 0 || (int)argumentRegisters.size() != sig.NumParameters())
 			return std::nullopt;
 		std::set<uint64_t> argumentsConsumed;
 		std::string text;
