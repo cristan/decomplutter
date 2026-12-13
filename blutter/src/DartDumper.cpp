@@ -1075,22 +1075,20 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
-// Returns the parameter list of a function whose parameters the compiled app lost,
-// naming the ones its decompiled body uses, such as `/* unknown parameters, including arg0 */`.
-std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBody)
+std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
 {
-	std::set<std::string> used;
-	static const std::regex param(R"(\barg\d+\b)");
+	int paramCount = 0;
+	static const std::regex argReference(R"(\barg(\d+)\b)");
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
-			for (std::sregex_iterator it(statement.begin(), statement.end(), param), end; it != end; ++it)
-				used.insert(it->str());
-	if (used.empty())
+			for (std::sregex_iterator it(statement.begin(), statement.end(), argReference), end; it != end; ++it)
+				paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
+	if (paramCount == 0)
 		return "/* unknown parameters */";
-	std::string names;
-	for (const auto& name : used)
-		names += (names.empty() ? "" : ", ") + name;
-	return std::format("/* unknown parameters, including {} */", names);
+	std::string params;
+	for (int i = 0; i < paramCount; ++i)
+		params += std::format("{}dynamic arg{}", i == 0 ? "" : ", ", i);
+	return std::format("[{}]{}", params, mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
 // Returns the first line of a function's Dart source,
@@ -1099,7 +1097,7 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
-// When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are marked unknown,
+// When the app lost all of a function's types, and its tear-off doesn't have them either, unknownParameters writes its parameters,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
@@ -1118,7 +1116,7 @@ std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExist
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null())
-		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), unknownParameters(decompiledBody)), { returnType });
+		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), unknownParameters(decompiledBody, true)), { returnType });
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
 	const auto kind = func.kind();
@@ -1169,7 +1167,8 @@ std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExist
 		}
 		typeParamList.text += ">";
 	}
-	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0" : unknownParameters(decompiledBody) };
+	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
+		: unknownParameters(decompiledBody, !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();
