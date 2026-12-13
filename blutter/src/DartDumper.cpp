@@ -1620,7 +1620,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto isNameable = [&](const DartClass& dartCls) {
 			return &dartCls.Library() == &dartFn->Class().Library() || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
 		};
-		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, isNameable, context.emitStats);
+		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
+		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, thisClass, isNameable, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
