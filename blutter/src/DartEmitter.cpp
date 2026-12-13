@@ -286,8 +286,8 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered)
-		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered) {
+		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartClass* thisClass)
+		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), thisClass(thisClass) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		for (const auto& il : il_insns)
@@ -457,6 +457,7 @@ private:
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
+	const DartClass* thisClass;
 	std::set<SsaValue*> unboxedInts;
 
 	template <typename T>
@@ -467,18 +468,15 @@ private:
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
 	std::optional<Expression> thisField(SsaValue* value, std::set<uint64_t>& consumed) {
-		if (value->kind != SsaValue::Def || isRecovered)
+		if (value->kind != SsaValue::Def || thisClass == nullptr)
 			return std::nullopt;
 		auto* load = ilOfKind<LoadFieldInstr>(value->defAddr, ILInstr::LoadField);
 		if (load == nullptr || (int)load->dstReg != value->var.reg)
 			return std::nullopt;
 		const auto object = reaching.useOf.find({ load->Start(), (int)load->objReg });
-		if (object == reaching.useOf.end() || object->second->kind != SsaValue::Param)
+		if (object == reaching.useOf.end() || object->second->kind != SsaValue::Param || paramText(object->second) != "this")
 			return std::nullopt;
-		const int index = object->second->paramIndex;
-		if (index < 0 || index >= params.NumParam() || params[index].name != "this" || params[index].type == nullptr)
-			return std::nullopt;
-		const auto& dartCls = params[index].type->Class();
+		const auto& dartCls = *thisClass;
 		const auto offset = load->offset + dart::kHeapObjectTag;
 		if (dart::Class::Handle(dartCls.Ptr()).is_enum_class() || dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
 			return std::nullopt;
@@ -1021,7 +1019,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats) {
+	FnParams& params, bool isRecovered, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1041,7 +1039,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass);
 	// The instructions that the expressions written in their place stand for.
 	std::set<uint64_t> consumed;
 

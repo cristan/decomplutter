@@ -75,7 +75,7 @@ struct DecompiledBody {
 // Keys off tree.root != -1, so single-block functions are in scope.
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats);
+	FnParams& params, bool isRecovered, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats);
 
 // Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
 // A function that returns an unboxed double returns it in d0, so r0 then holds something else.
