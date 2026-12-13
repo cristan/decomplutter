@@ -7,9 +7,11 @@
 AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs)
 	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts)), machineInstrs(std::move(machineInstrs))
 {
-	if (dartFn.NumImplicitParam() == 0)
+	if (dartFn.Ptr() == dart::Function::null())
 		return;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (func.NumImplicitParameters() == 0)
+		return;
 	if (func.IsFactory())
 		params.implicitParamName = "typeArguments";
 	else if (dartFn.IsClosure() || dartFn.IsFfi())

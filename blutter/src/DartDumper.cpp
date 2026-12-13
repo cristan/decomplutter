@@ -1466,6 +1466,71 @@ std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn
 	return selectors;
 }
 
+// Returns whether an array has the shape of an arguments descriptor: four counts first and null last.
+static bool isArgumentsDescriptor(const dart::Array& array)
+{
+	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
+		return false;
+	for (intptr_t i = 0; i < 4; i++)
+		if (!array.At(i).IsSmi())
+			return false;
+	return true;
+}
+
+// Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls
+// and calls through their dispatch table selector all pass the same number.
+// The type arguments that a call to a generic function passes in the stack slot above them don't count.
+// A call that loads an arguments descriptor into r4 passes the number of arguments it gives.
+// Another passes one for each stack slot up to the highest that it stores at SP after the previous call in address order,
+// which leaves out those it passes in registers.
+std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
+{
+	const auto& pool = app.GetObjectPool();
+	std::unordered_map<int64_t, std::set<int>> countsOfSelector;
+	std::unordered_map<const DartFnBase*, std::set<int>> countsOfCallee;
+	for (auto* dartFn : std::views::values(app.functions)) {
+		auto* data = dartFn->GetAnalyzedData();
+		if (data == nullptr)
+			continue;
+		auto instr = data->machineInstrs.begin();
+		int slotsStored = 0;
+		auto& r4Descriptor = dart::Array::Handle();
+		for (const auto& il : data->il_insns) {
+			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::Call) {
+				const int count = r4Descriptor.IsNull() ? slotsStored : (int)dart::ArgumentsDescriptor(r4Descriptor).Size();
+				auto& counts = il->Kind() == ILInstr::GdtCall ? countsOfSelector[static_cast<GdtCallInstr*>(il.get())->Offset()]
+					: countsOfCallee[static_cast<CallInstr*>(il.get())->GetFunction()];
+				counts.insert(count);
+			}
+			else if (il->Kind() == ILInstr::LoadValue && il->GetRegisterLoad().reg == A64::Register::R4) {
+				const auto storage = static_cast<LoadValueInstr*>(il.get())->GetValue().Storage();
+				const auto& object = dart::Object::Handle(storage.kind == VarStorage::Pool ? pool.ObjectAt(dart::ObjectPool::IndexFromOffset(storage.offset)) : dart::Object::null());
+				r4Descriptor = object.IsArray() && isArgumentsDescriptor(dart::Array::Cast(object)) ? dart::Array::Cast(object).ptr() : dart::Array::null();
+			}
+			else if (il->Kind() == ILInstr::MoveArgument) {
+				auto* store = static_cast<MoveArgumentInstr*>(il.get());
+				slotsStored = std::max(slotsStored, store->firstSlot + (int)store->srcRegs.size());
+			}
+			for (; instr != data->machineInstrs.end() && instr->addr < il->End(); ++instr)
+				if (instr->id == ARM64_INS_BL || instr->id == ARM64_INS_BLR) {
+					slotsStored = 0;
+					r4Descriptor = dart::Array::null();
+				}
+		}
+	}
+	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
+	for (const auto* dartFn : std::views::values(app.functions)) {
+		auto counts = countsOfCallee[dartFn];
+		if (const auto selector = app.SelectorOffset(*dartFn)) {
+			const auto& selectorCounts = countsOfSelector[*selector];
+			counts.insert(selectorCounts.begin(), selectorCounts.end());
+		}
+		if (counts.size() == 1)
+			stackArgumentCountOfFunction.emplace(dartFn, *counts.begin());
+	}
+	return stackArgumentCountOfFunction;
+}
+
 struct FunctionCode {
 	std::string asmComments;
 	std::optional<DecompiledBody> decompiledBody;
@@ -1479,6 +1544,7 @@ struct DecompilationContext {
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
 	std::unordered_set<DartFnBase*> withUnboxedRecordReturn;
 	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
+	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1531,10 +1597,20 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
+		int numStackParams = 0;
+		if (dartFn->NumParam() != 0) {
+			if (dartFn->NumOptionalParam() == 0)
+				numStackParams = dartFn->NumParam();
+		}
+		// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
+		// so they are all its parameters only for a function that reads neither.
+		else if (auto& params = dartFn->GetAnalyzedData()->params;
+			params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
+			if (const auto count = context.stackArgumentCountOfFunction.find(dartFn); count != context.stackArgumentCountOfFunction.end())
+				numStackParams = count->second;
 		std::map<int, int> stackParamOffsets;
-		if (dartFn->NumOptionalParam() == 0)
-			for (int i = 0; i < dartFn->NumParam(); i++)
-				stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
+		for (int i = 0; i < numStackParams; i++)
+			stackParamOffsets[i] = (numStackParams + 1 - i) * (int)sizeof(void*);
 		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
 		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
@@ -1706,6 +1782,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	context.withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
 	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
+	context.stackArgumentCountOfFunction = stackArgumentCounts();
 #endif
 
 	for (auto dartLib : app.libs) {

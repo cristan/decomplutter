@@ -3,7 +3,12 @@
 #include "DartClass.h"
 #include "DartFunction.h"
 #include "DartStub.h"
+#include <optional>
 #include <unordered_map>
+
+namespace dart {
+class DispatchTable;
+}
 
 class DartApp
 {
@@ -24,6 +29,9 @@ public:
 	DartClass* GetClass(intptr_t cid);
 	DartFnBase* GetFunction(uint64_t addr);
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
+	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
+	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
+	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
 	DartField* GetStaticField(intptr_t offset) { return staticFields.at(offset); }
 
 	dart::ObjectPool& GetObjectPool() { return *ppool; }
@@ -43,6 +51,7 @@ private:
 	void loadFieldsFromHeap();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
+	void loadSelectorOffsets(const dart::DispatchTable& table);
 	// Returns the library for code that no Function object owns, creating it on first use.
 	DartLibrary& recoveredLibrary();
 	void loadFromObjectPool();
@@ -69,6 +78,7 @@ private:
 	std::unordered_map<uint64_t, DartFunction*> functions;
 	std::unordered_map<uint64_t, DartStub*> stubs;
 	std::unordered_map<uint64_t, DartField*> staticFields;
+	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
 	std::unique_ptr<DartTypeDb> typeDb;
 
 	// the dart Bulit-in type class id
