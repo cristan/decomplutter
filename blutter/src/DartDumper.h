@@ -26,6 +26,7 @@ private:
 	std::string getPoolObjectDescription(intptr_t offset);
 	std::unordered_set<DartFnBase*> functionsWithUnboxedRecordReturn();
 	std::unordered_set<int64_t> dispatchSelectorsWithUnboxedRecordReturn();
+	std::unordered_map<const DartFunction*, int> stackArgumentCounts();
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent();
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);

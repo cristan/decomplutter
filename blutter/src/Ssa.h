@@ -59,7 +59,7 @@ struct SsaAnnotations {
 	SsaReachingDefs reaching;
 };
 
-// stackParamOffsets maps a signature parameter index to the fp offset of the slot the caller passes it in.
+// stackParamOffsets maps a parameter index to the fp offset of the slot the caller passes it in.
 // withUnboxedRecordReturn holds the functions a caller reads r1 from right after calling them:
 // such a function returns an unboxed record of two fields in r0 and r1.
 // selectorsWithUnboxedRecordReturn holds the same for dispatch table calls: the offsets such a call adds to the class id.

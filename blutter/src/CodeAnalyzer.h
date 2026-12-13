@@ -72,7 +72,10 @@ struct FnParamInfo {
 	bool isRequired{ false };
 	std::unique_ptr<VarValue> val;
 	// The parameter's place in the declaration, counting from 0 at the first explicit parameter, so implicit ones are negative.
-	// Set only for a parameter that comes in a register, of a function with a Function object and no floating-point parameter.
+	// Without a Function object, whether the first parameter is implicit is unknown, and it counts as explicit.
+	// Named parameters have no place, and are counted on from the last fixed parameter that the function loads.
+	// Not set for a parameter on the stack of a function without optional ones,
+	// nor when a fixed parameter comes in a register and the function has a floating-point parameter or no Function object.
 	std::optional<int> position;
 
 	explicit FnParamInfo() {}
@@ -102,14 +105,13 @@ struct FnParams {
 	// and those before them in kCpuRegistersForArgs or kFpuRegistersForArgs, as Dart gives the arguments the registers of each in order.
 	std::vector<A64::Register> ArgumentRegisters() const;
 	// Returns the name of the parameter at this index for callers that don't use the parameter's own name.
-	// When the registers gave every parameter a position, the name is argN with N that position.
+	// For a parameter with a position, the name is argN with N that position, or the implicit parameter's name.
 	// Otherwise it's argN with N the index, except for a parameter without a paramReg of a function with an implicitParamName:
 	// index 0 is the implicit parameter, and N is one less than the index, which is the parameter's place among the explicit ones
-	// when the index is its place in the declaration, as it is for the stack slots of a function with a signature.
+	// when the index is its place in the declaration, as it is for stack slots.
 	std::string ArgName(int index) const {
-		const bool positioned = std::ranges::all_of(params, [](const FnParamInfo& param) { return param.position.has_value(); });
-		if (positioned && index < NumParam())
-			return "arg" + std::to_string(*params[index].position);
+		if (index < NumParam() && params[index].position)
+			return *params[index].position < 0 ? *implicitParamName : "arg" + std::to_string(*params[index].position);
 		if ((index < NumParam() && params[index].paramReg.IsSet()) || !implicitParamName)
 			return "arg" + std::to_string(index);
 		return index == 0 ? *implicitParamName : "arg" + std::to_string(index - 1);
@@ -118,7 +120,7 @@ struct FnParams {
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
-	// The name of the implicit parameter, when the signature shows the function has one.
+	// The name of the implicit parameter, when the function has one.
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
 	std::optional<std::string> implicitParamName;
 	bool isNamedParam{ false };

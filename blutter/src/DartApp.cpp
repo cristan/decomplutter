@@ -5,8 +5,10 @@
 PRAGMA_WARNING(push, 0)
 #include <vm/stub_code.h>
 #include <vm/heap/safepoint.h>
+#include <vm/dispatch_table.h>
 PRAGMA_WARNING(pop)
 #include <format>
+#include <unordered_set>
 #include <iostream> // for debugging purpose
 
 DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead), throwStubAddr(0)
@@ -115,6 +117,13 @@ DartFnBase* DartApp::FunctionStartingAt(uint64_t addr) const
 	return nullptr;
 }
 
+std::optional<int64_t> DartApp::SelectorOffset(const DartFunction& dartFn) const
+{
+	if (const auto offset = selectorOffsets.find(&dartFn); offset != selectorOffsets.end())
+		return offset->second;
+	return std::nullopt;
+}
+
 DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::Class& cls)
 {
 	const auto topCid = library.toplevel_class().untag()->id();
@@ -182,6 +191,11 @@ void DartApp::LoadInfo()
 	finalizeFunctionsInfo();
 
 	loadCodeSizesFromInstructionsTable();
+
+#ifndef NO_CODE_ANALYSIS
+	if (const auto* table = ig->dispatch_table())
+		loadSelectorOffsets(*table);
+#endif
 
 	//auto fieldTable = isolate->field_table(); //contains only sentinel, null, false, 0
 
@@ -691,7 +705,6 @@ void DartApp::finalizeFunctionsInfo()
 			const intptr_t num_opt_pos_params = sig.NumOptionalPositionalParameters();
 			const intptr_t num_opt_named_params = sig.NumOptionalNamedParameters();
 			const intptr_t num_opt_params = num_opt_pos_params + num_opt_named_params;
-			dartFn->Signature().numImplicitParam = (int)sig.num_implicit_parameters();
 			dartFn->Signature().numOptionalParam = (int)num_opt_params;
 
 			auto& dname = dart::String::Handle();
@@ -766,6 +779,52 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 			continue;
 		auto dartFn = recoveredLibrary().topClass->AddFunction(epOffset, (uint64_t)size);
 		functions[dartFn->Address()] = dartFn;
+	}
+}
+
+// The dispatch table holds a method at its selector's offset from the id of each class that runs it:
+// its own class and the subclasses that don't override it.
+// A method's offset is taken when exactly one offset puts every entry holding the method at its class or a subclass.
+// Code without a Function object is left out, as the class made up for it would match any entry.
+void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
+{
+	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
+	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
+	for (intptr_t i = 0; i < table.length(); i++)
+		if (auto* fn = FunctionStartingAt(entries[i] - base()); fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() != dart::Function::null())
+			indexesOf[fn->AsFunction()].push_back(i - dart::DispatchTable::kOriginElement);
+
+	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
+	for (const auto* dartCls : classes)
+		if (dartCls != nullptr && dartCls->Parent() != nullptr)
+			directSubclassIds[dartCls->Parent()->Id()].push_back(dartCls->Id());
+	std::unordered_map<uint32_t, std::unordered_set<int64_t>> classAndSubclassIdsOf;
+	const auto classAndSubclassIds = [&](uint32_t cid) -> const std::unordered_set<int64_t>& {
+		if (const auto ids = classAndSubclassIdsOf.find(cid); ids != classAndSubclassIdsOf.end())
+			return ids->second;
+		std::unordered_set<int64_t> ids;
+		std::vector<uint32_t> pending{ cid };
+		while (!pending.empty()) {
+			const auto id = pending.back();
+			pending.pop_back();
+			ids.insert(id);
+			if (const auto subclasses = directSubclassIds.find(id); subclasses != directSubclassIds.end())
+				pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
+		}
+		return classAndSubclassIdsOf.emplace(cid, std::move(ids)).first->second;
+	};
+
+	for (const auto& [dartFn, indexes] : indexesOf) {
+		const auto& cids = classAndSubclassIds(dartFn->Class().Id());
+		const auto first = std::ranges::min(indexes);
+		std::vector<int64_t> offsets;
+		for (const auto cid : cids) {
+			const auto offset = first - cid;
+			if (std::ranges::all_of(indexes, [&](int64_t index) { return cids.contains(index - offset); }))
+				offsets.push_back(offset);
+		}
+		if (offsets.size() == 1)
+			selectorOffsets.emplace(dartFn, offsets.front());
 	}
 }
 

@@ -20,7 +20,6 @@ struct DartFunctionSignature
 	DartAbstractType* ReturnType() const { return returnType; }
 
 	int NumParam() const { return params.size(); }
-	int NumImplicitParam() const { return numImplicitParam; }
 	int NumOptionalParam() const { return numOptionalParam; }
 	bool HasNamedParam() const { return hasNamedParam; }
 	std::vector<FnParam>& Params() { return params; }
@@ -29,7 +28,6 @@ struct DartFunctionSignature
 	DartAbstractType* returnType;
 	//typeParams;
 	std::vector<FnParam> params;
-	int numImplicitParam{ 0 };
 	int numOptionalParam{ 0 };
 	bool hasNamedParam;
 };
@@ -84,7 +82,6 @@ public:
 
 	DartFunctionSignature& Signature() { return signature; }
 	int NumParam() const { return signature.NumParam(); }
-	int NumImplicitParam() const { return signature.NumImplicitParam(); }
 	int FirstParamOffset() const { return NumParam() * sizeof(void*) + sizeof(void*); }
 	int NumOptionalParam() const { return signature.NumOptionalParam(); }
 	bool HasNamedParam() const { return signature.HasNamedParam(); }

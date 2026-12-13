@@ -1224,7 +1224,7 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 	// to get the positional parameter, the pointer is calculated from FP by skipping all optional parameter (with previous calculation)
 	// then, load the parameter with LDR instruction with offset same as normal function parameter.
 	for (auto i = 0; i < paramCnt; i++) {
-		// don't know why some function has only one fixed positional param but the value is 2
+		// A function doesn't load the fixed parameters it doesn't use.
 		if (insn.id() != ARM64_INS_ADD)
 			break;
 		INSN_ASSERT(insn.ops(1).reg == CSREG_DART_FP);
@@ -1235,9 +1235,9 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 
 		INSN_ASSERT(insn.id() == ARM64_INS_LDR);
 		//INSN_ASSERT(insn.ops(0).reg == tmpReg); // ops[0] might be decimal
-		// because the number of positional param might be wrong. offset cannot be calcualted.
-		INSN_ASSERT(insn.ops(1).mem.base == tmpReg);//&& insn.ops(1).mem.disp == (posParamCnt - i - 1 + 2) * sizeof(void*)); // +2 for saved fp,lr
+		INSN_ASSERT(insn.ops(1).mem.base == tmpReg);
 		const auto valReg = insn.ops(0).reg;
+		const int slot = (int)(insn.ops(1).mem.disp / sizeof(void*));
 		++insn;
 
 		fnInfo->State()->ClearRegister(tmpReg);
@@ -1251,12 +1251,15 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 		}
 
 		fnInfo->params.add(FnParamInfo{ valReg, storeRes.fpOffset });
+		// Counted past the optional arguments, the last fixed parameter is in slot 2, above the saved fp and lr.
+		if (paramCnt != INT_MAX)
+			fnInfo->params.back().position = paramCnt + 1 - slot - (fnInfo->params.implicitParamName ? 1 : 0);
 	}
 
 	fnInfo->params.numFixedParam = fnInfo->params.NumParam();
 	// TODO:
 	// there is a case a function cannot matching pattern. so num fixed param is 0 even it is not
-	if (!dartFn->IsStatic() && !dartFn->IsClosure() && fnInfo->params.numFixedParam > 0) {
+	if (!dartFn->IsStatic() && !dartFn->IsClosure() && fnInfo->params.numFixedParam > 0 && (!fnInfo->params[0].position || *fnInfo->params[0].position < 0)) {
 		// class method. first parameter is "this"
 		fnInfo->params[0].name = "this";
 		fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
@@ -2416,9 +2419,15 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		if (insn.id() == ARM64_INS_CMP) {
 			// if no fixed parameter, paramCnt is optionalParamCnt
 			handleOptionalPositionalParameters(insn, fixedParamCnt > 0 ? optionalParamCntReg : paramCntReg);
+			for (int i = fnInfo->params.numFixedParam, position = fixedParamCnt - (fnInfo->params.implicitParamName ? 1 : 0); i < fnInfo->params.NumParam(); i++)
+				fnInfo->params[i].position = position++;
 		}
 		else {
 			handleOptionalNamedParameters(insn, paramCntReg);
+			const int numFixedParam = fnInfo->params.numFixedParam;
+			if (const auto lastFixedPosition = numFixedParam > 0 ? fnInfo->params[numFixedParam - 1].position : -1)
+				for (int i = numFixedParam; i < fnInfo->params.NumParam(); i++)
+					fnInfo->params[i].position = *lastFixedPosition + 1 + i - numFixedParam;
 		}
 	}
 
@@ -2671,6 +2680,11 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		while (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
 			const auto dst_reg = insn.ops(0).reg;
 			const auto offset = insn.ops(1).mem.disp;
+			// A caller that passes every parameter on the stack pushes them in declaration order,
+			// so the slot right above the saved fp and lr holds the last one.
+			const int paramIdx = dartFn->NumParam() - 1 - (offset - (int)sizeof(void*) * 2) / (int)sizeof(void*);
+			if (paramIdx < 0)
+				break;
 			++insn;
 			if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == dst_reg && insn.ops(1).mem.disp > 0) {
 				// load parameter to load a object field
@@ -2678,11 +2692,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 				--insn;
 				break;
 			}
-			// A caller that passes every parameter on the stack pushes them in declaration order,
-			// so the slot right above the saved fp and lr holds the last one.
-			// When NumParam() doesn't reach the slot, as without a signature, the slots number the parameters from the last one.
-			const int slot = (offset - (int)sizeof(void*) * 2) / (int)sizeof(void*);
-			const int paramIdx = dartFn->NumParam() > slot ? dartFn->NumParam() - 1 - slot : slot;
 			fnInfo->State()->SetRegister(dst_reg, fnInfo->Vars()->ValParam(paramIdx));
 		}
 		handleInitialization();
