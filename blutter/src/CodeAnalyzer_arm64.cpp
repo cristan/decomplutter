@@ -478,8 +478,8 @@ struct StoreLocalResult {
 class FunctionAnalyzer
 {
 public:
-	FunctionAnalyzer(AnalyzedFnData* fnInfo, DartFunction* dartFn, AsmInstructions& asm_insns, DartApp& app)
-		: fnInfo{ fnInfo }, dartFn{ dartFn }, asm_insns{ asm_insns }, app{ app } {}
+	FunctionAnalyzer(AnalyzedFnData* fnInfo, DartFunction* dartFn, AsmInstructions& asm_insns, DartApp& app, CodeAnalyzer& codeAnalyzer)
+		: fnInfo{ fnInfo }, dartFn{ dartFn }, asm_insns{ asm_insns }, app{ app }, codeAnalyzer{ codeAnalyzer } {}
 
 	void asm2il();
 
@@ -499,6 +499,7 @@ public:
 	};
 	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
 	void addParametersReadAtEntry(AsmIterator& insn);
+	std::vector<A64::Register> parameterRegistersReadAtEntry(AsmIterator& it);
 
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
@@ -589,6 +590,7 @@ private:
 	DartFunction* dartFn;
 	AsmInstructions& asm_insns;
 	DartApp& app;
+	CodeAnalyzer& codeAnalyzer;
 };
 
 typedef std::unique_ptr<ILInstr>(FunctionAnalyzer::* AsmMatcherFn)(AsmIterator& insn);
@@ -2003,18 +2005,28 @@ static bool writesFirstOperand(const AsmIterator& i);
 
 // Returns the parameter registers that a function reads before writing them,
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
+// A direct call reads the registers its callee takes parameters in, which analyzing the callee finds.
 // Compiled code only depends on such a register's value when the caller passed an argument in it.
-static std::vector<A64::Register> parameterRegistersReadAtEntry(AsmIterator& it)
+std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIterator& it)
 {
 	std::vector<A64::Register> read, written;
-	const auto recordRead = [&](arm64_reg csReg) {
-		const A64::Register reg{ csReg };
+	const auto recordRead = [&](A64::Register reg) {
 		if (isAllowedParameterRegister(reg) && std::ranges::find(written, reg) == written.end() && std::ranges::find(read, reg) == read.end())
 			read.push_back(reg);
 	};
 	for (; !it.IsEnd(); ++it) {
 		switch (it.id()) {
-		case ARM64_INS_BL: case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
+		case ARM64_INS_BL:
+			if (auto* callee = app.FunctionStartingAt(it.ops(0).imm); callee != nullptr && !callee->IsStub()) {
+				auto& calleeFn = *callee->AsFunction();
+				codeAnalyzer.Analyze(calleeFn);
+				if (const auto* analyzed = calleeFn.GetAnalyzedData())
+					for (const auto& param : analyzed->params.params)
+						if (param.paramReg.IsSet())
+							recordRead(param.paramReg);
+			}
+			return read;
+		case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
 			return read;
 		}
 		if (it.IsBranch())
@@ -4787,7 +4799,7 @@ void FunctionAnalyzer::asm2il()
 
 void CodeAnalyzer::asm2il(DartFunction* dartFn, AsmInstructions& asm_insns)
 {
-	FunctionAnalyzer analyzer{ dartFn->GetAnalyzedData(), dartFn, asm_insns, app };
+	FunctionAnalyzer analyzer{ dartFn->GetAnalyzedData(), dartFn, asm_insns, app, *this };
 	analyzer.asm2il();
 }
 	

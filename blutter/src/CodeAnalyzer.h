@@ -236,6 +236,8 @@ public:
 	CodeAnalyzer(DartApp& app) : app(app) {};
 
 	void AnalyzeAll();
+	// Analyzes a function with code in a library that isn't internal, unless its analysis has started.
+	void Analyze(DartFunction& dartFn);
 
 private:
 	static AsmTexts convertAsm(AsmInstructions& asm_insns);
@@ -244,4 +246,5 @@ private:
 	void asm2il(DartFunction* dartFn, AsmInstructions& asm_insns);
 
 	DartApp& app;
+	Disassembler disasmer;
 };
