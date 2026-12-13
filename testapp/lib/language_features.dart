@@ -44,3 +44,24 @@ String? valueAt(Map<String, String> values, String key) => values[key];
 
 @pragma('vm:entry-point', 'call')
 String valueOrDefault(Map<String, String> values, String key) => valueAt(values, key) ?? 'none';
+
+final defaults = {'theme': 'dark'};
+
+class Settings {
+  @pragma('vm:never-inline')
+  String? valueOf(String key) => defaults[key];
+}
+
+extension SettingsWithFallbacks on Settings {
+  @pragma('vm:never-inline')
+  String get theme => valueOf('theme') ?? 'light';
+
+  @pragma('vm:never-inline')
+  String get language => valueOf('language') ?? 'en';
+}
+
+@pragma('vm:entry-point', 'call')
+String defaultTheme() => Settings().theme;
+
+@pragma('vm:entry-point', 'call')
+String defaultLanguage() => Settings().language;
