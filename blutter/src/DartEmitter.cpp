@@ -361,7 +361,7 @@ public:
 		auto* analyzed = fn->GetAnalyzedData();
 		std::vector<A64::Register> argumentRegisters;
 		if (analyzed != nullptr) {
-			if (analyzed->params.empty() || analyzed->params[0].paramReg != A64::Register::R1)
+			if (const auto passedRegisters = analyzed->params.ArgumentRegisters(); passedRegisters.empty() || passedRegisters[0] != A64::Register::R1)
 				return std::nullopt;
 			for (const auto& param : analyzed->params.params)
 				argumentRegisters.push_back(param.paramReg);

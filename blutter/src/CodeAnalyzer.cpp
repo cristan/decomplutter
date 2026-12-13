@@ -77,10 +77,19 @@ std::string FnParamInfo::ToString() const
 
 std::vector<A64::Register> FnParams::ArgumentRegisters() const
 {
+	std::vector<A64::Register> cpuOrder, fpuOrder;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs)
+		cpuOrder.push_back(A64::Register{ reg });
+	for (const auto reg : dart::DartCallingConvention::kFpuRegistersForArgs)
+		fpuOrder.push_back(A64::Register{ (A64::Register::Value)(A64::Register::V0 + (int)reg) });
 	std::vector<A64::Register> registers;
-	for (const auto& param : params)
-		if (param.paramReg.IsSet())
-			registers.push_back(param.paramReg);
+	for (const auto& order : { cpuOrder, fpuOrder }) {
+		size_t passedCount = 0;
+		for (const auto& param : params)
+			if (const auto position = std::ranges::find(order, param.paramReg); position != order.end())
+				passedCount = std::max(passedCount, (size_t)(position - order.begin()) + 1);
+		registers.insert(registers.end(), order.begin(), order.begin() + passedCount);
+	}
 	return registers;
 }
 
