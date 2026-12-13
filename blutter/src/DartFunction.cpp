@@ -33,6 +33,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_const = func.is_const();
 		is_abstract = func.is_abstract();
 		is_async = func.IsAsyncFunction();
+		is_extension_instance_getter = func.is_extension_member() && std::string(dart::String::Handle(zone, func.name()).ToCString()).find("|get#") != std::string::npos;
 		func.IsGetterFunction();
 
 		// function attributes

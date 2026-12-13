@@ -75,6 +75,9 @@ public:
 	bool IsClosure() const  { return is_closure; }
 	bool IsFfi() const      { return is_ffi; }
 	bool IsStatic() const   { return is_static; }
+	// Whether it is an instance getter of an extension, which the compiler makes a static function named like `IterableDoubleExtension|get#sum`
+	// that takes the receiver as its parameter.
+	bool IsExtensionInstanceGetter() const { return is_extension_instance_getter; }
 	bool IsConst() const    { return is_const; }
 	bool IsAbstract() const { return is_abstract; }
 	bool IsAsync() const    { return is_async; }
@@ -108,6 +111,7 @@ private:
 	bool is_const;
 	bool is_abstract;
 	bool is_async;
+	bool is_extension_instance_getter = false;
 
 	uint64_t payload_addr; // the start of whole function data (most of them are same as entry point)
 	uint64_t morphic_addr; // Monomorphic entry point (used for check class id before normal entry point)
