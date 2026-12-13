@@ -38,3 +38,9 @@ int sum(List<int> numbers) {
 
 @pragma('vm:entry-point', 'call')
 int lengthOrZero(String? text) => text?.length ?? 0;
+
+@pragma('vm:never-inline')
+String? valueAt(Map<String, String> values, String key) => values[key];
+
+@pragma('vm:entry-point', 'call')
+String valueOrDefault(Map<String, String> values, String key) => valueAt(values, key) ?? 'none';
