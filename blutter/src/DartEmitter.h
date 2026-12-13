@@ -27,6 +27,7 @@ struct EmitterStats {
 	int emittedReal = 0;
 	int emittedWithBranches = 0;
 	int emittedBoxed = 0;
+	int emittedField = 0;
 	int emittedLiteral = 0;
 	int emittedDouble = 0;
 	int emittedString = 0;
