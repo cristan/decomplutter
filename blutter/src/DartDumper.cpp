@@ -732,8 +732,9 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // with the exception of a function that only exists as its tear-off, whose first line is that function's,
 // and a constructor's that of a factory, like obfuscated Aves's `factory tT()`.
 // An extension or extension type member is the static function the compiler makes of it,
-// so an instance getter such as LocalSend's `IterableDoubleExtension.sum` is a static method of its extension,
-// and the type parameters of a generic extension are among those of the method, like `E` of mapIndexed's `ListExtensions<E>`.
+// except that an extension's instance getter, such as LocalSend's `IterableDoubleExtension.sum`, is a getter,
+// and the type parameters of a generic extension are among those of the method, like `E` of mapIndexed's `ListExtensions<E>`,
+// which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff,
@@ -865,6 +866,12 @@ std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExist
 			fieldType.text, fieldName), { fieldType });
 	}
 	default:
+		// A getter can't declare type parameters, which a generic extension's members take as their own.
+		if (dartFn.IsExtensionInstanceGetter() && typeParamList.text.empty()) {
+			if (!Util::IsDartIdentifier(name))
+				return std::nullopt;
+			return dartCodeOf(std::format("{} get {}", returnType.text, name), { returnType });
+		}
 		if (const auto op = dartOperator(name)) {
 			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
 			if (sig.IsNull() && name == "[]=")

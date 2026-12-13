@@ -1261,6 +1261,9 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 		fnInfo->params[0].name = "this";
 		fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
 	}
+	else if (dartFn->IsExtensionInstanceGetter() && fnInfo->params.numFixedParam > 0) {
+		fnInfo->params[0].name = "this";
+	}
 }
 
 void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg)
@@ -2224,6 +2227,9 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 			// class method. first parameter is "this"
 			fnInfo->params[0].name = "this";
 			fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
+		}
+		else if (dartFn->IsExtensionInstanceGetter() && paramRegs[0].reg == A64::Register::R1) {
+			fnInfo->params[0].name = "this";
 		}
 		else if (hasFunctionObject && func.IsFactory() && paramRegs[0].reg == A64::Register::R1) {
 			fnInfo->params[0].name = "typeArguments";
