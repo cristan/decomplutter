@@ -98,6 +98,8 @@ struct FnParams {
 	FnParamInfo& operator[](int i) { return params[i]; }
 
 	FnParamInfo* findValReg(A64::Register reg);
+	// The registers a caller passes arguments in: those the function reads its parameters from.
+	std::vector<A64::Register> ArgumentRegisters() const;
 	// Returns the name of the parameter at this index for callers that don't use the parameter's own name.
 	// When the registers gave every parameter a position, the name is argN with N that position.
 	// Otherwise it's argN with N the index, except for a parameter without a paramReg of a function with an implicitParamName:

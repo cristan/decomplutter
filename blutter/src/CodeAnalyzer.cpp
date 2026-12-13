@@ -75,6 +75,15 @@ std::string FnParamInfo::ToString() const
 	return txt;
 }
 
+std::vector<A64::Register> FnParams::ArgumentRegisters() const
+{
+	std::vector<A64::Register> registers;
+	for (const auto& param : params)
+		if (param.paramReg.IsSet())
+			registers.push_back(param.paramReg);
+	return registers;
+}
+
 FnParamInfo* FnParams::findValReg(A64::Register reg)
 {
 	for (auto& param : params) {

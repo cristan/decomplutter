@@ -74,7 +74,7 @@ bool isAnalyzed(DartFnBase* callee) {
 	return callee != nullptr && !callee->IsStub() && callee->AsFunction()->GetAnalyzedData() != nullptr;
 }
 
-// The registers a direct call passes arguments in: those the called function reads its parameters from.
+// The registers a direct call passes arguments in.
 std::vector<int> argumentRegisters(ILInstr* il) {
 	std::vector<int> regs;
 	if (il->Kind() != ILInstr::Call)
@@ -82,9 +82,8 @@ std::vector<int> argumentRegisters(ILInstr* il) {
 	auto* callee = static_cast<CallInstr*>(il)->GetFunction();
 	if (!isAnalyzed(callee))
 		return regs;
-	for (const auto& param : callee->AsFunction()->GetAnalyzedData()->params.params)
-		if (param.paramReg.IsSet())
-			regs.push_back((int)param.paramReg);
+	for (const auto reg : callee->AsFunction()->GetAnalyzedData()->params.ArgumentRegisters())
+		regs.push_back((int)reg);
 	return regs;
 }
 

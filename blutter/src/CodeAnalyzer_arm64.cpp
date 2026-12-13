@@ -2021,9 +2021,8 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 				auto& calleeFn = *callee->AsFunction();
 				codeAnalyzer.Analyze(calleeFn);
 				if (const auto* analyzed = calleeFn.GetAnalyzedData())
-					for (const auto& param : analyzed->params.params)
-						if (param.paramReg.IsSet())
-							recordRead(param.paramReg);
+					for (const auto reg : analyzed->params.ArgumentRegisters())
+						recordRead(reg);
 			}
 			return read;
 		case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
