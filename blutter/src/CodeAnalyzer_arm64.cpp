@@ -2005,7 +2005,7 @@ static bool writesFirstOperand(const AsmIterator& i);
 
 // Returns the parameter registers that a function reads before writing them,
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
-// A direct call reads the registers its callee takes parameters in, which analyzing the callee finds.
+// A direct call reads the registers its callee is passed arguments in, which analyzing the callee finds.
 // Compiled code only depends on such a register's value when the caller passed an argument in it.
 std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIterator& it)
 {
