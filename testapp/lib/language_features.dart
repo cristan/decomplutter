@@ -65,3 +65,6 @@ String defaultTheme() => Settings().theme;
 
 @pragma('vm:entry-point', 'call')
 String defaultLanguage() => Settings().language;
+
+@pragma('vm:entry-point', 'call')
+String? Function(String) valueOfTearOff() => Settings().valueOf;
