@@ -3,6 +3,11 @@
 #include <filesystem>
 #include <unordered_set>
 
+#ifndef NO_CODE_ANALYSIS
+struct FunctionCode;
+struct DecompilationContext;
+#endif
+
 class DartDumper
 {
 public:
@@ -24,6 +29,9 @@ private:
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent();
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
+#ifndef NO_CODE_ANALYSIS
+	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context);
+#endif
 	std::optional<std::vector<std::string>> dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants);
 
 	std::string dumpInstance(dart::Object& obj, bool simpleForm, int depth);

@@ -1834,6 +1834,220 @@ std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn
 	return selectors;
 }
 
+struct FunctionCode {
+	std::string asmComments;
+	std::optional<DecompiledBody> decompiledBody;
+	std::optional<DartCode> inferredType;
+};
+
+#ifndef NO_CODE_ANALYSIS
+// What decompiling a function reads about the whole app, and what decompiling every function collects.
+struct DecompilationContext {
+	bool isObfuscated;
+	std::unordered_map<uint64_t, std::string> anchorsByAddress;
+	std::unordered_set<DartFnBase*> withUnboxedRecordReturn;
+	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
+	std::vector<std::string> exprContradictions;
+	StructureStats structStats;
+	EmitterStats emitStats;
+};
+
+void printDecompilationStats(const std::vector<std::string>& exprContradictions, const StructureStats& structStats, const EmitterStats& emitStats)
+{
+	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
+	for (const auto& contradiction : exprContradictions)
+		std::cerr << "  " << contradiction << "\n";
+
+	const double declineRate = structStats.functions ? 100.0 * structStats.declined / structStats.functions : 0.0;
+	std::cerr << std::format("structuring: {} functions, {} structured, {} declined ({:.1f}%)\n",
+		structStats.functions, structStats.structured, structStats.declined, declineRate);
+	std::cerr << std::format("  decline reasons: irreducible={} async={} generator={} non-terminal-reentry={} outer-break={} too-deep={}\n",
+		structStats.declineIrreducible, structStats.declineAsync, structStats.declineGenerator,
+		structStats.declineReentry, structStats.declineOuterBreak, structStats.declineTooDeep);
+	std::cerr << std::format("  follow shapes: join={} no-rejoin={} successor={}\n",
+		structStats.joinFollow, structStats.noFollow, structStats.successorFollow);
+	std::cerr << std::format("  breaks={} continues={}\n",
+		structStats.breakRegions, structStats.continueRegions);
+	std::cerr << std::format("  async-detected={} generator-detected={}\n", structStats.asyncSeen, structStats.generatorsSeen);
+	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
+		structStats.bracedRegions, structStats.braceBalanceViolations);
+
+	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
+		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
+		+ emitStats.rejectUnnameableClass;
+	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with branches), {} gate-pass\n",
+		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithBranches, gatePass);
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={}\n",
+		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
+		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall);
+	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={}\n",
+		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
+		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
+		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass);
+	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
+}
+
+FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)
+{
+	std::ostringstream asmBody;
+	std::optional<DecompiledBody> decompiledBody;
+	std::optional<DartCode> inferredType;
+	// use as app is loaded at zero
+	if (dartFn->Size() > 0) {
+		auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
+		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
+		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
+		const bool isRecovered = dartFn->Name() == "__unknown_function__";
+		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
+		std::map<int, int> stackParamOffsets;
+		if (dartFn->NumOptionalParam() == 0)
+			for (int i = 0; i < dartFn->NumParam(); i++)
+				stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
+		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
+		const auto literals = reconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
+		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
+		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
+		const auto structure = BuildStructure(cfg, il_insns, context.structStats);
+		const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, context.structStats);
+		const auto isNameable = [&](const DartClass& dartCls) {
+			return &dartCls.Library() == &dartFn->Class().Library() || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
+		};
+		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, isNameable, context.emitStats);
+		if (!context.withUnboxedRecordReturn.contains(dartFn))
+			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
+		const auto branchConds = cfg.RecoveredConditions();
+		const auto literalOf = [&](uint64_t a) -> std::string {
+			const auto it = literals.find(a);
+			return it != literals.end() ? "  // => " + it->second : std::string();
+		};
+		const auto condOf = [&](uint64_t a) -> std::string {
+			const auto it = branchConds.find(a);
+			return it != branchConds.end() ? "  ; " + it->second : std::string();
+		};
+		const auto exprOf = [&](uint64_t a) -> std::string {
+			const auto it = expressions.find(a);
+			return it != expressions.end() ? "  ;; " + it->second : std::string();
+		};
+		const auto ssaIlOf = [&](uint64_t a) -> std::string {
+			const auto it = ssa.ilHint.find(a);
+			return it != ssa.ilHint.end() ? it->second : std::string();
+		};
+		const auto ssaAsmOf = [&](uint64_t a) -> std::string {
+			const auto it = ssa.asmHint.find(a);
+			return it != ssa.asmHint.end() ? it->second : std::string();
+		};
+		const auto ilBodyOf = [](ILInstr* il) -> std::string {
+			if (const auto target = recoveredCallTarget(il))
+				return std::format("r0 = fn_{:#x}()", *target);
+			return il->ToString();
+		};
+		const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
+			const auto target = recoveredCallTarget(il);
+			if (!target)
+				return {};
+			const auto it = context.anchorsByAddress.find(*target);
+			return it != context.anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
+		};
+		auto il_itr = il_insns.begin();
+		AddrRange range;
+		RegConstMap regConst;
+		ASSERT(!asmTexts.empty());
+		for (auto& asmText : asmTexts) {
+			std::string extra;
+			switch (asmText.dataType) {
+			case AsmText::ThreadOffset:
+				extra = "THR::" + GetThreadOffsetName(asmText.threadOffset);
+				break;
+			case AsmText::PoolOffset:
+				extra = getPoolObjectDescription(asmText.poolOffset);
+				break;
+			case AsmText::Boolean:
+				extra = asmText.boolVal ? "true" : "false";
+				break;
+			case AsmText::Call: {
+				auto* fn = app.GetFunction(asmText.callAddress);
+				if (fn) {
+					extra = fn->FullName();
+					auto retCid = fn->ReturnType();
+					if (retCid != dart::kIllegalCid) {
+						auto retCls = app.classes.at(retCid);
+						extra += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
+					}
+				}
+				break;
+			}
+			}
+
+			if (const auto om = structMarks.openMarker.find(asmText.addr); om != structMarks.openMarker.end())
+				asmBody << om->second;
+
+			if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
+				asmBody << ph->second;
+
+			asmBody << "    // ";
+
+			if (range.Has(asmText.addr)) {
+				asmBody << "    ";
+			}
+			else {
+				while ((*il_itr)->Start() < asmText.addr) {
+					const auto hint = TrackAndHint((*il_itr).get(), regConst);
+					if ((*il_itr)->HasOwnLine()) {
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
+						asmBody << "    // ";
+					}
+					++il_itr;
+				}
+				if ((*il_itr)->Start() == asmText.addr) {
+					const auto hint = TrackAndHint((*il_itr).get(), regConst);
+					if ((*il_itr)->HasOwnLine()) {
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
+						asmBody << "    //     ";
+						range = (*il_itr)->Range();
+					}
+					++il_itr;
+				}
+			}
+
+			if (extra.empty())
+				asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
+			else
+				asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
+
+			if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
+				asmBody << cm->second;
+		}
+	}
+	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType) };
+}
+#endif
+
+// Returns the declarations of a class's fields, and the const constructor that sets those known only from constant objects.
+std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, bool isTopLevel, DartTypeDb& typeDb)
+{
+	std::vector<DartCode> declarations;
+	std::string constantFieldParameters;
+	for (auto dartField : dartCls.Fields()) {
+		// A field whose initializer is written is already declared by it.
+		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
+			if (const auto declaration = dartFieldDeclaration(*dartField, isTopLevel, typeDb))
+				declarations.push_back(*declaration);
+		if (dartField->Ptr() == nullptr)
+			constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
+	}
+	const bool declaresConstConstructor = !constantFieldParameters.empty();
+	for (const auto offset : dartCls.DroppedFieldOffsets()) {
+		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
+		if (declaresConstConstructor)
+			constantFieldParameters += std::format(", this.field_{:x}", offset);
+	}
+	// Fields known only from constant objects are set by the const constructor that made those objects,
+	// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
+	if (declaresConstConstructor)
+		declarations.push_back(DartCode{ std::format("const {}({});", dartCls.Name(), constantFieldParameters) });
+	return declarations;
+}
+
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
 	std::unordered_set<std::string> takenPaths;
@@ -1850,19 +2064,16 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
 
 #ifndef NO_CODE_ANALYSIS
-	std::unordered_map<uint64_t, std::string> anchorsByAddress;
+	DecompilationContext context{ .isObfuscated = isObfuscated };
 	for (const auto& [entryAddr, dartFn] : app.functions) {
 		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;
 		auto anchors = recoveredFunctionAnchors(dartFn->GetAnalyzedData()->il_insns);
 		if (!anchors.empty())
-			anchorsByAddress.emplace(entryAddr, std::move(anchors));
+			context.anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
-	const auto withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
-	const auto selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
-	std::vector<std::string> exprContradictions;
-	StructureStats structStats;
-	EmitterStats emitStats;
+	context.withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
+	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 #endif
 
 	for (auto dartLib : app.libs) {
@@ -1900,151 +2111,24 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			std::vector<dart::FieldPtr> initializedFields;
 
 			for (auto dartFn : dartCls->Functions()) {
-				std::ostringstream asmBody;
-				std::optional<DecompiledBody> decompiledBody;
-				std::optional<DartCode> inferredType;
-
 #ifndef NO_CODE_ANALYSIS
-				// use as app is loaded at zero
-				if (dartFn->Size() > 0) {
-					auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
-					const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
-					auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-					const bool isRecovered = dartFn->Name() == "__unknown_function__";
-					const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
-					std::map<int, int> stackParamOffsets;
-					if (dartFn->NumOptionalParam() == 0)
-						for (int i = 0; i < dartFn->NumParam(); i++)
-							stackParamOffsets[i] = dartFn->FirstParamOffset() - i * (int)sizeof(void*);
-					const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, withUnboxedRecordReturn, selectorsWithUnboxedRecordReturn);
-					const auto literals = reconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
-					const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
-					const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, exprContradictions);
-					const auto structure = BuildStructure(cfg, il_insns, structStats);
-					const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, structStats);
-					const auto isNameable = [&](const DartClass& dartCls) {
-						return &dartCls.Library() == &dartFn->Class().Library() || isNameableOutsideItsLibrary(dartCls, isObfuscated);
-					};
-					decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, isNameable, emitStats);
-					if (!withUnboxedRecordReturn.contains(dartFn))
-						inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
-					const auto branchConds = cfg.RecoveredConditions();
-					const auto literalOf = [&](uint64_t a) -> std::string {
-						const auto it = literals.find(a);
-						return it != literals.end() ? "  // => " + it->second : std::string();
-					};
-					const auto condOf = [&](uint64_t a) -> std::string {
-						const auto it = branchConds.find(a);
-						return it != branchConds.end() ? "  ; " + it->second : std::string();
-					};
-					const auto exprOf = [&](uint64_t a) -> std::string {
-						const auto it = expressions.find(a);
-						return it != expressions.end() ? "  ;; " + it->second : std::string();
-					};
-					const auto ssaIlOf = [&](uint64_t a) -> std::string {
-						const auto it = ssa.ilHint.find(a);
-						return it != ssa.ilHint.end() ? it->second : std::string();
-					};
-					const auto ssaAsmOf = [&](uint64_t a) -> std::string {
-						const auto it = ssa.asmHint.find(a);
-						return it != ssa.asmHint.end() ? it->second : std::string();
-					};
-					const auto ilBodyOf = [](ILInstr* il) -> std::string {
-						if (const auto target = recoveredCallTarget(il))
-							return std::format("r0 = fn_{:#x}()", *target);
-						return il->ToString();
-					};
-					const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
-						const auto target = recoveredCallTarget(il);
-						if (!target)
-							return {};
-						const auto it = anchorsByAddress.find(*target);
-						return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
-					};
-					auto il_itr = il_insns.begin();
-					AddrRange range;
-					RegConstMap regConst;
-					ASSERT(!asmTexts.empty());
-					for (auto& asmText : asmTexts) {
-						std::string extra;
-						switch (asmText.dataType) {
-						case AsmText::ThreadOffset:
-							extra = "THR::" + GetThreadOffsetName(asmText.threadOffset);
-							break;
-						case AsmText::PoolOffset:
-							extra = getPoolObjectDescription(asmText.poolOffset);
-							break;
-						case AsmText::Boolean:
-							extra = asmText.boolVal ? "true" : "false";
-							break;
-						case AsmText::Call: {
-							auto* fn = app.GetFunction(asmText.callAddress);
-							if (fn) {
-								extra = fn->FullName();
-								auto retCid = fn->ReturnType();
-								if (retCid != dart::kIllegalCid) {
-									auto retCls = app.classes.at(retCid);
-									extra += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
-								}
-							}
-							break;
-						}
-						}
-
-						if (const auto om = structMarks.openMarker.find(asmText.addr); om != structMarks.openMarker.end())
-							asmBody << om->second;
-
-						if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
-							asmBody << ph->second;
-
-						asmBody << "    // ";
-
-						if (range.Has(asmText.addr)) {
-							asmBody << "    ";
-						}
-						else {
-							while ((*il_itr)->Start() < asmText.addr) {
-								const auto hint = TrackAndHint((*il_itr).get(), regConst);
-								if ((*il_itr)->HasOwnLine()) {
-									asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
-									asmBody << "    // ";
-								}
-								++il_itr;
-							}
-							if ((*il_itr)->Start() == asmText.addr) {
-								const auto hint = TrackAndHint((*il_itr).get(), regConst);
-								if ((*il_itr)->HasOwnLine()) {
-									asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
-									asmBody << "    //     ";
-									range = (*il_itr)->Range();
-								}
-								++il_itr;
-							}
-						}
-
-						if (extra.empty())
-							asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
-						else
-							asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
-
-						if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
-							asmBody << cm->second;
-					}
-				}
-#endif // NO_CODE_ANALYSIS
+				const auto code = functionCode(dartFn, context);
+#else
+				const FunctionCode code;
+#endif
 
 				const bool isClosure = isNonImplicitClosure(*dartFn);
 				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
 					&& std::ranges::none_of(dartCls->Functions(),
 						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
-					? dartSignature(*dartFn, onlyExistsAsTearOff, decompiledBody, inferredType, *app.TypeDb()) : std::nullopt;
+					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, *app.TypeDb()) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
-					asmOfFunctionWithoutDart.emplace(dartFn, asmBody.str());
+					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
 				}
 				if (signature) {
-					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, decompiledBody, asmBody.str()));
+					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments));
 					if (!isClosure) {
 						const auto header = extensionHeader(*dartFn);
 						(header ? extensionSource(*header) : dartClass).functions.push_back(dartFn);
@@ -2057,27 +2141,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				}
 			}
 
-			// A field whose initializer is written is already declared by it.
-			if (classHeader && !isEnum) {
-				std::string constantFieldParameters;
-				for (auto dartField : dartCls->Fields()) {
-					if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
-						if (const auto declaration = dartFieldDeclaration(*dartField, isTopLevel, *app.TypeDb()))
-							dartClass.declarations.push_back(*declaration);
-					if (dartField->Ptr() == nullptr)
-						constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
-				}
-				const bool declaresConstConstructor = !constantFieldParameters.empty();
-				for (const auto offset : dartCls->DroppedFieldOffsets()) {
-					dartClass.declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
-					if (declaresConstConstructor)
-						constantFieldParameters += std::format(", this.field_{:x}", offset);
-				}
-				// Fields known only from constant objects are set by the const constructor that made those objects,
-				// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
-				if (declaresConstConstructor)
-					dartClass.declarations.push_back(DartCode{ std::format("const {}({});", dartCls->Name(), constantFieldParameters) });
-			}
+			if (classHeader && !isEnum)
+				std::ranges::move(dartFieldDeclarations(*dartCls, initializedFields, isTopLevel, *app.TypeDb()), std::back_inserter(dartClass.declarations));
 			if (!classHeader) {
 				dartClass.declarations.push_back(DartCode{ classHeadComment(*dartCls) });
 				for (auto dartField : dartCls->Fields()) {
@@ -2165,37 +2230,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
-	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
-	for (const auto& contradiction : exprContradictions)
-		std::cerr << "  " << contradiction << "\n";
-
-	const double declineRate = structStats.functions ? 100.0 * structStats.declined / structStats.functions : 0.0;
-	std::cerr << std::format("structuring: {} functions, {} structured, {} declined ({:.1f}%)\n",
-		structStats.functions, structStats.structured, structStats.declined, declineRate);
-	std::cerr << std::format("  decline reasons: irreducible={} async={} generator={} non-terminal-reentry={} outer-break={} too-deep={}\n",
-		structStats.declineIrreducible, structStats.declineAsync, structStats.declineGenerator,
-		structStats.declineReentry, structStats.declineOuterBreak, structStats.declineTooDeep);
-	std::cerr << std::format("  follow shapes: join={} no-rejoin={} successor={}\n",
-		structStats.joinFollow, structStats.noFollow, structStats.successorFollow);
-	std::cerr << std::format("  breaks={} continues={}\n",
-		structStats.breakRegions, structStats.continueRegions);
-	std::cerr << std::format("  async-detected={} generator-detected={}\n", structStats.asyncSeen, structStats.generatorsSeen);
-	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
-		structStats.bracedRegions, structStats.braceBalanceViolations);
-
-	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
-		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
-		+ emitStats.rejectUnnameableClass;
-	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with branches), {} gate-pass\n",
-		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithBranches, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={}\n",
-		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall);
-	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={}\n",
-		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
-		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
-		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass);
-	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
+	printDecompilationStats(context.exprContradictions, context.structStats, context.emitStats);
 #endif
 }
 
