@@ -985,6 +985,10 @@ std::string UnimplementedStatement(uint64_t fnAddr) {
 	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
 }
 
+dart::FunctionPtr functionWithType(const dart::Function& func) {
+	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
+}
+
 bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
 	const auto& blocks = cfg.Blocks();
 	const auto blockEnd = [&](int block) { return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : UINT64_MAX; };

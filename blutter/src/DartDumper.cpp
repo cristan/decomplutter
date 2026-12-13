@@ -545,13 +545,6 @@ bool hasPrivateName(const std::string& type)
 	return std::regex_search(type, privateName);
 }
 
-// Returns the function itself, or its tear-off when the app lost the function's type,
-// which an AOT app keeps for every closure, like `Frame Function(String)` for the stack_trace package's `Frame.parseVM`.
-dart::FunctionPtr functionWithType(const dart::Function& func)
-{
-	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
-}
-
 // Returns the Dart type of what produced a returned value, such as `String` for a string literal,
 // or nothing when that doesn't show a type.
 std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTypeDb& typeDb)
