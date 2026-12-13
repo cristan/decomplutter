@@ -745,7 +745,8 @@ private:
 
 	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
 	// or the slow path of an allocation: they don't leave the function and make no call that is a statement.
-	// The values they compute meet in phis, which no expression is written from, except the allocations of a boxed double.
+	// The values they compute meet in phis, which no expression is written from,
+	// except the allocations of a boxed double and the fallback of a returned `call ?? fallback`.
 	bool isBranchOfValues(const Region& region) const {
 		std::vector<int> armBlocks;
 		if (!collectBlocks(region.thenArm, armBlocks) || (region.elseArm != -1 && !collectBlocks(region.elseArm, armBlocks)))
@@ -830,6 +831,69 @@ private:
 		return IntComparison{ *lhs, op->second, *rhs };
 	}
 
+	// Returns the Dart of `call ?? fallback` for a returned value that is either the result of the call out ends with,
+	// or a constant the code loads only where the branch that ends the call's block finds that result null.
+	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const StatementLines& out) {
+		if (returned->kind != SsaValue::Phi || returned->operands.size() != 2)
+			return std::nullopt;
+		const int joinBlock = blockContaining(blocks, returned->defAddr);
+		for (const int callResultIndex : { 0, 1 }) {
+			SsaValue* callResult = finalReplacement(returned->operands[callResultIndex]);
+			SsaValue* fallback = finalReplacement(returned->operands[1 - callResultIndex]);
+			const auto call = callAt.find(callResult->defAddr);
+			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastLineCall != call->first
+				|| fallback->kind != SsaValue::Def)
+				continue;
+			const int callBlock = blockContaining(blocks, callResult->defAddr);
+			const auto nullTarget = targetWhereNull(callBlock, callResult);
+			const int fallbackBlock = blockContaining(blocks, fallback->defAddr);
+			if (!nullTarget || *nullTarget != blocks[fallbackBlock].startAddr || blocks[fallbackBlock].preds != std::vector{ callBlock }
+				|| blocks[fallbackBlock].succs != std::vector{ joinBlock }
+				|| std::set(blocks[joinBlock].preds.begin(), blocks[joinBlock].preds.end()) != std::set{ callBlock, fallbackBlock })
+				continue;
+			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, fallback);
+			const bool isDartConstant = fallbackValue.kind == ReturnValueKind::StringLiteral ? fallbackValue.grounded
+				: fallbackValue.kind == ReturnValueKind::Literal
+					&& std::ranges::all_of(fallbackValue.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
+			if (!isDartConstant)
+				return std::nullopt;
+			namedClasses.insert(fallbackValue.namedClasses.begin(), fallbackValue.namedClasses.end());
+			return std::format("{} ?? {}", call->second.text, fallbackValue.text);
+		}
+		return std::nullopt;
+	}
+
+	static SsaValue* finalReplacement(SsaValue* value) {
+		while (value->replacedBy != nullptr)
+			value = value->replacedBy;
+		return value;
+	}
+
+	// Returns the address the branch that ends the block continues at when its compare finds compared null,
+	// or nothing when the block doesn't end in a branch on a compare of compared with null.
+	std::optional<uint64_t> targetWhereNull(int block, SsaValue* compared) {
+		if (!blocks[block].branch || !blocks[block].branch->resolved)
+			return std::nullopt;
+		auto* branch = static_cast<ConditionalBranchInstr*>(values.IlAt(blocks[block].branch->terminatorAddr));
+		if (branch->form != ConditionalBranchInstr::Form::Flags)
+			return std::nullopt;
+		// A resolved condition reads the flags of the block's last compare.
+		CompareInstr* compare = nullptr;
+		for (const auto& il : il_insns)
+			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < blockEnd(block))
+				compare = static_cast<CompareInstr*>(il.get());
+		if (compare->op != CompareInstr::Op::Cmp || !compare->rhs.IsNull())
+			return std::nullopt;
+		const auto use = reaching.useOf.find({ compare->Start(), (int)compare->lhs.reg });
+		if (use == reaching.useOf.end() || use->second != compared)
+			return std::nullopt;
+		if (branch->cc == ARM64_CC_EQ)
+			return branch->trueTarget;
+		if (branch->cc == ARM64_CC_NE)
+			return branch->falseTarget;
+		return std::nullopt;
+	}
+
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<std::string> intAt(uint64_t addr, A64::Register reg) {
 		const auto use = reaching.useOf.find({ addr, (int)reg });
@@ -868,6 +932,12 @@ private:
 		if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 			++*computed->second.tally;
 			return returnLine(computed->second.text);
+		}
+
+		if (const auto ifNull = ifNullOfReturnedCall(returnValue, out)) {
+			out.lines.pop_back();
+			++stats.emittedIfNull;
+			return returnLine(*ifNull);
 		}
 
 		const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);

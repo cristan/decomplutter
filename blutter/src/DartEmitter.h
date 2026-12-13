@@ -34,6 +34,7 @@ struct EmitterStats {
 	int emittedParam = 0;
 	int emittedInterpolation = 0;
 	int emittedReturnedCall = 0;
+	int emittedIfNull = 0;
 	int emittedWithCalls = 0;
 	int rejectBranch = 0;
 	int rejectCall = 0;
