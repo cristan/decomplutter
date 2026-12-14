@@ -553,6 +553,8 @@ private:
 				useRegister(2, block, addr);   // the element count, as a Smi
 			for (int reg : argumentRegisters(il))
 				useRegister(reg, block, addr);
+			if (il->Kind() == ILInstr::GdtCall)
+				useRegister(0, block, addr);
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee))
 				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {

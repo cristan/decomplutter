@@ -63,7 +63,7 @@ struct DecompiledBody {
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	EmitterStats& stats);
+	const std::unordered_map<int64_t, std::string>& getterNameOfSelector, EmitterStats& stats);
 
 // Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
 // A function that returns an unboxed double returns it in d0, so r0 then holds something else.

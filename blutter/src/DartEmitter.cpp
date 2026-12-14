@@ -302,8 +302,10 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartClass* thisClass)
-		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), thisClass(thisClass) {
+		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartClass* thisClass,
+		const std::unordered_map<int64_t, std::string>& getterNameOfSelector)
+		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), thisClass(thisClass),
+		getterNameOfSelector(getterNameOfSelector) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		for (const auto& il : il_insns)
@@ -419,6 +421,22 @@ public:
 		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
 	}
 
+	// Returns the Dart of a call through the dispatch table to a getter, such as `arg0.hashCode`,
+	// on the object the call's class id was loaded from.
+	std::optional<std::string> DispatchGetterCall(GdtCallInstr* call, Consumed& consumed) {
+		const auto getterName = getterNameOfSelector.find(call->Offset());
+		SsaValue* classId = reaching.useOf.at({ call->Start(), 0 });
+		if (getterName == getterNameOfSelector.end() || !Util::IsDartIdentifier(getterName->second) || classId->kind != SsaValue::Def)
+			return std::nullopt;
+		auto* load = ilOfKind<LoadClassIdInstr>(classId->defAddr, ILInstr::LoadClassId);
+		if (load == nullptr || (int)load->cidReg != classId->var.reg)
+			return std::nullopt;
+		const auto receiver = ObjectValue(reaching.useOf.at({ load->Start(), (int)load->objReg }), consumed);
+		if (!receiver)
+			return std::nullopt;
+		return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), getterName->second);
+	}
+
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
 	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
 		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
@@ -480,22 +498,21 @@ public:
 		return std::set{ compare->Start(), branch->Start(), *stubCall };
 	}
 
-	// Lets the expressions written for the instructions after the call read its result from a variable.
-	void AddCalleeOfResult(CallInstr* call) {
-		if (const auto result = reaching.defOf.find({ call->Start(), 0 }); result != reaching.defOf.end())
-			calleeOfResult[result->second] = static_cast<DartFunction*>(call->GetFunction());
+	// Lets the expressions written for the instructions after the call read its result from a variable named after the callee.
+	void AddCalleeNameOfResult(uint64_t callAddr, const std::string& calleeName) {
+		if (const auto result = reaching.defOf.find({ callAddr, 0 }); result != reaching.defOf.end())
+			calleeNameOfResult[result->second] = calleeName;
 	}
 
 	// Returns the name of the variable that holds the result of a call written as Dart, named after the function it calls,
 	// such as `loginResult` for `login()`.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
-		const auto callee = calleeOfResult.find(value);
-		if (callee == calleeOfResult.end())
+		const auto calleeName = calleeNameOfResult.find(value);
+		if (calleeName == calleeNameOfResult.end())
 			return std::nullopt;
 		auto [variable, isNew] = resultVariables.try_emplace(value);
 		if (isNew) {
-			const auto calleeName = callee->second->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->second->Address()) : callee->second->Name();
-			const auto name = std::string(std::ranges::find_if(calleeName, [](unsigned char ch) { return std::isalpha(ch); }), calleeName.end()) + "Result";
+			const auto name = std::string(std::ranges::find_if(calleeName->second, [](unsigned char ch) { return std::isalpha(ch); }), calleeName->second.end()) + "Result";
 			const int count = ++countOfName[name];
 			variable->second = count == 1 ? name : name + std::to_string(count);
 		}
@@ -528,8 +545,9 @@ private:
 	FnParams& params;
 	bool isRecovered;
 	const DartClass* thisClass;
+	const std::unordered_map<int64_t, std::string>& getterNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
-	std::map<SsaValue*, DartFunction*> calleeOfResult;
+	std::map<SsaValue*, std::string> calleeNameOfResult;
 	std::map<SsaValue*, std::string> resultVariables;
 	std::map<std::string, int> countOfName;
 
@@ -1140,7 +1158,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	EmitterStats& stats) {
+	const std::unordered_map<int64_t, std::string>& getterNameOfSelector, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1160,7 +1178,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass, getterNameOfSelector);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1199,7 +1217,19 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	std::map<uint64_t, DartCall> callAt;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || il->Kind() != ILInstr::Call)
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
+			continue;
+		if (il->Kind() == ILInstr::GdtCall) {
+			auto* call = static_cast<GdtCallInstr*>(il.get());
+			Consumed callConsumed;
+			if (const auto getterCall = values.DispatchGetterCall(call, callConsumed)) {
+				callAt.emplace(il->Start(), DartCall{ *getterCall });
+				consumed.merge(callConsumed);
+				values.AddCalleeNameOfResult(call->Start(), getterNameOfSelector.at(call->Offset()));
+			}
+			continue;
+		}
+		if (il->Kind() != ILInstr::Call)
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
 		Consumed callConsumed;
@@ -1213,7 +1243,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			}
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
-			values.AddCalleeOfResult(call);
+			auto* callee = static_cast<DartFunction*>(call->GetFunction());
+			values.AddCalleeNameOfResult(call->Start(), callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name());
 		}
 	}
 
