@@ -1538,6 +1538,28 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 	return stackArgumentCountOfFunction;
 }
 
+// Returns, by the offset that dispatch table calls add to the class id, the name of the getters at that offset,
+// for each offset where every method is a getter of one name.
+std::unordered_map<int64_t, std::string> DartDumper::dispatchGetterNames()
+{
+	std::unordered_map<int64_t, std::optional<std::string>> sharedGetterNameOfSelector;
+	for (auto* dartFn : std::views::values(app.functions)) {
+		const auto selector = app.SelectorOffset(*dartFn);
+		if (!selector)
+			continue;
+		const auto kind = dart::Function::Handle(dartFn->Ptr()).kind();
+		const auto getterName = kind == dart::UntaggedFunction::kGetterFunction || kind == dart::UntaggedFunction::kImplicitGetter
+			? std::optional(dartFn->Name()) : std::nullopt;
+		if (const auto [known, isNew] = sharedGetterNameOfSelector.try_emplace(*selector, getterName); !isNew && known->second != getterName)
+			known->second = std::nullopt;
+	}
+	std::unordered_map<int64_t, std::string> names;
+	for (const auto& [selector, getterName] : sharedGetterNameOfSelector)
+		if (getterName)
+			names.emplace(selector, *getterName);
+	return names;
+}
+
 struct FunctionCode {
 	std::string asmComments;
 	std::optional<DecompiledBody> decompiledBody;
@@ -1554,6 +1576,7 @@ struct DecompilationContext {
 	std::unordered_set<DartFnBase*> withUnboxedRecordReturn;
 	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
 	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
+	std::unordered_map<int64_t, std::string> getterNameOfSelector;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1635,7 +1658,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
-			isGenerativeConstructor, thisClass, isNameable, context.emitStats);
+			isGenerativeConstructor, thisClass, isNameable, context.getterNameOfSelector, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -1798,6 +1821,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
 	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
+	context.getterNameOfSelector = dispatchGetterNames();
 #endif
 
 	for (auto dartLib : app.libs) {
