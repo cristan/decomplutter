@@ -700,6 +700,14 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
+std::string dynamicParameters(int count)
+{
+	std::string params;
+	for (int i = 0; i < count; ++i)
+		params += std::format("{}dynamic arg{}", i == 0 ? "" : ", ", i);
+	return params;
+}
+
 std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
 {
 	int paramCount = 0;
@@ -710,10 +718,7 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 				paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
-	std::string params;
-	for (int i = 0; i < paramCount; ++i)
-		params += std::format("{}dynamic arg{}", i == 0 ? "" : ", ", i);
-	return std::format("[{}]{}", params, mayHaveMoreParameters ? " /* other parameters unknown */" : "");
+	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
 // Returns the first line of a function's Dart source,
@@ -722,7 +727,8 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
-// When the app lost all of a function's types, and its tear-off doesn't have them either, unknownParameters writes its parameters,
+// When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
+// as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those unknownParameters writes,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
@@ -737,8 +743,8 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
-std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff,
-	const std::optional<DecompiledBody>& decompiledBody, const std::optional<DartCode>& inferredType, DartTypeDb& typeDb)
+std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null())
@@ -794,6 +800,7 @@ std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExist
 		typeParamList.text += ">";
 	}
 	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
+		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
 		: unknownParameters(decompiledBody, !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
@@ -1478,7 +1485,7 @@ static bool isArgumentsDescriptor(const dart::Array& array)
 }
 
 // Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls
-// and calls through their dispatch table selector all pass the same number.
+// and calls through their dispatch table selector all pass the same number, and at least one.
 // The type arguments that a call to a generic function passes in the stack slot above them don't count.
 // A call that loads an arguments descriptor into r4 passes the number of arguments it gives.
 // Another passes one for each stack slot up to the highest that it stores at SP after the previous call in address order,
@@ -1525,7 +1532,7 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 			const auto& selectorCounts = countsOfSelector[*selector];
 			counts.insert(selectorCounts.begin(), selectorCounts.end());
 		}
-		if (counts.size() == 1)
+		if (counts.size() == 1 && *counts.begin() != 0)
 			stackArgumentCountOfFunction.emplace(dartFn, *counts.begin());
 	}
 	return stackArgumentCountOfFunction;
@@ -1535,6 +1542,8 @@ struct FunctionCode {
 	std::string asmComments;
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
+	// The number of parameters that the callers of a function whose type the app lost pass it on the stack, its implicit one included.
+	std::optional<int> numStackParamsFromCallers;
 };
 
 #ifndef NO_CODE_ANALYSIS
@@ -1590,6 +1599,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 	std::ostringstream asmBody;
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
+	std::optional<int> numStackParamsFromCallers;
 	// use as app is loaded at zero
 	if (dartFn->Size() > 0) {
 		auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
@@ -1606,8 +1616,10 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		// so they are all its parameters only for a function that reads neither.
 		else if (auto& params = dartFn->GetAnalyzedData()->params;
 			params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
-			if (const auto count = context.stackArgumentCountOfFunction.find(dartFn); count != context.stackArgumentCountOfFunction.end())
+			if (const auto count = context.stackArgumentCountOfFunction.find(dartFn); count != context.stackArgumentCountOfFunction.end()) {
 				numStackParams = count->second;
+				numStackParamsFromCallers = count->second;
+			}
 		std::map<int, int> stackParamOffsets;
 		for (int i = 0; i < numStackParams; i++)
 			stackParamOffsets[i] = (numStackParams + 1 - i) * (int)sizeof(void*);
@@ -1727,7 +1739,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				asmBody << cm->second;
 		}
 	}
-	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType) };
+	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), numStackParamsFromCallers };
 }
 #endif
 
@@ -1832,7 +1844,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					&& std::ranges::none_of(dartCls->Functions(),
 						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
-					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, *app.TypeDb()) : std::nullopt;
+					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, code.numStackParamsFromCallers, *app.TypeDb()) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
