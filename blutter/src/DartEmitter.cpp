@@ -145,11 +145,13 @@ bool isStackOverflowSlowPath(const FunctionCfg& cfg, const std::vector<std::uniq
 	return true;
 }
 
-// The Dart text of a call, and the class or top-level function it names, if any.
+// The Dart text of a call, the class or top-level function it names, if any,
+// and the variable it declares for its result, when a later statement or return reads that result.
 struct DartCall {
 	std::string text;
 	const DartClass* namedClass = nullptr;
 	DartFunction* namedFunction = nullptr;
+	std::optional<std::string> resultVariable;
 };
 
 // Returns the Dart of a call to a top-level function, a static method or a function without a name,
@@ -276,6 +278,18 @@ private:
 	}
 };
 
+// What the expressions written as Dart take from a function's code:
+// the instructions they stand for, and the results of calls they read from variables.
+struct Consumed {
+	std::set<uint64_t> instructions;
+	std::set<SsaValue*> results;
+
+	void merge(Consumed& other) {
+		instructions.merge(other.instructions);
+		results.merge(other.results);
+	}
+};
+
 // Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
 bool mayHoldDouble(const dart::AbstractType& type) {
 	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
@@ -324,8 +338,13 @@ public:
 		return std::to_string(static_cast<VarInteger*>(load.value)->val);
 	}
 
-	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, or a field of `this`.
-	std::optional<Expression> ObjectValue(SsaValue* value, std::set<uint64_t>& consumed) {
+	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
+	// or the variable that holds the result of a call written as Dart.
+	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
+		if (const auto variable = ResultVariable(value)) {
+			consumed.results.insert(value);
+			return Expression{ *variable, kPrimaryPrecedence };
+		}
 		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
 		if (render.grounded && render.namedClasses.empty() && render.kind != ReturnValueKind::ConstObject && render.kind != ReturnValueKind::Computed)
 			return literal(render.text);
@@ -335,7 +354,7 @@ public:
 				const auto text = source != reaching.useOf.end() ? IntValue(source->second) : std::nullopt;
 				if (!text)
 					return std::nullopt;
-				consumed.insert(box->Start());
+				consumed.instructions.insert(box->Start());
 				return Expression{ *text, kPrimaryPrecedence };
 			}
 		if (auto field = thisField(value, consumed))
@@ -351,7 +370,7 @@ public:
 	// The arguments are written when the method has only fixed parameters, none of which may hold a double,
 	// and each argument value is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be;
 	// otherwise they are written as unknown.
-	std::optional<DartCall> InstanceCall(CallInstr* call, std::set<uint64_t>& consumed) {
+	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed) {
 		auto* callee = call->GetFunction();
 		if (callee == nullptr || callee->IsStub())
 			return std::nullopt;
@@ -388,7 +407,7 @@ public:
 			const auto it = values.find({ call->Start(), (int)reg });
 			return it != values.end() ? it->second : nullptr;
 		};
-		std::set<uint64_t> receiverConsumed;
+		Consumed receiverConsumed;
 		SsaValue* receiverValue = valueIn(A64::Register::R1);
 		const auto receiver = receiverValue != nullptr ? ObjectValue(receiverValue, receiverConsumed) : std::nullopt;
 		if (!receiver)
@@ -399,7 +418,7 @@ public:
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
-	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, std::set<uint64_t>& consumed) {
+	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
 		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
 		if (!name)
 			return std::nullopt;
@@ -413,18 +432,18 @@ public:
 	}
 
 	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
-	std::optional<std::string> CallResult(SsaValue* value, std::set<uint64_t>& consumed) {
+	std::optional<std::string> CallResult(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Def || value->var.reg != 0)
 			return std::nullopt;
 		auto* call = ilOfKind<CallInstr>(value->defAddr, ILInstr::Call);
 		if (call == nullptr || useAddrs(value).size() != 1)
 			return std::nullopt;
-		std::set<uint64_t> callConsumed;
+		Consumed callConsumed;
 		const auto instanceCall = InstanceCall(call, callConsumed);
 		if (!instanceCall || instanceCall->text.find(UnknownArguments) != std::string::npos)
 			return std::nullopt;
 		consumed.merge(callConsumed);
-		consumed.insert(call->Start());
+		consumed.instructions.insert(call->Start());
 		return instanceCall->text;
 	}
 
@@ -438,6 +457,28 @@ public:
 			return il->Start() >= *consumed.begin() && il->Start() < returnAddr && callsOrStoresField(il.get())
 				&& !(consumed.contains(il->Start()) && blockContaining(cfg.Blocks(), il->Start()) == returnBlock);
 		});
+	}
+
+	// Lets the expressions written for the instructions after the call read its result from a variable.
+	void AddCalleeOfResult(CallInstr* call) {
+		if (const auto result = reaching.defOf.find({ call->Start(), 0 }); result != reaching.defOf.end())
+			calleeOfResult[result->second] = static_cast<DartFunction*>(call->GetFunction());
+	}
+
+	// Returns the name of the variable that holds the result of a call written as Dart, named after the function it calls,
+	// such as `loginResult` for `login()`.
+	std::optional<std::string> ResultVariable(SsaValue* value) {
+		const auto callee = calleeOfResult.find(value);
+		if (callee == calleeOfResult.end())
+			return std::nullopt;
+		auto [variable, isNew] = resultVariables.try_emplace(value);
+		if (isNew) {
+			const auto calleeName = callee->second->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->second->Address()) : callee->second->Name();
+			const auto name = std::string(std::ranges::find_if(calleeName, [](unsigned char ch) { return std::isalpha(ch); }), calleeName.end()) + "Result";
+			const int count = ++countOfName[name];
+			variable->second = count == 1 ? name : name + std::to_string(count);
+		}
+		return variable->second;
 	}
 
 	ILInstr* IlAt(uint64_t addr) const {
@@ -467,6 +508,9 @@ private:
 	bool isRecovered;
 	const DartClass* thisClass;
 	std::set<SsaValue*> unboxedInts;
+	std::map<SsaValue*, DartFunction*> calleeOfResult;
+	std::map<SsaValue*, std::string> resultVariables;
+	std::map<std::string, int> countOfName;
 
 	template <typename T>
 	T* ilOfKind(uint64_t addr, ILInstr::ILKind kind) const {
@@ -475,7 +519,7 @@ private:
 	}
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
-	std::optional<Expression> thisField(SsaValue* value, std::set<uint64_t>& consumed) {
+	std::optional<Expression> thisField(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Def)
 			return std::nullopt;
 		auto* load = ilOfKind<LoadFieldInstr>(value->defAddr, ILInstr::LoadField);
@@ -484,7 +528,7 @@ private:
 		const auto name = thisFieldName(load->Start(), load->objReg, load->offset);
 		if (!name || std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return callsOrStoresFieldBetween(cfg, il_insns, load->Start(), use); }))
 			return std::nullopt;
-		consumed.insert(load->Start());
+		consumed.instructions.insert(load->Start());
 		return Expression{ "this." + *name, kPrimaryPrecedence };
 	}
 
@@ -527,10 +571,10 @@ private:
 	// For a method that wasn't analyzed, argumentRegisters are those Dart passes arguments in,
 	// which a parameter that may hold a double could have been passed outside of.
 	std::optional<std::string> argumentsText(const dart::FunctionType& sig, const std::vector<A64::Register>& argumentRegisters,
-		bool byCallingConvention, const std::function<SsaValue*(A64::Register)>& valueIn, std::set<uint64_t>& consumed) {
+		bool byCallingConvention, const std::function<SsaValue*(A64::Register)>& valueIn, Consumed& consumed) {
 		if (sig.IsNull() || sig.IsGeneric() || sig.NumOptionalParameters() != 0 || (int)argumentRegisters.size() != sig.NumParameters())
 			return std::nullopt;
-		std::set<uint64_t> argumentsConsumed;
+		Consumed argumentsConsumed;
 		std::string text;
 		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i) {
 			SsaValue* value = argumentRegisters[i].IsSet() ? valueIn(argumentRegisters[i]) : nullptr;
@@ -564,7 +608,7 @@ private:
 
 	// Returns the Dart of a double the function boxes: its inline allocation and the allocation stub its slow path calls
 	// meet in a phi, and the one store to the new object sets its value before anything else reads it.
-	std::optional<Expression> boxedDouble(SsaValue* value, std::set<uint64_t>& consumed) {
+	std::optional<Expression> boxedDouble(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Phi || value->operands.size() != 2)
 			return std::nullopt;
 		ILInstr* allocation = nullptr;
@@ -597,7 +641,7 @@ private:
 		const auto stored = doubleIn(store->valReg, store->Start());
 		if (!stored)
 			return std::nullopt;
-		consumed.insert({ allocation->Start(), stubCall->Start(), store->Start() });
+		consumed.instructions.insert({ allocation->Start(), stubCall->Start(), store->Start() });
 		return asDouble(*stored);
 	}
 
@@ -808,7 +852,8 @@ private:
 			const bool callInBlock = call != callAt.end() && call->first < blockEnd(block);
 			const bool storeInBlock = store != storeAt.end() && store->first < blockEnd(block);
 			if (callInBlock && (!storeInBlock || call->first < store->first)) {
-				out.lines.push_back(call->second.text + ";");
+				const auto& resultVariable = call->second.resultVariable;
+				out.lines.push_back(resultVariable ? std::format("final {} = {};", *resultVariable, call->second.text) : call->second.text + ";");
 				out.lastLineCall = call->first;
 				++call;
 			}
@@ -960,13 +1005,10 @@ private:
 
 		const auto returnedCall = callAt.find(returnValue->defAddr);
 		if (returnValue->kind == SsaValue::Def && returnValue->var.reg == 0 && returnedCall != callAt.end()) {
-			// Without variables, a call's result can only be returned when nothing runs after it.
-			if (out.lastLineCall != returnedCall->first) {
-				++stats.rejectReturnUnexpressible;
-				return false;
-			}
-			out.lines.pop_back();
 			++stats.emittedReturnedCall;
+			if (out.lastLineCall != returnedCall->first)
+				return returnLine(*returnedCall->second.resultVariable);
+			out.lines.pop_back();
 			return returnLine(returnedCall->second.text);
 		}
 		if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
@@ -1072,8 +1114,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		}
 
 	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass);
-	// The instructions that the expressions written in their place stand for.
-	std::set<uint64_t> consumed;
+	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
 	for (const auto& il : il_insns)
@@ -1087,21 +1128,21 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		const auto returnValue = reaching.returnOf.find(retAddr);
 		if (returnValue == reaching.returnOf.end() || returnValue->second == nullptr)
 			continue;
-		std::set<uint64_t> elementsConsumed;
+		Consumed elementsConsumed;
 		const auto element = [&](SsaValue* value) -> std::optional<std::string> {
 			if (const auto object = values.ObjectValue(value, elementsConsumed))
 				return object->text;
 			return values.CallResult(value, elementsConsumed);
 		};
 		if (auto interpolation = RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue->second, element);
-			interpolation && values.RunsInOrder(interpolation->instructionAddrs, elementsConsumed, retAddr)) {
-			consumed.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
+			interpolation && values.RunsInOrder(interpolation->instructionAddrs, elementsConsumed.instructions, retAddr)) {
+			consumed.instructions.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
 			consumed.merge(elementsConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ std::move(interpolation->text), &stats.emittedInterpolation });
 			continue;
 		}
-		std::set<uint64_t> objectConsumed;
-		if (const auto object = values.ObjectValue(returnValue->second, objectConsumed); object && !objectConsumed.empty()) {
+		Consumed objectConsumed;
+		if (const auto object = values.ObjectValue(returnValue->second, objectConsumed); object && !objectConsumed.instructions.empty()) {
 			const bool isField = returnValue->second->kind == SsaValue::Def && values.IlAt(returnValue->second->defAddr)->Kind() == ILInstr::LoadField;
 			consumed.merge(objectConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, isField ? &stats.emittedField : &stats.emittedBoxed });
@@ -1111,35 +1152,44 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	std::map<uint64_t, DartCall> callAt;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || il->Kind() != ILInstr::Call)
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || il->Kind() != ILInstr::Call)
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
-		std::set<uint64_t> callConsumed;
+		Consumed callConsumed;
 		auto dart = dartCall(call->GetFunction());
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
 		if (dart) {
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
+			values.AddCalleeOfResult(call);
 		}
 	}
 
 	std::map<uint64_t, std::string> storeAt;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || il->Kind() != ILInstr::StoreField)
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || il->Kind() != ILInstr::StoreField)
 			continue;
-		std::set<uint64_t> storeConsumed;
+		Consumed storeConsumed;
 		if (const auto store = values.ThisFieldStore(static_cast<StoreFieldInstr*>(il.get()), storeConsumed)) {
 			storeAt.emplace(il->Start(), *store);
 			consumed.merge(storeConsumed);
 		}
 	}
 
+	std::set<SsaValue*> declaredResults = consumed.results;
+	for (const auto& [retAddr, returnValue] : reaching.returnOf)
+		if (values.ResultVariable(returnValue))
+			declaredResults.insert(returnValue);
+	for (auto& [addr, call] : callAt)
+		if (const auto result = reaching.defOf.find({ addr, 0 }); result != reaching.defOf.end() && declaredResults.contains(result->second))
+			call.resultVariable = values.ResultVariable(result->second);
+
 	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
 			continue;
 		switch (classifyIl(il.get())) {
 		case IlClass::Call:
