@@ -36,6 +36,7 @@ struct EmitterStats {
 	int emittedReturnedCall = 0;
 	int emittedIfNull = 0;
 	int emittedWithCalls = 0;
+	int emittedWithStores = 0;
 	int rejectBranch = 0;
 	int rejectCall = 0;
 	int rejectLoop = 0;
@@ -60,14 +61,15 @@ struct DecompiledBody {
 // Returns the Dart statements that make up one function's body, and tallies the outcome into stats.
 // It returns them for a loop-free function whose reachable code has no effect
 // other than calls to top-level functions, static methods, functions without a name
-// and instance methods called directly on `this` or a parameter, and building the string interpolations it returns.
+// and instance methods called directly on `this` or a parameter,
+// stores to fields of `this` of null or a value it can write, and building the string interpolations it returns.
 // Its branches must each compare an int parameter with another or with a constant, such as `if (arg0 < 0) {`,
 // and no block may lie on every path from a branch to the function's returns.
-// A branch whose arms make no call and stay in the function, such as the slow path of an allocation, needs neither.
+// A branch whose arms make no call or store and stay in the function, such as the slow path of an allocation, needs neither.
 // Each return becomes `return <value>;`, with a grounded literal, parameter,
 // string interpolation, an int or double the function boxes, or a call right before it as the value.
 // Every other call becomes a statement such as `TaskbarHelper.clearProgressBar();`,
-// `fn_0x4c7068(/* unknown arguments */);` or `arg0.toJson();`.
+// `fn_0x4c7068(/* unknown arguments */);` or `arg0.toJson();`, and each store to a field of `this` one like `this._offset = arg0;`.
 // It returns nothing for any other function.
 // Nor does it for a function with unreachable code, such as a catch handler,
 // unless that code is only the slow path of its stack-overflow check.

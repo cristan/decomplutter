@@ -1582,8 +1582,8 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
 		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
 		+ emitStats.rejectUnnameableClass;
-	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with branches), {} gate-pass\n",
-		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithBranches, gatePass);
+	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches), {} gate-pass\n",
+		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches, gatePass);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} if-null={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
 		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedIfNull);

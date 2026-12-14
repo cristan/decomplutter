@@ -398,6 +398,20 @@ public:
 		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
 	}
 
+	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
+	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, std::set<uint64_t>& consumed) {
+		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
+		if (!name)
+			return std::nullopt;
+		if (store->valReg == A64::NULL_REG)
+			return std::format("this.{} = null", *name);
+		const auto valueUse = reaching.useOf.find({ store->Start(), (int)store->valReg });
+		const auto value = valueUse != reaching.useOf.end() ? ObjectValue(valueUse->second, consumed) : std::nullopt;
+		if (!value)
+			return std::nullopt;
+		return std::format("this.{} = {}", *name, value->text);
+	}
+
 	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
 	std::optional<std::string> CallResult(SsaValue* value, std::set<uint64_t>& consumed) {
 		if (value->kind != SsaValue::Def || value->var.reg != 0)
@@ -414,22 +428,16 @@ public:
 		return instanceCall->text;
 	}
 
-	// Returns whether the calls to Dart functions among an interpolation's elements run right before it, in the same block,
-	// with no call to a Dart function in between that the interpolation doesn't stand for.
-	bool RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed) const {
-		const uint64_t interpolate = *interpolationAddrs.rbegin();
-		const auto isCall = [](ILInstr* il) {
-			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-			return (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall;
-		};
-		const auto firstCall = std::ranges::find_if(elementsConsumed, [&](uint64_t addr) { return isCall(IlAt(addr)); });
-		if (firstCall == elementsConsumed.end())
-			return true;
-		const int block = blockContaining(cfg.Blocks(), interpolate);
-		return std::ranges::all_of(il_insns, [&](const auto& il) {
-			return il->Start() < *firstCall || il->Start() >= interpolate || !isCall(il.get())
-				|| (blockContaining(cfg.Blocks(), il->Start()) == block && (interpolationAddrs.contains(il->Start()) || elementsConsumed.contains(il->Start())));
-		}) && blockContaining(cfg.Blocks(), *firstCall) == block;
+	// Returns whether every call and field store from the first instruction that an interpolation or its elements stand for up to the return at returnAddr
+	// is also one they stand for, and in the same block as the return.
+	bool RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed, uint64_t returnAddr) const {
+		auto consumed = interpolationAddrs;
+		consumed.insert(elementsConsumed.begin(), elementsConsumed.end());
+		const int returnBlock = blockContaining(cfg.Blocks(), returnAddr);
+		return std::ranges::none_of(il_insns, [&](const auto& il) {
+			return il->Start() >= *consumed.begin() && il->Start() < returnAddr && callsOrStoresField(il.get())
+				&& !(consumed.contains(il->Start()) && blockContaining(cfg.Blocks(), il->Start()) == returnBlock);
+		});
 	}
 
 	ILInstr* IlAt(uint64_t addr) const {
@@ -468,27 +476,35 @@ private:
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
 	std::optional<Expression> thisField(SsaValue* value, std::set<uint64_t>& consumed) {
-		if (value->kind != SsaValue::Def || thisClass == nullptr)
+		if (value->kind != SsaValue::Def)
 			return std::nullopt;
 		auto* load = ilOfKind<LoadFieldInstr>(value->defAddr, ILInstr::LoadField);
 		if (load == nullptr || (int)load->dstReg != value->var.reg)
 			return std::nullopt;
-		const auto object = reaching.useOf.find({ load->Start(), (int)load->objReg });
-		if (object == reaching.useOf.end() || object->second->kind != SsaValue::Param || paramText(object->second) != "this")
-			return std::nullopt;
-		const auto& dartCls = *thisClass;
-		const auto offset = load->offset + dart::kHeapObjectTag;
-		if (dart::Class::Handle(dartCls.Ptr()).is_enum_class() || dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
-			return std::nullopt;
-		const auto* field = dartCls.InstanceField(offset);
-		if (field == nullptr && !dartCls.HoldsDroppedField(offset))
-			return std::nullopt;
-		const auto name = field != nullptr && field->Ptr() != nullptr ? field->Name() : std::format("field_{:x}", offset);
-		if (!Util::IsDartIdentifier(name)
-			|| std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return callsOrStoresFieldBetween(cfg, il_insns, load->Start(), use); }))
+		const auto name = thisFieldName(load->Start(), load->objReg, load->offset);
+		if (!name || std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return callsOrStoresFieldBetween(cfg, il_insns, load->Start(), use); }))
 			return std::nullopt;
 		consumed.insert(load->Start());
-		return Expression{ "this." + name, kPrimaryPrecedence };
+		return Expression{ "this." + *name, kPrimaryPrecedence };
+	}
+
+	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
+	std::optional<std::string> thisFieldName(uint64_t addr, A64::Register objReg, uint32_t offset) {
+		if (thisClass == nullptr)
+			return std::nullopt;
+		const auto object = reaching.useOf.find({ addr, (int)objReg });
+		if (object == reaching.useOf.end() || object->second->kind != SsaValue::Param || paramText(object->second) != "this")
+			return std::nullopt;
+		const auto taggedOffset = offset + dart::kHeapObjectTag;
+		if (dart::Class::Handle(thisClass->Ptr()).is_enum_class() || thisClass->UnboxedFieldsBitmap().Get(taggedOffset / dart::kCompressedWordSize))
+			return std::nullopt;
+		const auto* field = thisClass->InstanceField(taggedOffset);
+		if (field == nullptr && !thisClass->HoldsDroppedField(taggedOffset))
+			return std::nullopt;
+		const auto name = field != nullptr && field->Ptr() != nullptr ? field->Name() : std::format("field_{:x}", taggedOffset);
+		if (!Util::IsDartIdentifier(name))
+			return std::nullopt;
+		return name;
 	}
 
 	// Returns the addresses of the instructions that use the value, as an operand or as an argument of a call.
@@ -660,10 +676,10 @@ class BodyEmitter {
 public:
 	BodyEmitter(const StructureTree& tree, const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable,
-		const std::map<uint64_t, DartCall>& callAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
+		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, std::string>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
 		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, FunctionValues& values, EmitterStats& stats)
 		: tree(tree), cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
-		isNameable(isNameable), callAt(callAt), retAddrOfBlock(retAddrOfBlock), computedReturnOfBlock(computedReturnOfBlock), values(values), stats(stats) {}
+		isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock), computedReturnOfBlock(computedReturnOfBlock), values(values), stats(stats) {}
 
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
@@ -676,10 +692,10 @@ public:
 		case RegionKind::Seq:
 			return emitSequence(region.children, 0, out);
 		case RegionKind::Block:
-			emitCalls(region.header, out);
+			emitStatements(region.header, out);
 			return true;
 		case RegionKind::Return:
-			emitCalls(region.header, out);
+			emitStatements(region.header, out);
 			return emitReturn(region.header, out);
 		case RegionKind::IfThen:
 		case RegionKind::IfThenElse:
@@ -687,7 +703,7 @@ public:
 				++stats.rejectBranch;
 				return false;
 			}
-			emitCalls(region.header, out);
+			emitStatements(region.header, out);
 			return true;
 		default:
 			++stats.rejectLoop;
@@ -705,6 +721,7 @@ private:
 	bool isRecovered;
 	const std::function<bool(const DartClass&)>& isNameable;
 	const std::map<uint64_t, DartCall>& callAt;
+	const std::map<uint64_t, std::string>& storeAt;
 	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
 	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock;
 	FunctionValues& values;
@@ -726,7 +743,7 @@ private:
 					return false;
 				continue;
 			}
-			emitCalls(child.header, out);
+			emitStatements(child.header, out);
 			const auto taken = takenComparison(child.header);
 			if (!taken) {
 				++stats.rejectBranch;
@@ -752,7 +769,7 @@ private:
 	}
 
 	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
-	// or the slow path of an allocation: they don't leave the function and make no call that is a statement.
+	// or the slow path of an allocation: they don't leave the function and make no call or store that is a statement.
 	// The values they compute meet in phis, which no expression is written from,
 	// except the allocations of a boxed double and the fallback of a returned `call ?? fallback`.
 	bool isBranchOfValues(const Region& region) const {
@@ -761,7 +778,8 @@ private:
 			return false;
 		return std::ranges::none_of(armBlocks, [&](int block) {
 			const auto call = callAt.lower_bound(blocks[block].startAddr);
-			return call != callAt.end() && call->first < blockEnd(block);
+			const auto store = storeAt.lower_bound(blocks[block].startAddr);
+			return (call != callAt.end() && call->first < blockEnd(block)) || (store != storeAt.end() && store->first < blockEnd(block));
 		});
 	}
 
@@ -783,10 +801,24 @@ private:
 		}
 	}
 
-	void emitCalls(int block, StatementLines& out) {
-		for (auto call = callAt.lower_bound(blocks[block].startAddr); call != callAt.end() && call->first < blockEnd(block); ++call) {
-			out.lines.push_back(call->second.text + ";");
-			out.lastLineCall = call->first;
+	void emitStatements(int block, StatementLines& out) {
+		auto call = callAt.lower_bound(blocks[block].startAddr);
+		auto store = storeAt.lower_bound(blocks[block].startAddr);
+		while (true) {
+			const bool callInBlock = call != callAt.end() && call->first < blockEnd(block);
+			const bool storeInBlock = store != storeAt.end() && store->first < blockEnd(block);
+			if (callInBlock && (!storeInBlock || call->first < store->first)) {
+				out.lines.push_back(call->second.text + ";");
+				out.lastLineCall = call->first;
+				++call;
+			}
+			else if (storeInBlock) {
+				out.lines.push_back(store->second + ";");
+				out.lastLineCall.reset();
+				++store;
+			}
+			else
+				return;
 		}
 	}
 
@@ -1062,7 +1094,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return values.CallResult(value, elementsConsumed);
 		};
 		if (auto interpolation = RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue->second, element);
-			interpolation && values.RunsInOrder(interpolation->instructionAddrs, elementsConsumed)) {
+			interpolation && values.RunsInOrder(interpolation->instructionAddrs, elementsConsumed, retAddr)) {
 			consumed.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
 			consumed.merge(elementsConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ std::move(interpolation->text), &stats.emittedInterpolation });
@@ -1092,10 +1124,22 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		}
 	}
 
+	std::map<uint64_t, std::string> storeAt;
+	for (const auto& il : il_insns) {
+		const int block = blockContaining(cfg.Blocks(), il->Start());
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || il->Kind() != ILInstr::StoreField)
+			continue;
+		std::set<uint64_t> storeConsumed;
+		if (const auto store = values.ThisFieldStore(static_cast<StoreFieldInstr*>(il.get()), storeConsumed)) {
+			storeAt.emplace(il->Start(), *store);
+			consumed.merge(storeConsumed);
+		}
+	}
+
 	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || callAt.contains(il->Start()))
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
 			continue;
 		switch (classifyIl(il.get())) {
 		case IlClass::Call:
@@ -1145,7 +1189,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		return std::nullopt;
 	}
 
-	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isNameable, callAt, retAddrOfBlock, computedReturnOfBlock, values, stats);
+	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isNameable, callAt, storeAt, retAddrOfBlock, computedReturnOfBlock, values, stats);
 	StatementLines statements;
 	if (!emitter.emit(tree.root, statements))
 		return std::nullopt;
@@ -1154,6 +1198,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	++stats.emittedReal;
 	if (!callAt.empty())
 		++stats.emittedWithCalls;
+	if (!storeAt.empty())
+		++stats.emittedWithStores;
 	if (emitter.wroteBranch)
 		++stats.emittedWithBranches;
 	return body;
