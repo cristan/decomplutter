@@ -461,6 +461,25 @@ public:
 		});
 	}
 
+	// Returns the addresses of the instructions of the null check that `!` after the call stands for:
+	// the compare of the call's result with null right after the call, the branch on that compare, and the call of the stub that throws.
+	std::optional<std::set<uint64_t>> NullCheckOfResult(CallInstr* call) {
+		const auto it = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == call; });
+		if (std::distance(it, il_insns.end()) < 3 || (*std::next(it))->Kind() != ILInstr::Compare || (*std::next(it, 2))->Kind() != ILInstr::ConditionalBranch)
+			return std::nullopt;
+		auto* compare = static_cast<CompareInstr*>(std::next(it)->get());
+		auto* branch = static_cast<ConditionalBranchInstr*>(std::next(it, 2)->get());
+		const auto compared = reaching.useOf.find({ compare->Start(), (int)compare->lhs.reg });
+		const auto result = reaching.defOf.find({ call->Start(), 0 });
+		if (compare->op != CompareInstr::Op::Cmp || !compare->rhs.IsNull() || compared == reaching.useOf.end() || result == reaching.defOf.end()
+			|| compared->second != result->second || branch->form != ConditionalBranchInstr::Form::Flags || branch->cc != ARM64_CC_EQ)
+			return std::nullopt;
+		const auto stubCall = nullCastErrorCall(blockContaining(cfg.Blocks(), branch->trueTarget));
+		if (!stubCall)
+			return std::nullopt;
+		return std::set{ compare->Start(), branch->Start(), *stubCall };
+	}
+
 	// Lets the expressions written for the instructions after the call read its result from a variable.
 	void AddCalleeOfResult(CallInstr* call) {
 		if (const auto result = reaching.defOf.find({ call->Start(), 0 }); result != reaching.defOf.end())
@@ -518,6 +537,19 @@ private:
 	T* ilOfKind(uint64_t addr, ILInstr::ILKind kind) const {
 		ILInstr* il = IlAt(addr);
 		return il != nullptr && il->Kind() == kind ? static_cast<T*>(il) : nullptr;
+	}
+
+	// Returns the address of the call that the block makes to a stub that throws a null cast error, when the block does nothing else.
+	std::optional<uint64_t> nullCastErrorCall(int block) const {
+		std::optional<uint64_t> stubCall;
+		for (const auto& il : il_insns) {
+			if (blockContaining(cfg.Blocks(), il->Start()) != block)
+				continue;
+			if (!IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") && !IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub"))
+				return std::nullopt;
+			stubCall = il->Start();
+		}
+		return stubCall;
 	}
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
@@ -723,10 +755,11 @@ public:
 	BodyEmitter(const StructureTree& tree, const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const std::function<bool(const DartClass&)>& isNameable,
 		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, std::string>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
-		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, FunctionValues& values, EmitterStats& stats)
+		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, const std::set<uint64_t>& consumedInstructions, FunctionValues& values,
+		EmitterStats& stats)
 		: tree(tree), cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
 		isGenerativeConstructor(isGenerativeConstructor), isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
-		computedReturnOfBlock(computedReturnOfBlock), values(values), stats(stats) {}
+		computedReturnOfBlock(computedReturnOfBlock), consumedInstructions(consumedInstructions), values(values), stats(stats) {}
 
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
@@ -772,6 +805,7 @@ private:
 	const std::map<uint64_t, std::string>& storeAt;
 	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
 	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock;
+	const std::set<uint64_t>& consumedInstructions;
 	FunctionValues& values;
 	EmitterStats& stats;
 
@@ -783,6 +817,7 @@ private:
 	// A branch whose two edges never meet again is the last of them that runs:
 	// the regions after it are what runs when it isn't taken, so they go in the if statement and its taken arm after it,
 	// the order in which the code lays them out.
+	// No statement is written for a null check that `!` stands for, or for the throw it branches to.
 	bool emitSequence(const std::vector<RegionId>& children, size_t first, StatementLines& out) {
 		for (size_t i = first; i < children.size(); ++i) {
 			const Region& child = tree.regions[children[i]];
@@ -792,6 +827,8 @@ private:
 				continue;
 			}
 			emitStatements(child.header, out);
+			if (consumedInstructions.contains(blocks[child.header].branch->terminatorAddr))
+				continue;
 			const auto taken = takenComparison(child.header);
 			if (!taken) {
 				++stats.rejectBranch;
@@ -1170,6 +1207,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
 		if (dart) {
+			if (const auto nullCheck = values.NullCheckOfResult(call)) {
+				dart->text += "!";
+				consumed.instructions.insert(nullCheck->begin(), nullCheck->end());
+			}
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
 			values.AddCalleeOfResult(call);
@@ -1250,7 +1291,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	}
 
 	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
-		computedReturnOfBlock, values, stats);
+		computedReturnOfBlock, consumed.instructions, values, stats);
 	StatementLines statements;
 	if (!emitter.emit(tree.root, statements))
 		return std::nullopt;

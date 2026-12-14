@@ -45,6 +45,9 @@ String? valueAt(Map<String, String> values, String key) => values[key];
 @pragma('vm:entry-point', 'call')
 String valueOrDefault(Map<String, String> values, String key) => valueAt(values, key) ?? 'none';
 
+@pragma('vm:entry-point', 'call')
+String requiredValue(Map<String, String> values, String key) => valueAt(values, key)!;
+
 final defaults = {'theme': 'dark'};
 
 class Settings {
