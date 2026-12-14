@@ -123,6 +123,8 @@ bool callsOrStoresFieldBetween(const FunctionCfg& cfg, const std::vector<std::un
 	});
 }
 
+constexpr std::string_view ReturnWithoutValue = "return;";
+
 std::string returnStatement(const std::string& value) {
 	return std::format("return {};", value);
 }
@@ -719,11 +721,12 @@ struct ComputedReturn {
 class BodyEmitter {
 public:
 	BodyEmitter(const StructureTree& tree, const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const std::function<bool(const DartClass&)>& isNameable,
+		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const std::function<bool(const DartClass&)>& isNameable,
 		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, std::string>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
 		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, FunctionValues& values, EmitterStats& stats)
 		: tree(tree), cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
-		isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock), computedReturnOfBlock(computedReturnOfBlock), values(values), stats(stats) {}
+		isGenerativeConstructor(isGenerativeConstructor), isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
+		computedReturnOfBlock(computedReturnOfBlock), values(values), stats(stats) {}
 
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
@@ -763,6 +766,7 @@ private:
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
+	bool isGenerativeConstructor;
 	const std::function<bool(const DartClass&)>& isNameable;
 	const std::map<uint64_t, DartCall>& callAt;
 	const std::map<uint64_t, std::string>& storeAt;
@@ -991,6 +995,11 @@ private:
 			++stats.rejectReturnUnrecovered;   // trap or indirect tail, not a ReturnInstr
 			return false;
 		}
+		if (isGenerativeConstructor) {
+			out.lines.emplace_back(ReturnWithoutValue);
+			out.lastLineCall.reset();
+			return true;
+		}
 		const auto returnOf = reaching.returnOf.find(retAddr->second);
 		if (returnOf == reaching.returnOf.end() || returnOf->second == nullptr) {
 			++stats.rejectReturnUnrecovered;
@@ -1093,7 +1102,8 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable, EmitterStats& stats) {
+	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
+	EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1222,7 +1232,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	}
 
 	for (const auto& retAddr : std::views::keys(reaching.returnOf))
-		if (D0WrittenLast(cfg, machineInstrs, retAddr)) {
+		if (!isGenerativeConstructor && D0WrittenLast(cfg, machineInstrs, retAddr)) {
 			++stats.rejectReturnUnexpressible;
 			return std::nullopt;
 		}
@@ -1239,11 +1249,14 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		return std::nullopt;
 	}
 
-	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isNameable, callAt, storeAt, retAddrOfBlock, computedReturnOfBlock, values, stats);
+	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
+		computedReturnOfBlock, values, stats);
 	StatementLines statements;
 	if (!emitter.emit(tree.root, statements))
 		return std::nullopt;
 	body.statements = std::move(statements.lines);
+	if (body.statements.back() == ReturnWithoutValue)
+		body.statements.pop_back();
 	body.namedClasses.insert(emitter.namedClasses.begin(), emitter.namedClasses.end());
 	++stats.emittedReal;
 	if (!callAt.empty())
