@@ -69,5 +69,24 @@ String defaultTheme() => Settings().theme;
 @pragma('vm:entry-point', 'call')
 String defaultLanguage() => Settings().language;
 
+final defaultThemeResult = 'The default theme is ${defaultTheme()}';
+
+class ThemeDescription {
+  String? name;
+  String? sentence;
+
+  @pragma('vm:never-inline')
+  void fill() {
+    name = defaultTheme();
+    sentence = defaultThemeResult;
+  }
+}
+
+@pragma('vm:entry-point', 'call')
+String describeTheme() {
+  final description = ThemeDescription()..fill();
+  return '${description.name}: ${description.sentence}';
+}
+
 @pragma('vm:entry-point', 'call')
 String? Function(String) valueOfTearOff() => Settings().valueOf;

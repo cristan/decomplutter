@@ -29,6 +29,10 @@ void main() {
     expect(sum([1, 2, 3]), 6);
   });
 
+  test('describes the default theme', () {
+    expect(describeTheme(), 'dark: The default theme is dark');
+  });
+
   test('counts the characters of a text, or zero for null', () {
     expect(lengthOrZero('abc'), 3);
     expect(lengthOrZero(null), 0);
