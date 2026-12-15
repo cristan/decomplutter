@@ -1538,25 +1538,26 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 	return stackArgumentCountOfFunction;
 }
 
-// Returns, by the offset that dispatch table calls add to the class id, the name of the getters at that offset,
-// for each offset where every method is a getter of one name.
-std::unordered_map<int64_t, std::string> DartDumper::dispatchGetterNames()
+// Returns, by the offset that dispatch table calls add to the class id, the name of the getters or operators at that offset,
+// for each offset where every method is a getter or an operator, and all have one name.
+std::unordered_map<int64_t, std::string> DartDumper::dispatchGetterAndOperatorNames()
 {
-	std::unordered_map<int64_t, std::optional<std::string>> sharedGetterNameOfSelector;
+	std::unordered_map<int64_t, std::optional<std::string>> sharedNameOfSelector;
 	for (auto* dartFn : std::views::values(app.functions)) {
 		const auto selector = app.SelectorOffset(*dartFn);
 		if (!selector)
 			continue;
 		const auto kind = dart::Function::Handle(dartFn->Ptr()).kind();
-		const auto getterName = kind == dart::UntaggedFunction::kGetterFunction || kind == dart::UntaggedFunction::kImplicitGetter
-			? std::optional(dartFn->Name()) : std::nullopt;
-		if (const auto [known, isNew] = sharedGetterNameOfSelector.try_emplace(*selector, getterName); !isNew && known->second != getterName)
+		const bool isGetter = kind == dart::UntaggedFunction::kGetterFunction || kind == dart::UntaggedFunction::kImplicitGetter;
+		const bool isOperator = kind == dart::UntaggedFunction::kRegularFunction && !Util::IsDartIdentifier(dartFn->Name());
+		const auto name = isGetter || isOperator ? std::optional(dartFn->Name()) : std::nullopt;
+		if (const auto [known, isNew] = sharedNameOfSelector.try_emplace(*selector, name); !isNew && known->second != name)
 			known->second = std::nullopt;
 	}
 	std::unordered_map<int64_t, std::string> names;
-	for (const auto& [selector, getterName] : sharedGetterNameOfSelector)
-		if (getterName)
-			names.emplace(selector, *getterName);
+	for (const auto& [selector, name] : sharedNameOfSelector)
+		if (name)
+			names.emplace(selector, *name);
 	return names;
 }
 
@@ -1576,7 +1577,7 @@ struct DecompilationContext {
 	std::unordered_set<DartFnBase*> withUnboxedRecordReturn;
 	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
 	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
-	std::unordered_map<int64_t, std::string> getterNameOfSelector;
+	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1658,7 +1659,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
-			isGenerativeConstructor, thisClass, isNameable, context.getterNameOfSelector, context.emitStats);
+			isGenerativeConstructor, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -1821,7 +1822,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
 	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
-	context.getterNameOfSelector = dispatchGetterNames();
+	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 #endif
 
 	for (auto dartLib : app.libs) {

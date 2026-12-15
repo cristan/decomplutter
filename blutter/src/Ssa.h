@@ -44,6 +44,9 @@ struct SsaReachingDefs {
 	// The value a register Dart passes arguments in holds at a call to a Dart function that wasn't analyzed,
 	// when the call's block read or wrote that register before the call.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
+	// The value a stack slot holds at a call, keyed by the call's address and the slot, counted in words above SP,
+	// when the call's block stored it there from an SSA register after its previous call.
+	std::map<std::pair<uint64_t, int>, SsaValue*> stackArgumentAtCall;
 };
 
 // Additive SSA naming for one function's disassembly, keyed by address so the render loop
