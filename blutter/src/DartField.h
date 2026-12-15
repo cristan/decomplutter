@@ -18,7 +18,6 @@ public:
 
 	dart::FieldPtr Ptr() const { return ptr; }
 	const std::string& Name() const { return name; }
-	std::string FullName() const;
 	uint32_t Offset() const { return offset; }
 	bool IsStatic() const { return is_static; }
 	bool IsLate() const { return is_late; }

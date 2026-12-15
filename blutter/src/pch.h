@@ -95,12 +95,6 @@ namespace dart {
 #  define HAS_INIT_ASYNC 1
 #endif
 
-// InitLateStaticFieldStub is implemented around Dart 2.16. Before that, only InitStaticFieldStub
-#ifdef NO_INIT_LATE_STATIC_FIELD
-#  define InitLateStaticFieldStub InitStaticFieldStub
-#  define InitLateFinalStaticFieldStub InitStaticFieldStub
-#endif
-
 // https://github.com/dart-lang/sdk/commit/84fd647969f0d74ab63f0994d95b5fc26cac006a
 // refactor access to integer value to be same name "Value()". Basically, only dart::Mint is changed.
 // in dart 3.6, there are many internal changes (below). just use only one macro below for simplicity.

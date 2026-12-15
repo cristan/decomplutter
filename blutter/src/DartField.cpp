@@ -1,7 +1,5 @@
 #include "pch.h"
 #include "DartField.h"
-#include "DartClass.h"
-#include "DartLibrary.h"
 
 DartField::DartField(const DartClass& cls_, dart::FieldPtr ptr_) : cls(cls_), type(nullptr), ptr(ptr_)
 {
@@ -49,9 +47,4 @@ void DartField::Print(std::ostream& of) const
 		of << typeName << " " << name;
 		of << std::format("; // offset: {:#x}", offset);
 	}
-}
-
-std::string DartField::FullName() const
-{
-	return "[" + cls.Library().url + "] " + cls.FullName() + "::" + name;
 }

@@ -109,13 +109,6 @@ def find_compat_macro(dart_version: str, no_analysis: bool):
         if mm.find(b'class SharedClassTable {') != -1:
             macros.append('-DHAS_SHARED_CLASS_TABLE=1')
     
-    with open(os.path.join(vm_path, 'stub_code_list.h'), 'rb') as f:
-        mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
-        # Add InitLateStaticField and InitLateFinalStaticField stub
-        # https://github.com/dart-lang/sdk/commit/37d45743e11970f0eacc0ec864e97891347185f5
-        if mm.find(b'V(InitLateStaticField)') == -1:
-            macros.append('-DNO_INIT_LATE_STATIC_FIELD=1')
-    
     with open(os.path.join(vm_path, 'object_store.h'), 'rb') as f:
         mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
         # [vm] Simplify and optimize method extractors
