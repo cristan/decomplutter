@@ -1102,6 +1102,27 @@ bool isNonImplicitClosure(const DartFunction& dartFn)
 	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
 }
 
+// Returns the closures that dart/ writes in the file of another library than their own.
+// closures has the closures to write inside each function, which puts them in that function's file.
+std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
+{
+	std::unordered_set<const DartFunction*> inOtherFiles;
+	std::set<std::pair<const DartLibrary*, DartFunction*>> visited;
+	const std::function<void(const DartLibrary*, DartFunction*)> visit = [&](const DartLibrary* fileLibrary, DartFunction* dartFn) {
+		if (!visited.emplace(fileLibrary, dartFn).second)
+			return;
+		if (&dartFn->Class().Library() != fileLibrary)
+			inOtherFiles.insert(dartFn);
+		if (const auto it = closures.find(dartFn); it != closures.end())
+			for (auto closure : it->second)
+				visit(fileLibrary, closure);
+	};
+	for (auto parent : std::views::keys(closures))
+		if (!isNonImplicitClosure(*parent))
+			visit(&parent->Class().Library(), parent);
+	return inOtherFiles;
+}
+
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
 // leaving out a closure that dartFn is itself written inside.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
@@ -1587,6 +1608,7 @@ struct DecompilationContext {
 	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
 	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
 	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
+	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1662,13 +1684,14 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
 		const auto structure = BuildStructure(cfg, il_insns, context.structStats);
 		const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, context.structStats);
+		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		const auto isNameable = [&](const DartClass& dartCls) {
-			return &dartCls.Library() == &dartFn->Class().Library() || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
+			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
 		};
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
-			isGenerativeConstructor, dartFn->Class().Library(), thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.emitStats);
+			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -1832,6 +1855,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
+	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 #endif
 
 	for (auto dartLib : app.libs) {

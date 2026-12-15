@@ -63,9 +63,11 @@ struct DecompiledBody {
 
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
+// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
+// where the private names of its own library don't work.
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary& functionLibrary, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
+	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, EmitterStats& stats);
 
 // Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
