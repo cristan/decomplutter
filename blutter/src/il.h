@@ -67,7 +67,6 @@ public:
 		StoreArrayElement,
 		LoadField,
 		StoreField,
-		InitLateStaticField,
 		LoadStaticField,
 		StoreStaticField,
 		WriteBarrier,
@@ -739,28 +738,6 @@ public:
 	A64::Register valReg;
 	A64::Register objReg;
 	uint32_t offset;
-};
-
-class InitLateStaticFieldInstr : public ILInstr {
-public:
-	// TODO: add pool object offset or pointer
-	InitLateStaticFieldInstr(AddrRange addrRange, VarStorage dst, DartField& field)
-		: ILInstr(InitLateStaticField, addrRange), dst(dst), field(field) {}
-	InitLateStaticFieldInstr() = delete;
-	InitLateStaticFieldInstr(InitLateStaticFieldInstr&&) = delete;
-	InitLateStaticFieldInstr& operator=(const InitLateStaticFieldInstr&) = delete;
-
-	virtual std::string ToString() {
-		return std::format("{} = InitLateStaticField({:#x}) // {}", dst.Name(), field.Offset(), field.FullName());
-	}
-
-	std::string ValueExpression() {
-		return field.Name();
-	}
-
-protected:
-	VarStorage dst;
-	DartField& field;
 };
 
 class LoadStaticFieldInstr : public ILInstr {

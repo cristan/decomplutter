@@ -459,10 +459,6 @@ public:
 
 	cs_insn* Current() { return insn; }
 	void SetCurrent(cs_insn* ins) { insn = ins; }
-	cs_insn* Next() {
-		//return (++*this).insn;
-		return operator++().insn;
-	}
 	// prefix increment
 	AsmIterator& operator++() {
 		ASSERT(insn != &dummyInsnEnd);

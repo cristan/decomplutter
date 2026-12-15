@@ -3609,12 +3609,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 		// 0x21cb80: ldr  x0, [x26, #0x68]  (Thread::field_table_values)
 		//    ; might have an extra add if field_offset is larger than 0x8000 => add x17, x0, #8, lsl #12
 		// 0x21cb84: ldr  x0, [x0, #0x1730]  ; Smi(field_offset) = 0x1730
-		// 0x21cb88: ldr  x16, [x27, #0x28]  (PP+0x28 - XXX: sentinel (30))
-		// 0x21cb8c: cmp  w0, w16
-		// 0x21cb90: b.ne  #0x21cba0
-		// 0x21cb94: add  x2, x27, #9, lsl #12  (PP+0x9a18 - Field <_MyHomePageState@782102494.factor>: static late (offset: 0xb98))
-		// 0x21cb98: ldr  x2, [x2, #0xa18]
-		// 0x21cb9c: bl  #0x2e36cc  # InitLateStaticFieldStub
 		//   --
 		// 0x4503c0: ldr  x1, [x26, #0x68](Thread::field_table_values)
 		// 0x4503c4: str  x0, [x1, #0x1250]  ; Set static field
@@ -3648,82 +3642,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterato
 		else {
 			INSN_ASSERT(insn.ops(0).reg == result_reg);
 			++insn;
-
-			// load Sentinel from PP to check if this field is initialized?
-			const auto objPoolInstr = getObjectPoolInstruction(insn);
-			if (!objPoolInstr.IsSet() || objPoolInstr.dstReg != A64::TMP_REG || objPoolInstr.item.ValueTypeId() != dart::kSentinelCid) {
-				// this is just load static field (same as global variable). cannot find the owner
-				return std::make_unique<LoadStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, field_offset);
-			}
-
-			// save current instruction to move forward and check if there are extra instructions for checking
-			const auto loadStaicInstr_endIns = insn.Current();
-
-			// if any condition is not met, fallback to just load static field
-			INSN_ASSERT(insn.id() == ARM64_INS_CMP);
-			INSN_ASSERT(A64::Register{ insn.ops(0).reg } == dstReg);
-			INSN_ASSERT(A64::Register{ insn.ops(1).reg } == A64::TMP_REG);
-			++insn;
-
-			INSN_ASSERT(insn.id() == ARM64_INS_B);
-			if (insn.cc() == ARM64_CC_NE) {
-				const auto cont_addr = insn.ops(0).imm;
-				++insn;
-
-				// get pool object
-				const auto objPoolInstr = getObjectPoolInstruction(insn);
-				if (objPoolInstr.IsSet()) {
-					INSN_ASSERT(objPoolInstr.dstReg == A64::Register{ dart::InitStaticFieldABI::kFieldReg });
-					INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kFieldCid);
-					auto& dartField = objPoolInstr.item.Get<VarField>()->field;
-					INSN_ASSERT(dartField.Offset() == field_offset);
-
-					// GenerateStubCall()
-					// - EmitCallToStub() might be GenerateUnRelocatedPcRelativeCall() or BranchLink()
-					DartFnBase* stub;
-					if (insn.id() == ARM64_INS_BL) {
-						stub = app.GetFunction(insn.ops(0).imm);
-						setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
-						++insn;
-					}
-					else {
-						stub = getBranchLinkTarget(insn);
-					}
-					INSN_ASSERT(stub->IsStub());
-					const auto stubKind = reinterpret_cast<DartStub*>(stub)->kind;
-					INSN_ASSERT(stubKind == DartStub::InitLateStaticFieldStub || stubKind == DartStub::InitLateFinalStaticFieldStub);
-					INSN_ASSERT(insn.address() == cont_addr);
-
-					return std::make_unique<InitLateStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, dartField);
-				}
-			}
-			else {
-				// late intialize error
-				INSN_ASSERT(insn.cc() == ARM64_CC_EQ);
-				const auto error_addr = insn.ops(0).imm;
-				INSN_ASSERT(error_addr > insn.NextAddress() && error_addr < dartFn->AddressEnd());
-				++insn;
-
-				auto insn2 = AsmIterator(insn, error_addr);
-				const auto objPoolInstr = getObjectPoolInstruction(insn2);
-				if (!objPoolInstr.IsSet() && objPoolInstr.dstReg == A64::Register{dart::LateInitializationErrorABI::kFieldReg} && objPoolInstr.item.ValueTypeId() == dart::kFieldCid) {
-					auto& dartField = objPoolInstr.item.Get<VarField>()->field;
-					INSN_ASSERT(dartField.Offset() == field_offset);
-					insn2.Next();
-
-					INSN_ASSERT(insn2.id() == ARM64_INS_BL && insn2.ops(0).type == ARM64_OP_IMM);
-					auto fn = app.GetFunction(insn2.ops(0).imm);
-					auto stub = fn->AsStub();
-					INSN_ASSERT(stub->kind == DartStub::LateInitializationErrorSharedWithoutFPURegsStub || stub->kind == DartStub::LateInitializationErrorSharedWithFPURegsStub);
-					setCallTarget(insn2.address(), (uint64_t)insn.ops(0).imm);
-					insn2.Next();
-					// load static field but throw an exception if it is not initialized
-					return std::make_unique<LoadStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, field_offset);
-				}
-			}
-
-			// this one might be for if/else when Static field is not initialized
-			insn.SetCurrent(loadStaicInstr_endIns);
 			return std::make_unique<LoadStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, field_offset);
 		}
 	}
