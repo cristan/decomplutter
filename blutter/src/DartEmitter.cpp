@@ -314,9 +314,9 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary& functionLibrary, const DartClass* thisClass,
+		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector)
-		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), functionLibrary(functionLibrary), thisClass(thisClass),
+		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
@@ -360,7 +360,7 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
-	// a late field that has an initializer, or the variable that holds the result of a call written as Dart.
+	// a late field, or the variable that holds the result of a call written as Dart.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
@@ -378,9 +378,9 @@ public:
 				consumed.instructions.insert(box->Start());
 				return Expression{ *text, kPrimaryPrecedence };
 			}
-		if (auto field = thisField(value, consumed))
-			return field;
 		if (auto field = lateField(value, consumed))
+			return field;
+		if (auto field = thisField(value, consumed))
 			return field;
 		return boxedDouble(value, consumed);
 	}
@@ -575,7 +575,7 @@ private:
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
-	const DartLibrary& functionLibrary;
+	const DartLibrary* libraryOfPrivateNames;
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
@@ -616,14 +616,17 @@ private:
 		return Expression{ "this." + *name, kPrimaryPrecedence };
 	}
 
-	// Returns the Dart of a read of a late field that has an initializer: a field of an object, such as `this._unwatchManager`,
-	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
-	// Dart makes the last two late when their initializer isn't a constant.
-	// The code loads the field and, when it isn't set yet, calls a stub that sets it and returns its value, so the two values meet in a phi.
-	// Every instruction from the load through that call is part of the read. The one right before the call loads the Field object of the field to set.
-	// Reading the field can run its initializer, so the read isn't written when its value is used after a later call or field store,
-	// or in a later block, as that block may not run.
-	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
+	// A read of a late field: the load of the field, the call to a stub for when the field isn't set,
+	// and the address where the code goes on with the field's value.
+	struct LateFieldRead {
+		ILInstr* load;
+		ILInstr* stubCall;
+		uint64_t end;
+	};
+
+	// Returns the read that the value comes from, when it reads a late field with an initializer.
+	// The stub sets the field and returns its value, which meets the loaded value in a phi.
+	std::optional<LateFieldRead> lateFieldReadWithInitializer(SsaValue* value) const {
 		if (value->kind != SsaValue::Phi || value->operands.size() != 2)
 			return std::nullopt;
 		ILInstr* load = nullptr;
@@ -641,19 +644,63 @@ private:
 		}
 		if (load == nullptr || stubCall == nullptr)
 			return std::nullopt;
-		const auto loadIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == load; });
-		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == stubCall; });
+		return LateFieldRead{ load, stubCall, value->defAddr };
+	}
+
+	// Returns the read that the value comes from, when it reads a late field without an initializer.
+	// The stub throws, and the code jumps to its call when the loaded value shows that the field isn't set.
+	std::optional<LateFieldRead> lateFieldReadWithoutInitializer(SsaValue* value) const {
+		if (value->kind != SsaValue::Def)
+			return std::nullopt;
+		ILInstr* load = IlAt(value->defAddr);
+		if (load->Kind() != ILInstr::LoadField && load->Kind() != ILInstr::LoadStaticField)
+			return std::nullopt;
+		const auto branchIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Start() > load->Start() && il->Kind() == ILInstr::ConditionalBranch; });
+		if (branchIt == il_insns.end() || (*std::prev(branchIt))->Kind() != ILInstr::Compare)
+			return std::nullopt;
+		auto* compare = static_cast<CompareInstr*>(std::prev(branchIt)->get());
+		const auto compared = reaching.useOf.find({ compare->Start(), (int)compare->lhs.reg });
+		if (compared == reaching.useOf.end() || compared->second != value)
+			return std::nullopt;
+		auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
+		const int errorBlock = blockContaining(cfg.Blocks(), branch->trueTarget);
+		const auto stubCall = std::ranges::find_if(il_insns, [&](const auto& il) {
+			return blockContaining(cfg.Blocks(), il->Start()) == errorBlock
+				&& (IsCallTo(il.get(), "LateInitializationErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "LateInitializationErrorSharedWithFPURegsStub"));
+		});
+		if (stubCall == il_insns.end())
+			return std::nullopt;
+		return LateFieldRead{ load, stubCall->get(), branch->falseTarget };
+	}
+
+	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
+	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
+	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
+	// Right before the call to the stub, the code loads the field's Field object.
+	// Reading the field can run its initializer or throw, so the read isn't written when its value is used after a later call or field store,
+	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.
+	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
+		auto read = lateFieldReadWithInitializer(value);
+		if (!read)
+			read = lateFieldReadWithoutInitializer(value);
+		if (!read)
+			return std::nullopt;
+		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == read->stubCall; });
 		const auto& field = static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
-		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != &functionLibrary;
+		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != libraryOfPrivateNames;
 		if (isPrivateToOtherLibrary || !Util::IsDartIdentifier(field.Name()))
 			return std::nullopt;
+		const auto callsOrStoresFieldSinceRead = [&](uint64_t use) {
+			return std::ranges::any_of(il_insns, [&](const auto& il) { return il->Start() >= read->end && il->Start() < use && callsOrStoresField(il.get()); });
+		};
+		const int blockAfterRead = blockContaining(cfg.Blocks(), read->end);
 		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) {
-			return blockContaining(cfg.Blocks(), use) != value->block || callsOrStoresFieldBetween(cfg, il_insns, stubCall->Start(), use);
+			return use >= read->end && (blockContaining(cfg.Blocks(), use) != blockAfterRead || callsOrStoresFieldSinceRead(use));
 		}))
 			return std::nullopt;
 		std::string text;
-		if (load->Kind() == ILInstr::LoadField) {
-			const auto object = ObjectValue(reaching.useOf.at({ load->Start(), (int)static_cast<LoadFieldInstr*>(load)->objReg }), consumed);
+		if (read->load->Kind() == ILInstr::LoadField) {
+			const auto object = ObjectValue(reaching.useOf.at({ read->load->Start(), (int)static_cast<LoadFieldInstr*>(read->load)->objReg }), consumed);
 			if (!object)
 				return std::nullopt;
 			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name());
@@ -662,8 +709,10 @@ private:
 			text = field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
 			consumed.staticFields.insert(&field);
 		}
-		for (const auto& il : std::ranges::subrange(loadIt, std::next(stubCallIt)))
-			consumed.instructions.insert(il->Start());
+		for (const auto& il : il_insns)
+			if (il->Start() >= read->load->Start() && il->Start() < read->end)
+				consumed.instructions.insert(il->Start());
+		consumed.instructions.insert(read->stubCall->Start());
 		return Expression{ std::move(text), kPrimaryPrecedence };
 	}
 
@@ -921,7 +970,7 @@ private:
 	// A branch whose two edges never meet again is the last of them that runs:
 	// the regions after it are what runs when it isn't taken, so they go in the if statement and its taken arm after it,
 	// the order in which the code lays them out.
-	// No statement is written for a null check that `!` stands for, or for the throw it branches to.
+	// No statement is written for a branch that is part of an expression, such as the null check of `!`, or for the throw it branches to.
 	bool emitSequence(const std::vector<RegionId>& children, size_t first, StatementLines& out) {
 		for (size_t i = first; i < children.size(); ++i) {
 			const Region& child = tree.regions[children[i]];
@@ -1243,7 +1292,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary& functionLibrary, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
+	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
@@ -1264,7 +1313,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, functionLibrary, thisClass, getterOrOperatorNameOfSelector);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
