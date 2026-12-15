@@ -1608,11 +1608,32 @@ struct DecompilationContext {
 	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
 	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
 	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
+	std::unordered_map<uint32_t, const DartClass*> classesWithDefaultConstructor;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
 };
+
+// Returns the classes that dart/ declares without a constructor, by class id.
+// For now, leaves out generic classes, whose type arguments aren't written.
+std::unordered_map<uint32_t, const DartClass*> classesWithDefaultConstructor(const std::vector<DartLibrary*>& libs)
+{
+	std::unordered_map<uint32_t, const DartClass*> classes;
+	for (const auto* dartLib : libs) {
+		if (dartLib->isInternal)
+			continue;
+		for (auto* dartCls : dartLib->classes) {
+			const bool hasConstructorFunction = std::ranges::any_of(dartCls->Functions(),
+				[](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
+			const bool declaresConstConstructor = std::ranges::any_of(dartCls->Fields(),
+				[](const DartField* dartField) { return dartField->Ptr() == nullptr; });
+			if (!hasConstructorFunction && !declaresConstConstructor && dartCls->NumTypeParameters() == 0 && Util::IsDartIdentifier(dartCls->Name()))
+				classes.emplace(dartCls->Id(), dartCls);
+		}
+	}
+	return classes;
+}
 
 void printDecompilationStats(const std::vector<std::string>& exprContradictions, const StructureStats& structStats, const EmitterStats& emitStats)
 {
@@ -1691,7 +1712,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
-			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.emitStats);
+			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.classesWithDefaultConstructor, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -1855,6 +1876,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
+	context.classesWithDefaultConstructor = classesWithDefaultConstructor(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 #endif
 
