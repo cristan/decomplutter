@@ -180,6 +180,30 @@ std::optional<DartCall> dartCall(DartFnBase* callee) {
 	return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), args), &cls };
 }
 
+std::string fromFirstLetter(const std::string& name) {
+	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
+}
+
+std::string callResultName(const std::string& calleeName) {
+	return fromFirstLetter(calleeName) + "Result";
+}
+
+std::string newObjectName(const std::string& className) {
+	auto name = fromFirstLetter(className);
+	name[0] = (char)std::toupper((unsigned char)name[0]);
+	return "new" + name;
+}
+
+// Returns the Dart of a call that allocates an object, such as `RustLib()`.
+std::optional<DartCall> objectCreation(const DartFnBase* callee, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor) {
+	if (callee == nullptr)
+		return std::nullopt;
+	const auto cls = classesWithDefaultConstructor.find(callee->ReturnType());
+	if (cls == classesWithDefaultConstructor.end())
+		return std::nullopt;
+	return DartCall{ cls->second->Name() + "()", cls->second };
+}
+
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
 // an operand of an operator that binds tighter needs parentheses.
 struct Expression {
@@ -528,24 +552,22 @@ public:
 		return std::set{ compare->Start(), branch->Start(), *stubCall };
 	}
 
-	// Lets the expressions written for the instructions after the call read its result from a variable named after the callee.
-	void AddCalleeNameOfResult(uint64_t callAddr, const std::string& calleeName) {
+	// Lets the expressions written for the instructions after the call read its result from a variable.
+	void AddNameOfResult(uint64_t callAddr, const std::string& name) {
 		if (const auto result = reaching.defOf.find({ callAddr, 0 }); result != reaching.defOf.end())
-			calleeNameOfResult[result->second] = calleeName;
+			nameOfResult[result->second] = name;
 	}
 
-	// Returns the name of the variable that holds the result of a call written as Dart, named after the function it calls,
-	// such as `loginResult` for `login()`.
+	// Returns the name of the variable that holds the result of a call written as Dart.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
-		const auto calleeName = calleeNameOfResult.find(value);
-		if (calleeName == calleeNameOfResult.end())
+		const auto name = nameOfResult.find(value);
+		if (name == nameOfResult.end())
 			return std::nullopt;
 		auto [variable, isNew] = resultVariables.try_emplace(value);
 		if (isNew) {
-			const auto name = std::string(std::ranges::find_if(calleeName->second, [](unsigned char ch) { return std::isalpha(ch); }), calleeName->second.end()) + "Result";
-			variable->second = name;
+			variable->second = name->second;
 			for (int number = 2; !takenNames.insert(variable->second).second; ++number)
-				variable->second = name + std::to_string(number);
+				variable->second = name->second + std::to_string(number);
 		}
 		return variable->second;
 	}
@@ -579,7 +601,7 @@ private:
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
-	std::map<SsaValue*, std::string> calleeNameOfResult;
+	std::map<SsaValue*, std::string> nameOfResult;
 	std::map<SsaValue*, std::string> resultVariables;
 	std::set<std::string> takenNames;
 
@@ -1293,7 +1315,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, EmitterStats& stats) {
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1364,13 +1386,18 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 				consumed.merge(callConsumed);
 				const auto& name = getterOrOperatorNameOfSelector.at(call->Offset());
 				const auto binaryOperator = kBinaryOperators.find(name);
-				values.AddCalleeNameOfResult(call->Start(), binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name);
+				values.AddNameOfResult(call->Start(), callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name));
 			}
 			continue;
 		}
 		if (il->Kind() != ILInstr::Call)
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
+		if (const auto created = objectCreation(call->GetFunction(), classesWithDefaultConstructor)) {
+			callAt.emplace(il->Start(), *created);
+			values.AddNameOfResult(il->Start(), newObjectName(created->namedClass->Name()));
+			continue;
+		}
 		Consumed callConsumed;
 		auto dart = dartCall(call->GetFunction());
 		if (!dart)
@@ -1383,7 +1410,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
-			values.AddCalleeNameOfResult(call->Start(), callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name());
+			values.AddNameOfResult(call->Start(), callResultName(callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name()));
 		}
 	}
 
