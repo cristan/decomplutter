@@ -312,9 +312,9 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartClass* thisClass,
+		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary& functionLibrary, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector)
-		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), thisClass(thisClass),
+		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), functionLibrary(functionLibrary), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
@@ -353,7 +353,7 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
-	// or the variable that holds the result of a call written as Dart.
+	// an object's late field that has an initializer, or the variable that holds the result of a call written as Dart.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
@@ -372,6 +372,8 @@ public:
 				return Expression{ *text, kPrimaryPrecedence };
 			}
 		if (auto field = thisField(value, consumed))
+			return field;
+		if (auto field = lateField(value, consumed))
 			return field;
 		return boxedDouble(value, consumed);
 	}
@@ -565,6 +567,7 @@ private:
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
+	const DartLibrary& functionLibrary;
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
@@ -605,6 +608,46 @@ private:
 		return Expression{ "this." + *name, kPrimaryPrecedence };
 	}
 
+	// Returns the Dart of a read of an object's late field that has an initializer, such as `this._unwatchManager`.
+	// The code loads the field and, when it isn't set yet, calls a stub that sets it and returns its value, so the two values meet in a phi.
+	// Every instruction from the load through that call is part of the read. The one right before the call loads the Field object of the field to set.
+	// Reading the field can run its initializer, so the read isn't written when its value is used after a later call or field store,
+	// or in a later block, as that block may not run.
+	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
+		if (value->kind != SsaValue::Phi || value->operands.size() != 2)
+			return std::nullopt;
+		LoadFieldInstr* load = nullptr;
+		ILInstr* stubCall = nullptr;
+		for (SsaValue* operand : value->operands) {
+			while (operand->replacedBy != nullptr)
+				operand = operand->replacedBy;
+			if (operand->kind != SsaValue::Def)
+				return std::nullopt;
+			if (ILInstr* il = IlAt(operand->defAddr); il->Kind() == ILInstr::LoadField)
+				load = static_cast<LoadFieldInstr*>(il);
+			else if (IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub"))
+				stubCall = il;
+		}
+		if (load == nullptr || stubCall == nullptr)
+			return std::nullopt;
+		const auto loadIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == load; });
+		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == stubCall; });
+		const auto& field = static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
+		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != &functionLibrary;
+		if (isPrivateToOtherLibrary)
+			return std::nullopt;
+		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) {
+			return blockContaining(cfg.Blocks(), use) != value->block || callsOrStoresFieldBetween(cfg, il_insns, stubCall->Start(), use);
+		}))
+			return std::nullopt;
+		const auto object = ObjectValue(reaching.useOf.at({ load->Start(), (int)load->objReg }), consumed);
+		if (!object)
+			return std::nullopt;
+		for (const auto& il : std::ranges::subrange(loadIt, std::next(stubCallIt)))
+			consumed.instructions.insert(il->Start());
+		return Expression{ std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name()), kPrimaryPrecedence };
+	}
+
 	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
 	std::optional<std::string> thisFieldName(uint64_t addr, A64::Register objReg, uint32_t offset) {
 		if (thisClass == nullptr)
@@ -624,7 +667,7 @@ private:
 		return name;
 	}
 
-	// Returns the addresses of the instructions that use the value, as an operand or as an argument of a call.
+	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	std::vector<uint64_t> useAddrs(SsaValue* value) const {
 		std::vector<uint64_t> addrs;
 		for (const auto& [use, usedValue] : reaching.useOf)
@@ -633,6 +676,9 @@ private:
 		for (const auto& [use, usedValue] : reaching.registerAtCall)
 			if (usedValue == value)
 				addrs.push_back(use.first);
+		for (const auto& [returnAddr, returnedValue] : reaching.returnOf)
+			if (returnedValue == value)
+				addrs.push_back(returnAddr);
 		return addrs;
 	}
 
@@ -895,7 +941,7 @@ private:
 	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
 	// or the slow path of an allocation: they don't leave the function and make no call or store that is a statement.
 	// The values they compute meet in phis, which no expression is written from,
-	// except the allocations of a boxed double and the fallback of a returned `call ?? fallback`.
+	// except the allocations of a boxed double, the initialization of a late field and the fallback of a returned `call ?? fallback`.
 	bool isBranchOfValues(const Region& region) const {
 		std::vector<int> armBlocks;
 		if (!collectBlocks(region.thenArm, armBlocks) || (region.elseArm != -1 && !collectBlocks(region.elseArm, armBlocks)))
@@ -1178,7 +1224,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
+	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary& functionLibrary, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
@@ -1199,7 +1245,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass, getterOrOperatorNameOfSelector);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, functionLibrary, thisClass, getterOrOperatorNameOfSelector);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1229,7 +1275,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		}
 		Consumed objectConsumed;
 		if (const auto object = values.ObjectValue(returnValue->second, objectConsumed); object && !objectConsumed.instructions.empty()) {
-			const bool isField = returnValue->second->kind == SsaValue::Def && values.IlAt(returnValue->second->defAddr)->Kind() == ILInstr::LoadField;
+			const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return values.IlAt(addr)->Kind() == ILInstr::LoadField; });
 			consumed.merge(objectConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, isField ? &stats.emittedField : &stats.emittedBoxed });
 		}
