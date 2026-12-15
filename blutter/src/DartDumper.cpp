@@ -505,11 +505,12 @@ bool isDartType(const std::string& type)
 	return depth == 0 && Util::IsDartIdentifier(type.substr(0, type.find_first_of("<?")));
 }
 
-// Dart code, the classes of the types it was written from, and the top-level functions it calls.
+// Dart code, the classes of the types it was written from, the top-level functions it calls, and the top-level variables it reads.
 struct DartCode {
 	std::string text;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
+	std::set<const DartField*> namedTopLevelVariables;
 };
 
 // Returns a type in Dart's syntax for code with scope, or nothing when ToDartSyntax returns nothing for it.
@@ -1031,6 +1032,7 @@ struct DartFunctionSource {
 	std::string body;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
+	std::set<const DartField*> namedTopLevelVariables;
 };
 
 // Returns a function's assembly as Dart comments, indented two less.
@@ -1064,7 +1066,8 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
 	return { std::format("\n// {:#x} bytes at {:#x}\n{}{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature.text, marker, opening),
 		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses,
-		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>() };
+		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
+		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>() };
 }
 
 // Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
@@ -1108,7 +1111,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 {
 	const auto& source = sources.at(dartFn);
 	const auto& library = dartFn->Class().Library();
-	DartCode result{ (&library == &surroundingLibrary ? "" : "\n// from library " + library.url) + source.head, source.namedClasses, source.namedFunctions };
+	DartCode result{ (&library == &surroundingLibrary ? "" : "\n// from library " + library.url) + source.head, source.namedClasses, source.namedFunctions, source.namedTopLevelVariables };
 	enclosing.push_back(dartFn);
 	if (const auto it = closures.find(dartFn); it != closures.end())
 		for (auto closure : it->second)
@@ -1117,6 +1120,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 				result.text += indentedByTwo(closureSource.text);
 				result.namedClasses.merge(closureSource.namedClasses);
 				result.namedFunctions.merge(closureSource.namedFunctions);
+				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
 			}
 	result.text += source.body;
 	return result;
@@ -1171,17 +1175,18 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 // or otherwise, when its library is of the Dart or Flutter SDK, from the URI that uriToImport returns for it, unless that is dart:core,
 // which every library imports. A directory of package:flutter/src/ is imported from the library Flutter has for it,
 // because Flutter moves classes between the files of a directory from one version to the next.
-// It also imports each of namedFunctions, the top-level functions the file calls, that is of another library and has a public name:
+// It also imports each of namedFunctions and namedTopLevelVariables that is of another library and has a public name:
 // from its file when dart/ writes it as Dart, such as `fn_0xa55274` from recovered.dart,
 // or otherwise, when it is of the SDK or Flutter, from the URI that uriToImport returns for its library.
 // It imports none of dart:core, which every library imports, nor of a private library of the SDK.
-// In an obfuscated app it imports no function of the SDK, as the obfuscator renamed some of them.
-// It doesn't import a name that two of namedClasses and namedFunctions have, which the code can't tell apart, nor the name of a class the file declares,
+// In an obfuscated app it imports no function or variable of the SDK, as the obfuscator renamed some of them.
+// It doesn't import a name that two of namedClasses, namedFunctions and namedTopLevelVariables have, which the code can't tell apart,
+// nor the name of a class the file declares,
 // nor a class that isNameableOutsideItsLibrary says other libraries can't name, nor classes such as void and dynamic,
 // which aren't in a library of the snapshot. In an obfuscated app, most of Flutter's libraries got renamed URLs, so dart/ declares their classes.
 std::map<std::string, std::set<std::string>> importedNames(const std::filesystem::path& path, const DartLibrary& library,
 	const std::set<const DartClass*>& namedClasses, const std::set<DartFunction*>& namedFunctions,
-	const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
+	const std::set<const DartField*>& namedTopLevelVariables, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
 	const std::unordered_set<const DartClass*>& declaredClasses, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
 	const auto functionName = [](const DartFunction& fn) {
@@ -1192,6 +1197,8 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		declarationsWithName[dartCls->Name()]++;
 	for (const auto fn : namedFunctions)
 		declarationsWithName[functionName(*fn)]++;
+	for (const auto variable : namedTopLevelVariables)
+		declarationsWithName[variable->Name()]++;
 	for (const auto dartCls : library.classes)
 		if (declaredClasses.contains(dartCls) && !namedClasses.contains(dartCls))
 			declarationsWithName[dartCls->Name()]++;
@@ -1207,16 +1214,18 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && classLibrary.url != "dart:core")
 			namesOfImport[uriToImport(classLibrary.url)].insert(name);
 	}
-	for (const auto fn : namedFunctions) {
-		const auto name = functionName(*fn);
-		const auto& fnLibrary = fn->Class().Library();
-		if (&fnLibrary == &library || name.starts_with('_') || declarationsWithName.at(name) > 1)
-			continue;
-		if (const auto file = fileOfLibrary.find(&fnLibrary); file != fileOfLibrary.end() && dartSources.contains(fn))
+	const auto importTopLevelName = [&](const std::string& name, const DartLibrary& declaringLibrary, bool isInDartFile) {
+		if (&declaringLibrary == &library || name.starts_with('_') || declarationsWithName.at(name) > 1)
+			return;
+		if (const auto file = fileOfLibrary.find(&declaringLibrary); file != fileOfLibrary.end() && isInDartFile)
 			namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
-		else if (fnLibrary.isInternal && fnLibrary.ptr != nullptr && fnLibrary.url != "dart:core" && !fnLibrary.url.starts_with("dart:_") && !isObfuscated)
-			namesOfImport[uriToImport(fnLibrary.url)].insert(name);
-	}
+		else if (declaringLibrary.isInternal && declaringLibrary.ptr != nullptr && declaringLibrary.url != "dart:core" && !declaringLibrary.url.starts_with("dart:_") && !isObfuscated)
+			namesOfImport[uriToImport(declaringLibrary.url)].insert(name);
+	};
+	for (const auto fn : namedFunctions)
+		importTopLevelName(functionName(*fn), fn->Class().Library(), dartSources.contains(fn));
+	for (const auto variable : namedTopLevelVariables)
+		importTopLevelName(variable->Name(), variable->cls.Library(), true);
 	return namesOfImport;
 }
 
@@ -1933,6 +1942,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		std::ostringstream file;
 		std::set<const DartClass*> namedClasses;
 		std::set<DartFunction*> namedFunctions;
+		std::set<const DartField*> namedTopLevelVariables;
 		for (const auto& dartClass : dartClasses) {
 			std::string declarations;
 			for (const auto& declaration : dartClass.declarations) {
@@ -1950,6 +1960,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				file << (dartClass.header ? indentedByTwo(source.text) : source.text);
 				namedClasses.merge(source.namedClasses);
 				namedFunctions.merge(source.namedFunctions);
+				namedTopLevelVariables.merge(source.namedTopLevelVariables);
 			}
 			for (const auto dartFn : dartClass.functionsWithoutDart) {
 				if (const auto wrapped = wrappedFunction(*dartFn); wrapped != nullptr && functionsWithDart.contains(wrapped))
@@ -1963,6 +1974,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 							source += closureSource.text;
 							namedClasses.merge(closureSource.namedClasses);
 							namedFunctions.merge(closureSource.namedFunctions);
+							namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
 						}
 				file << (dartClass.header ? indentedByTwo(source) : source);
 			}
@@ -1970,7 +1982,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				file << "}\n";
 		}
 		std::filesystem::create_directories(dartFile.parent_path());
-		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, namedFunctions, fileOfLibrary, declaredClasses, dartSources, isObfuscated);
+		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
 		std::ofstream(dartFile) << importDirectives(namesOfImport) << file.str();

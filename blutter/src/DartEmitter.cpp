@@ -291,14 +291,16 @@ private:
 };
 
 // What the expressions written as Dart take from a function's code:
-// the instructions they stand for, and the results of calls they read from variables.
+// the instructions they stand for, the results of calls they read from variables, and the static fields and top-level variables they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
+	std::set<const DartField*> staticFields;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
 		results.merge(other.results);
+		staticFields.merge(other.staticFields);
 	}
 };
 
@@ -318,6 +320,11 @@ public:
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
+		// The code of a late field read loads the field's Field object.
+		for (const auto& il : il_insns)
+			if (const auto load = il->GetRegisterLoad(); load.value != nullptr && load.value->RawTypeId() == dart::kFieldCid)
+				if (const auto& field = static_cast<VarField*>(load.value)->field; field.cls.IsTopClass())
+					takenNames.insert(field.Name());
 		for (const auto& il : il_insns)
 			if (il->Kind() == ILInstr::Int64ToDouble)
 				if (const auto use = reaching.useOf.find({ il->Start(), (int)static_cast<Int64ToDoubleInstr*>(il.get())->srcReg }); use != reaching.useOf.end())
@@ -353,7 +360,7 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
-	// an object's late field that has an initializer, or the variable that holds the result of a call written as Dart.
+	// a late field that has an initializer, or the variable that holds the result of a call written as Dart.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
@@ -536,8 +543,9 @@ public:
 		auto [variable, isNew] = resultVariables.try_emplace(value);
 		if (isNew) {
 			const auto name = std::string(std::ranges::find_if(calleeName->second, [](unsigned char ch) { return std::isalpha(ch); }), calleeName->second.end()) + "Result";
-			const int count = ++countOfName[name];
-			variable->second = count == 1 ? name : name + std::to_string(count);
+			variable->second = name;
+			for (int number = 2; !takenNames.insert(variable->second).second; ++number)
+				variable->second = name + std::to_string(number);
 		}
 		return variable->second;
 	}
@@ -573,7 +581,7 @@ private:
 	std::set<SsaValue*> unboxedInts;
 	std::map<SsaValue*, std::string> calleeNameOfResult;
 	std::map<SsaValue*, std::string> resultVariables;
-	std::map<std::string, int> countOfName;
+	std::set<std::string> takenNames;
 
 	template <typename T>
 	T* ilOfKind(uint64_t addr, ILInstr::ILKind kind) const {
@@ -608,7 +616,9 @@ private:
 		return Expression{ "this." + *name, kPrimaryPrecedence };
 	}
 
-	// Returns the Dart of a read of an object's late field that has an initializer, such as `this._unwatchManager`.
+	// Returns the Dart of a read of a late field that has an initializer: a field of an object, such as `this._unwatchManager`,
+	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
+	// Dart makes the last two late when their initializer isn't a constant.
 	// The code loads the field and, when it isn't set yet, calls a stub that sets it and returns its value, so the two values meet in a phi.
 	// Every instruction from the load through that call is part of the read. The one right before the call loads the Field object of the field to set.
 	// Reading the field can run its initializer, so the read isn't written when its value is used after a later call or field store,
@@ -616,16 +626,17 @@ private:
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Phi || value->operands.size() != 2)
 			return std::nullopt;
-		LoadFieldInstr* load = nullptr;
+		ILInstr* load = nullptr;
 		ILInstr* stubCall = nullptr;
 		for (SsaValue* operand : value->operands) {
 			while (operand->replacedBy != nullptr)
 				operand = operand->replacedBy;
 			if (operand->kind != SsaValue::Def)
 				return std::nullopt;
-			if (ILInstr* il = IlAt(operand->defAddr); il->Kind() == ILInstr::LoadField)
-				load = static_cast<LoadFieldInstr*>(il);
-			else if (IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub"))
+			if (ILInstr* il = IlAt(operand->defAddr); il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
+				load = il;
+			else if (IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
+				|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub"))
 				stubCall = il;
 		}
 		if (load == nullptr || stubCall == nullptr)
@@ -634,18 +645,26 @@ private:
 		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == stubCall; });
 		const auto& field = static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
 		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != &functionLibrary;
-		if (isPrivateToOtherLibrary)
+		if (isPrivateToOtherLibrary || !Util::IsDartIdentifier(field.Name()))
 			return std::nullopt;
 		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) {
 			return blockContaining(cfg.Blocks(), use) != value->block || callsOrStoresFieldBetween(cfg, il_insns, stubCall->Start(), use);
 		}))
 			return std::nullopt;
-		const auto object = ObjectValue(reaching.useOf.at({ load->Start(), (int)load->objReg }), consumed);
-		if (!object)
-			return std::nullopt;
+		std::string text;
+		if (load->Kind() == ILInstr::LoadField) {
+			const auto object = ObjectValue(reaching.useOf.at({ load->Start(), (int)static_cast<LoadFieldInstr*>(load)->objReg }), consumed);
+			if (!object)
+				return std::nullopt;
+			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name());
+		}
+		else {
+			text = field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
+			consumed.staticFields.insert(&field);
+		}
 		for (const auto& il : std::ranges::subrange(loadIt, std::next(stubCallIt)))
 			consumed.instructions.insert(il->Start());
-		return Expression{ std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name()), kPrimaryPrecedence };
+		return Expression{ std::move(text), kPrimaryPrecedence };
 	}
 
 	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
@@ -1275,7 +1294,9 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		}
 		Consumed objectConsumed;
 		if (const auto object = values.ObjectValue(returnValue->second, objectConsumed); object && !objectConsumed.instructions.empty()) {
-			const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return values.IlAt(addr)->Kind() == ILInstr::LoadField; });
+			const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
+				return values.IlAt(addr)->Kind() == ILInstr::LoadField || values.IlAt(addr)->Kind() == ILInstr::LoadStaticField;
+			});
 			consumed.merge(objectConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, isField ? &stats.emittedField : &stats.emittedBoxed });
 		}
@@ -1384,6 +1405,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			body.namedClasses.insert(call.namedClass);
 		if (call.namedFunction != nullptr)
 			body.namedFunctions.insert(call.namedFunction);
+	}
+	for (const auto* field : consumed.staticFields) {
+		if (field->cls.IsTopClass())
+			body.namedTopLevelVariables.insert(field);
+		else
+			body.namedClasses.insert(&field->cls);
 	}
 	if (!std::ranges::all_of(body.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
 		++stats.rejectUnnameableClass;
