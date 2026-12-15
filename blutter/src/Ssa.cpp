@@ -128,6 +128,8 @@ private:
 	int pushedBytes = 0;
 	// The value each of those pushes stored, keyed by its slot's depth: pushedBytes counted up to and including that slot.
 	std::map<int, SsaValue*> pushedValues;
+	// The values the current block has stored on the stack since its previous call, keyed by slot, counted in words above SP.
+	std::map<int, SsaValue*> stackArgumentsOfNextCall;
 	std::unordered_set<uint64_t> addrsOfIlLines;
 	std::vector<uint64_t> blockStart;
 	// The addresses of the instructions that run while SP still holds its value at the function's entry:
@@ -448,10 +450,16 @@ private:
 					defineRegister(reg, block, addr);
 			break;
 		}
-		case ILInstr::MoveArgument:
-			for (const auto srcReg : static_cast<MoveArgumentInstr*>(il)->srcRegs)
-				useRegister((int)srcReg, block, addr);
+		case ILInstr::MoveArgument: {
+			auto* store = static_cast<MoveArgumentInstr*>(il);
+			for (int i = 0; i < (int)store->srcRegs.size(); ++i) {
+				const int srcReg = (int)store->srcRegs[i];
+				useRegister(srcReg, block, addr);
+				if (isSsaReg(srcReg))
+					stackArgumentsOfNextCall[store->firstSlot + i] = reaching.useOf.at({ addr, srcReg });
+			}
 			break;
+		}
 		case ILInstr::StoreArrayElement: {
 			auto* store = static_cast<StoreArrayElementInstr*>(il);
 			useRegister((int)store->valReg, block, addr);
@@ -555,6 +563,9 @@ private:
 				useRegister(reg, block, addr);
 			if (il->Kind() == ILInstr::GdtCall)
 				useRegister(0, block, addr);
+			for (const auto& [slot, value] : stackArgumentsOfNextCall)
+				reaching.stackArgumentAtCall[{ addr, slot }] = value;
+			stackArgumentsOfNextCall.clear();
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee))
 				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
@@ -624,6 +635,7 @@ private:
 	void fillBlock(int block) {
 		pushedValues.clear();
 		pushedBytes = 0;
+		stackArgumentsOfNextCall.clear();
 		for (ILInstr* il : bucket[block])
 			applyInstr(il, block);
 	}
@@ -768,6 +780,8 @@ SsaAnnotations SsaBuilder::Build() {
 	// removed ends up at the phi's replacement. render() already does this per name while building
 	// the hint strings; the exposed use map needs it done up front.
 	for (auto& entry : reaching.useOf)
+		entry.second = resolve(entry.second);
+	for (auto& entry : reaching.stackArgumentAtCall)
 		entry.second = resolve(entry.second);
 	// The reaching def of r0 at each return, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,

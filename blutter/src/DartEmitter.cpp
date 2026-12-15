@@ -189,10 +189,20 @@ struct Expression {
 	bool isInt = false;
 };
 
+constexpr int kEqualityPrecedence = 7;
 constexpr int kAdditivePrecedence = 13;
 constexpr int kMultiplicativePrecedence = 14;
 constexpr int kPrefixPrecedence = 15;
 constexpr int kPrimaryPrecedence = 17;
+
+struct BinaryOperator {
+	int precedence;
+	std::string resultNamePrefix;
+};
+
+const std::map<std::string, BinaryOperator> kBinaryOperators = {
+	{ "==", { kEqualityPrecedence, "equals" } },
+};
 
 std::string operandText(const Expression& operand, int precedence) {
 	return operand.precedence >= precedence ? operand.text : "(" + operand.text + ")";
@@ -303,9 +313,9 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartClass* thisClass,
-		const std::unordered_map<int64_t, std::string>& getterNameOfSelector)
+		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), thisClass(thisClass),
-		getterNameOfSelector(getterNameOfSelector) {
+		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		for (const auto& il : il_insns)
@@ -421,12 +431,13 @@ public:
 		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
 	}
 
-	// Returns the Dart of a call through the dispatch table to a getter, such as `arg0.hashCode`,
+	// Returns the Dart of a call through the dispatch table to a getter or a binary operator, such as `arg0.hashCode` or `arg0 == arg1`,
 	// on the object the call's class id was loaded from.
-	std::optional<std::string> DispatchGetterCall(GdtCallInstr* call, Consumed& consumed) {
-		const auto getterName = getterNameOfSelector.find(call->Offset());
+	// A binary operator's second operand is the last argument, which is in the stack slot at SP.
+	std::optional<std::string> DispatchCall(GdtCallInstr* call, Consumed& consumed) {
+		const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
 		SsaValue* classId = reaching.useOf.at({ call->Start(), 0 });
-		if (getterName == getterNameOfSelector.end() || !Util::IsDartIdentifier(getterName->second) || classId->kind != SsaValue::Def)
+		if (name == getterOrOperatorNameOfSelector.end() || classId->kind != SsaValue::Def)
 			return std::nullopt;
 		auto* load = ilOfKind<LoadClassIdInstr>(classId->defAddr, ILInstr::LoadClassId);
 		if (load == nullptr || (int)load->cidReg != classId->var.reg)
@@ -434,7 +445,17 @@ public:
 		const auto receiver = ObjectValue(reaching.useOf.at({ load->Start(), (int)load->objReg }), consumed);
 		if (!receiver)
 			return std::nullopt;
-		return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), getterName->second);
+		if (Util::IsDartIdentifier(name->second))
+			return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second);
+		const auto binaryOperator = kBinaryOperators.find(name->second);
+		const auto argument = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
+		if (binaryOperator == kBinaryOperators.end() || argument == reaching.stackArgumentAtCall.end())
+			return std::nullopt;
+		const auto operand = ObjectValue(argument->second, consumed);
+		if (!operand)
+			return std::nullopt;
+		const int operandPrecedence = binaryOperator->second.precedence + 1;
+		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
@@ -545,7 +566,7 @@ private:
 	FnParams& params;
 	bool isRecovered;
 	const DartClass* thisClass;
-	const std::unordered_map<int64_t, std::string>& getterNameOfSelector;
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
 	std::map<SsaValue*, std::string> calleeNameOfResult;
 	std::map<SsaValue*, std::string> resultVariables;
@@ -1158,7 +1179,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterNameOfSelector, EmitterStats& stats) {
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1178,7 +1199,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass, getterNameOfSelector);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, thisClass, getterOrOperatorNameOfSelector);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1222,10 +1243,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (il->Kind() == ILInstr::GdtCall) {
 			auto* call = static_cast<GdtCallInstr*>(il.get());
 			Consumed callConsumed;
-			if (const auto getterCall = values.DispatchGetterCall(call, callConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ *getterCall });
+			if (const auto dispatchCall = values.DispatchCall(call, callConsumed)) {
+				callAt.emplace(il->Start(), DartCall{ *dispatchCall });
 				consumed.merge(callConsumed);
-				values.AddCalleeNameOfResult(call->Start(), getterNameOfSelector.at(call->Offset()));
+				const auto& name = getterOrOperatorNameOfSelector.at(call->Offset());
+				const auto binaryOperator = kBinaryOperators.find(name);
+				values.AddCalleeNameOfResult(call->Start(), binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name);
 			}
 			continue;
 		}
