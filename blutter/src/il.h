@@ -500,6 +500,12 @@ inline bool IsCallTo(ILInstr* il, const std::string& fullName) {
 // What a map literal compiles to a call of. It takes its arguments on the stack only.
 constexpr const char* kMapFromLiteral = "[dart:core] Map::Map._fromLiteral";
 
+// Returns whether the full name is that of `_getValueOrData`, which takes a map and a key,
+// and returns the key's value, or the map's `_data` when the map doesn't have the key.
+inline bool IsGetValueOrData(const std::string& fullName) {
+	return fullName.starts_with("[dart:_compact_hash] ") && fullName.ends_with("::_getValueOrData");
+}
+
 class ReturnInstr : public ILInstr {
 public:
 	ReturnInstr(AddrRange addrRange) : ILInstr(Return, addrRange) {}

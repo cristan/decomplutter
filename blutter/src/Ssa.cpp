@@ -70,23 +70,6 @@ bool callsSubtypeTestCacheStub(ILInstr* il) {
 	return fn != nullptr && std::regex_match(fn->FullName(), stubNames);
 }
 
-bool isAnalyzed(DartFnBase* callee) {
-	return callee != nullptr && !callee->IsStub() && callee->AsFunction()->GetAnalyzedData() != nullptr;
-}
-
-// The registers a direct call passes arguments in.
-std::vector<int> argumentRegisters(ILInstr* il) {
-	std::vector<int> regs;
-	if (il->Kind() != ILInstr::Call)
-		return regs;
-	auto* callee = static_cast<CallInstr*>(il)->GetFunction();
-	if (!isAnalyzed(callee))
-		return regs;
-	for (const auto reg : callee->AsFunction()->GetAnalyzedData()->params.ArgumentRegisters())
-		regs.push_back((int)reg);
-	return regs;
-}
-
 class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
@@ -563,20 +546,23 @@ private:
 			}
 			if (IsCallTo(il, "AllocateArrayStub"))
 				useRegister(2, block, addr);   // the element count, as a Smi
-			for (int reg : argumentRegisters(il))
-				useRegister(reg, block, addr);
+			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee != nullptr && !callee->IsStub()) {
+				if (const auto argumentRegisters = ArgumentRegistersOf(*callee->AsFunction())) {
+					for (const auto reg : *argumentRegisters)
+						useRegister((int)reg, block, addr);
+				}
+				else
+					for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
+						const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
+						if (!column.empty() && column[block] != nullptr)
+							reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
+					}
+			}
 			if (il->Kind() == ILInstr::GdtCall)
 				useRegister(0, block, addr);
 			for (const auto& [slot, store] : stackArgumentsOfNextCall)
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();
-			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee) && !IsCallTo(il, kMapFromLiteral))
-				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
-					const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
-					if (!column.empty() && column[block] != nullptr)
-						reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
-				}
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
 			if (il->Kind() == ILInstr::Call && withUnboxedRecordReturn.contains(static_cast<CallInstr*>(il)->GetFunction()))

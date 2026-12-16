@@ -44,4 +44,8 @@ void main() {
       'new': {'theme': 'light'},
     });
   });
+
+  test('names the configured theme and language', () {
+    expect(themeAndLanguage('dark'), 'dark en');
+  });
 }
