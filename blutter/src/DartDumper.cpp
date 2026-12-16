@@ -1024,22 +1024,7 @@ std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const D
 	}
 	const auto slot = *reinterpret_cast<dart::CompressedObjectPtr*>(address);
 	const auto& value = dart::Object::Handle(slot.IsHeapObject() ? slot.Decompress(heapBase) : slot.DecompressSmi());
-	if (value.IsNull())
-		return "null";
-	if (value.IsInteger())
-		return std::to_string(dart::Integer::Cast(value).Value());
-	if (value.IsBool())
-		return dart::Bool::Cast(value).value() ? "true" : "false";
-	if (!value.IsString())
-		return std::nullopt;
-	const auto& text = dart::String::Cast(value);
-	for (intptr_t i = 0; i < text.Length(); i++)
-		if (text.CharAt(i) == 0)
-			return std::nullopt;
-	std::string literal;
-	if (!encodeDartString(text.ToCString(), literal))
-		return std::nullopt;
-	return literal;
+	return DartLiteral(value);
 }
 
 std::string dedentedByTwo(const std::string& text)
