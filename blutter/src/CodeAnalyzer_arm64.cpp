@@ -2829,6 +2829,12 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 		++insn;
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
 	}
+	else if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && GetThreadOffsetName(insn.ops(1).mem.disp) == "empty_array") {
+		auto item = VarItem{ VarStorage::Immediate, new VarArray(dart::Object::empty_array().ptr()) };
+		const auto dstReg = A64::Register{ insn.ops(0).reg };
+		++insn;
+		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
+	}
 	else if (insn.id() == ARM64_INS_ORR && insn.ops(1).reg == ARM64_REG_XZR && insn.ops(2).type == ARM64_OP_IMM) {
 		imm = insn.ops(2).imm;
 		dstReg = insn.ops(0).reg;

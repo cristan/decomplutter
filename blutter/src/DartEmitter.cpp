@@ -317,16 +317,18 @@ private:
 };
 
 // What the expressions written as Dart take from a function's code:
-// the instructions they stand for, the results of calls they read from variables, and the static fields and top-level variables they name.
+// the instructions they stand for, the results of calls they read from variables, and the static fields, top-level variables and classes they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
 	std::set<const DartField*> staticFields;
+	std::set<const DartClass*> namedClasses;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
 		results.merge(other.results);
 		staticFields.merge(other.staticFields);
+		namedClasses.merge(other.namedClasses);
 	}
 };
 
@@ -527,6 +529,25 @@ public:
 			return std::nullopt;
 		const int operandPrecedence = binaryOperator->second.precedence + 1;
 		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
+	}
+
+	// Returns the Dart of an empty map literal, such as `<String, int>{}`, when the call creates one.
+	// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
+	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) const {
+		if (!IsCallTo(call, "[dart:core] Map::Map._fromLiteral"))
+			return std::nullopt;
+		const auto* keysAndValues = stackArgumentConstant(call, 0);
+		const auto* typeArguments = stackArgumentConstant(call, 1);
+		if (keysAndValues == nullptr || keysAndValues->RawTypeId() != dart::kArrayCid
+			|| static_cast<const VarArray*>(keysAndValues)->ptr != dart::Object::empty_array().ptr()
+			|| typeArguments == nullptr || typeArguments->RawTypeId() != dart::kTypeArgumentsCid)
+			return std::nullopt;
+		const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
+		const auto typesText = types.ToDartSyntax(DartTypeScope{});
+		if (!typesText)
+			return std::nullopt;
+		consumed.namedClasses.merge(types.NamedClasses());
+		return *typesText + "{}";
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
@@ -935,6 +956,12 @@ private:
 			return std::nullopt;
 		consumed.instructions.insert({ allocation->Start(), stubCall->Start(), store->Start() });
 		return asDouble(*stored);
+	}
+
+	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
+	const VarValue* stackArgumentConstant(const CallInstr* call, int slot) const {
+		const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
+		return store != reaching.stackArgumentAtCall.end() ? constantIn(A64::Register::Value{ store->second.second }, store->second.first) : nullptr;
 	}
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
@@ -1499,6 +1526,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
 		Consumed callConsumed;
+		if (const auto map = values.MapLiteral(call, callConsumed)) {
+			callAt.emplace(il->Start(), DartCall{ *map });
+			consumed.merge(callConsumed);
+			values.AddNameOfResult(call->Start(), newObjectName("Map"));
+			continue;
+		}
 		auto dart = dartCall(call->GetFunction());
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
@@ -1581,6 +1614,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (call.namedFunction != nullptr)
 			body.namedFunctions.insert(call.namedFunction);
 	}
+	body.namedClasses.merge(consumed.namedClasses);
 	for (const auto* field : consumed.staticFields) {
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);
