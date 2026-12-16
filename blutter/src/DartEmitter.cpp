@@ -198,7 +198,7 @@ std::string newObjectName(const std::string& className) {
 // An object the function creates: the call that allocates it, and the stores that set its fields, by the fields' offsets.
 struct ObjectCreation {
 	SsaValue* object;
-	const DartClass* cls;
+	const FieldsConstructor* constructor;
 	std::map<int32_t, StoreFieldInstr*> storeOfField;
 	std::set<uint64_t> instructions;
 
@@ -341,7 +341,7 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
-		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor)
+		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
 		for (const auto& il : il_insns)
@@ -360,7 +360,7 @@ public:
 				if (const auto use = reaching.useOf.find({ il->Start(), (int)static_cast<BoxInt64Instr*>(il.get())->srcReg }); use != reaching.useOf.end())
 					unboxedInts.insert(use->second);
 		for (const auto& il : il_insns)
-			if (auto creation = objectCreation(il.get(), classesWithDefaultConstructor))
+			if (auto creation = objectCreation(il.get(), fieldsConstructorOfClassId))
 				creations.emplace(creation->LastAddr(), std::move(*creation));
 	}
 
@@ -377,7 +377,7 @@ public:
 		for (const auto& [offset, store] : creation.storeOfField) {
 			if (store->valReg == A64::NULL_REG)
 				continue;
-			const auto name = creation.cls->FieldParameterName(offset);
+			const auto name = creation.constructor->cls->FieldParameterName(offset);
 			const auto stored = reaching.useOf.find({ store->Start(), (int)store->valReg });
 			const auto value = store->valReg == A64::Register::ZR ? literal("0") : stored != reaching.useOf.end() ? ObjectValue(stored->second, consumed) : std::nullopt;
 			if (!name || !value)
@@ -385,7 +385,7 @@ public:
 			arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, value->text);
 			passedFields.insert(offset);
 		}
-		return DartCall{ std::format("{}({})", creation.cls->Name(), arguments), creation.cls };
+		return DartCall{ std::format("{}({})", creation.constructor->name, arguments), creation.constructor->cls };
 	}
 
 	// Returns the address of the statement that gives the value: that of the call returning it, or where its creation is complete.
@@ -615,13 +615,13 @@ public:
 private:
 	// Returns the creation of an object that the instruction allocates, when its fields are all stored in the same block
 	// and nothing uses the object before the last of those stores.
-	std::optional<ObjectCreation> objectCreation(ILInstr* allocation, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor) const {
+	std::optional<ObjectCreation> objectCreation(ILInstr* allocation, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) const {
 		const auto* callee = allocation->Kind() == ILInstr::Call ? static_cast<CallInstr*>(allocation)->GetFunction() : nullptr;
-		const auto cls = callee != nullptr ? classesWithDefaultConstructor.find(callee->ReturnType()) : classesWithDefaultConstructor.end();
+		const auto constructor = callee != nullptr ? fieldsConstructorOfClassId.find(callee->ReturnType()) : fieldsConstructorOfClassId.end();
 		const auto object = reaching.defOf.find({ allocation->Start(), 0 });
-		if (cls == classesWithDefaultConstructor.end() || object == reaching.defOf.end())
+		if (constructor == fieldsConstructorOfClassId.end() || object == reaching.defOf.end())
 			return std::nullopt;
-		ObjectCreation creation{ object->second, cls->second, {}, { allocation->Start() } };
+		ObjectCreation creation{ object->second, &constructor->second, {}, { allocation->Start() } };
 		std::set<std::pair<uint64_t, int>> storeTargets;
 		for (const auto& il : il_insns) {
 			if (il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier)
@@ -1395,7 +1395,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor, EmitterStats& stats) {
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1415,7 +1415,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, classesWithDefaultConstructor);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;

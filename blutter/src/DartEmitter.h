@@ -53,7 +53,13 @@ struct EmitterStats {
 	int treeDeclined = 0;
 };
 
-// A call of the constructor that takes a class's fields as named parameters, with the offsets of the fields it passes.
+// The constructor that takes the fields of a class's objects as named parameters, such as `AnyhowException` or `FR.fromFields`.
+struct FieldsConstructor {
+	const DartClass* cls;
+	std::string name;
+};
+
+// A call of a class's FieldsConstructor, with the offsets of the fields it passes.
 struct FieldsConstructorCall {
 	const DartClass* cls;
 	std::set<int32_t> passedFields;
@@ -75,7 +81,7 @@ struct DecompiledBody {
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, const DartClass*>& classesWithDefaultConstructor, EmitterStats& stats);
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, EmitterStats& stats);
 
 // Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
 // A function that returns an unboxed double returns it in d0, so r0 then holds something else.
