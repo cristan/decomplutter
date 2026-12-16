@@ -53,6 +53,9 @@ final defaults = {'theme': 'dark'};
 class Settings {
   @pragma('vm:never-inline')
   String? valueOf(String key) => defaults[key];
+
+  @pragma('vm:never-inline')
+  String valueOrKey(String key) => defaults[key] ?? key;
 }
 
 extension SettingsWithFallbacks on Settings {
@@ -68,6 +71,9 @@ String defaultTheme() => Settings().theme;
 
 @pragma('vm:entry-point', 'call')
 String defaultLanguage() => Settings().language;
+
+@pragma('vm:entry-point', 'call')
+String defaultOrKey(String key) => Settings().valueOrKey(key);
 
 final defaultThemeResult = 'The default theme is ${defaultTheme()}';
 

@@ -29,6 +29,11 @@ void main() {
     expect(sum([1, 2, 3]), 6);
   });
 
+  test('uses the key itself for a setting without a default', () {
+    expect(defaultOrKey('theme'), 'dark');
+    expect(defaultOrKey('font'), 'font');
+  });
+
   test('describes the default theme', () {
     expect(describeTheme(), 'dark: The default theme is dark');
   });
