@@ -937,21 +937,36 @@ std::string dartFieldComment(const dart::Field& field)
 	return field.is_static() ? std::format("offset: {:#x}", field.TargetOffset()) : std::format("field_{:x}", field.TargetOffset());
 }
 
+bool isKnownOnlyFromConstants(const DartField* dartField)
+{
+	return dartField->Ptr() == nullptr;
+}
+
+// Returns a field's type. That of a field known only from constant objects is the type of their values,
+// and nullable when one of constructorCalls doesn't pass the field, which leaves it null.
+DartCode dartFieldType(const DartField& dartField, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
+{
+	if (isKnownOnlyFromConstants(&dartField)) {
+		auto type = dartTypeOfValue(*dartField.Type());
+		if (!isNullableType(type.text) && std::ranges::any_of(constructorCalls, [&](const auto& passedFields) { return !passedFields.contains((int32_t)dartField.Offset()); }))
+			type.text += "?";
+		return type;
+	}
+	return dartTypeOrDynamic(dart::Field::Handle(dartField.Ptr()).type(), typeDb, DartTypeScope{ &dartField.cls });
+}
+
 // Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
 // A field without a Field object is only known from the values the app's constant objects hold in it,
-// so it is final, has the type of those values, and is named after its offset, like `final bool field_10;`.
+// so it is final, and named after its offset, like `final bool field_10;`.
 // For now, returns nothing for fields of extensions, whose names, like LocalSend's `ContextRefExt._refCollection`, aren't Dart.
-std::optional<DartCode> dartFieldDeclaration(const DartField& dartField, bool isTopLevel, DartTypeDb& typeDb)
+std::optional<DartCode> dartFieldDeclaration(const DartField& dartField, const DartCode& type)
 {
-	if (dartField.Ptr() == nullptr) {
-		const auto type = dartTypeOfValue(*dartField.Type());
+	if (isKnownOnlyFromConstants(&dartField))
 		return dartCodeOf(std::format("final {} field_{:x};", type.text, dartField.Offset()), { type });
-	}
 	if (!Util::IsDartIdentifier(dartField.Name()))
 		return std::nullopt;
 	const auto& field = dart::Field::Handle(dartField.Ptr());
-	const auto type = dartTypeOrDynamic(field.type(), typeDb, DartTypeScope{ &dartField.cls });
-	return dartCodeOf(std::format("{}{}{}{} {}; // {}", dartField.IsStatic() && !isTopLevel ? "static " : "", dartField.IsLate() ? "late " : "",
+	return dartCodeOf(std::format("{}{}{}{} {}; // {}", dartField.IsStatic() && !dartField.cls.IsTopClass() ? "static " : "", dartField.IsLate() ? "late " : "",
 		dartField.IsFinal() ? "final " : "", type.text, dartField.Name(), dartFieldComment(field)), { type });
 }
 
@@ -1178,8 +1193,10 @@ struct DartClassSource {
 	std::vector<DartCode> declarations;
 	std::vector<DartFunction*> functions;
 	std::vector<DartFunction*> functionsWithoutDart;
-	// Null for top-level declarations, extensions and classes that are only a comment.
-	DartClass* cls = nullptr;
+	// The class whose fields it declares, or null when it declares none.
+	DartClass* classOfFields = nullptr;
+	// The fields that a written initializer already declares.
+	std::vector<dart::FieldPtr> initializedFields;
 };
 
 // Returns the URI to import the library at url from: package:flutter/<directory>.dart for a library in a directory of package:flutter/src/,
@@ -1637,19 +1654,16 @@ struct DecompilationContext {
 };
 
 // Returns the FieldsConstructor of each class dart/ declares, by class id.
-// For now, leaves out generic classes, whose type arguments aren't written, and classes that get a const constructor.
+// For now, leaves out generic classes, whose type arguments aren't written.
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
 		if (dartLib->isInternal)
 			continue;
-		for (auto* dartCls : dartLib->classes) {
-			const bool declaresConstConstructor = std::ranges::any_of(dartCls->Fields(),
-				[](const DartField* dartField) { return dartField->Ptr() == nullptr; });
-			if (!declaresConstConstructor && dartCls->NumTypeParameters() == 0 && Util::IsDartIdentifier(dartCls->Name()))
+		for (auto* dartCls : dartLib->classes)
+			if (dartCls->NumTypeParameters() == 0 && Util::IsDartIdentifier(dartCls->Name()))
 				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
-		}
 	}
 	return constructors;
 }
@@ -1841,45 +1855,51 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 }
 #endif
 
-// Returns the declarations of a class's fields, and the const constructor that sets those known only from constant objects.
-std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, bool isTopLevel, DartTypeDb& typeDb)
-{
-	std::vector<DartCode> declarations;
-	std::string constantFieldParameters;
-	for (auto dartField : dartCls.Fields()) {
-		// A field whose initializer is written is already declared by it.
-		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
-			if (const auto declaration = dartFieldDeclaration(*dartField, isTopLevel, typeDb))
-				declarations.push_back(*declaration);
-		if (dartField->Ptr() == nullptr)
-			constantFieldParameters += std::format("{}this.field_{:x}", constantFieldParameters.empty() ? "" : ", ", dartField->Offset());
-	}
-	const bool declaresConstConstructor = !constantFieldParameters.empty();
-	for (const auto offset : dartCls.DroppedFieldOffsets()) {
-		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
-		if (declaresConstConstructor)
-			constantFieldParameters += std::format(", this.field_{:x}", offset);
-	}
-	// Fields known only from constant objects are set by the const constructor that made those objects,
-	// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
-	if (declaresConstConstructor)
-		declarations.push_back(DartCode{ std::format("const {}({});", dartCls.Name(), constantFieldParameters) });
-	return declarations;
-}
-
-// Returns the declaration of the FieldsConstructor that takes the fields at the offsets, such as `AnyhowException({this.field_8});`.
+// Returns the declaration of a class's FieldsConstructor, such as `AnyhowException({this.field_8});`, with a parameter for each field that constructorCalls pass.
 // Fields of a superclass are plain parameters, as dart/ declares classes without their superclass.
-DartCode fieldsConstructorDeclaration(DartClass& dartCls, const std::set<int32_t>& offsets, DartTypeDb& typeDb)
+// Fields known only from constant objects are set by the const constructor that made those objects,
+// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
+DartCode fieldsConstructorDeclaration(DartClass& dartCls, bool isConst, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
 {
+	std::set<int32_t> offsets;
+	for (const auto& passedFields : constructorCalls)
+		offsets.insert(passedFields.begin(), passedFields.end());
+	if (isConst) {
+		for (const auto* dartField : dartCls.Fields() | std::views::filter(isKnownOnlyFromConstants))
+			offsets.insert((int32_t)dartField->Offset());
+		const auto droppedFieldOffsets = dartCls.DroppedFieldOffsets();
+		offsets.insert(droppedFieldOffsets.begin(), droppedFieldOffsets.end());
+	}
 	std::string parameters;
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
-		const bool isRequired = dartField != nullptr
-			&& !isNullableType(dartTypeOrDynamic(dart::Field::Handle(dartField->Ptr()).type(), typeDb, DartTypeScope{ &dartCls }).text);
+		const bool isRequired = dartField != nullptr && !isNullableType(dartFieldType(*dartField, constructorCalls, typeDb).text);
 		const bool isOwnField = dartField != nullptr || dartCls.HoldsDroppedField(offset);
-		parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", isOwnField ? "this." : "dynamic ", *dartCls.FieldParameterName(offset));
+		// FieldParameterName returns nothing for an unboxed field, which only constant objects show.
+		const auto name = dartCls.FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
+		parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", isOwnField ? "this." : "dynamic ", name);
 	}
-	return DartCode{ std::format("{}({});", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}") };
+	return DartCode{ std::format("{}{}({});", isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}") };
+}
+
+// Returns the declarations of a class's fields, and of its FieldsConstructor when constructorCalls or the fields need one.
+std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields,
+	const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
+{
+	std::vector<DartCode> declarations;
+	for (auto dartField : dartCls.Fields()) {
+		// A field whose initializer is written is already declared by it.
+		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
+			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, typeDb)))
+				declarations.push_back(*declaration);
+	}
+	const bool declaresConstConstructor = std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants);
+	for (const auto offset : dartCls.DroppedFieldOffsets())
+		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
+	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
+	if (declaresConstConstructor || passesFields || (!constructorCalls.empty() && hasConstructorFunction(dartCls)))
+		declarations.push_back(fieldsConstructorDeclaration(dartCls, declaresConstConstructor, constructorCalls, typeDb));
+	return declarations;
 }
 
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
@@ -1892,7 +1912,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	std::unordered_set<const DartClass*> declaredClasses;
-	std::unordered_map<const DartClass*, std::set<int32_t>> fieldsPassedToConstructor;
+	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
 	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
 	// The library of recovered functions, which isn't in the snapshot, has none either.
 	const bool isObfuscated = std::ranges::any_of(app.libs,
@@ -1934,10 +1954,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
 				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb());
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
-			if (dartClass.header) {
+			if (dartClass.header)
 				declaredClasses.insert(dartCls);
-				dartClass.cls = dartCls;
-			}
 			if (enumLines)
 				for (const auto& line : *enumLines)
 					dartClass.declarations.push_back(DartCode{ line });
@@ -1971,7 +1989,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (signature) {
 					if (code.decompiledBody)
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
-							fieldsPassedToConstructor[call.cls].insert(call.passedFields.begin(), call.passedFields.end());
+							constructorCallsOfClass[call.cls].push_back(call.passedFields);
 					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments));
 					if (!isClosure) {
 						const auto header = extensionHeader(*dartFn);
@@ -1985,8 +2003,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				}
 			}
 
-			if (classHeader && !isEnum)
-				std::ranges::move(dartFieldDeclarations(*dartCls, initializedFields, isTopLevel, *app.TypeDb()), std::back_inserter(dartClass.declarations));
+			if (classHeader && !isEnum) {
+				dartClass.classOfFields = dartCls;
+				dartClass.initializedFields = std::move(initializedFields);
+			}
 			if (!classHeader) {
 				dartClass.declarations.push_back(DartCode{ classHeadComment(*dartCls) });
 				for (auto dartField : dartCls->Fields()) {
@@ -1995,7 +2015,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					dartClass.declarations.push_back(DartCode{ "// " + field.str() });
 				}
 			}
-			if (dartClass.header || !dartClass.declarations.empty() || !dartClass.functions.empty() || !dartClass.functionsWithoutDart.empty())
+			if (dartClass.header || !dartCls->Fields().empty() || !dartClass.declarations.empty() || !dartClass.functions.empty() || !dartClass.functionsWithoutDart.empty())
 				dartClasses.push_back(std::move(dartClass));
 			for (auto& extension : extensions)
 				dartClasses.push_back(std::move(extension));
@@ -2009,9 +2029,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : std::get<std::vector<DartClassSource>>(dartFile))
-			if (const auto offsets = fieldsPassedToConstructor.find(dartClass.cls); offsets != fieldsPassedToConstructor.end()
-				&& (!offsets->second.empty() || hasConstructorFunction(*dartClass.cls)))
-				dartClass.declarations.push_back(fieldsConstructorDeclaration(*dartClass.cls, offsets->second, *app.TypeDb()));
+			if (dartClass.classOfFields != nullptr)
+				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, constructorCallsOfClass[dartClass.classOfFields], *app.TypeDb()),
+					std::back_inserter(dartClass.declarations));
 
 	// The functions written as Dart inside a class: its functions, with the closures written inside them.
 	// A closure can be written inside more than one function, and closures can create each other, so each is added once.
