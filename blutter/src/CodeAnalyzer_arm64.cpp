@@ -83,15 +83,8 @@ static std::optional<std::string> dartTypeArguments(DartApp& app, dart::TypeArgu
 	const auto* typeArgs = app.TypeDb()->FindOrAdd(typeArgsPtr);
 	if (typeArgs->Length() == 0)
 		return std::nullopt;
-	std::string text = "<";
-	for (size_t i = 0; i < typeArgs->Length(); i++) {
-		const auto type = typeArgs->At(i).ToDartSyntax(DartTypeScope{});
-		if (!type)
-			return std::nullopt;
-		text += (i == 0 ? "" : ", ") + *type;
-		namedClasses.merge(typeArgs->At(i).NamedClasses());
-	}
-	return text + ">";
+	namedClasses.merge(typeArgs->NamedClasses());
+	return typeArgs->ToDartSyntax(DartTypeScope{});
 }
 
 static std::string constantCommentText(DartApp& app, const dart::Object& obj);
