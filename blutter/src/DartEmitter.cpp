@@ -206,6 +206,16 @@ struct ObjectCreation {
 	uint64_t LastAddr() const { return *instructions.rbegin(); }
 };
 
+// A read of a map by a key, such as `AppConfig.config["theme"]`.
+// When Dart inlines it, the code calls `_getValueOrData`, which returns the key's value, or the map's `_data` when the map doesn't have the key.
+// Then it compares the result with `_data`, which dataLoad loads, and makes the value null when they are equal.
+struct MapLookup {
+	SsaValue* map;
+	SsaValue* key;
+	SsaValue* value;
+	LoadFieldInstr* dataLoad;
+};
+
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
 struct EqualityBranch {
 	CompareInstr* compare;
@@ -389,6 +399,10 @@ public:
 		for (const auto& il : il_insns)
 			if (auto creation = objectCreation(il.get(), fieldsConstructorOfClassId))
 				creations.emplace(creation->LastAddr(), std::move(*creation));
+		for (const auto& il : il_insns)
+			if (il->Kind() == ILInstr::Call)
+				if (const auto lookup = mapLookup(static_cast<CallInstr*>(il.get())))
+					lookups.emplace(il->Start(), *lookup);
 	}
 
 	// Returns the creation that the instruction at the address completes.
@@ -415,10 +429,27 @@ public:
 		return DartCall{ std::format("{}({})", creation.constructor->name, arguments), creation.constructor->cls };
 	}
 
-	// Returns the address of the statement that gives the value: that of the call returning it, or where its creation is complete.
+	// Returns the lookup that makes the call at the address.
+	const MapLookup* LookupAt(uint64_t callAddr) const {
+		const auto lookup = lookups.find(callAddr);
+		return lookup != lookups.end() ? &lookup->second : nullptr;
+	}
+
+	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]`.
+	std::optional<std::string> Lookup(const MapLookup& lookup, Consumed& consumed) {
+		const auto map = ObjectValue(lookup.map, consumed);
+		const auto key = ObjectValue(lookup.key, consumed);
+		if (!map || !key)
+			return std::nullopt;
+		return std::format("{}[{}]", operandText(*map, kPrimaryPrecedence), key->text);
+	}
+
+	// Returns the address of the statement that gives the value: that of the call returning it, where its creation is complete, or the call its lookup makes.
 	uint64_t StatementAddr(const SsaValue* value) const {
-		const auto creation = std::ranges::find_if(creations, [&](const auto& entry) { return entry.second.object == value; });
-		return creation != creations.end() ? creation->first : value->defAddr;
+		if (const auto creation = std::ranges::find_if(creations, [&](const auto& entry) { return entry.second.object == value; }); creation != creations.end())
+			return creation->first;
+		const auto lookup = std::ranges::find_if(lookups, [&](const auto& entry) { return entry.second.value == value; });
+		return lookup != lookups.end() ? lookup->first : value->defAddr;
 	}
 
 	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
@@ -446,7 +477,7 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
-	// a late field, or the variable that holds the result of a call written as Dart.
+	// a late field, or the variable that holds the result of a call or map lookup written as Dart.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
@@ -642,7 +673,11 @@ public:
 			nameOfResult[result->second] = name;
 	}
 
-	// Returns the name of the variable that holds the result of a call written as Dart.
+	void AddNameOfLookup(const MapLookup& lookup, const std::string& name) {
+		nameOfResult[lookup.value] = name;
+	}
+
+	// Returns the name of the variable that holds the result of a call or map lookup written as Dart.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
 		const auto name = nameOfResult.find(value);
 		if (name == nameOfResult.end())
@@ -696,6 +731,49 @@ private:
 		return creation;
 	}
 
+	// Returns the lookup that the call is part of, when the code after the call turns `_data` into null.
+	std::optional<MapLookup> mapLookup(CallInstr* call) const {
+		if (call->GetFunction() == nullptr || !IsGetValueOrData(call->GetFunction()->FullName()))
+			return std::nullopt;
+		const auto argumentRegisters = *ArgumentRegistersOf(*call->GetFunction()->AsFunction());
+		SsaValue* map = reaching.useOf.at({ call->Start(), (int)argumentRegisters[0] });
+		SsaValue* key = reaching.useOf.at({ call->Start(), (int)argumentRegisters[1] });
+		SsaValue* valueOrData = reaching.defOf.at({ call->Start(), 0 });
+		const auto& blocks = cfg.Blocks();
+		const int block = blockContaining(blocks, call->Start());
+		const auto branch = equalityBranch(blocks, il_insns, block);
+		if (!branch)
+			return std::nullopt;
+		LoadFieldInstr* dataLoad = nullptr;
+		bool comparesResult = false;
+		for (const auto& operand : { branch->compare->lhs, branch->compare->rhs }) {
+			const auto compared = reaching.useOf.find({ branch->compare->Start(), (int)operand.reg });
+			if (compared == reaching.useOf.end() || compared->second->kind != SsaValue::Def)
+				return std::nullopt;
+			if (compared->second == valueOrData)
+				comparesResult = true;
+			else
+				dataLoad = ilOfKind<LoadFieldInstr>(compared->second->defAddr, ILInstr::LoadField);
+		}
+		if (!comparesResult || dataLoad == nullptr || dataLoad->offset != dart::LinkedHashBase::data_offset() - dart::kHeapObjectTag
+			|| reaching.useOf.at({ dataLoad->Start(), (int)dataLoad->objReg }) != map)
+			return std::nullopt;
+		const int missingBlock = blockContaining(blocks, branch->targetWhereEqual);
+		if (blocks[missingBlock].preds != std::vector{ block } || blocks[missingBlock].succs.size() != 1)
+			return std::nullopt;
+		const auto isNullOfMissingBlock = [&](SsaValue* value) {
+			if (value->kind != SsaValue::Def || blockContaining(blocks, value->defAddr) != missingBlock)
+				return false;
+			const auto load = IlAt(value->defAddr)->GetRegisterLoad();
+			return load.value != nullptr && load.value->RawTypeId() == dart::kNullCid;
+		};
+		for (SsaValue* value : valueOrData->users)
+			if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
+				&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
+				return MapLookup{ map, key, value, dataLoad };
+		return std::nullopt;
+	}
+
 	// Returns whether the instruction may change a field that the function reads, which creating an object doesn't.
 	bool mayChangeFields(ILInstr* il) const {
 		return callsOrStoresField(il)
@@ -726,6 +804,7 @@ private:
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	std::set<SsaValue*> unboxedInts;
 	std::map<uint64_t, ObjectCreation> creations;
+	std::map<uint64_t, MapLookup> lookups;
 	std::map<SsaValue*, std::string> nameOfResult;
 	std::map<SsaValue*, std::string> resultVariables;
 	std::set<std::string> takenNames;
@@ -840,14 +919,16 @@ private:
 			return std::nullopt;
 		const auto wouldChangeOrderAt = [&](uint64_t use) {
 			const auto* creation = CreationCompletedAt(use);
+			const auto* lookup = LookupAt(use);
+			// A constructor call takes its arguments in the order of the fields, and a lookup reads the map before the key,
+			// so a field read after this one can come before it.
+			const bool laterReadCanComeFirst = creation != nullptr || (lookup != nullptr && lookup->key == value);
 			return std::ranges::any_of(il_insns, [&](const auto& il) {
 				if (il->Start() < read->end || il->Start() >= use)
 					return false;
-				if (creation == nullptr)
-					return callsOrStoresField(il.get());
-				// A constructor call takes its arguments in the order of the fields, so a field read after this one can come before it.
 				const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
-				return isFieldLoad || (callsOrStoresField(il.get()) && !creation->instructions.contains(il->Start()));
+				return (isFieldLoad && laterReadCanComeFirst)
+					|| (callsOrStoresField(il.get()) && !(creation != nullptr && creation->instructions.contains(il->Start())));
 			});
 		};
 		const int blockAfterRead = blockContaining(cfg.Blocks(), read->end);
@@ -885,12 +966,14 @@ private:
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// A value stored in an object the function creates is used where the creation is complete, as that is where the constructor call is written.
+	// For the same reason, a map that a lookup loads `_data` from is used at the lookup's call.
 	std::vector<uint64_t> useAddrs(SsaValue* value) const {
 		std::vector<uint64_t> addrs;
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == value) {
 				const auto creation = std::ranges::find_if(creations, [&](const auto& entry) { return entry.second.instructions.contains(use.first); });
-				addrs.push_back(creation != creations.end() ? creation->first : use.first);
+				const auto lookup = std::ranges::find_if(lookups, [&](const auto& entry) { return entry.second.dataLoad->Start() == use.first; });
+				addrs.push_back(creation != creations.end() ? creation->first : lookup != lookups.end() ? lookup->first : use.first);
 			}
 		for (const auto& [use, usedValue] : reaching.registerAtCall)
 			if (usedValue == value)
@@ -1216,7 +1299,8 @@ private:
 	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
 	// or the slow path of an allocation: they don't leave the function and make no call or store that is a statement.
 	// The values they compute meet in phis, which no expression is written from,
-	// except the allocations of a boxed double, the initialization of a late field and the fallback of a returned `call ?? fallback`.
+	// except the allocations of a boxed double, the initialization of a late field, the value or null of a map lookup
+	// and the fallback of a returned `call ?? fallback`.
 	bool isBranchOfValues(const Region& region) const {
 		std::vector<int> armBlocks;
 		if (!collectBlocks(region.thenArm, armBlocks) || (region.elseArm != -1 && !collectBlocks(region.elseArm, armBlocks)))
@@ -1394,11 +1478,11 @@ private:
 			return true;
 		};
 
-		const auto returnedCall = callAt.find(values.StatementAddr(returnValue));
-		if (returnValue->kind == SsaValue::Def && returnValue->var.reg == 0 && returnedCall != callAt.end()) {
+		if (const auto resultVariable = values.ResultVariable(returnValue)) {
+			const auto returnedCall = callAt.find(values.StatementAddr(returnValue));
 			++stats.emittedReturnedCall;
 			if (out.lastStatementCall != returnedCall->first)
-				return appendReturn(*returnedCall->second.resultVariable);
+				return appendReturn(*resultVariable);
 			out.statements.pop_back();
 			return appendReturn(returnedCall->second.text);
 		}
@@ -1581,6 +1665,14 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
 			values.AddNameOfResult(call->Start(), newObjectName("Map"));
+			continue;
+		}
+		if (const auto* lookup = values.LookupAt(il->Start())) {
+			if (const auto value = values.Lookup(*lookup, callConsumed)) {
+				callAt.emplace(il->Start(), DartCall{ *value });
+				consumed.merge(callConsumed);
+				values.AddNameOfLookup(*lookup, "mapValue");
+			}
 			continue;
 		}
 		auto dart = dartCall(call->GetFunction());

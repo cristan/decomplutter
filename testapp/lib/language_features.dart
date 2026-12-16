@@ -96,3 +96,19 @@ Map<String, Object?> themeChange({Object? newMap}) => {
   'old': {'theme': defaultTheme()},
   'new': newMap,
 };
+
+class AppConfig {
+  static late Map<String, dynamic> config;
+
+  @pragma('vm:never-inline')
+  static dynamic get theme => config['theme'];
+
+  @pragma('vm:never-inline')
+  static dynamic get language => config['language'];
+}
+
+@pragma('vm:entry-point', 'call')
+String themeAndLanguage(String theme) {
+  AppConfig.config = {'theme': theme, 'language': 'en'};
+  return '${AppConfig.theme} ${AppConfig.language}';
+}
