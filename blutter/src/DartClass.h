@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include "DartField.h"
 
@@ -58,6 +59,8 @@ public:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments and that no field blutter knows is at.
 	bool HoldsDroppedField(int32_t offset) const;
 	std::vector<int32_t> DroppedFieldOffsets() const;
+	// Returns the name dart/ declares the instance field at the offset under, or nothing when it doesn't declare one in this class.
+	std::optional<std::string> DeclaredFieldName(int32_t offset) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 
 	void PrintHead(std::ostream& of);

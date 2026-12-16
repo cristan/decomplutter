@@ -911,6 +911,11 @@ DartCode dartTypeOfValue(const DartAbstractType& type)
 	return DartCode{ name, type.NamedClasses() };
 }
 
+bool isNullableType(const std::string& typeText)
+{
+	return typeText == "dynamic" || typeText.ends_with('?');
+}
+
 // Returns how the commented asm refers to a field:
 // an instance field by its offset in the object, a static field by its offset in the static field table.
 std::string dartFieldComment(const dart::Field& field)
@@ -1159,6 +1164,8 @@ struct DartClassSource {
 	std::vector<DartCode> declarations;
 	std::vector<DartFunction*> functions;
 	std::vector<DartFunction*> functionsWithoutDart;
+	// Null for top-level declarations, extensions and classes that are only a comment.
+	const DartClass* cls = nullptr;
 };
 
 // Returns the URI to import the library at url from: package:flutter/<directory>.dart for a library in a directory of package:flutter/src/,
@@ -1848,6 +1855,19 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 	return declarations;
 }
 
+// Returns the declaration of the constructor that takes the fields at the offsets, such as `AnyhowException({this.field_8});`.
+DartCode fieldsConstructorDeclaration(const DartClass& dartCls, const std::set<int32_t>& offsets, DartTypeDb& typeDb)
+{
+	std::string parameters;
+	for (const auto offset : offsets) {
+		const auto* dartField = dartCls.InstanceField(offset);
+		const bool isRequired = dartField != nullptr
+			&& !isNullableType(dartTypeOrDynamic(dart::Field::Handle(dartField->Ptr()).type(), typeDb, DartTypeScope{ &dartCls }).text);
+		parameters += std::format("{}{}this.{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", *dartCls.DeclaredFieldName(offset));
+	}
+	return DartCode{ std::format("{}({{{}}});", dartCls.Name(), parameters) };
+}
+
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
 	std::unordered_set<std::string> takenPaths;
@@ -1858,6 +1878,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	std::unordered_set<const DartClass*> declaredClasses;
+	std::unordered_map<const DartClass*, std::set<int32_t>> fieldsPassedToConstructor;
 	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
 	// The library of recovered functions, which isn't in the snapshot, has none either.
 	const bool isObfuscated = std::ranges::any_of(app.libs,
@@ -1899,8 +1920,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
 				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb());
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
-			if (dartClass.header)
+			if (dartClass.header) {
 				declaredClasses.insert(dartCls);
+				dartClass.cls = dartCls;
+			}
 			if (enumLines)
 				for (const auto& line : *enumLines)
 					dartClass.declarations.push_back(DartCode{ line });
@@ -1932,6 +1955,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
 				}
 				if (signature) {
+					if (code.decompiledBody)
+						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
+							fieldsPassedToConstructor[call.cls].insert(call.passedFields.begin(), call.passedFields.end());
 					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments));
 					if (!isClosure) {
 						const auto header = extensionHeader(*dartFn);
@@ -1966,6 +1992,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			dartFiles.emplace_back(out_file, dartLib, std::move(dartClasses));
 		}
 	}
+
+	for (auto& dartFile : dartFiles)
+		for (auto& dartClass : std::get<std::vector<DartClassSource>>(dartFile))
+			if (const auto offsets = fieldsPassedToConstructor.find(dartClass.cls); offsets != fieldsPassedToConstructor.end() && !offsets->second.empty())
+				dartClass.declarations.push_back(fieldsConstructorDeclaration(*dartClass.cls, offsets->second, *app.TypeDb()));
 
 	// The functions written as Dart inside a class: its functions, with the closures written inside them.
 	// A closure can be written inside more than one function, and closures can create each other, so each is added once.
