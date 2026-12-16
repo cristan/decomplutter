@@ -10,5 +10,6 @@ public:
 	// escape for a Python string literal (quoted with ' or ")
 	static std::string EscapePython(std::string_view s);
 	static bool IsDartIdentifier(const std::string& name);
+	static std::string IndentedByTwo(const std::string& text);
 };
 

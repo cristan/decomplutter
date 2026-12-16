@@ -1051,15 +1051,6 @@ std::string dedentedByTwo(const std::string& text)
 	return result;
 }
 
-std::string indentedByTwo(const std::string& text)
-{
-	std::istringstream lines(text);
-	std::string result;
-	for (std::string line; std::getline(lines, line);)
-		result += (line.empty() ? "" : "  ") + line + "\n";
-	return result;
-}
-
 // A function's Dart source without indentation, split where the source of the closures written inside it goes.
 struct DartFunctionSource {
 	std::string head;
@@ -1086,7 +1077,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	std::string statements;
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
-			statements += std::format("  {}\n", statement);
+			statements += Util::IndentedByTwo(statement);
 	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
 	const auto body = !decompiledBody ? std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address()))
 		: statements.find(UnknownArguments) != std::string::npos ? commentedAsm + statements
@@ -1172,7 +1163,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
 				auto closureSource = sourceWithClosures(closure, library, sources, closures, enclosing);
-				result.text += indentedByTwo(closureSource.text);
+				result.text += Util::IndentedByTwo(closureSource.text);
 				result.namedClasses.merge(closureSource.namedClasses);
 				result.namedFunctions.merge(closureSource.namedFunctions);
 				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
@@ -2062,14 +2053,14 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				namedClasses.insert(declaration.namedClasses.begin(), declaration.namedClasses.end());
 			}
 			if (dartClass.header) {
-				file << "\n" << dartClass.header->text << indentedByTwo(declarations);
+				file << "\n" << dartClass.header->text << Util::IndentedByTwo(declarations);
 				namedClasses.insert(dartClass.header->namedClasses.begin(), dartClass.header->namedClasses.end());
 			}
 			else if (!declarations.empty())
 				file << "\n" << declarations;
 			for (const auto dartFn : dartClass.functions) {
 				auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures);
-				file << (dartClass.header ? indentedByTwo(source.text) : source.text);
+				file << (dartClass.header ? Util::IndentedByTwo(source.text) : source.text);
 				namedClasses.merge(source.namedClasses);
 				namedFunctions.merge(source.namedFunctions);
 				namedTopLevelVariables.merge(source.namedTopLevelVariables);
@@ -2088,7 +2079,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 							namedFunctions.merge(closureSource.namedFunctions);
 							namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
 						}
-				file << (dartClass.header ? indentedByTwo(source) : source);
+				file << (dartClass.header ? Util::IndentedByTwo(source) : source);
 			}
 			if (dartClass.header)
 				file << "}\n";
