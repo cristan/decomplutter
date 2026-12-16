@@ -346,6 +346,8 @@ public:
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
+		for (const auto& param : params.params)
+			takenNames.insert(param.name);
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		// The code of a late field read loads the field's Field object.

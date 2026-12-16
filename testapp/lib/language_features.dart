@@ -90,3 +90,9 @@ String describeTheme() {
 
 @pragma('vm:entry-point', 'call')
 String? Function(String) valueOfTearOff() => Settings().valueOf;
+
+@pragma('vm:entry-point', 'call')
+Map<String, Object?> themeChange({Object? newMap}) => {
+  'old': {'theme': defaultTheme()},
+  'new': newMap,
+};
