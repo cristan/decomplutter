@@ -99,6 +99,8 @@ std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn)
 {
 	if (fn.FullName() == kMapFromLiteral)
 		return std::vector<A64::Register>{};
+	if (IsGetValueOrData(fn.FullName()))
+		return std::vector{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[1] } };
 	const auto* analyzed = fn.GetAnalyzedData();
 	return analyzed != nullptr ? std::optional(analyzed->params.ArgumentRegisters()) : std::nullopt;
 }
