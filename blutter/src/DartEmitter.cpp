@@ -1074,10 +1074,10 @@ IntComparison negated(const IntComparison& comparison) {
 	return { comparison.lhs, opposite.at(comparison.op), comparison.rhs };
 }
 
-// Lines of Dart statements, and the address of the call the last line makes, when it is a call.
-struct StatementLines {
-	std::vector<std::string> lines;
-	std::optional<uint64_t> lastLineCall;
+// Dart statements, and the address of the call the last one makes, when it is a call.
+struct DartStatements {
+	std::vector<std::string> statements;
+	std::optional<uint64_t> lastStatementCall;
 };
 
 // The Dart of a value a function returns that it computes, and the tally of EmitterStats that counts it.
@@ -1103,7 +1103,7 @@ public:
 	bool wroteBranch = false;
 
 	// Appends the statements of the region to out, or returns false when part of it can't be written as Dart.
-	bool emit(RegionId id, StatementLines& out) {
+	bool emit(RegionId id, DartStatements& out) {
 		const Region& region = tree.regions[id];
 		switch (region.kind) {
 		case RegionKind::Seq:
@@ -1155,7 +1155,7 @@ private:
 	// the regions after it are what runs when it isn't taken, so they go in the if statement and its taken arm after it,
 	// the order in which the code lays them out.
 	// No statement is written for a branch that is part of an expression, such as the null check of `!`, or for the throw it branches to.
-	bool emitSequence(const std::vector<RegionId>& children, size_t first, StatementLines& out) {
+	bool emitSequence(const std::vector<RegionId>& children, size_t first, DartStatements& out) {
 		for (size_t i = first; i < children.size(); ++i) {
 			const Region& child = tree.regions[children[i]];
 			if (!isBranchWithoutJoin(child)) {
@@ -1171,15 +1171,15 @@ private:
 				++stats.rejectBranch;
 				return false;
 			}
-			StatementLines notTaken;
+			DartStatements notTaken;
 			if (!emitSequence(children, i + 1, notTaken))
 				return false;
 			const auto condition = negated(*taken);
-			out.lines.push_back(std::format("if ({} {} {}) {{", condition.lhs, condition.op, condition.rhs));
-			for (const auto& line : notTaken.lines)
-				out.lines.push_back("  " + line);
-			out.lines.push_back("}");
-			out.lastLineCall.reset();
+			std::string ifStatement = std::format("if ({} {} {}) {{\n", condition.lhs, condition.op, condition.rhs);
+			for (const auto& statement : notTaken.statements)
+				ifStatement += Util::IndentedByTwo(statement);
+			out.statements.push_back(ifStatement + "}");
+			out.lastStatementCall.reset();
 			wroteBranch = true;
 			return emit(child.thenArm, out);
 		}
@@ -1223,7 +1223,7 @@ private:
 		}
 	}
 
-	void emitStatements(int block, StatementLines& out) {
+	void emitStatements(int block, DartStatements& out) {
 		auto call = callAt.lower_bound(blocks[block].startAddr);
 		auto store = storeAt.lower_bound(blocks[block].startAddr);
 		while (true) {
@@ -1231,13 +1231,13 @@ private:
 			const bool storeInBlock = store != storeAt.end() && store->first < blockEnd(block);
 			if (callInBlock && (!storeInBlock || call->first < store->first)) {
 				const auto& resultVariable = call->second.resultVariable;
-				out.lines.push_back(resultVariable ? std::format("final {} = {};", *resultVariable, call->second.text) : call->second.text + ";");
-				out.lastLineCall = call->first;
+				out.statements.push_back(resultVariable ? std::format("final {} = {};", *resultVariable, call->second.text) : call->second.text + ";");
+				out.lastStatementCall = call->first;
 				++call;
 			}
 			else if (storeInBlock) {
-				out.lines.push_back(store->second + ";");
-				out.lastLineCall.reset();
+				out.statements.push_back(store->second + ";");
+				out.lastStatementCall.reset();
 				++store;
 			}
 			else
@@ -1296,7 +1296,7 @@ private:
 
 	// Returns the Dart of `call ?? fallback` for a returned value that is either the result of the call out ends with,
 	// or a constant the code loads only where the branch that ends the call's block finds that result null.
-	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const StatementLines& out) {
+	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const DartStatements& out) {
 		if (returned->kind != SsaValue::Phi || returned->operands.size() != 2)
 			return std::nullopt;
 		const int joinBlock = blockContaining(blocks, returned->defAddr);
@@ -1304,7 +1304,7 @@ private:
 			SsaValue* callResult = finalReplacement(returned->operands[callResultIndex]);
 			SsaValue* fallback = finalReplacement(returned->operands[1 - callResultIndex]);
 			const auto call = callAt.find(callResult->defAddr);
-			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastLineCall != call->first
+			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first
 				|| fallback->kind != SsaValue::Def)
 				continue;
 			const int callBlock = blockContaining(blocks, callResult->defAddr);
@@ -1363,15 +1363,15 @@ private:
 		return use != reaching.useOf.end() ? values.IntValue(use->second) : std::nullopt;
 	}
 
-	bool emitReturn(int block, StatementLines& out) {
+	bool emitReturn(int block, DartStatements& out) {
 		const auto retAddr = retAddrOfBlock.find(block);
 		if (retAddr == retAddrOfBlock.end()) {
 			++stats.rejectReturnUnrecovered;   // trap or indirect tail, not a ReturnInstr
 			return false;
 		}
 		if (isGenerativeConstructor) {
-			out.lines.emplace_back(ReturnWithoutValue);
-			out.lastLineCall.reset();
+			out.statements.emplace_back(ReturnWithoutValue);
+			out.lastStatementCall.reset();
 			return true;
 		}
 		const auto returnOf = reaching.returnOf.find(retAddr->second);
@@ -1380,29 +1380,29 @@ private:
 			return false;
 		}
 		SsaValue* returnValue = returnOf->second;
-		const auto returnLine = [&](const std::string& value) {
-			out.lines.push_back(returnStatement(value));
-			out.lastLineCall.reset();
+		const auto appendReturn = [&](const std::string& value) {
+			out.statements.push_back(returnStatement(value));
+			out.lastStatementCall.reset();
 			return true;
 		};
 
 		const auto returnedCall = callAt.find(values.StatementAddr(returnValue));
 		if (returnValue->kind == SsaValue::Def && returnValue->var.reg == 0 && returnedCall != callAt.end()) {
 			++stats.emittedReturnedCall;
-			if (out.lastLineCall != returnedCall->first)
-				return returnLine(*returnedCall->second.resultVariable);
-			out.lines.pop_back();
-			return returnLine(returnedCall->second.text);
+			if (out.lastStatementCall != returnedCall->first)
+				return appendReturn(*returnedCall->second.resultVariable);
+			out.statements.pop_back();
+			return appendReturn(returnedCall->second.text);
 		}
 		if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 			++*computed->second.tally;
-			return returnLine(computed->second.text);
+			return appendReturn(computed->second.text);
 		}
 
 		if (const auto ifNull = ifNullOfReturnedCall(returnValue, out)) {
-			out.lines.pop_back();
+			out.statements.pop_back();
 			++stats.emittedIfNull;
-			return returnLine(*ifNull);
+			return appendReturn(*ifNull);
 		}
 
 		const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
@@ -1414,24 +1414,24 @@ private:
 			}
 			++stats.emittedLiteral;
 			namedClasses.insert(value.namedClasses.begin(), value.namedClasses.end());
-			return returnLine(value.text);
+			return appendReturn(value.text);
 		case ReturnValueKind::Param:
 			++stats.emittedParam;
-			return returnLine(value.text);
+			return appendReturn(value.text);
 		case ReturnValueKind::Double:
 			if (!value.grounded) {
 				++stats.rejectDoubleNonRoundtrip;
 				return false;
 			}
 			++stats.emittedDouble;
-			return returnLine(value.text);
+			return appendReturn(value.text);
 		case ReturnValueKind::StringLiteral:
 			if (!value.grounded) {
 				++stats.rejectStringUnencodable;
 				return false;
 			}
 			++stats.emittedString;
-			return returnLine(value.text);
+			return appendReturn(value.text);
 		case ReturnValueKind::Computed:
 		case ReturnValueKind::ConstObject:
 			++stats.rejectReturnUnexpressible;
@@ -1671,10 +1671,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 
 	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
 		computedReturnOfBlock, consumed.instructions, values, stats);
-	StatementLines statements;
-	if (!emitter.emit(tree.root, statements))
+	DartStatements emitted;
+	if (!emitter.emit(tree.root, emitted))
 		return std::nullopt;
-	body.statements = std::move(statements.lines);
+	body.statements = std::move(emitted.statements);
 	if (body.statements.back() == ReturnWithoutValue)
 		body.statements.pop_back();
 	body.namedClasses.insert(emitter.namedClasses.begin(), emitter.namedClasses.end());

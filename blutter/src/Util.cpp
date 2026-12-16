@@ -98,3 +98,12 @@ bool Util::IsDartIdentifier(const std::string& name)
 	return !name.empty() && !std::isdigit((unsigned char)name[0])
 		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
 }
+
+std::string Util::IndentedByTwo(const std::string& text)
+{
+	std::istringstream lines(text);
+	std::string result;
+	for (std::string line; std::getline(lines, line);)
+		result += (line.empty() ? "" : "  ") + line + "\n";
+	return result;
+}
