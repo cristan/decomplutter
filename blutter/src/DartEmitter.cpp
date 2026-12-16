@@ -531,23 +531,23 @@ public:
 		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
 	}
 
-	// Returns the Dart of an empty map literal, such as `<String, int>{}`, when the call creates one.
+	// Returns the Dart of a map literal, such as `<String, String>{"theme": "dark"}`, when the call creates one.
 	// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) const {
-		if (!IsCallTo(call, "[dart:core] Map::Map._fromLiteral"))
+	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) {
+		if (!IsCallTo(call, kMapFromLiteral))
 			return std::nullopt;
-		const auto* keysAndValues = stackArgumentConstant(call, 0);
 		const auto* typeArguments = stackArgumentConstant(call, 1);
-		if (keysAndValues == nullptr || keysAndValues->RawTypeId() != dart::kArrayCid
-			|| static_cast<const VarArray*>(keysAndValues)->ptr != dart::Object::empty_array().ptr()
-			|| typeArguments == nullptr || typeArguments->RawTypeId() != dart::kTypeArgumentsCid)
+		if (typeArguments == nullptr || typeArguments->RawTypeId() != dart::kTypeArgumentsCid)
 			return std::nullopt;
 		const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
 		const auto typesText = types.ToDartSyntax(DartTypeScope{});
 		if (!typesText)
 			return std::nullopt;
+		const auto entries = mapEntries(call, consumed);
+		if (!entries)
+			return std::nullopt;
 		consumed.namedClasses.merge(types.NamedClasses());
-		return *typesText + "{}";
+		return *typesText + "{" + *entries + "}";
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
@@ -956,6 +956,47 @@ private:
 			return std::nullopt;
 		consumed.instructions.insert({ allocation->Start(), stubCall->Start(), store->Start() });
 		return asDouble(*stored);
+	}
+
+	// Returns the Dart of the entries of the map that the call creates, such as `"vue": Ghl, "graphql": Hhl`.
+	// Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
+	// may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
+	std::optional<std::string> mapEntries(CallInstr* call, Consumed& consumed) {
+		if (const auto* array = stackArgumentConstant(call, 0); array != nullptr && array->RawTypeId() == dart::kArrayCid
+			&& static_cast<const VarArray*>(array)->ptr == dart::Object::empty_array().ptr())
+			return "";
+		const auto array = FilledArrayPassedTo(il_insns, reaching, params, isRecovered, call);
+		if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
+			return std::nullopt;
+		std::string text;
+		Consumed entriesConsumed;
+		std::optional<uint64_t> firstStoreOfReadValue;
+		for (size_t i = 0; i < array->elements.size(); ++i) {
+			const auto& element = array->elements[i];
+			Consumed elementConsumed;
+			const auto elementText = mapElement(element, elementConsumed);
+			if (!elementText)
+				return std::nullopt;
+			if (!firstStoreOfReadValue && !elementConsumed.instructions.empty())
+				firstStoreOfReadValue = element.storeAddr;
+			entriesConsumed.merge(elementConsumed);
+			text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + *elementText;
+		}
+		entriesConsumed.instructions.insert(array->instructionAddrs.begin(), array->instructionAddrs.end());
+		const auto mayChangeEntry = [&](ILInstr* il) { return callsOrStoresField(il) && !entriesConsumed.instructions.contains(il->Start()); };
+		if (firstStoreOfReadValue && anyInstructionBetween(cfg, il_insns, *firstStoreOfReadValue, call->Start(), mayChangeEntry))
+			return std::nullopt;
+		consumed.merge(entriesConsumed);
+		return text;
+	}
+
+	std::optional<std::string> mapElement(const FilledArray::Element& element, Consumed& consumed) {
+		if (element.render.grounded) {
+			consumed.namedClasses.insert(element.render.namedClasses.begin(), element.render.namedClasses.end());
+			return element.render.text;
+		}
+		const auto value = element.value != nullptr ? ObjectValue(element.value, consumed) : std::nullopt;
+		return value ? std::optional(value->text) : std::nullopt;
 	}
 
 	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.

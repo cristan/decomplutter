@@ -301,9 +301,8 @@ public:
 		return interpolation;
 	}
 
-private:
-	// Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
 	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
+		indexDefInstrs();
 		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (argStore == reaching.stackArgumentAtCall.end())
 			return std::nullopt;
@@ -342,6 +341,7 @@ private:
 		return filled;
 	}
 
+private:
 	ILInstr* defInstrOfValue(SsaValue* value) {
 		value = resolve(value);
 		if (!value || value->kind != SsaValue::Def)
@@ -371,9 +371,9 @@ private:
 	// instruction right before the store, loaded it.
 	FilledArray::Element storedElement(uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
 		if (const auto use = reaching.useOf.find({ storeAddr, (int)valReg }); use != reaching.useOf.end())
-			return { use->second, renderReturn(use->second) };
+			return { storeAddr, use->second, renderReturn(use->second) };
 		const auto load = precedingInstr->GetRegisterLoad();
-		return { nullptr, renderLiteral(load.reg.IsSet() && load.reg == valReg ? load.value : nullptr) };
+		return { storeAddr, nullptr, renderLiteral(load.reg.IsSet() && load.reg == valReg ? load.value : nullptr) };
 	}
 
 	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
@@ -1042,6 +1042,13 @@ std::vector<ReturnedValue> ReturnedValues(
 	FnParams& params, SsaValue* value) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, false, 0, contradictions).returnedValues(value);
+}
+
+std::optional<FilledArray> FilledArrayPassedTo(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, const ILInstr* call) {
+	std::vector<std::string> contradictions;
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
 }
 
 std::optional<StringInterpolation> RenderStringInterpolation(
