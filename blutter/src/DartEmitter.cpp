@@ -533,7 +533,7 @@ public:
 		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
 	}
 
-	// Returns the Dart of a map literal, such as `<String, String>{"theme": "dark"}`, when the call creates one.
+	// Returns the Dart of a map literal when the call creates one.
 	// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
 	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) {
 		if (!IsCallTo(call, kMapFromLiteral))
@@ -960,7 +960,7 @@ private:
 		return asDouble(*stored);
 	}
 
-	// Returns the Dart of the entries of the map that the call creates, such as `"vue": Ghl, "graphql": Hhl`.
+	// Returns the Dart of the entries of the map that the call creates, each on its own line, such as `"vue": Ghl,`.
 	// Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
 	// may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
 	std::optional<std::string> mapEntries(CallInstr* call, Consumed& consumed) {
@@ -970,7 +970,7 @@ private:
 		const auto array = FilledArrayPassedTo(il_insns, reaching, params, isRecovered, call);
 		if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
 			return std::nullopt;
-		std::string text;
+		std::string text = "\n";
 		Consumed entriesConsumed;
 		std::optional<uint64_t> firstStoreOfReadValue;
 		for (size_t i = 0; i < array->elements.size(); ++i) {
@@ -982,7 +982,7 @@ private:
 			if (!firstStoreOfReadValue && !elementConsumed.instructions.empty())
 				firstStoreOfReadValue = element.storeAddr;
 			entriesConsumed.merge(elementConsumed);
-			text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + *elementText;
+			text += i % 2 == 0 ? "  " + *elementText + ": " : *elementText + ",\n";
 		}
 		entriesConsumed.instructions.insert(array->instructionAddrs.begin(), array->instructionAddrs.end());
 		const auto mayChangeEntry = [&](ILInstr* il) { return callsOrStoresField(il) && !entriesConsumed.instructions.contains(il->Start()); };
