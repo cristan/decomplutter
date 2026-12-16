@@ -204,14 +204,28 @@ struct ObjectCreation {
 	uint64_t LastAddr() const { return *instructions.rbegin(); }
 };
 
-// A read of a map by a key, such as `AppConfig.config["theme"]`.
+// A read of a map by a key, such as `AppConfig.config["theme"]`, or one with a fallback, such as `defaults[arg0] ?? arg0`.
+// value is the result of the whole expression, so after `??` when there is a fallback.
 // When Dart inlines it, the code calls `_getValueOrData`, which returns the key's value, or the map's `_data` when the map doesn't have the key.
-// Then it compares the result with `_data`, which dataLoad loads, and makes the value null when they are equal.
+// Then it compares the result with `_data`, which dataLoad loads, and replaces it with null when they are equal.
 struct MapLookup {
 	SsaValue* map;
 	SsaValue* key;
 	SsaValue* value;
 	LoadFieldInstr* dataLoad;
+	SsaValue* fallback = nullptr;
+};
+
+SsaValue* finalReplacement(SsaValue* value) {
+	while (value->replacedBy != nullptr)
+		value = value->replacedBy;
+	return value;
+}
+
+// The result and the fallback of `value ?? fallback`.
+struct NullReplacement {
+	SsaValue* result;
+	SsaValue* fallback;
 };
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
@@ -438,13 +452,14 @@ public:
 		return lookup != lookups.end() ? &lookup->second : nullptr;
 	}
 
-	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]`.
+	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]` or `defaults[arg0] ?? arg0`.
 	std::optional<std::string> Lookup(const MapLookup& lookup, Consumed& consumed) {
 		const auto map = ObjectValue(lookup.map, consumed);
 		const auto key = ObjectValue(lookup.key, consumed);
 		if (!map || !key)
 			return std::nullopt;
-		return std::format("{}[{}]", operandText(*map, kPrimaryPrecedence), key->text);
+		const auto fallback = lookup.fallback != nullptr ? " ?? " + constantOrParameter(lookup.fallback, consumed)->text : "";
+		return std::format("{}[{}]{}", operandText(*map, kPrimaryPrecedence), key->text, fallback);
 	}
 
 	// Returns the address of the statement that gives the value: that of the call returning it, where its creation is complete, or the call its lookup makes.
@@ -486,11 +501,8 @@ public:
 			consumed.results.insert(value);
 			return Expression{ *variable, kPrimaryPrecedence };
 		}
-		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
-		if (render.grounded && std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
-			consumed.namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
-			return literal(render.text);
-		}
+		if (auto expression = constantOrParameter(value, consumed))
+			return expression;
 		if (value->kind == SsaValue::Def)
 			if (auto* box = ilOfKind<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64); box != nullptr && (int)box->objReg == value->var.reg) {
 				const auto source = reaching.useOf.find({ box->Start(), (int)box->srcReg });
@@ -676,6 +688,29 @@ public:
 		return std::set{ compare->Start(), branch->Start(), *stubCall };
 	}
 
+	// Returns the result and the fallback of `value ?? fallback`, when the block that defines the value ends in a branch on whether it is null.
+	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value) const {
+		const auto& blocks = cfg.Blocks();
+		const int block = blockContaining(blocks, value->defAddr);
+		const auto branch = equalityBranch(blocks, il_insns, block);
+		if (!branch || !branch->compare->rhs.IsNull())
+			return std::nullopt;
+		const auto compared = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
+		const int nullBlock = blockContaining(blocks, branch->targetWhereEqual);
+		if (compared == reaching.useOf.end() || compared->second != value || blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
+			return std::nullopt;
+		const int joinBlock = blocks[nullBlock].succs[0];
+		const auto& preds = blocks[joinBlock].preds;
+		if (preds.size() != 2)
+			return std::nullopt;
+		// A phi has its operands in the order of the predecessors of its block.
+		const int nullIndex = preds[0] == nullBlock ? 0 : 1;
+		for (SsaValue* user : value->users)
+			if (user->replacedBy == nullptr && user->block == joinBlock && finalReplacement(user->operands[1 - nullIndex]) == value)
+				return NullReplacement{ user, finalReplacement(user->operands[nullIndex]) };
+		return std::nullopt;
+	}
+
 	// Lets the expressions written for the instructions after the call read its result from a variable.
 	void AddNameOfResult(uint64_t callAddr, const std::string& name) {
 		if (const auto result = reaching.defOf.find({ callAddr, 0 }); result != reaching.defOf.end())
@@ -706,6 +741,14 @@ public:
 	}
 
 private:
+	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const {
+		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
+		if (!render.grounded || !std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
+			return std::nullopt;
+		consumed.namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
+		return literal(render.text);
+	}
+
 	// Returns the Dart of the value that the instruction at the address stores from the register.
 	std::optional<std::string> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
 		if (valReg == A64::NULL_REG)
@@ -788,8 +831,19 @@ private:
 		for (SsaValue* value : valueOrData->users)
 			if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
 				&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
-				return MapLookup{ map, key, value, dataLoad };
+				return withFallback({ map, key, value, dataLoad });
 		return std::nullopt;
+	}
+
+	// Returns the lookup with its fallback, when that is a parameter or a constant that can be written as Dart,
+	// and the code uses the value before `??` for nothing else.
+	MapLookup withFallback(const MapLookup& lookup) const {
+		const auto replacement = ReplacementOfNull(lookup.value);
+		Consumed fallbackConsumed;
+		if (!replacement || !constantOrParameter(replacement->fallback, fallbackConsumed) || useAddrs(lookup.value).size() != 1
+			|| std::ranges::count(lookup.value->users, nullptr, &SsaValue::replacedBy) != 1)
+			return lookup;
+		return { lookup.map, lookup.key, replacement->result, lookup.dataLoad, replacement->fallback };
 	}
 
 	// Returns whether the instruction may change a field that the function reads, which creating an object doesn't.
@@ -879,8 +933,7 @@ private:
 		ILInstr* load = nullptr;
 		ILInstr* stubCall = nullptr;
 		for (SsaValue* operand : value->operands) {
-			while (operand->replacedBy != nullptr)
-				operand = operand->replacedBy;
+			operand = finalReplacement(operand);
 			if (operand->kind != SsaValue::Def)
 				return std::nullopt;
 			if (ILInstr* il = IlAt(operand->defAddr); il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
@@ -1068,8 +1121,7 @@ private:
 		ILInstr* allocation = nullptr;
 		ILInstr* stubCall = nullptr;
 		for (SsaValue* operand : value->operands) {
-			while (operand->replacedBy != nullptr)
-				operand = operand->replacedBy;
+			operand = finalReplacement(operand);
 			if (operand->kind != SsaValue::Def)
 				return std::nullopt;
 			if (auto* allocate = ilOfKind<AllocateObjectInstr>(operand->defAddr, ILInstr::AllocateObject);
@@ -1332,8 +1384,8 @@ private:
 	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
 	// or the slow path of an allocation: they don't leave the function and make no call or store that is a statement.
 	// The values they compute meet in phis, which no expression is written from,
-	// except the allocations of a boxed double, the initialization of a late field, the value or null of a map lookup
-	// and the fallback of a returned `call ?? fallback`.
+	// except the allocations of a boxed double, the initialization of a late field, the value or null of a map lookup,
+	// and the fallback of a returned `call ?? fallback` or of a map lookup.
 	bool isBranchOfValues(const Region& region) const {
 		std::vector<int> armBlocks;
 		if (!collectBlocks(region.thenArm, armBlocks) || (region.elseArm != -1 && !collectBlocks(region.elseArm, armBlocks)))
@@ -1435,26 +1487,19 @@ private:
 	}
 
 	// Returns the Dart of `call ?? fallback` for a returned value that is either the result of the call out ends with,
-	// or a constant the code loads only where the branch that ends the call's block finds that result null.
+	// or a constant that replaces it where the branch that ends the call's block finds it null.
 	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const DartStatements& out) {
 		if (returned->kind != SsaValue::Phi || returned->operands.size() != 2)
 			return std::nullopt;
-		const int joinBlock = blockContaining(blocks, returned->defAddr);
-		for (const int callResultIndex : { 0, 1 }) {
-			SsaValue* callResult = finalReplacement(returned->operands[callResultIndex]);
-			SsaValue* fallback = finalReplacement(returned->operands[1 - callResultIndex]);
+		for (SsaValue* operand : returned->operands) {
+			SsaValue* callResult = finalReplacement(operand);
 			const auto call = callAt.find(callResult->defAddr);
-			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first
-				|| fallback->kind != SsaValue::Def)
+			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first)
 				continue;
-			const int callBlock = blockContaining(blocks, callResult->defAddr);
-			const auto nullTarget = targetWhereNull(callBlock, callResult);
-			const int fallbackBlock = blockContaining(blocks, fallback->defAddr);
-			if (!nullTarget || *nullTarget != blocks[fallbackBlock].startAddr || blocks[fallbackBlock].preds != std::vector{ callBlock }
-				|| blocks[fallbackBlock].succs != std::vector{ joinBlock }
-				|| std::set(blocks[joinBlock].preds.begin(), blocks[joinBlock].preds.end()) != std::set{ callBlock, fallbackBlock })
+			const auto replacement = values.ReplacementOfNull(callResult);
+			if (!replacement || replacement->result != returned)
 				continue;
-			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, fallback);
+			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, replacement->fallback);
 			const bool isDartConstant = fallbackValue.kind == ReturnValueKind::StringLiteral ? fallbackValue.grounded
 				: fallbackValue.kind == ReturnValueKind::Literal
 					&& std::ranges::all_of(fallbackValue.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
@@ -1464,22 +1509,6 @@ private:
 			return std::format("{} ?? {}", call->second.text, fallbackValue.text);
 		}
 		return std::nullopt;
-	}
-
-	static SsaValue* finalReplacement(SsaValue* value) {
-		while (value->replacedBy != nullptr)
-			value = value->replacedBy;
-		return value;
-	}
-
-	// Returns the address the branch that ends the block continues at when its compare finds compared null,
-	// or nothing when the block doesn't end in a branch on a compare of compared with null.
-	std::optional<uint64_t> targetWhereNull(int block, SsaValue* compared) {
-		const auto branch = equalityBranch(blocks, il_insns, block);
-		if (!branch || !branch->compare->rhs.IsNull())
-			return std::nullopt;
-		const auto use = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
-		return use != reaching.useOf.end() && use->second == compared ? std::optional(branch->targetWhereEqual) : std::nullopt;
 	}
 
 	// Returns the Dart of the unboxed int the register holds at the address.
