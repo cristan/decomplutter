@@ -206,6 +206,29 @@ struct ObjectCreation {
 	uint64_t LastAddr() const { return *instructions.rbegin(); }
 };
 
+// The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
+struct EqualityBranch {
+	CompareInstr* compare;
+	uint64_t targetWhereEqual;
+};
+
+// Returns nothing when the block doesn't end in a branch on whether two values are equal.
+std::optional<EqualityBranch> equalityBranch(const std::vector<CfgBlock>& blocks, const std::vector<std::unique_ptr<ILInstr>>& il_insns, int block) {
+	const auto& condition = blocks[block].branch;
+	if (!condition || !condition->resolved)
+		return std::nullopt;
+	const auto branchIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Start() == condition->terminatorAddr; });
+	auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
+	if (branch->form != ConditionalBranchInstr::Form::Flags || (branch->cc != ARM64_CC_EQ && branch->cc != ARM64_CC_NE))
+		return std::nullopt;
+	// A resolved condition reads the flags of the block's last compare.
+	const auto compareIt = std::find_if(std::make_reverse_iterator(branchIt), il_insns.rend(), [](const auto& il) { return il->Kind() == ILInstr::Compare; });
+	auto* compare = static_cast<CompareInstr*>(compareIt->get());
+	if (compare->op != CompareInstr::Op::Cmp)
+		return std::nullopt;
+	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
+}
+
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
 // an operand of an operator that binds tighter needs parentheses.
 struct Expression {
@@ -1335,26 +1358,11 @@ private:
 	// Returns the address the branch that ends the block continues at when its compare finds compared null,
 	// or nothing when the block doesn't end in a branch on a compare of compared with null.
 	std::optional<uint64_t> targetWhereNull(int block, SsaValue* compared) {
-		if (!blocks[block].branch || !blocks[block].branch->resolved)
+		const auto branch = equalityBranch(blocks, il_insns, block);
+		if (!branch || !branch->compare->rhs.IsNull())
 			return std::nullopt;
-		auto* branch = static_cast<ConditionalBranchInstr*>(values.IlAt(blocks[block].branch->terminatorAddr));
-		if (branch->form != ConditionalBranchInstr::Form::Flags)
-			return std::nullopt;
-		// A resolved condition reads the flags of the block's last compare.
-		CompareInstr* compare = nullptr;
-		for (const auto& il : il_insns)
-			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < blockEnd(block))
-				compare = static_cast<CompareInstr*>(il.get());
-		if (compare->op != CompareInstr::Op::Cmp || !compare->rhs.IsNull())
-			return std::nullopt;
-		const auto use = reaching.useOf.find({ compare->Start(), (int)compare->lhs.reg });
-		if (use == reaching.useOf.end() || use->second != compared)
-			return std::nullopt;
-		if (branch->cc == ARM64_CC_EQ)
-			return branch->trueTarget;
-		if (branch->cc == ARM64_CC_NE)
-			return branch->falseTarget;
-		return std::nullopt;
+		const auto use = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
+		return use != reaching.useOf.end() && use->second == compared ? std::optional(branch->targetWhereEqual) : std::nullopt;
 	}
 
 	// Returns the Dart of the unboxed int the register holds at the address.
