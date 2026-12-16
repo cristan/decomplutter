@@ -238,6 +238,14 @@ std::optional<std::string> DartClass::DeclaredFieldName(int32_t offset) const
 	return Util::IsDartIdentifier(fieldName) ? std::optional(fieldName) : std::nullopt;
 }
 
+std::optional<std::string> DartClass::FieldParameterName(int32_t offset) const
+{
+	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
+		if (const auto fieldName = cls->DeclaredFieldName(offset))
+			return fieldName->starts_with('_') ? std::nullopt : fieldName;
+	return std::nullopt;
+}
+
 DartField* DartClass::FindField(intptr_t offset)
 {
 	auto it = std::find_if(fields.begin(), fields.end(), [offset](const DartField* field) { return field->Offset() == offset; });
