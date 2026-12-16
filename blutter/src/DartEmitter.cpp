@@ -375,9 +375,9 @@ public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt)
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<bool(const DartClass&)>& isNameable)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
-		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt) {
+		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), isNameable(isNameable) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& il : il_insns)
@@ -487,8 +487,10 @@ public:
 			return Expression{ *variable, kPrimaryPrecedence };
 		}
 		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
-		if (render.grounded && render.namedClasses.empty() && render.kind != ReturnValueKind::ConstObject && render.kind != ReturnValueKind::Computed)
+		if (render.grounded && std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
+			consumed.namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
 			return literal(render.text);
+		}
 		if (value->kind == SsaValue::Def)
 			if (auto* box = ilOfKind<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64); box != nullptr && (int)box->objReg == value->var.reg) {
 				const auto source = reaching.useOf.find({ box->Start(), (int)box->srcReg });
@@ -819,6 +821,7 @@ private:
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
+	const std::function<bool(const DartClass&)>& isNameable;
 	std::set<SsaValue*> unboxedInts;
 	std::map<uint64_t, ObjectCreation> creations;
 	std::map<uint64_t, MapLookup> lookups;
@@ -1620,7 +1623,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, isNameable);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
