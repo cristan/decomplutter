@@ -97,7 +97,10 @@ Map<String, Object?> themeChange({Object? newMap}) => {
   'new': newMap,
 };
 
+enum Flavor { development, production }
+
 class AppConfig {
+  static Flavor? flavor;
   static late Map<String, dynamic> config;
 
   @pragma('vm:never-inline')
@@ -105,10 +108,19 @@ class AppConfig {
 
   @pragma('vm:never-inline')
   static dynamic get language => config['language'];
+
+  @pragma('vm:never-inline')
+  static void setEnvironment(String theme) {
+    flavor = Flavor.production;
+    config = {'theme': theme, 'language': 'en'};
+  }
 }
 
 @pragma('vm:entry-point', 'call')
 String themeAndLanguage(String theme) {
-  AppConfig.config = {'theme': theme, 'language': 'en'};
+  AppConfig.setEnvironment(theme);
   return '${AppConfig.theme} ${AppConfig.language}';
 }
+
+@pragma('vm:entry-point', 'call')
+Flavor? currentFlavor() => AppConfig.flavor;

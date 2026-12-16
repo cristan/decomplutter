@@ -2,7 +2,9 @@
 #include "DartApp.h"
 #include "ElfHelper.h"
 #include "DartLoader.h"
+#include "ExprDag.h"
 PRAGMA_WARNING(push, 0)
+#include <vm/field_table.h>
 #include <vm/stub_code.h>
 #include <vm/heap/safepoint.h>
 #include <vm/dispatch_table.h>
@@ -188,6 +190,9 @@ void DartApp::LoadInfo()
 
 	loadFieldsFromHeap();
 
+	// DumpCode adds static fields to this library, but can't create it while going through the libraries.
+	recoveredLibrary();
+
 	finalizeFunctionsInfo();
 
 	loadCodeSizesFromInstructionsTable();
@@ -196,8 +201,6 @@ void DartApp::LoadInfo()
 	if (const auto* table = ig->dispatch_table())
 		loadSelectorOffsets(*table);
 #endif
-
-	//auto fieldTable = isolate->field_table(); //contains only sentinel, null, false, 0
 
 	// there are instruction tables in vm isolate but their code are not called from Dart code (can be skipped)
 	//dart::Dart::vm_isolate_group();
@@ -609,8 +612,11 @@ void DartApp::loadFieldsFromHeap()
 	for (const auto fieldPtr : fieldPtrs) {
 		field = fieldPtr;
 		auto dartCls = GetClass(field.Owner().untag()->id());
-		if (dartCls->FindField(field.TargetOffset()) == nullptr)
-			dartCls->AddField(field.ptr());
+		auto dartField = dartCls->FindField(field.TargetOffset());
+		if (dartField == nullptr)
+			dartField = dartCls->AddField(field.ptr());
+		if (dartField->IsStatic())
+			staticFields.emplace(dartField->Offset(), dartField);
 	}
 }
 
@@ -826,6 +832,20 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 		if (offsets.size() == 1)
 			selectorOffsets.emplace(dartFn, offsets.front());
 	}
+}
+
+DartField* DartApp::StaticFieldAt(uint32_t offset)
+{
+	if (const auto field = staticFields.find(offset); field != staticFields.end())
+		return field->second;
+	// The offset is half of the one that the code loads the field from.
+	const auto& initialValue = dart::Object::Handle(isolate->group()->initial_field_table()->At(offset * 2 / dart::kWordSize));
+	const auto literal = DartLiteral(initialValue);
+	if (!literal)
+		return nullptr;
+	auto* field = new DartField(*recoveredLibrary().topClass, offset, std::format("static_{:x}", offset), *literal);
+	staticFields[offset] = field;
+	return field;
 }
 
 DartLibrary& DartApp::recoveredLibrary()

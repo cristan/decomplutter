@@ -32,6 +32,10 @@ bool encodeDartString(const std::string& bytes, std::string& out);
 // does not round-trip.
 std::string renderDartDouble(double val, bool& grounded);
 
+// Returns the Dart literal of null, an int, a bool or a String,
+// or nothing for other values, for a String with a NUL and for one that encodeDartString can't write.
+std::optional<std::string> DartLiteral(const dart::Object& value);
+
 enum class ReturnValueKind {
 	Literal,        // int, bool or null literal, an enum value, or a const list, map or set
 	Double,         // double literal
