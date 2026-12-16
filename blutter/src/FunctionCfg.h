@@ -69,6 +69,9 @@ public:
 	// Blocks in postorder of the forward DFS from the entry; unreachable blocks are absent.
 	const std::vector<int>& PostOrder() const { return postorder; }
 
+	std::vector<int> ReachablePreds(int block) const;
+	uint64_t BlockEnd(int block) const;
+
 	bool IsLoopHeader(int block) const;        // block has a back edge into it
 	bool InLoop(int header, int block) const;  // block is in body(header)
 	int LoopFollow(int header) const;          // break target, or -1
@@ -81,6 +84,7 @@ private:
 	void ComputeLoops();
 
 	std::vector<CfgBlock> blocks;
+	uint64_t end = 0;
 	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
 	std::vector<int> idom;
 	std::vector<int> ipdom;

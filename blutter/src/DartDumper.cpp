@@ -1674,14 +1674,13 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 		+ emitStats.rejectUnnameableClass;
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches), {} gate-pass\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} if-null={}\n",
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedIfNull);
-	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={}\n",
+		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue);
+	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={} irreducible={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
-		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass);
-	std::cerr << std::format("  tree-declined: {}\n", emitStats.treeDeclined);
+		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass, emitStats.rejectIrreducible);
 }
 
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)
@@ -1725,7 +1724,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		};
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
-		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
+		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))

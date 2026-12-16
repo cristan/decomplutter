@@ -18,7 +18,6 @@ class DartLibrary;
 class FunctionCfg;
 class ILInstr;
 struct MachineInstr;
-struct StructureTree;
 struct SsaReachingDefs;
 struct FnParams;
 
@@ -36,7 +35,7 @@ struct EmitterStats {
 	int emittedParam = 0;
 	int emittedInterpolation = 0;
 	int emittedReturnedCall = 0;
-	int emittedIfNull = 0;
+	int emittedJoinedValue = 0;
 	int emittedWithCalls = 0;
 	int emittedWithStores = 0;
 	int rejectBranch = 0;
@@ -50,7 +49,7 @@ struct EmitterStats {
 	int rejectStringUnencodable = 0;
 	int rejectUnreachableCode = 0;
 	int rejectUnnameableClass = 0;
-	int treeDeclined = 0;
+	int rejectIrreducible = 0;
 };
 
 // The constructor that takes the fields of a class's objects as named parameters, such as `AnyhowException` or `FR.fromFields`.
@@ -78,7 +77,7 @@ struct DecompiledBody {
 // or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
 // libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
 // where the private names of its own library don't work.
-std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,

@@ -21,6 +21,8 @@ set(SRCS
     DartLibrary.h
     DartLoader.cpp
     DartLoader.h
+    DartStatements.cpp
+    DartStatements.h
     DartStub.cpp
     DartStub.h
     DartThreadInfo.cpp

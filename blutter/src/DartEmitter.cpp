@@ -3,11 +3,11 @@
 #include "ExprDag.h"
 #include "FunctionCfg.h"
 #include "Ssa.h"
-#include "Structure.h"
 #include "il.h"
 #include "DartFunction.h"
 #include "DartClass.h"
 #include "DartField.h"
+#include "DartStatements.h"
 #include "Util.h"
 #include <format>
 #include <functional>
@@ -50,7 +50,7 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::Select:
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp:
-	// A branch becomes an if statement, or the function isn't written as Dart.
+	// A branch becomes an if statement, is part of an expression or makes no difference, or the function isn't written as Dart.
 	case ILInstr::ConditionalBranch:
 		return IlClass::Allowed;
 	case ILInstr::LoadValue:
@@ -64,7 +64,7 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::MoveArgument:
 		return IlClass::SpStore;
 	case ILInstr::Unknown: {
-		// A jump only moves along the control flow the structure tree writes,
+		// A jump only moves along the control flow the statements write,
 		// and a store barrier (dmb ishst) only orders the stores to an allocated object.
 		const auto id = static_cast<UnknownInstr*>(il)->machineInstr.id;
 		return id == ARM64_INS_B || id == ARM64_INS_DMB ? IlClass::Allowed : IlClass::Unmodeled;
@@ -153,6 +153,8 @@ struct DartCall {
 	const DartClass* namedClass = nullptr;
 	DartFunction* namedFunction = nullptr;
 	std::optional<std::string> resultVariable;
+	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
+	std::string ifNullSuffix;
 };
 
 // Returns the Dart of a call to a top-level function, a static method or a function without a name,
@@ -204,8 +206,7 @@ struct ObjectCreation {
 	uint64_t LastAddr() const { return *instructions.rbegin(); }
 };
 
-// A read of a map by a key, such as `AppConfig.config["theme"]`, or one with a fallback, such as `defaults[arg0] ?? arg0`.
-// value is the result of the whole expression, so after `??` when there is a fallback.
+// A read of a map by a key, such as `AppConfig.config["theme"]`.
 // When Dart inlines it, the code calls `_getValueOrData`, which returns the key's value, or the map's `_data` when the map doesn't have the key.
 // Then it compares the result with `_data`, which dataLoad loads, and replaces it with null when they are equal.
 struct MapLookup {
@@ -213,7 +214,6 @@ struct MapLookup {
 	SsaValue* key;
 	SsaValue* value;
 	LoadFieldInstr* dataLoad;
-	SsaValue* fallback = nullptr;
 };
 
 SsaValue* finalReplacement(SsaValue* value) {
@@ -222,10 +222,10 @@ SsaValue* finalReplacement(SsaValue* value) {
 	return value;
 }
 
-// The result and the fallback of `value ?? fallback`.
+// The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
 struct NullReplacement {
 	SsaValue* result;
-	SsaValue* fallback;
+	std::string ifNullSuffix;
 };
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
@@ -362,19 +362,40 @@ private:
 };
 
 // What the expressions written as Dart take from a function's code:
-// the instructions they stand for, the results of calls they read from variables, and the static fields, top-level variables and classes they name.
+// the instructions they stand for, the results of calls they read from variables,
+// the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables and classes they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
+	std::set<SsaValue*> joinedValues;
 	std::set<const DartField*> staticFields;
 	std::set<const DartClass*> namedClasses;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
 		results.merge(other.results);
+		joinedValues.merge(other.joinedValues);
 		staticFields.merge(other.staticFields);
 		namedClasses.merge(other.namedClasses);
 	}
+};
+
+// A variable for a value that depends on the path by which the code reached its block.
+struct JoinVariable {
+	struct Assignment {
+		std::string text;
+		Consumed consumed;
+	};
+	std::string name;
+	std::map<int, Assignment> assignmentAfterBlock;
+};
+
+// A result of a call or map lookup written as Dart, which can be read from a variable.
+struct NamedResult {
+	std::string suggestedName;
+	uint64_t statementAddr;
+	// The variable's name, once something reads it.
+	std::optional<std::string> variable;
 };
 
 // Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
@@ -452,23 +473,16 @@ public:
 		return lookup != lookups.end() ? &lookup->second : nullptr;
 	}
 
-	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]` or `defaults[arg0] ?? arg0`.
+	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]`.
 	std::optional<std::string> Lookup(const MapLookup& lookup, Consumed& consumed) {
 		const auto map = ObjectValue(lookup.map, consumed);
 		const auto key = ObjectValue(lookup.key, consumed);
 		if (!map || !key)
 			return std::nullopt;
-		const auto fallback = lookup.fallback != nullptr ? " ?? " + constantOrParameter(lookup.fallback, consumed)->text : "";
-		return std::format("{}[{}]{}", operandText(*map, kPrimaryPrecedence), key->text, fallback);
+		return std::format("{}[{}]", operandText(*map, kPrimaryPrecedence), key->text);
 	}
 
-	// Returns the address of the statement that gives the value: that of the call returning it, where its creation is complete, or the call its lookup makes.
-	uint64_t StatementAddr(const SsaValue* value) const {
-		if (const auto creation = std::ranges::find_if(creations, [&](const auto& entry) { return entry.second.object == value; }); creation != creations.end())
-			return creation->first;
-		const auto lookup = std::ranges::find_if(lookups, [&](const auto& entry) { return entry.second.value == value; });
-		return lookup != lookups.end() ? lookup->first : value->defAddr;
-	}
+	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(value).statementAddr; }
 
 	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
 	// or one that it gets unboxed, as the function's boxing or conversion of it to a double shows.
@@ -495,7 +509,8 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a field of `this`,
-	// a late field, or the variable that holds the result of a call or map lookup written as Dart.
+	// a late field, the variable that holds the result of a call or map lookup written as Dart,
+	// or the variable for a value that depends on the path the code took.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
@@ -516,7 +531,9 @@ public:
 			return field;
 		if (auto field = thisField(value, consumed))
 			return field;
-		return boxedDouble(value, consumed);
+		if (auto number = boxedDouble(value, consumed))
+			return number;
+		return joinedValue(value, consumed);
 	}
 
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
@@ -688,16 +705,21 @@ public:
 		return std::set{ compare->Start(), branch->Start(), *stubCall };
 	}
 
-	// Returns the result and the fallback of `value ?? fallback`, when the block that defines the value ends in a branch on whether it is null.
-	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value) const {
+	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
+	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name) {
+		namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::nullopt });
+	}
+
+	// Returns the replacement when the code only uses the value as `value ?? fallback`, and the fallback can be written as Dart.
+	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value, Consumed& consumed) const {
 		const auto& blocks = cfg.Blocks();
 		const int block = blockContaining(blocks, value->defAddr);
 		const auto branch = equalityBranch(blocks, il_insns, block);
-		if (!branch || !branch->compare->rhs.IsNull())
+		if (!branch || !branch->compare->rhs.IsNull() || useAddrs(value) != std::vector{ branch->compare->Start() }
+			|| std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 1)
 			return std::nullopt;
-		const auto compared = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
 		const int nullBlock = blockContaining(blocks, branch->targetWhereEqual);
-		if (compared == reaching.useOf.end() || compared->second != value || blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
+		if (blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
 			return std::nullopt;
 		const int joinBlock = blocks[nullBlock].succs[0];
 		const auto& preds = blocks[joinBlock].preds;
@@ -705,35 +727,31 @@ public:
 			return std::nullopt;
 		// A phi has its operands in the order of the predecessors of its block.
 		const int nullIndex = preds[0] == nullBlock ? 0 : 1;
-		for (SsaValue* user : value->users)
-			if (user->replacedBy == nullptr && user->block == joinBlock && finalReplacement(user->operands[1 - nullIndex]) == value)
-				return NullReplacement{ user, finalReplacement(user->operands[nullIndex]) };
-		return std::nullopt;
-	}
-
-	// Lets the expressions written for the instructions after the call read its result from a variable.
-	void AddNameOfResult(uint64_t callAddr, const std::string& name) {
-		if (const auto result = reaching.defOf.find({ callAddr, 0 }); result != reaching.defOf.end())
-			nameOfResult[result->second] = name;
-	}
-
-	void AddNameOfLookup(const MapLookup& lookup, const std::string& name) {
-		nameOfResult[lookup.value] = name;
+		SsaValue* result = *std::ranges::find(value->users, nullptr, &SsaValue::replacedBy);
+		if (result->block != joinBlock || finalReplacement(result->operands[1 - nullIndex]) != value)
+			return std::nullopt;
+		const auto fallback = constantOrParameter(finalReplacement(result->operands[nullIndex]), consumed);
+		return fallback ? std::optional(NullReplacement{ result, " ?? " + fallback->text }) : std::nullopt;
 	}
 
 	// Returns the name of the variable that holds the result of a call or map lookup written as Dart.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
-		const auto name = nameOfResult.find(value);
-		if (name == nameOfResult.end())
+		const auto result = namedResults.find(value);
+		if (result == namedResults.end())
 			return std::nullopt;
-		auto [variable, isNew] = resultVariables.try_emplace(value);
-		if (isNew) {
-			variable->second = name->second;
-			for (int number = 2; !takenNames.insert(variable->second).second; ++number)
-				variable->second = name->second + std::to_string(number);
-		}
-		return variable->second;
+		auto& variable = result->second.variable;
+		if (!variable)
+			variable = takeName(result->second.suggestedName);
+		return variable;
 	}
+
+	// Returns the Dart of the object the register holds where the instruction at the address reads it.
+	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
+		const auto use = reaching.useOf.find({ addr, (int)reg });
+		return use != reaching.useOf.end() ? ObjectValue(use->second, consumed) : std::nullopt;
+	}
+
+	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
 
 	ILInstr* IlAt(uint64_t addr) const {
 		const auto it = ilAt.find(addr);
@@ -753,8 +771,7 @@ private:
 	std::optional<std::string> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
 		if (valReg == A64::NULL_REG)
 			return "null";
-		const auto use = reaching.useOf.find({ storeAddr, (int)valReg });
-		const auto value = use != reaching.useOf.end() ? ObjectValue(use->second, consumed) : std::nullopt;
+		const auto value = ObjectAt(storeAddr, valReg, consumed);
 		return value ? std::optional(value->text) : std::nullopt;
 	}
 
@@ -831,19 +848,8 @@ private:
 		for (SsaValue* value : valueOrData->users)
 			if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
 				&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
-				return withFallback({ map, key, value, dataLoad });
+				return MapLookup{ map, key, value, dataLoad };
 		return std::nullopt;
-	}
-
-	// Returns the lookup with its fallback, when that is a parameter or a constant that can be written as Dart,
-	// and the code uses the value before `??` for nothing else.
-	MapLookup withFallback(const MapLookup& lookup) const {
-		const auto replacement = ReplacementOfNull(lookup.value);
-		Consumed fallbackConsumed;
-		if (!replacement || !constantOrParameter(replacement->fallback, fallbackConsumed) || useAddrs(lookup.value).size() != 1
-			|| std::ranges::count(lookup.value->users, nullptr, &SsaValue::replacedBy) != 1)
-			return lookup;
-		return { lookup.map, lookup.key, replacement->result, lookup.dataLoad, replacement->fallback };
 	}
 
 	// Returns whether the instruction may change a field that the function reads, which creating an object doesn't.
@@ -879,9 +885,48 @@ private:
 	std::set<SsaValue*> unboxedInts;
 	std::map<uint64_t, ObjectCreation> creations;
 	std::map<uint64_t, MapLookup> lookups;
-	std::map<SsaValue*, std::string> nameOfResult;
-	std::map<SsaValue*, std::string> resultVariables;
+	std::map<SsaValue*, NamedResult> namedResults;
+	std::map<SsaValue*, JoinVariable> joinVariables;
 	std::set<std::string> takenNames;
+
+	std::string takeName(const std::string& name) {
+		auto taken = name;
+		for (int number = 2; !takenNames.insert(taken).second; ++number)
+			taken = name + std::to_string(number);
+		return taken;
+	}
+
+	// Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
+	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed) {
+		if (value->kind != SsaValue::Phi)
+			return std::nullopt;
+		if (!joinVariables.contains(value)) {
+			JoinVariable variable;
+			const auto preds = cfg.ReachablePreds(value->block);
+			for (size_t i = 0; i < preds.size(); ++i) {
+				JoinVariable::Assignment assignment;
+				const auto assigned = ObjectValue(finalReplacement(value->operands[i]), assignment.consumed);
+				if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
+					return std::nullopt;
+				assignment.text = assigned->text;
+				variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
+			}
+			variable.name = takeName("value");
+			joinVariables.emplace(value, std::move(variable));
+		}
+		consumed.joinedValues.insert(value);
+		return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
+	}
+
+	// Returns whether the expression only boxes ints and loads fields that can't change before the end of the block.
+	bool canBeReadAtEndOf(int block, const Consumed& expression) const {
+		const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
+		return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
+			const auto kind = IlAt(addr)->Kind();
+			return kind == ILInstr::BoxInt64
+				|| (kind == ILInstr::LoadField && !anyInstructionBetween(cfg, il_insns, addr, lastAddr, [&](ILInstr* il) { return mayChangeFields(il); }));
+		});
+	}
 
 	template <typename T>
 	T* ilOfKind(uint64_t addr, ILInstr::ILKind kind) const {
@@ -1053,7 +1098,7 @@ private:
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// A value stored in an object the function creates is used where the creation is complete, as that is where the constructor call is written.
 	// For the same reason, a map that a lookup loads `_data` from is used at the lookup's call.
-	std::vector<uint64_t> useAddrs(SsaValue* value) const {
+	std::vector<uint64_t> useAddrs(const SsaValue* value) const {
 		std::vector<uint64_t> addrs;
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == value) {
@@ -1252,24 +1297,19 @@ private:
 };
 
 
-// A comparison of two ints in Dart, such as `arg0 < 0`.
-struct IntComparison {
-	std::string lhs;
-	std::string op;
-	std::string rhs;
+// A Dart condition and its opposite, such as `arg0 < 0` and `arg0 >= 0`.
+struct Condition {
+	std::string text;
+	std::string opposite;
+
+	Condition Negated() const { return { opposite, text }; }
 };
 
-IntComparison negated(const IntComparison& comparison) {
+Condition comparison(const std::string& lhs, const std::string& op, const std::string& rhs) {
 	static const std::unordered_map<std::string, std::string> opposite{
 		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
-	return { comparison.lhs, opposite.at(comparison.op), comparison.rhs };
+	return { std::format("{} {} {}", lhs, op, rhs), std::format("{} {} {}", lhs, opposite.at(op), rhs) };
 }
-
-// Dart statements, and the address of the call the last one makes, when it is a call.
-struct DartStatements {
-	std::vector<std::string> statements;
-	std::optional<uint64_t> lastStatementCall;
-};
 
 // The Dart of a value a function returns that it computes, and the tally of EmitterStats that counts it.
 struct ComputedReturn {
@@ -1277,50 +1317,53 @@ struct ComputedReturn {
 	int* tally;
 };
 
-// Writes the regions of a function's structure tree as Dart statements.
+// Writes a block's code before that of the blocks it dominates, so every variable is declared before its uses and in their scope.
+// It follows Norman Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow" (2022).
 class BodyEmitter {
 public:
-	BodyEmitter(const StructureTree& tree, const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns,
-		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const std::function<bool(const DartClass&)>& isNameable,
+	BodyEmitter(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching, FnParams& params,
+		bool isRecovered, bool isGenerativeConstructor, const std::function<bool(const DartClass&)>& isNameable,
 		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, std::string>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
-		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, const std::set<uint64_t>& consumedInstructions, FunctionValues& values,
-		EmitterStats& stats)
-		: tree(tree), cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
+		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, Consumed& consumed, FunctionValues& values, EmitterStats& stats)
+		: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
 		isGenerativeConstructor(isGenerativeConstructor), isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
-		computedReturnOfBlock(computedReturnOfBlock), consumedInstructions(consumedInstructions), values(values), stats(stats) {}
+		computedReturnOfBlock(computedReturnOfBlock), consumed(consumed), values(values), stats(stats), immediatelyDominatedBlocks(blocks.size()) {
+		for (const int block : cfg.PostOrder() | std::views::reverse)
+			if (block != 0)
+				immediatelyDominatedBlocks[cfg.Idom()[block]].push_back(block);
+	}
 
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
-	bool wroteBranch = false;
 
-	// Appends the statements of the region to out, or returns false when part of it can't be written as Dart.
-	bool emit(RegionId id, DartStatements& out) {
-		const Region& region = tree.regions[id];
-		switch (region.kind) {
-		case RegionKind::Seq:
-			return emitSequence(region.children, 0, out);
-		case RegionKind::Block:
-			emitStatements(region.header, out);
-			return true;
-		case RegionKind::Return:
-			emitStatements(region.header, out);
-			return emitReturn(region.header, out);
-		case RegionKind::IfThen:
-		case RegionKind::IfThenElse:
-			if (!isBranchOfValues(region)) {
-				++stats.rejectBranch;
-				return false;
+	// Writes the conditions of the branches that need an if statement, or returns false when one of them can't be written as Dart.
+	// Adds to consumed what the conditions and the assignments to join variables use.
+	bool writeConditions() {
+		// A condition can read a joined value, which makes the branches that choose that value need an if statement too.
+		for (size_t written = SIZE_MAX; written != conditionOfBlock.size(); ) {
+			written = conditionOfBlock.size();
+			addJoinedValuesOfAssignments();
+			for (const int block : cfg.PostOrder()) {
+				if (blocks[block].succs.size() != 2 || conditionOfBlock.contains(block) || !needsIfStatement(block))
+					continue;
+				const auto condition = blocks[block].branch ? takenCondition(block) : std::nullopt;
+				if (!condition)
+					return false;
+				conditionOfBlock.emplace(block, *condition);
 			}
-			emitStatements(region.header, out);
-			return true;
-		default:
-			++stats.rejectLoop;
-			return false;
 		}
+		return true;
 	}
 
+	std::optional<std::vector<DartStatement>> Statements() {
+		std::vector<DartStatement> statements;
+		writeFrom(0, statements);
+		return allReturnsWritten ? std::optional(std::move(statements)) : std::nullopt;
+	}
+
+	bool WroteBranch() const { return !conditionOfBlock.empty(); }
+
 private:
-	const StructureTree& tree;
 	const FunctionCfg& cfg;
 	const std::vector<CfgBlock>& blocks;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
@@ -1333,112 +1376,138 @@ private:
 	const std::map<uint64_t, std::string>& storeAt;
 	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
 	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock;
-	const std::set<uint64_t>& consumedInstructions;
+	Consumed& consumed;
 	FunctionValues& values;
 	EmitterStats& stats;
+	// The blocks that each block is the immediate dominator of, in reverse postorder.
+	std::vector<std::vector<int>> immediatelyDominatedBlocks;
+	std::map<int, Condition> conditionOfBlock;
+	bool allReturnsWritten = true;
 
-	uint64_t blockEnd(int block) const {
-		return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : il_insns.back()->End();
+	void addJoinedValuesOfAssignments() {
+		std::set<SsaValue*> added;
+		while (added.size() != consumed.joinedValues.size())
+			for (SsaValue* value : std::vector(consumed.joinedValues.begin(), consumed.joinedValues.end()))
+				if (added.insert(value).second)
+					for (auto assignment : std::views::values(values.VariableOfJoinedValue(value).assignmentAfterBlock))
+						consumed.merge(assignment.consumed);
 	}
 
-	// Appends the statements of the regions from children[first] on, which run one after another.
-	// A branch whose two edges never meet again is the last of them that runs:
-	// the regions after it are what runs when it isn't taken, so they go in the if statement and its taken arm after it,
-	// the order in which the code lays them out.
-	// No statement is written for a branch that is part of an expression, such as the null check of `!`, or for the throw it branches to.
-	bool emitSequence(const std::vector<RegionId>& children, size_t first, DartStatements& out) {
-		for (size_t i = first; i < children.size(); ++i) {
-			const Region& child = tree.regions[children[i]];
-			if (!isBranchWithoutJoin(child)) {
-				if (!emit(children[i], out))
-					return false;
-				continue;
-			}
-			emitStatements(child.header, out);
-			if (consumedInstructions.contains(blocks[child.header].branch->terminatorAddr))
-				continue;
-			const auto taken = takenComparison(child.header);
-			if (!taken) {
-				++stats.rejectBranch;
-				return false;
-			}
-			DartStatements notTaken;
-			if (!emitSequence(children, i + 1, notTaken))
-				return false;
-			const auto condition = negated(*taken);
-			std::string ifStatement = std::format("if ({} {} {}) {{\n", condition.lhs, condition.op, condition.rhs);
-			for (const auto& statement : notTaken.statements)
-				ifStatement += Util::IndentedByTwo(statement);
-			out.statements.push_back(ifStatement + "}");
-			out.lastStatementCall.reset();
-			wroteBranch = true;
-			return emit(child.thenArm, out);
-		}
-		return true;
+	// Returns the joined values that the function reads of the blocks for which the predicate holds, in the order of their variables' names.
+	std::vector<SsaValue*> joinedValuesWhere(const std::function<bool(int block)>& predicate) const {
+		std::vector<SsaValue*> found;
+		std::ranges::copy_if(consumed.joinedValues, std::back_inserter(found), [&](const SsaValue* value) { return predicate(value->block); });
+		std::ranges::sort(found, {}, [&](SsaValue* value) { return values.VariableOfJoinedValue(value).name; });
+		return found;
 	}
 
-	bool isBranchWithoutJoin(const Region& region) const {
-		return region.kind == RegionKind::IfThen && blocks[region.header].branch && cfg.Ipdom()[region.header] == -1;
-	}
-
-	// Returns whether the region is a branch whose arms only compute values, such as the Smi test of an unboxing that skips its Mint load,
-	// or the slow path of an allocation: they don't leave the function and make no call or store that is a statement.
-	// The values they compute meet in phis, which no expression is written from,
-	// except the allocations of a boxed double, the initialization of a late field, the value or null of a map lookup,
-	// and the fallback of a returned `call ?? fallback` or of a map lookup.
-	bool isBranchOfValues(const Region& region) const {
-		std::vector<int> armBlocks;
-		if (!collectBlocks(region.thenArm, armBlocks) || (region.elseArm != -1 && !collectBlocks(region.elseArm, armBlocks)))
-			return false;
-		return std::ranges::none_of(armBlocks, [&](int block) {
-			const auto call = callAt.lower_bound(blocks[block].startAddr);
-			const auto store = storeAt.lower_bound(blocks[block].startAddr);
-			return (call != callAt.end() && call->first < blockEnd(block)) || (store != storeAt.end() && store->first < blockEnd(block));
-		});
-	}
-
-	// Collects the blocks of the region, or returns false when one of them leaves the function.
-	bool collectBlocks(RegionId id, std::vector<int>& out) const {
-		const Region& region = tree.regions[id];
-		switch (region.kind) {
-		case RegionKind::Seq:
-			return std::ranges::all_of(region.children, [&](RegionId child) { return collectBlocks(child, out); });
-		case RegionKind::Block:
-			out.push_back(region.header);
+	// Returns whether the branch that ends the block has to be written: its paths never meet, or a statement or joined value depends on it.
+	// That isn't the case for a branch that is part of an expression or of one instruction,
+	// such as the Smi test of an unboxing that skips its Mint load, or the slow path of an allocation.
+	bool needsIfStatement(int block) const {
+		const int join = cfg.Ipdom()[block];
+		if (join == -1)
+			return !isConsumedBranch(block);
+		const auto choosesJoinedValue = [&](int target) {
+			return std::ranges::any_of(consumed.joinedValues, [&](const SsaValue* value) { return value->block == target; });
+		};
+		if (choosesJoinedValue(join))
 			return true;
-		case RegionKind::IfThen:
-		case RegionKind::IfThenElse:
-			out.push_back(region.header);
-			return collectBlocks(region.thenArm, out) && (region.elseArm == -1 || collectBlocks(region.elseArm, out));
-		default:
-			return false;
+		std::set<int> visited{ join };
+		for (std::vector<int> pending = blocks[block].succs; !pending.empty(); ) {
+			const int between = pending.back();
+			pending.pop_back();
+			if (!visited.insert(between).second)
+				continue;
+			if (!statementsOf(between).empty() || choosesJoinedValue(between))
+				return true;
+			pending.insert(pending.end(), blocks[between].succs.begin(), blocks[between].succs.end());
+		}
+		return false;
+	}
+
+	bool isConsumedBranch(int block) const {
+		return blocks[block].branch && consumed.instructions.contains(blocks[block].branch->terminatorAddr);
+	}
+
+	bool isJoin(int block) const { return cfg.ReachablePreds(block).size() > 1; }
+
+	// Appends the code of the block and of those it dominates.
+	// A block that several paths reach is written after the statements that lead to it. Those get there by a `break`, or by simply ending.
+	void writeFrom(int block, std::vector<DartStatement>& out) {
+		std::ranges::move(statementsOf(block), std::back_inserter(out));
+		for (SsaValue* value : joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block; }))
+			out.push_back({ .kind = DartStatement::Simple, .text = std::format("dynamic {};", values.VariableOfJoinedValue(value).name) });
+		const auto firstAfterBlock = out.size();
+		writeReturnOrBranch(block, out);
+		for (const int dominated : immediatelyDominatedBlocks[block]) {
+			if (!isJoin(dominated))
+				continue;
+			const auto start = out.begin() + firstAfterBlock;
+			auto leadingToJoin = WithLabelIfNeeded({ std::make_move_iterator(start), std::make_move_iterator(out.end()) }, dominated);
+			out.erase(start, out.end());
+			std::ranges::move(leadingToJoin, std::back_inserter(out));
+			writeFrom(dominated, out);
 		}
 	}
 
-	void emitStatements(int block, DartStatements& out) {
-		auto call = callAt.lower_bound(blocks[block].startAddr);
-		auto store = storeAt.lower_bound(blocks[block].startAddr);
-		while (true) {
-			const bool callInBlock = call != callAt.end() && call->first < blockEnd(block);
-			const bool storeInBlock = store != storeAt.end() && store->first < blockEnd(block);
-			if (callInBlock && (!storeInBlock || call->first < store->first)) {
-				const auto& resultVariable = call->second.resultVariable;
-				out.statements.push_back(resultVariable ? std::format("final {} = {};", *resultVariable, call->second.text) : call->second.text + ";");
-				out.lastStatementCall = call->first;
-				++call;
-			}
-			else if (storeInBlock) {
-				out.statements.push_back(store->second + ";");
-				out.lastStatementCall.reset();
-				++store;
-			}
-			else
-				return;
+	void writeReturnOrBranch(int block, std::vector<DartStatement>& out) {
+		const auto& succs = blocks[block].succs;
+		if (succs.empty()) {
+			writeReturn(block, out);
+			return;
 		}
+		if (succs.size() == 1) {
+			writeJump(block, succs[0], out);
+			return;
+		}
+		const int taken = succs[0];
+		const int notTaken = succs[1];
+		if (const auto condition = conditionOfBlock.find(block); condition != conditionOfBlock.end()) {
+			// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
+			DartStatement ifStatement{ .kind = DartStatement::If, .condition = condition->second.opposite, .oppositeCondition = condition->second.text };
+			writeJump(block, notTaken, ifStatement.body);
+			writeJump(block, taken, ifStatement.elseBody);
+			out.push_back(std::move(ifStatement));
+			return;
+		}
+		// The branch of a check that throws, such as the null check of `!`, jumps to the code that throws.
+		writeJump(block, cfg.Ipdom()[block] != -1 ? cfg.Ipdom()[block] : notTaken, out);
 	}
 
-	// Returns the comparison of ints under which the branch that ends the block is taken, or nothing when it isn't one.
-	std::optional<IntComparison> takenComparison(int block) {
+	void writeJump(int from, int to, std::vector<DartStatement>& out) {
+		for (SsaValue* value : joinedValuesWhere([&](int join) { return join == to; })) {
+			const auto& variable = values.VariableOfJoinedValue(value);
+			out.push_back({ .kind = DartStatement::Simple, .text = std::format("{} = {};", variable.name, variable.assignmentAfterBlock.at(from).text) });
+		}
+		if (isJoin(to))
+			out.push_back({ .kind = DartStatement::Break, .block = to });
+		else
+			writeFrom(to, out);
+	}
+
+	static std::string callStatement(const DartCall& call) {
+		return call.resultVariable ? std::format("final {} = {}{};", *call.resultVariable, call.text, call.ifNullSuffix) : call.text + ";";
+	}
+
+	std::vector<DartStatement> statementsOf(int block) const {
+		const auto inBlock = [&](const auto& statementAt) {
+			return std::ranges::subrange(statementAt.lower_bound(blocks[block].startAddr), statementAt.lower_bound(cfg.BlockEnd(block)));
+		};
+		std::map<uint64_t, std::string> textAt;
+		for (const auto& [addr, call] : inBlock(callAt))
+			textAt.emplace(addr, callStatement(call));
+		for (const auto& [addr, store] : inBlock(storeAt))
+			textAt.emplace(addr, store + ";");
+		std::vector<DartStatement> statements;
+		for (auto& text : std::views::values(textAt))
+			statements.push_back({ .kind = DartStatement::Simple, .text = std::move(text) });
+		return statements;
+	}
+
+	// Returns the condition under which the branch that ends the block is taken:
+	// a comparison of ints, a bool, or whether an object is null. Returns nothing when it is something else or can't be written as Dart.
+	std::optional<Condition> takenCondition(int block) {
 		const auto& condition = *blocks[block].branch;
 		auto* branch = static_cast<ConditionalBranchInstr*>(values.IlAt(condition.terminatorAddr));
 		using Form = ConditionalBranchInstr::Form;
@@ -1448,34 +1517,48 @@ private:
 			const auto value = intAt(branch->Start(), branch->reg);
 			if (branch->width != 8 || !value)
 				return std::nullopt;
-			return IntComparison{ *value, branch->form == Form::Cbz ? "==" : "!=", "0" };
+			return comparison(*value, branch->form == Form::Cbz ? "==" : "!=", "0");
 		}
 		case Form::Tbz:
 		case Form::Tbnz: {
+			// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
+			if (branch->bit == dart::kBoolValueBitPosition) {
+				const auto value = values.ObjectAt(branch->Start(), branch->reg, consumed);
+				if (!value)
+					return std::nullopt;
+				const Condition isTrue{ value->text, "!" + operandText(*value, kPrefixPrecedence) };
+				return branch->form == Form::Tbz ? isTrue : isTrue.Negated();
+			}
 			// Bit 63 is the sign of a 64-bit int.
 			const auto value = intAt(branch->Start(), branch->reg);
 			if (branch->width != 8 || branch->bit != 63 || !value)
 				return std::nullopt;
-			return IntComparison{ *value, branch->form == Form::Tbz ? ">=" : "<", "0" };
+			return comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0");
 		}
 		case Form::Flags:
 			// A resolved condition reads the flags of the block's last compare.
 			if (!condition.resolved)
 				return std::nullopt;
-			return comparisonOfLastCompare(block, branch->cc);
+			return conditionOfLastCompare(block, branch->cc);
 		}
 		return std::nullopt;
 	}
 
-	std::optional<IntComparison> comparisonOfLastCompare(int block, arm64_cc cc) {
+	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc) {
 		static const std::unordered_map<arm64_cc, std::string> signedOperators{
 			{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
 		CompareInstr* compare = nullptr;
 		for (const auto& il : il_insns)
-			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < blockEnd(block))
+			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < cfg.BlockEnd(block))
 				compare = static_cast<CompareInstr*>(il.get());
 		const auto op = signedOperators.find(cc);
-		if (compare->op != CompareInstr::Op::Cmp || compare->width != 8 || op == signedOperators.end())
+		if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
+			return std::nullopt;
+		if (compare->rhs.IsNull()) {
+			const auto value = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+			return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
+		}
+		if (compare->width != 8)
 			return std::nullopt;
 		const auto lhs = intAt(compare->Start(), compare->lhs.reg);
 		auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
@@ -1483,32 +1566,7 @@ private:
 			rhs = values.IntLoadedBefore(compare, compare->rhs.reg);
 		if (!lhs || !rhs)
 			return std::nullopt;
-		return IntComparison{ *lhs, op->second, *rhs };
-	}
-
-	// Returns the Dart of `call ?? fallback` for a returned value that is either the result of the call out ends with,
-	// or a constant that replaces it where the branch that ends the call's block finds it null.
-	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const DartStatements& out) {
-		if (returned->kind != SsaValue::Phi || returned->operands.size() != 2)
-			return std::nullopt;
-		for (SsaValue* operand : returned->operands) {
-			SsaValue* callResult = finalReplacement(operand);
-			const auto call = callAt.find(callResult->defAddr);
-			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first)
-				continue;
-			const auto replacement = values.ReplacementOfNull(callResult);
-			if (!replacement || replacement->result != returned)
-				continue;
-			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, replacement->fallback);
-			const bool isDartConstant = fallbackValue.kind == ReturnValueKind::StringLiteral ? fallbackValue.grounded
-				: fallbackValue.kind == ReturnValueKind::Literal
-					&& std::ranges::all_of(fallbackValue.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
-			if (!isDartConstant)
-				return std::nullopt;
-			namedClasses.insert(fallbackValue.namedClasses.begin(), fallbackValue.namedClasses.end());
-			return std::format("{} ?? {}", call->second.text, fallbackValue.text);
-		}
-		return std::nullopt;
+		return comparison(*lhs, op->second, *rhs);
 	}
 
 	// Returns the Dart of the unboxed int the register holds at the address.
@@ -1517,84 +1575,75 @@ private:
 		return use != reaching.useOf.end() ? values.IntValue(use->second) : std::nullopt;
 	}
 
-	bool emitReturn(int block, DartStatements& out) {
+	void writeReturn(int block, std::vector<DartStatement>& out) {
+		const auto appendReturn = [&](std::string text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
+		const auto reject = [&](int& tally) {
+			++tally;
+			allReturnsWritten = false;
+		};
 		const auto retAddr = retAddrOfBlock.find(block);
 		if (retAddr == retAddrOfBlock.end()) {
-			++stats.rejectReturnUnrecovered;   // trap or indirect tail, not a ReturnInstr
-			return false;
+			reject(stats.rejectReturnUnrecovered);   // trap or indirect tail, not a ReturnInstr
+			return;
 		}
 		if (isGenerativeConstructor) {
-			out.statements.emplace_back(ReturnWithoutValue);
-			out.lastStatementCall.reset();
-			return true;
+			appendReturn(std::string(ReturnWithoutValue));
+			return;
 		}
-		const auto returnOf = reaching.returnOf.find(retAddr->second);
-		if (returnOf == reaching.returnOf.end() || returnOf->second == nullptr) {
-			++stats.rejectReturnUnrecovered;
-			return false;
-		}
-		SsaValue* returnValue = returnOf->second;
-		const auto appendReturn = [&](const std::string& value) {
-			out.statements.push_back(returnStatement(value));
-			out.lastStatementCall.reset();
-			return true;
-		};
-
+		SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 		if (const auto resultVariable = values.ResultVariable(returnValue)) {
-			const auto returnedCall = callAt.find(values.StatementAddr(returnValue));
+			const auto& returnedCall = callAt.at(values.StatementAddr(returnValue));
 			++stats.emittedReturnedCall;
-			if (out.lastStatementCall != returnedCall->first)
-				return appendReturn(*resultVariable);
-			out.statements.pop_back();
-			return appendReturn(returnedCall->second.text);
+			if (out.empty() || out.back().text != callStatement(returnedCall)) {
+				appendReturn(returnStatement(*resultVariable));
+				return;
+			}
+			out.pop_back();
+			appendReturn(returnStatement(returnedCall.text + returnedCall.ifNullSuffix));
+			return;
 		}
 		if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 			++*computed->second.tally;
-			return appendReturn(computed->second.text);
-		}
-
-		if (const auto ifNull = ifNullOfReturnedCall(returnValue, out)) {
-			out.statements.pop_back();
-			++stats.emittedIfNull;
-			return appendReturn(*ifNull);
+			appendReturn(returnStatement(computed->second.text));
+			return;
 		}
 
 		const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
 		switch (value.kind) {
 		case ReturnValueKind::Literal:
 			if (!std::ranges::all_of(value.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
-				++stats.rejectUnnameableClass;
-				return false;
+				reject(stats.rejectUnnameableClass);
+				return;
 			}
 			++stats.emittedLiteral;
 			namedClasses.insert(value.namedClasses.begin(), value.namedClasses.end());
-			return appendReturn(value.text);
+			break;
 		case ReturnValueKind::Param:
 			++stats.emittedParam;
-			return appendReturn(value.text);
+			break;
 		case ReturnValueKind::Double:
 			if (!value.grounded) {
-				++stats.rejectDoubleNonRoundtrip;
-				return false;
+				reject(stats.rejectDoubleNonRoundtrip);
+				return;
 			}
 			++stats.emittedDouble;
-			return appendReturn(value.text);
+			break;
 		case ReturnValueKind::StringLiteral:
 			if (!value.grounded) {
-				++stats.rejectStringUnencodable;
-				return false;
+				reject(stats.rejectStringUnencodable);
+				return;
 			}
 			++stats.emittedString;
-			return appendReturn(value.text);
+			break;
 		case ReturnValueKind::Computed:
 		case ReturnValueKind::ConstObject:
-			++stats.rejectReturnUnexpressible;
-			return false;
+			reject(stats.rejectReturnUnexpressible);
+			return;
 		case ReturnValueKind::Unrecovered:
-			++stats.rejectReturnUnrecovered;
-			return false;
+			reject(stats.rejectReturnUnrecovered);
+			return;
 		}
-		return false;
+		appendReturn(returnStatement(value.text));
 	}
 };
 
@@ -1610,7 +1659,6 @@ dart::FunctionPtr functionWithType(const dart::Function& func) {
 
 bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
 	const auto& blocks = cfg.Blocks();
-	const auto blockEnd = [&](int block) { return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : UINT64_MAX; };
 	std::set<int> visited;
 	const std::function<bool(int, uint64_t)> lastWriteIsD0 = [&](int block, uint64_t before) {
 		for (auto it = std::ranges::lower_bound(machineInstrs, before, {}, &MachineInstr::addr);
@@ -1623,26 +1671,21 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 		}
 		if (!visited.insert(block).second)
 			return false;
-		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return lastWriteIsD0(pred, blockEnd(pred)); });
+		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return lastWriteIsD0(pred, cfg.BlockEnd(pred)); });
 	};
 	return lastWriteIsD0(blockContaining(blocks, retAddr), retAddr);
 }
 
-std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, EmitterStats& stats) {
-	if (tree.root == -1) {
-		++stats.treeDeclined;
+	if (cfg.IsIrreducible()) {
+		++stats.rejectIrreducible;
 		return std::nullopt;
 	}
-
-	bool hasLoop = cfg.LoopCount() != 0;
-	for (const auto& region : tree.regions)
-		if (region.kind == RegionKind::While || region.kind == RegionKind::Break || region.kind == RegionKind::Continue)
-			hasLoop = true;
-	if (hasLoop) {
+	if (cfg.LoopCount() != 0) {
 		++stats.rejectLoop;
 		return std::nullopt;
 	}
@@ -1678,15 +1721,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			consumed.instructions.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
 			consumed.merge(elementsConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ std::move(interpolation->text), &stats.emittedInterpolation });
-			continue;
-		}
-		Consumed objectConsumed;
-		if (const auto object = values.ObjectValue(returnValue->second, objectConsumed); object && !objectConsumed.instructions.empty()) {
-			const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
-				return values.IlAt(addr)->Kind() == ILInstr::LoadField || values.IlAt(addr)->Kind() == ILInstr::LoadStaticField;
-			});
-			consumed.merge(objectConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, isField ? &stats.emittedField : &stats.emittedBoxed });
 		}
 	}
 
@@ -1703,7 +1737,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 				callAt.emplace(il->Start(), *created);
 				consumed.merge(creationConsumed);
 				consumed.instructions.insert(creation->instructions.begin(), creation->instructions.end());
-				values.AddNameOfResult(creation->object->defAddr, newObjectName(created->namedClass->Name()));
+				values.AddNamedResult(creation->object, il->Start(), newObjectName(created->namedClass->Name()));
 				fieldsConstructorCalls.push_back({ created->namedClass, std::move(passedFields) });
 			}
 			continue;
@@ -1716,7 +1750,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 				consumed.merge(callConsumed);
 				const auto& name = getterOrOperatorNameOfSelector.at(call->Offset());
 				const auto binaryOperator = kBinaryOperators.find(name);
-				values.AddNameOfResult(call->Start(), callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name));
+				values.AddNamedResult(reaching.defOf.at({ call->Start(), 0 }), call->Start(), callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name));
 			}
 			continue;
 		}
@@ -1727,14 +1761,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (const auto map = values.MapLiteral(call, callConsumed)) {
 			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
-			values.AddNameOfResult(call->Start(), newObjectName("Map"));
+			values.AddNamedResult(reaching.defOf.at({ call->Start(), 0 }), call->Start(), newObjectName("Map"));
 			continue;
 		}
 		if (const auto* lookup = values.LookupAt(il->Start())) {
 			if (const auto value = values.Lookup(*lookup, callConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ *value });
+				const auto replacement = values.ReplacementOfNull(lookup->value, callConsumed);
+				callAt.emplace(il->Start(), DartCall{ .text = *value, .ifNullSuffix = replacement ? replacement->ifNullSuffix : "" });
 				consumed.merge(callConsumed);
-				values.AddNameOfLookup(*lookup, "mapValue");
+				values.AddNamedResult(replacement ? replacement->result : lookup->value, il->Start(), "mapValue");
 			}
 			continue;
 		}
@@ -1746,10 +1781,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 				dart->text += "!";
 				consumed.instructions.insert(nullCheck->begin(), nullCheck->end());
 			}
+			SsaValue* result = reaching.defOf.at({ call->Start(), 0 });
+			if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
+				dart->ifNullSuffix = replacement->ifNullSuffix;
+				result = replacement->result;
+			}
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
-			values.AddNameOfResult(call->Start(), callResultName(callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name()));
+			values.AddNamedResult(result, call->Start(), callResultName(callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name()));
 		}
 	}
 
@@ -1767,6 +1807,26 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			consumed.merge(storeConsumed);
 		}
 	}
+
+	for (const auto& [block, retAddr] : retAddrOfBlock) {
+		const auto returnValue = reaching.returnOf.find(retAddr);
+		if (returnValue == reaching.returnOf.end() || computedReturnOfBlock.contains(block) || values.ResultVariable(returnValue->second))
+			continue;
+		Consumed objectConsumed;
+		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
+		if (!object || (objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
+			continue;
+		const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
+			return values.IlAt(addr)->Kind() == ILInstr::LoadField || values.IlAt(addr)->Kind() == ILInstr::LoadStaticField;
+		});
+		int& tally = isField ? stats.emittedField : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
+		consumed.merge(objectConsumed);
+		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally });
+	}
+
+	BodyEmitter emitter(cfg, il_insns, reaching, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
+		computedReturnOfBlock, consumed, values, stats);
+	const bool conditionsAreWritable = emitter.writeConditions();
 
 	std::set<SsaValue*> declaredResults = consumed.results;
 	for (const auto& [retAddr, returnValue] : reaching.returnOf)
@@ -1816,6 +1876,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
+	if (!conditionsAreWritable) {
+		++stats.rejectBranch;
+		return std::nullopt;
+	}
+
 	DecompiledBody body{ .fieldsConstructorCalls = std::move(fieldsConstructorCalls) };
 	for (const auto& [addr, call] : callAt) {
 		if (call.namedClass != nullptr)
@@ -1835,12 +1900,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		return std::nullopt;
 	}
 
-	BodyEmitter emitter(tree, cfg, il_insns, reaching, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
-		computedReturnOfBlock, consumed.instructions, values, stats);
-	DartStatements emitted;
-	if (!emitter.emit(tree.root, emitted))
+	const auto statements = emitter.Statements();
+	if (!statements)
 		return std::nullopt;
-	body.statements = std::move(emitted.statements);
+	body.statements = DartTexts(*statements);
 	if (body.statements.back() == ReturnWithoutValue)
 		body.statements.pop_back();
 	body.namedClasses.insert(emitter.namedClasses.begin(), emitter.namedClasses.end());
@@ -1849,7 +1912,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		++stats.emittedWithCalls;
 	if (!storeAt.empty())
 		++stats.emittedWithStores;
-	if (emitter.wroteBranch)
+	if (emitter.WroteBranch())
 		++stats.emittedWithBranches;
 	return body;
 }
