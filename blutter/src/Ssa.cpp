@@ -128,8 +128,10 @@ private:
 	int pushedBytes = 0;
 	// The value each of those pushes stored, keyed by its slot's depth: pushedBytes counted up to and including that slot.
 	std::map<int, SsaValue*> pushedValues;
-	// The values the current block has stored on the stack since its previous call, keyed by slot, counted in words above SP.
-	std::map<int, SsaValue*> stackArgumentsOfNextCall;
+	// The (instruction address, register) of each store the current block has made on the stack since its previous call, keyed by slot, counted in words above SP.
+	std::map<int, std::pair<uint64_t, int>> stackArgumentsOfNextCall;
+	// The instruction before the current one in its block.
+	ILInstr* previousInstr = nullptr;
 	std::unordered_set<uint64_t> addrsOfIlLines;
 	std::vector<uint64_t> blockStart;
 	// The addresses of the instructions that run while SP still holds its value at the function's entry:
@@ -455,8 +457,10 @@ private:
 			for (int i = 0; i < (int)store->srcRegs.size(); ++i) {
 				const int srcReg = (int)store->srcRegs[i];
 				useRegister(srcReg, block, addr);
-				if (isSsaReg(srcReg))
-					stackArgumentsOfNextCall[store->firstSlot + i] = reaching.useOf.at({ addr, srcReg });
+				if (!isSsaReg(srcReg) && previousInstr != nullptr && previousInstr->Kind() == ILInstr::LoadFrameSlot)
+					if (const auto* load = static_cast<LoadFrameSlotInstr*>(previousInstr); (int)load->dstReg == srcReg)
+						reaching.useOf[{ addr, srcReg }] = readVariable(SlotVar(load->fpOffset), block);
+				stackArgumentsOfNextCall[store->firstSlot + i] = { addr, srcReg };
 			}
 			break;
 		}
@@ -563,11 +567,11 @@ private:
 				useRegister(reg, block, addr);
 			if (il->Kind() == ILInstr::GdtCall)
 				useRegister(0, block, addr);
-			for (const auto& [slot, value] : stackArgumentsOfNextCall)
-				reaching.stackArgumentAtCall[{ addr, slot }] = value;
+			for (const auto& [slot, store] : stackArgumentsOfNextCall)
+				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee))
+				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee) && !IsCallTo(il, kMapFromLiteral))
 				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
 					const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
 					if (!column.empty() && column[block] != nullptr)
@@ -636,8 +640,11 @@ private:
 		pushedValues.clear();
 		pushedBytes = 0;
 		stackArgumentsOfNextCall.clear();
-		for (ILInstr* il : bucket[block])
+		previousInstr = nullptr;
+		for (ILInstr* il : bucket[block]) {
 			applyInstr(il, block);
+			previousInstr = il;
+		}
 	}
 
 	std::string paramName(int index) {
@@ -780,8 +787,6 @@ SsaAnnotations SsaBuilder::Build() {
 	// removed ends up at the phi's replacement. render() already does this per name while building
 	// the hint strings; the exposed use map needs it done up front.
 	for (auto& entry : reaching.useOf)
-		entry.second = resolve(entry.second);
-	for (auto& entry : reaching.stackArgumentAtCall)
 		entry.second = resolve(entry.second);
 	// The reaching def of r0 at each return, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
