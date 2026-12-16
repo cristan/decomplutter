@@ -95,6 +95,14 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 	return registers;
 }
 
+std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn)
+{
+	if (fn.FullName() == kMapFromLiteral)
+		return std::vector<A64::Register>{};
+	const auto* analyzed = fn.GetAnalyzedData();
+	return analyzed != nullptr ? std::optional(analyzed->params.ArgumentRegisters()) : std::nullopt;
+}
+
 FnParamInfo* FnParams::findValReg(A64::Register reg)
 {
 	for (auto& param : params) {

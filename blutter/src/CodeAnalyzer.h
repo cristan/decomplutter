@@ -127,6 +127,9 @@ struct FnParams {
 	std::vector<FnParamInfo> params;
 };
 
+// Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
+std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
+
 class AnalyzingState {
 public:
 	AnalyzingState(uint32_t stackSize) : local_vars{ stackSize / sizeof(void*), nullptr } { regs.fill(nullptr); }
