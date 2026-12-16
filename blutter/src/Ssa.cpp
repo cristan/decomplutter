@@ -558,7 +558,7 @@ private:
 							reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
 					}
 			}
-			if (il->Kind() == ILInstr::GdtCall)
+			if (il->Kind() == ILInstr::GdtCall || IsAwait(il))
 				useRegister(0, block, addr);
 			for (const auto& [slot, store] : stackArgumentsOfNextCall)
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
@@ -578,6 +578,8 @@ private:
 		}
 		case ILInstr::SetupParameters:
 			break;   // parameters are seeded into the entry block before the walk
+		case ILInstr::Return:
+			break;
 		case ILInstr::CallLeafRuntime:
 			clobber(block, addr);
 			break;

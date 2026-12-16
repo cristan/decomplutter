@@ -497,6 +497,11 @@ inline bool IsCallTo(ILInstr* il, const std::string& fullName) {
 	return fn != nullptr && fn->FullName() == fullName;
 }
 
+// Returns whether the instruction is the stub call that `await` compiles to, with the awaited value in r0.
+inline bool IsAwait(ILInstr* il) {
+	return IsCallTo(il, "AwaitStub") || IsCallTo(il, "AwaitWithTypeCheckStub");
+}
+
 // What a map literal compiles to a call of. It takes its arguments on the stack only.
 constexpr const char* kMapFromLiteral = "[dart:core] Map::Map._fromLiteral";
 
@@ -508,16 +513,17 @@ inline bool IsGetValueOrData(const std::string& fullName) {
 
 class ReturnInstr : public ILInstr {
 public:
-	ReturnInstr(AddrRange addrRange) : ILInstr(Return, addrRange) {}
+	ReturnInstr(AddrRange addrRange, std::string text) : ILInstr(Return, addrRange), text(std::move(text)) {}
 	ReturnInstr() = delete;
 	ReturnInstr(ReturnInstr&&) = delete;
 	ReturnInstr& operator=(const ReturnInstr&) = delete;
 
-	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
-
 	virtual std::string ToString() {
-		return "ret";
+		return text;
 	}
+
+private:
+	std::string text;
 };
 
 class BranchIfSmiInstr : public ILInstr {

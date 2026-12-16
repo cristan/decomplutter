@@ -598,12 +598,11 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : il_insns) {
-		if (il->Kind() != ILInstr::Call)
-			continue;
-		auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
-		if (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name()))
+		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
+		if (il->Kind() == ILInstr::InitAsync || (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name())))
 			return std::nullopt;
-		callAddrs.insert(il->Start());
+		if (il->Kind() == ILInstr::Call)
+			callAddrs.insert(il->Start());
 	}
 	for (const auto& instr : machineInstrs)
 		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))
@@ -1061,7 +1060,7 @@ std::string asmComments(const std::string& asmBody)
 }
 
 DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunction& dartFn,
-	const std::optional<DecompiledBody>& decompiledBody, const std::string& asmBody)
+	const std::optional<DecompiledBody>& decompiledBody, const std::string& asmBody, bool callsInitAsync)
 {
 	const auto commentedAsm = asmComments(asmBody);
 	std::string statements;
@@ -1075,7 +1074,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";
-	const auto marker = func.IsNull() ? "" : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
+	const auto marker = func.IsNull() ? (callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
 	auto namedClasses = signature.namedClasses;
 	if (decompiledBody)
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
@@ -1616,6 +1615,7 @@ struct FunctionCode {
 	std::optional<DartCode> inferredType;
 	// The number of parameters that the callers of a function whose type the app lost pass it on the stack, its implicit one included.
 	std::optional<int> numStackParamsFromCallers;
+	bool callsInitAsync = false;
 };
 
 #ifndef NO_CODE_ANALYSIS
@@ -1689,11 +1689,13 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
 	std::optional<int> numStackParamsFromCallers;
+	bool callsInitAsync = false;
 	// use as app is loaded at zero
 	if (dartFn->Size() > 0) {
 		auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
+		callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 		int numStackParams = 0;
@@ -1832,7 +1834,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				asmBody << cm->second;
 		}
 	}
-	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), numStackParamsFromCallers };
+	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), numStackParamsFromCallers, callsInitAsync };
 }
 #endif
 
@@ -1977,7 +1979,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 								variables.insert(std::ranges::upper_bound(variables, variable->Offset(), {}, &DartField::Offset), app.StaticFieldAt(variable->Offset()));
 							}
 					}
-					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments));
+					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments, code.callsInitAsync));
 					if (!isClosure) {
 						const auto header = extensionHeader(*dartFn);
 						(header ? extensionSource(*header) : dartClass).functions.push_back(dartFn);
