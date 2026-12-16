@@ -497,6 +497,9 @@ inline bool IsCallTo(ILInstr* il, const std::string& fullName) {
 	return fn != nullptr && fn->FullName() == fullName;
 }
 
+// What a map literal compiles to a call of. It takes its arguments on the stack only.
+constexpr const char* kMapFromLiteral = "[dart:core] Map::Map._fromLiteral";
+
 class ReturnInstr : public ILInstr {
 public:
 	ReturnInstr(AddrRange addrRange) : ILInstr(Return, addrRange) {}

@@ -566,7 +566,7 @@ private:
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee))
+				callee != nullptr && !callee->IsStub() && !isAnalyzed(callee) && !IsCallTo(il, kMapFromLiteral))
 				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
 					const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
 					if (!column.empty() && column[block] != nullptr)
