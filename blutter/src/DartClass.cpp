@@ -138,6 +138,11 @@ DartClass::DartClass(const DartLibrary& lib)
 {
 }
 
+bool DartClass::IsTopClass() const
+{
+	return this == lib.topClass;
+}
+
 DartClass::~DartClass()
 {
 	for (auto field : fields) {

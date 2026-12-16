@@ -27,6 +27,11 @@ DartField::DartField(const DartClass& cls, uint32_t offset, DartAbstractType* ty
 {
 }
 
+DartField::DartField(const DartClass& cls, uint32_t offset, std::string name, std::string initialValue) :
+	cls(cls), type(nullptr), name(std::move(name)), initialValue(std::move(initialValue)), offset(offset), is_static(true), is_late(false), is_final(false), is_const(false)
+{
+}
+
 void DartField::Print(std::ostream& of) const
 {
 	if (ptr == nullptr) {
