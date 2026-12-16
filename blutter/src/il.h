@@ -782,7 +782,6 @@ public:
 		return std::format("StoreStaticField({:#x}, {})", fieldOffset, valReg.Name());
 	}
 
-protected:
 	A64::Register valReg;
 	A64::Register fieldTableReg;
 	uint32_t fieldOffset;

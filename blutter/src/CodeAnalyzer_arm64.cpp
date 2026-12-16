@@ -290,7 +290,6 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			const auto& field = dart::Field::Cast(obj);
 			auto dartCls = app.GetClass(field.Owner().untag()->id());
 			auto dartField = dartCls->FindField(field.TargetOffset());
-			//auto dartField = app.GetStaticField(field.TargetOffset());
 			ASSERT(dartField);
 			return new VarField(*dartField);
 		}

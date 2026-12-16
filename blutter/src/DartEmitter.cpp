@@ -374,11 +374,16 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs,
 		const SsaReachingDefs& reaching, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
-		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
-		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
+		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
+		for (const auto& il : il_insns)
+			if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
+				field != nullptr && field->cls.IsTopClass())
+				takenNames.insert(field->Name());
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		// The code of a late field read loads the field's Field object.
@@ -609,13 +614,17 @@ public:
 		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
 		if (!name)
 			return std::nullopt;
-		if (store->valReg == A64::NULL_REG)
-			return std::format("this.{} = null", *name);
-		const auto valueUse = reaching.useOf.find({ store->Start(), (int)store->valReg });
-		const auto value = valueUse != reaching.useOf.end() ? ObjectValue(valueUse->second, consumed) : std::nullopt;
-		if (!value)
-			return std::nullopt;
-		return std::format("this.{} = {}", *name, value->text);
+		const auto value = storedValue(store->Start(), store->valReg, consumed);
+		return value ? std::optional(std::format("this.{} = {}", *name, *value)) : std::nullopt;
+	}
+
+	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
+	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
+	std::optional<std::string> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
+		const auto* field = staticFieldAt(store->fieldOffset);
+		const auto name = field != nullptr && !field->IsFinal() ? staticFieldName(*field, consumed) : std::nullopt;
+		const auto value = storedValue(store->Start(), store->valReg, consumed);
+		return name && value ? std::optional(std::format("{} = {}", *name, *value)) : std::nullopt;
 	}
 
 	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
@@ -695,6 +704,15 @@ public:
 	}
 
 private:
+	// Returns the Dart of the value that the instruction at the address stores from the register.
+	std::optional<std::string> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
+		if (valReg == A64::NULL_REG)
+			return "null";
+		const auto use = reaching.useOf.find({ storeAddr, (int)valReg });
+		const auto value = use != reaching.useOf.end() ? ObjectValue(use->second, consumed) : std::nullopt;
+		return value ? std::optional(value->text) : std::nullopt;
+	}
+
 	// Returns the creation of an object that the instruction allocates, when its fields are all stored in the same block
 	// and nothing uses the object before the last of those stores.
 	std::optional<ObjectCreation> objectCreation(ILInstr* allocation, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) const {
@@ -800,6 +818,7 @@ private:
 	const DartLibrary* libraryOfPrivateNames;
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	std::set<SsaValue*> unboxedInts;
 	std::map<uint64_t, ObjectCreation> creations;
 	std::map<uint64_t, MapLookup> lookups;
@@ -898,6 +917,21 @@ private:
 		return LateFieldRead{ load, stubCall->get(), branch->falseTarget };
 	}
 
+	// Returns whether code of libraryOfPrivateNames can name the field. A parameter hides a top-level variable of the same name.
+	bool isNameableField(const DartField& field) const {
+		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != libraryOfPrivateNames;
+		const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == field.Name(); });
+		return !isPrivateToOtherLibrary && !isHidden && Util::IsDartIdentifier(field.Name());
+	}
+
+	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
+	std::optional<std::string> staticFieldName(const DartField& field, Consumed& consumed) const {
+		if (!isNameableField(field))
+			return std::nullopt;
+		consumed.staticFields.insert(&field);
+		return field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
+	}
+
 	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
 	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
@@ -912,8 +946,7 @@ private:
 			return std::nullopt;
 		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == read->stubCall; });
 		const auto& field = static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
-		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != libraryOfPrivateNames;
-		if (isPrivateToOtherLibrary || !Util::IsDartIdentifier(field.Name()))
+		if (!isNameableField(field))
 			return std::nullopt;
 		const auto wouldChangeOrderAt = [&](uint64_t use) {
 			const auto* creation = CreationCompletedAt(use);
@@ -942,8 +975,7 @@ private:
 			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name());
 		}
 		else {
-			text = field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
-			consumed.staticFields.insert(&field);
+			text = *staticFieldName(field, consumed);
 		}
 		for (const auto& il : il_insns)
 			if (il->Start() >= read->load->Start() && il->Start() < read->end)
@@ -1567,7 +1599,8 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, EmitterStats& stats) {
+	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, EmitterStats& stats) {
 	if (tree.root == -1) {
 		++stats.treeDeclined;
 		return std::nullopt;
@@ -1587,7 +1620,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			return std::nullopt;
 		}
 
-	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId);
+	FunctionValues values(cfg, il_insns, machineInstrs, reaching, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1691,10 +1724,13 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 	std::map<uint64_t, std::string> storeAt;
 	for (const auto& il : il_insns) {
 		const int block = blockContaining(cfg.Blocks(), il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || il->Kind() != ILInstr::StoreField)
+		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
 			continue;
 		Consumed storeConsumed;
-		if (const auto store = values.ThisFieldStore(static_cast<StoreFieldInstr*>(il.get()), storeConsumed)) {
+		const auto store = il->Kind() == ILInstr::StoreField ? values.ThisFieldStore(static_cast<StoreFieldInstr*>(il.get()), storeConsumed)
+			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
+			: std::nullopt;
+		if (store) {
 			storeAt.emplace(il->Start(), *store);
 			consumed.merge(storeConsumed);
 		}

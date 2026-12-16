@@ -609,8 +609,11 @@ void DartApp::loadFieldsFromHeap()
 	for (const auto fieldPtr : fieldPtrs) {
 		field = fieldPtr;
 		auto dartCls = GetClass(field.Owner().untag()->id());
-		if (dartCls->FindField(field.TargetOffset()) == nullptr)
-			dartCls->AddField(field.ptr());
+		auto dartField = dartCls->FindField(field.TargetOffset());
+		if (dartField == nullptr)
+			dartField = dartCls->AddField(field.ptr());
+		if (dartField->IsStatic())
+			staticFields.emplace(dartField->Offset(), dartField);
 	}
 }
 
@@ -826,6 +829,12 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 		if (offsets.size() == 1)
 			selectorOffsets.emplace(dartFn, offsets.front());
 	}
+}
+
+const DartField* DartApp::StaticFieldAt(uint32_t offset) const
+{
+	const auto field = staticFields.find(offset);
+	return field != staticFields.end() ? field->second : nullptr;
 }
 
 DartLibrary& DartApp::recoveredLibrary()
