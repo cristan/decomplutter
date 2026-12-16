@@ -255,12 +255,12 @@ public:
 		firstIndexOfBlock.push_back(instrs.size());
 	}
 
-	// Returns the instruction that last wrote the floating-point register before the address, on every path to it,
+	// Returns the instruction that last wrote the register before the address, on every path to it,
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
-	const MachineInstr* LastWriteOfFpRegister(A64::Register reg, uint64_t addr) const {
+	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const {
 		std::map<int, const MachineInstr*> writeReachingBlock;
-		return lastWriteOfFpRegister(reg, blockContaining(blocks, addr), indexOf(addr), writeReachingBlock);
+		return lastWriteOfRegister(reg, blockContaining(blocks, addr), indexOf(addr), writeReachingBlock);
 	}
 
 private:
@@ -281,7 +281,7 @@ private:
 
 	// writeReachingBlock holds what this returned for the start of each block it went through,
 	// and nothing while it is still working that out, which a path that returns to the block gets.
-	const MachineInstr* lastWriteOfFpRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const {
+	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const {
 		for (size_t index = endIndex; index > firstIndexOfBlock[block]; ) {
 			const auto& instr = instrs[--index];
 			if (instr.writes[reg] && isOfKind(index, ILInstr::RestoreRegister)) {
@@ -306,7 +306,7 @@ private:
 		for (int pred : blocks[block].preds) {
 			if (cfg.Idom()[pred] == -1)
 				continue;
-			const MachineInstr* write = lastWriteOfFpRegister(reg, pred, firstIndexOfBlock[pred + 1], writeReachingBlock);
+			const MachineInstr* write = lastWriteOfRegister(reg, pred, firstIndexOfBlock[pred + 1], writeReachingBlock);
 			if (write == nullptr || (found != nullptr && write != found))
 				return nullptr;
 			found = write;
@@ -934,10 +934,22 @@ private:
 		return asDouble(*stored);
 	}
 
+	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
+	const VarValue* constantIn(A64::Register reg, uint64_t addr) const {
+		const MachineInstr* write = machineCode.LastWriteOfRegister(reg, addr);
+		if (write == nullptr)
+			return nullptr;
+		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
+		if (il == il_insns.end())
+			return nullptr;
+		const auto load = (*il)->GetRegisterLoad();
+		return load.reg == reg ? load.value : nullptr;
+	}
+
 	// Returns the Dart of the double in a floating-point register at the address,
 	// computed from double constants and ints converted to doubles with addition, subtraction, multiplication, division and negation.
 	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr) {
-		const MachineInstr* write = machineCode.LastWriteOfFpRegister(reg, addr);
+		const MachineInstr* write = machineCode.LastWriteOfRegister(reg, addr);
 		if (write == nullptr)
 			return std::nullopt;
 		if (auto* binary = ilOfKind<BinaryDoubleOpInstr>(write->addr, ILInstr::BinaryDoubleOp)) {
@@ -964,14 +976,11 @@ private:
 				return std::nullopt;
 			return Expression{ *intValue, kPrimaryPrecedence, true };
 		}
-		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
-		if (il == il_insns.end() || (*il)->Kind() != ILInstr::LoadValue)
-			return std::nullopt;
-		const auto load = (*il)->GetRegisterLoad();
-		if (load.reg != reg || load.value == nullptr || load.value->RawTypeId() != dart::kDoubleCid)
+		const VarValue* constant = constantIn(reg, addr);
+		if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)
 			return std::nullopt;
 		bool grounded;
-		auto text = renderDartDouble(static_cast<VarDouble*>(load.value)->val, grounded);
+		auto text = renderDartDouble(static_cast<const VarDouble*>(constant)->val, grounded);
 		if (!grounded)
 			return std::nullopt;
 		return literal(std::move(text));
