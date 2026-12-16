@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -284,10 +285,28 @@ public:
 		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
 			return std::nullopt;
 
-		const auto argStore = argumentStore(call);
-		if (!argStore)
+		const auto array = filledArrayPassedTo(call);
+		if (!array)
 			return std::nullopt;
-		const auto argUse = reaching.useOf.find(*argStore);
+
+		StringInterpolation interpolation{ "\"", array->instructionAddrs };
+		interpolation.instructionAddrs.insert(call->Start());
+		for (const auto& element : array->elements) {
+			const auto piece = interpolationPiece(element, otherElement);
+			if (!piece)
+				return std::nullopt;
+			interpolation.text += *piece;
+		}
+		interpolation.text += "\"";
+		return interpolation;
+	}
+
+	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
+		indexDefInstrs();
+		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
+		if (argStore == reaching.stackArgumentAtCall.end())
+			return std::nullopt;
+		const auto argUse = reaching.useOf.find(argStore->second);
 		if (argUse == reaching.useOf.end())
 			return std::nullopt;
 		SsaValue* array = argUse->second;
@@ -298,37 +317,28 @@ public:
 		if (!length)
 			return std::nullopt;
 
-		StringInterpolation interpolation;
-		interpolation.instructionAddrs = { alloc->Start(), argStore->first, call->Start() };
-		std::set<std::pair<uint64_t, int>> arrayUses = { *argStore };
-		std::map<int, std::string> pieceAt;
+		FilledArray filled{ .instructionAddrs = { alloc->Start(), argStore->second.first } };
+		std::map<int, FilledArray::Element> elementAt;
 		for (size_t i = 1; il_insns[i].get() != call; ++i) {
-			if (il_insns[i]->Kind() != ILInstr::StoreArrayElement)
+			const auto store = elementStore(il_insns[i].get());
+			if (!store)
 				continue;
-			auto* store = static_cast<StoreArrayElementInstr*>(il_insns[i].get());
-			const auto target = reaching.useOf.find({ store->Start(), (int)store->arrReg });
+			const uint64_t storeAddr = il_insns[i]->Start();
+			const auto target = reaching.useOf.find({ storeAddr, (int)store->arrReg });
 			if (target == reaching.useOf.end() || target->second != array)
 				continue;
-			if (store->idx.kind != VarStorage::SmallImm || pieceAt.contains(store->idx.offset))
+			if (!elementAt.emplace(store->index, storedElement(storeAddr, store->valReg, il_insns[i - 1].get())).second)
 				return std::nullopt;
-			auto piece = interpolationPiece(store, il_insns[i - 1].get(), otherElement);
-			if (!piece)
-				return std::nullopt;
-			pieceAt[store->idx.offset] = std::move(*piece);
-			arrayUses.insert({ store->Start(), (int)store->arrReg });
-			interpolation.instructionAddrs.insert(store->Start());
+			filled.instructionAddrs.insert(storeAddr);
 		}
 		for (const auto& [use, usedValue] : reaching.useOf)
-			if (usedValue == array && !arrayUses.contains(use))
+			if (usedValue == array && !filled.instructionAddrs.contains(use.first))
 				return std::nullopt;
-		if ((int64_t)pieceAt.size() != *length || pieceAt.begin()->first != 0 || pieceAt.rbegin()->first != *length - 1)
+		if ((int64_t)elementAt.size() != *length || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length - 1)
 			return std::nullopt;
-
-		interpolation.text = "\"";
-		for (const auto& [index, piece] : pieceAt)
-			interpolation.text += piece;
-		interpolation.text += "\"";
-		return interpolation;
+		for (auto& element : elementAt | std::views::values)
+			filled.elements.push_back(std::move(element));
+		return filled;
 	}
 
 private:
@@ -338,30 +348,6 @@ private:
 			return nullptr;
 		const auto it = defInstrOf.find(value);
 		return it != defInstrOf.end() ? it->second : nullptr;
-	}
-
-	// The (address, register) of the store that passes call its argument.
-	std::optional<std::pair<uint64_t, int>> argumentStore(ILInstr* call) {
-		auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == call; });
-		while (it != il_insns.begin()) {
-			ILInstr* il = (--it)->get();
-			switch (il->Kind()) {
-			case ILInstr::Call:
-			case ILInstr::GdtCall:
-			case ILInstr::ClosureCall:
-			case ILInstr::CallLeafRuntime:
-				return std::nullopt;
-			case ILInstr::MoveArgument: {
-				auto* store = static_cast<MoveArgumentInstr*>(il);
-				if (store->firstSlot == 0 && store->srcRegs.size() == 1)
-					return std::make_pair(il->Start(), (int)store->srcRegs[0]);
-				return std::nullopt;
-			}
-			default:
-				break;
-			}
-		}
-		return std::nullopt;
 	}
 
 	// The element count AllocateArray is called with: a Smi constant in r2.
@@ -381,25 +367,62 @@ private:
 		return raw >> dart::kSmiTagSize;
 	}
 
-	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
-	// A value in a scratch register the SSA does not track counts only when precedingInstr, the
+	struct ElementStore {
+		A64::Register arrReg;
+		int64_t index;
+		A64::Register valReg;
+	};
+
+	// Returns the array element that the instruction stores in if its object is an array, which the caller has to check.
+	// A store at a constant index is often analyzed as one to a field.
+	static std::optional<ElementStore> elementStore(ILInstr* il) {
+		if (il->Kind() == ILInstr::StoreArrayElement) {
+			auto* store = static_cast<StoreArrayElementInstr*>(il);
+			if (store->idx.kind == VarStorage::SmallImm)
+				return ElementStore{ store->arrReg, store->idx.offset, store->valReg };
+		}
+		if (il->Kind() == ILInstr::StoreField) {
+			auto* store = static_cast<StoreFieldInstr*>(il);
+			const int64_t dataOffset = (int64_t)store->offset + dart::kHeapObjectTag - dart::Array::data_offset();
+			if (dataOffset >= 0)
+				return ElementStore{ store->objReg, dataOffset / dart::kCompressedWordSize, store->valReg };
+		}
+		return std::nullopt;
+	}
+
+	// A value in a scratch register the SSA does not track is known only when precedingInstr, the
 	// instruction right before the store, loaded it.
-	std::optional<std::string> interpolationPiece(StoreArrayElementInstr* store, ILInstr* precedingInstr,
-		const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
-		ReturnValueRender element;
-		const auto use = reaching.useOf.find({ store->Start(), (int)store->valReg });
-		if (use != reaching.useOf.end())
-			element = renderReturn(use->second);
-		else if (precedingInstr->GetRegisterLoad().reg.IsSet() && precedingInstr->GetRegisterLoad().reg == store->valReg)
-			element = renderLiteral(precedingInstr->GetRegisterLoad().value);
-		else
+	FilledArray::Element storedElement(uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
+		if (valReg == A64::NULL_REG)
+			return { storeAddr, nullptr, { "null", true, ReturnValueKind::Literal } };
+		if (valReg == A64::Register::ZR)
+			return { storeAddr, nullptr, { "0", true, ReturnValueKind::Literal } };
+		if (const auto use = reaching.useOf.find({ storeAddr, (int)valReg }); use != reaching.useOf.end()) {
+			const auto* def = defInstrOfValue(use->second);
+			const auto smi = def != nullptr ? smiLiteral(def->GetRegisterLoad().value) : std::nullopt;
+			return { storeAddr, use->second, smi ? *smi : renderReturn(use->second) };
+		}
+		const auto load = precedingInstr->GetRegisterLoad();
+		VarValue* constant = load.reg.IsSet() && load.reg == valReg ? load.value : nullptr;
+		const auto smi = smiLiteral(constant);
+		return { storeAddr, nullptr, smi ? *smi : renderLiteral(constant) };
+	}
+
+	// Returns the Dart of an int that the code loads as an immediate in its tagged form, which is twice its value.
+	static std::optional<ReturnValueRender> smiLiteral(VarValue* value) {
+		if (value == nullptr || value->RawTypeId() != dart::kIntegerCid || static_cast<VarInteger*>(value)->intTypeId != VarValue::NativeInt)
 			return std::nullopt;
-		if (element.grounded && element.kind == ReturnValueKind::StringLiteral)
-			return element.text.substr(1, element.text.size() - 2);
-		if (element.grounded && element.kind == ReturnValueKind::Param)
-			return "${" + element.text + "}";
-		if (use != reaching.useOf.end())
-			if (const auto text = otherElement(use->second))
+		return ReturnValueRender{ std::to_string(static_cast<VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
+	}
+
+	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
+	std::optional<std::string> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
+		if (element.render.grounded && element.render.kind == ReturnValueKind::StringLiteral)
+			return element.render.text.substr(1, element.render.text.size() - 2);
+		if (element.render.grounded && element.render.kind == ReturnValueKind::Param)
+			return "${" + element.render.text + "}";
+		if (element.value != nullptr)
+			if (const auto text = otherElement(element.value))
 				return "${" + *text + "}";
 		return std::nullopt;
 	}
@@ -1058,6 +1081,13 @@ std::vector<ReturnedValue> ReturnedValues(
 	FnParams& params, SsaValue* value) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, false, 0, contradictions).returnedValues(value);
+}
+
+std::optional<FilledArray> FilledArrayPassedTo(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, const ILInstr* call) {
+	std::vector<std::string> contradictions;
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
 }
 
 std::optional<StringInterpolation> RenderStringInterpolation(

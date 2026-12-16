@@ -37,4 +37,11 @@ void main() {
     expect(lengthOrZero('abc'), 3);
     expect(lengthOrZero(null), 0);
   });
+
+  test('shows the old theme next to the new one', () {
+    expect(themeChange(newMap: {'theme': 'light'}), {
+      'old': {'theme': 'dark'},
+      'new': {'theme': 'light'},
+    });
+  });
 }

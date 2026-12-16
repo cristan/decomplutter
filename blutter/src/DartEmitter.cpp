@@ -255,12 +255,12 @@ public:
 		firstIndexOfBlock.push_back(instrs.size());
 	}
 
-	// Returns the instruction that last wrote the floating-point register before the address, on every path to it,
+	// Returns the instruction that last wrote the register before the address, on every path to it,
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
-	const MachineInstr* LastWriteOfFpRegister(A64::Register reg, uint64_t addr) const {
+	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const {
 		std::map<int, const MachineInstr*> writeReachingBlock;
-		return lastWriteOfFpRegister(reg, blockContaining(blocks, addr), indexOf(addr), writeReachingBlock);
+		return lastWriteOfRegister(reg, blockContaining(blocks, addr), indexOf(addr), writeReachingBlock);
 	}
 
 private:
@@ -281,7 +281,7 @@ private:
 
 	// writeReachingBlock holds what this returned for the start of each block it went through,
 	// and nothing while it is still working that out, which a path that returns to the block gets.
-	const MachineInstr* lastWriteOfFpRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const {
+	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const {
 		for (size_t index = endIndex; index > firstIndexOfBlock[block]; ) {
 			const auto& instr = instrs[--index];
 			if (instr.writes[reg] && isOfKind(index, ILInstr::RestoreRegister)) {
@@ -306,7 +306,7 @@ private:
 		for (int pred : blocks[block].preds) {
 			if (cfg.Idom()[pred] == -1)
 				continue;
-			const MachineInstr* write = lastWriteOfFpRegister(reg, pred, firstIndexOfBlock[pred + 1], writeReachingBlock);
+			const MachineInstr* write = lastWriteOfRegister(reg, pred, firstIndexOfBlock[pred + 1], writeReachingBlock);
 			if (write == nullptr || (found != nullptr && write != found))
 				return nullptr;
 			found = write;
@@ -317,16 +317,18 @@ private:
 };
 
 // What the expressions written as Dart take from a function's code:
-// the instructions they stand for, the results of calls they read from variables, and the static fields and top-level variables they name.
+// the instructions they stand for, the results of calls they read from variables, and the static fields, top-level variables and classes they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
 	std::set<const DartField*> staticFields;
+	std::set<const DartClass*> namedClasses;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
 		results.merge(other.results);
 		staticFields.merge(other.staticFields);
+		namedClasses.merge(other.namedClasses);
 	}
 };
 
@@ -344,6 +346,8 @@ public:
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 		: cfg(cfg), il_insns(il_insns), machineCode(cfg, machineInstrs, ilAt), reaching(reaching), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector) {
+		for (const auto& param : params.params)
+			takenNames.insert(param.name);
 		for (const auto& il : il_insns)
 			ilAt[il->Start()] = il.get();
 		// The code of a late field read loads the field's Field object.
@@ -516,14 +520,36 @@ public:
 		if (Util::IsDartIdentifier(name->second))
 			return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second);
 		const auto binaryOperator = kBinaryOperators.find(name->second);
-		const auto argument = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
-		if (binaryOperator == kBinaryOperators.end() || argument == reaching.stackArgumentAtCall.end())
+		const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
+		if (binaryOperator == kBinaryOperators.end() || argumentStore == reaching.stackArgumentAtCall.end())
+			return std::nullopt;
+		const auto argument = reaching.useOf.find(argumentStore->second);
+		if (argument == reaching.useOf.end())
 			return std::nullopt;
 		const auto operand = ObjectValue(argument->second, consumed);
 		if (!operand)
 			return std::nullopt;
 		const int operandPrecedence = binaryOperator->second.precedence + 1;
 		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
+	}
+
+	// Returns the Dart of a map literal, such as `<String, String>{"theme": "dark"}`, when the call creates one.
+	// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
+	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) {
+		if (!IsCallTo(call, kMapFromLiteral))
+			return std::nullopt;
+		const auto* typeArguments = stackArgumentConstant(call, 1);
+		if (typeArguments == nullptr || typeArguments->RawTypeId() != dart::kTypeArgumentsCid)
+			return std::nullopt;
+		const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
+		const auto typesText = types.ToDartSyntax(DartTypeScope{});
+		if (!typesText)
+			return std::nullopt;
+		const auto entries = mapEntries(call, consumed);
+		if (!entries)
+			return std::nullopt;
+		consumed.namedClasses.merge(types.NamedClasses());
+		return *typesText + "{" + *entries + "}";
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
@@ -934,10 +960,69 @@ private:
 		return asDouble(*stored);
 	}
 
+	// Returns the Dart of the entries of the map that the call creates, such as `"vue": Ghl, "graphql": Hhl`.
+	// Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
+	// may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
+	std::optional<std::string> mapEntries(CallInstr* call, Consumed& consumed) {
+		if (const auto* array = stackArgumentConstant(call, 0); array != nullptr && array->RawTypeId() == dart::kArrayCid
+			&& static_cast<const VarArray*>(array)->ptr == dart::Object::empty_array().ptr())
+			return "";
+		const auto array = FilledArrayPassedTo(il_insns, reaching, params, isRecovered, call);
+		if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
+			return std::nullopt;
+		std::string text;
+		Consumed entriesConsumed;
+		std::optional<uint64_t> firstStoreOfReadValue;
+		for (size_t i = 0; i < array->elements.size(); ++i) {
+			const auto& element = array->elements[i];
+			Consumed elementConsumed;
+			const auto elementText = mapElement(element, elementConsumed);
+			if (!elementText)
+				return std::nullopt;
+			if (!firstStoreOfReadValue && !elementConsumed.instructions.empty())
+				firstStoreOfReadValue = element.storeAddr;
+			entriesConsumed.merge(elementConsumed);
+			text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + *elementText;
+		}
+		entriesConsumed.instructions.insert(array->instructionAddrs.begin(), array->instructionAddrs.end());
+		const auto mayChangeEntry = [&](ILInstr* il) { return callsOrStoresField(il) && !entriesConsumed.instructions.contains(il->Start()); };
+		if (firstStoreOfReadValue && anyInstructionBetween(cfg, il_insns, *firstStoreOfReadValue, call->Start(), mayChangeEntry))
+			return std::nullopt;
+		consumed.merge(entriesConsumed);
+		return text;
+	}
+
+	std::optional<std::string> mapElement(const FilledArray::Element& element, Consumed& consumed) {
+		if (element.render.grounded) {
+			consumed.namedClasses.insert(element.render.namedClasses.begin(), element.render.namedClasses.end());
+			return element.render.text;
+		}
+		const auto value = element.value != nullptr ? ObjectValue(element.value, consumed) : std::nullopt;
+		return value ? std::optional(value->text) : std::nullopt;
+	}
+
+	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
+	const VarValue* stackArgumentConstant(const CallInstr* call, int slot) const {
+		const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
+		return store != reaching.stackArgumentAtCall.end() ? constantIn(A64::Register::Value{ store->second.second }, store->second.first) : nullptr;
+	}
+
+	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
+	const VarValue* constantIn(A64::Register reg, uint64_t addr) const {
+		const MachineInstr* write = machineCode.LastWriteOfRegister(reg, addr);
+		if (write == nullptr)
+			return nullptr;
+		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
+		if (il == il_insns.end())
+			return nullptr;
+		const auto load = (*il)->GetRegisterLoad();
+		return load.reg == reg ? load.value : nullptr;
+	}
+
 	// Returns the Dart of the double in a floating-point register at the address,
 	// computed from double constants and ints converted to doubles with addition, subtraction, multiplication, division and negation.
 	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr) {
-		const MachineInstr* write = machineCode.LastWriteOfFpRegister(reg, addr);
+		const MachineInstr* write = machineCode.LastWriteOfRegister(reg, addr);
 		if (write == nullptr)
 			return std::nullopt;
 		if (auto* binary = ilOfKind<BinaryDoubleOpInstr>(write->addr, ILInstr::BinaryDoubleOp)) {
@@ -964,14 +1049,11 @@ private:
 				return std::nullopt;
 			return Expression{ *intValue, kPrimaryPrecedence, true };
 		}
-		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
-		if (il == il_insns.end() || (*il)->Kind() != ILInstr::LoadValue)
-			return std::nullopt;
-		const auto load = (*il)->GetRegisterLoad();
-		if (load.reg != reg || load.value == nullptr || load.value->RawTypeId() != dart::kDoubleCid)
+		const VarValue* constant = constantIn(reg, addr);
+		if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)
 			return std::nullopt;
 		bool grounded;
-		auto text = renderDartDouble(static_cast<VarDouble*>(load.value)->val, grounded);
+		auto text = renderDartDouble(static_cast<const VarDouble*>(constant)->val, grounded);
 		if (!grounded)
 			return std::nullopt;
 		return literal(std::move(text));
@@ -1487,6 +1569,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
 		Consumed callConsumed;
+		if (const auto map = values.MapLiteral(call, callConsumed)) {
+			callAt.emplace(il->Start(), DartCall{ *map });
+			consumed.merge(callConsumed);
+			values.AddNameOfResult(call->Start(), newObjectName("Map"));
+			continue;
+		}
 		auto dart = dartCall(call->GetFunction());
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
@@ -1569,6 +1657,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const StructureTree& tree, const 
 		if (call.namedFunction != nullptr)
 			body.namedFunctions.insert(call.namedFunction);
 	}
+	body.namedClasses.merge(consumed.namedClasses);
 	for (const auto* field : consumed.staticFields) {
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);

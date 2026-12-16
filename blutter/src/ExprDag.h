@@ -58,12 +58,30 @@ ReturnValueRender RenderReturnValue(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, SsaValue* returnValue);
 
+// An array that a function fills and passes to a call, with one store for each element.
+// instructionAddrs are the addresses of the instructions that allocate it, fill it and pass it.
+struct FilledArray {
+	struct Element {
+		uint64_t storeAddr;
+		// Null when the SSA doesn't track the register it is stored from.
+		SsaValue* value;
+		ReturnValueRender render;
+	};
+	std::vector<Element> elements;
+	std::set<uint64_t> instructionAddrs;
+};
+
 // text is the Dart string interpolation, and instructionAddrs the addresses of the instructions
 // that build it: the array allocation, its element stores, the argument store and the call.
 struct StringInterpolation {
 	std::string text;
 	std::set<uint64_t> instructionAddrs;
 };
+
+// Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
+std::optional<FilledArray> FilledArrayPassedTo(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, const ILInstr* call);
 
 // What produced a value a function returns, as far as it shows the value's type:
 // a constant, the result of a direct call, or an int the function boxed or tagged itself.

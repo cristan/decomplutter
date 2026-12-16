@@ -36,6 +36,26 @@ std::string DartTypeArguments::SubvectorName(int from_index, int len) const
 	return txt;
 }
 
+std::optional<std::string> DartTypeArguments::ToDartSyntax(const DartTypeScope& scope) const
+{
+	std::vector<std::string> typeArgs;
+	for (const auto* arg : args) {
+		const auto text = arg->ToDartSyntax(scope);
+		if (!text)
+			return std::nullopt;
+		typeArgs.push_back(*text);
+	}
+	return "<" + joined(typeArgs) + ">";
+}
+
+std::set<const DartClass*> DartTypeArguments::NamedClasses() const
+{
+	std::set<const DartClass*> classes;
+	for (const auto* arg : args)
+		classes.merge(arg->NamedClasses());
+	return classes;
+}
+
 std::string DartType::ToString() const
 {
 	return ToString(true);
@@ -60,14 +80,10 @@ std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) co
 	if (args->Length() == 0 && cls.NumTypeParameters() > 0)
 		txt += "<" + joined(std::vector<std::string>(cls.NumTypeParameters(), "dynamic")) + ">";
 	else if (args->Length() > 0) {
-		std::vector<std::string> typeArgs;
-		for (size_t i = 0; i < args->Length(); i++) {
-			const auto arg = args->At(i).ToDartSyntax(scope);
-			if (!arg)
-				return std::nullopt;
-			typeArgs.push_back(*arg);
-		}
-		txt += "<" + joined(typeArgs) + ">";
+		const auto typeArgs = args->ToDartSyntax(scope);
+		if (!typeArgs)
+			return std::nullopt;
+		txt += *typeArgs;
 	}
 	if (IsNullable() && cls.Id() != dart::kDynamicCid && cls.Id() != dart::kVoidCid && cls.Id() != dart::kNullCid)
 		txt += "?";
@@ -76,9 +92,8 @@ std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) co
 
 std::set<const DartClass*> DartType::NamedClasses() const
 {
-	std::set<const DartClass*> classes{ &cls };
-	for (size_t i = 0; i < args->Length(); i++)
-		classes.merge(args->At(i).NamedClasses());
+	auto classes = args->NamedClasses();
+	classes.insert(&cls);
 	return classes;
 }
 

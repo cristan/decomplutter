@@ -83,15 +83,8 @@ static std::optional<std::string> dartTypeArguments(DartApp& app, dart::TypeArgu
 	const auto* typeArgs = app.TypeDb()->FindOrAdd(typeArgsPtr);
 	if (typeArgs->Length() == 0)
 		return std::nullopt;
-	std::string text = "<";
-	for (size_t i = 0; i < typeArgs->Length(); i++) {
-		const auto type = typeArgs->At(i).ToDartSyntax(DartTypeScope{});
-		if (!type)
-			return std::nullopt;
-		text += (i == 0 ? "" : ", ") + *type;
-		namedClasses.merge(typeArgs->At(i).NamedClasses());
-	}
-	return text + ">";
+	namedClasses.merge(typeArgs->NamedClasses());
+	return typeArgs->ToDartSyntax(DartTypeScope{});
 }
 
 static std::string constantCommentText(DartApp& app, const dart::Object& obj);
@@ -2832,6 +2825,12 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 	}
 	else if (insn.id() == ARM64_INS_MOV && insn.ops(1).reg == CSREG_DART_NULL) {
 		auto item = VarItem{ VarStorage::Immediate, new VarNull() };
+		const auto dstReg = A64::Register{ insn.ops(0).reg };
+		++insn;
+		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
+	}
+	else if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && GetThreadOffsetName(insn.ops(1).mem.disp) == "empty_array") {
+		auto item = VarItem{ VarStorage::Immediate, new VarArray(dart::Object::empty_array().ptr()) };
 		const auto dstReg = A64::Register{ insn.ops(0).reg };
 		++insn;
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
