@@ -3,6 +3,7 @@
 #include "DartLibrary.h"
 #include "DartFunction.h"
 #include "HtArrayIterator.h"
+#include "Util.h"
 #include <numeric>
 
 DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
@@ -224,6 +225,17 @@ std::vector<int32_t> DartClass::DroppedFieldOffsets() const
 		if (HoldsDroppedField(offset))
 			offsets.push_back(offset);
 	return offsets;
+}
+
+std::optional<std::string> DartClass::DeclaredFieldName(int32_t offset) const
+{
+	if (type == ENUM || unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize))
+		return std::nullopt;
+	const auto* field = InstanceField(offset);
+	if (field == nullptr && !HoldsDroppedField(offset))
+		return std::nullopt;
+	const auto fieldName = field != nullptr && field->Ptr() != nullptr ? field->Name() : std::format("field_{:x}", offset);
+	return Util::IsDartIdentifier(fieldName) ? std::optional(fieldName) : std::nullopt;
 }
 
 DartField* DartClass::FindField(intptr_t offset)
