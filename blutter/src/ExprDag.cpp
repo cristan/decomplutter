@@ -131,6 +131,25 @@ bool encodeDartString(const std::string& bytes, std::string& out) {
 	return true;
 }
 
+std::optional<std::string> DartLiteral(const dart::Object& value) {
+	if (value.IsNull())
+		return "null";
+	if (value.IsInteger())
+		return std::to_string(dart::Integer::Cast(value).Value());
+	if (value.IsBool())
+		return dart::Bool::Cast(value).value() ? "true" : "false";
+	if (!value.IsString())
+		return std::nullopt;
+	const auto& text = dart::String::Cast(value);
+	for (intptr_t i = 0; i < text.Length(); i++)
+		if (text.CharAt(i) == 0)
+			return std::nullopt;
+	std::string literal;
+	if (!encodeDartString(text.ToCString(), literal))
+		return std::nullopt;
+	return literal;
+}
+
 namespace {
 
 bool isCompound(const ExprNode* node) {

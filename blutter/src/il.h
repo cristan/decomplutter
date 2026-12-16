@@ -771,7 +771,7 @@ protected:
 class StoreStaticFieldInstr : public ILInstr {
 public:
 	StoreStaticFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register fieldTableReg, uint32_t fieldOffset)
-		: ILInstr(LoadStaticField, addrRange), valReg(valReg), fieldTableReg(fieldTableReg), fieldOffset(fieldOffset) {}
+		: ILInstr(StoreStaticField, addrRange), valReg(valReg), fieldTableReg(fieldTableReg), fieldOffset(fieldOffset) {}
 	StoreStaticFieldInstr() = delete;
 	StoreStaticFieldInstr(StoreStaticFieldInstr&&) = delete;
 	StoreStaticFieldInstr& operator=(const StoreStaticFieldInstr&) = delete;
@@ -782,7 +782,6 @@ public:
 		return std::format("StoreStaticField({:#x}, {})", fieldOffset, valReg.Name());
 	}
 
-protected:
 	A64::Register valReg;
 	A64::Register fieldTableReg;
 	uint32_t fieldOffset;

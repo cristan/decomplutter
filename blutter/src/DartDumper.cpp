@@ -939,7 +939,7 @@ std::string dartFieldComment(const dart::Field& field)
 
 bool isKnownOnlyFromConstants(const DartField* dartField)
 {
-	return dartField->Ptr() == nullptr;
+	return dartField->Ptr() == nullptr && !dartField->IsStatic();
 }
 
 // Returns a field's type. That of a field known only from constant objects is the type of their values,
@@ -952,17 +952,22 @@ DartCode dartFieldType(const DartField& dartField, const std::vector<std::set<in
 			type.text += "?";
 		return type;
 	}
+	if (dartField.Ptr() == nullptr)
+		return DartCode{ "dynamic" };
 	return dartTypeOrDynamic(dart::Field::Handle(dartField.Ptr()).type(), typeDb, DartTypeScope{ &dartField.cls });
 }
 
 // Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
-// A field without a Field object is only known from the values the app's constant objects hold in it,
+// An instance field without a Field object is only known from the values the app's constant objects hold in it,
 // so it is final, and named after its offset, like `final bool field_10;`.
+// A static field without one is declared with its initial value, like `dynamic static_b34 = false; // offset: 0xb34` for obfuscated LocalSend.
 // For now, returns nothing for fields of extensions, whose names, like LocalSend's `ContextRefExt._refCollection`, aren't Dart.
 std::optional<DartCode> dartFieldDeclaration(const DartField& dartField, const DartCode& type)
 {
 	if (isKnownOnlyFromConstants(&dartField))
 		return dartCodeOf(std::format("final {} field_{:x};", type.text, dartField.Offset()), { type });
+	if (dartField.Ptr() == nullptr)
+		return dartCodeOf(std::format("{} {} = {}; // offset: {:#x}", type.text, dartField.Name(), dartField.InitialValue(), dartField.Offset()), { type });
 	if (!Util::IsDartIdentifier(dartField.Name()))
 		return std::nullopt;
 	const auto& field = dart::Field::Handle(dartField.Ptr());
@@ -1024,22 +1029,7 @@ std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const D
 	}
 	const auto slot = *reinterpret_cast<dart::CompressedObjectPtr*>(address);
 	const auto& value = dart::Object::Handle(slot.IsHeapObject() ? slot.Decompress(heapBase) : slot.DecompressSmi());
-	if (value.IsNull())
-		return "null";
-	if (value.IsInteger())
-		return std::to_string(dart::Integer::Cast(value).Value());
-	if (value.IsBool())
-		return dart::Bool::Cast(value).value() ? "true" : "false";
-	if (!value.IsString())
-		return std::nullopt;
-	const auto& text = dart::String::Cast(value);
-	for (intptr_t i = 0; i < text.Length(); i++)
-		if (text.CharAt(i) == 0)
-			return std::nullopt;
-	std::string literal;
-	if (!encodeDartString(text.ToCString(), literal))
-		return std::nullopt;
-	return literal;
+	return DartLiteral(value);
 }
 
 std::string dedentedByTwo(const std::string& text)
@@ -1736,7 +1726,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(structure, cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
-			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId, context.emitStats);
+			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
+			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -1978,9 +1969,15 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
 				}
 				if (signature) {
-					if (code.decompiledBody)
+					if (code.decompiledBody) {
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
 							constructorCallsOfClass[call.cls].push_back(call.passedFields);
+						for (const auto* variable : code.decompiledBody->namedTopLevelVariables)
+							if (auto& recoveredClass = *app.recoveredLibrary().topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
+								auto& variables = recoveredClass.Fields();
+								variables.insert(std::ranges::upper_bound(variables, variable->Offset(), {}, &DartField::Offset), app.StaticFieldAt(variable->Offset()));
+							}
+					}
 					dartSources.emplace(dartFn, dartFunctionSource(*signature, *dartFn, code.decompiledBody, code.asmComments));
 					if (!isClosure) {
 						const auto header = extensionHeader(*dartFn);
