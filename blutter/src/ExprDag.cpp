@@ -320,16 +320,16 @@ public:
 		FilledArray filled{ .instructionAddrs = { alloc->Start(), argStore->second.first } };
 		std::map<int, FilledArray::Element> elementAt;
 		for (size_t i = 1; il_insns[i].get() != call; ++i) {
-			if (il_insns[i]->Kind() != ILInstr::StoreArrayElement)
+			const auto store = elementStore(il_insns[i].get());
+			if (!store)
 				continue;
-			auto* store = static_cast<StoreArrayElementInstr*>(il_insns[i].get());
-			const auto target = reaching.useOf.find({ store->Start(), (int)store->arrReg });
+			const uint64_t storeAddr = il_insns[i]->Start();
+			const auto target = reaching.useOf.find({ storeAddr, (int)store->arrReg });
 			if (target == reaching.useOf.end() || target->second != array)
 				continue;
-			if (store->idx.kind != VarStorage::SmallImm
-				|| !elementAt.emplace(store->idx.offset, storedElement(store->Start(), store->valReg, il_insns[i - 1].get())).second)
+			if (!elementAt.emplace(store->index, storedElement(storeAddr, store->valReg, il_insns[i - 1].get())).second)
 				return std::nullopt;
-			filled.instructionAddrs.insert(store->Start());
+			filled.instructionAddrs.insert(storeAddr);
 		}
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == array && !filled.instructionAddrs.contains(use.first))
@@ -365,6 +365,29 @@ private:
 		if (raw <= 0 || (raw & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) != 0)
 			return std::nullopt;
 		return raw >> dart::kSmiTagSize;
+	}
+
+	struct ElementStore {
+		A64::Register arrReg;
+		int64_t index;
+		A64::Register valReg;
+	};
+
+	// Returns the array element that the instruction stores in if its object is an array, which the caller has to check.
+	// A store at a constant index is often analyzed as one to a field.
+	static std::optional<ElementStore> elementStore(ILInstr* il) {
+		if (il->Kind() == ILInstr::StoreArrayElement) {
+			auto* store = static_cast<StoreArrayElementInstr*>(il);
+			if (store->idx.kind == VarStorage::SmallImm)
+				return ElementStore{ store->arrReg, store->idx.offset, store->valReg };
+		}
+		if (il->Kind() == ILInstr::StoreField) {
+			auto* store = static_cast<StoreFieldInstr*>(il);
+			const int64_t dataOffset = (int64_t)store->offset + dart::kHeapObjectTag - dart::Array::data_offset();
+			if (dataOffset >= 0)
+				return ElementStore{ store->objReg, dataOffset / dart::kCompressedWordSize, store->valReg };
+		}
+		return std::nullopt;
 	}
 
 	// A value in a scratch register the SSA does not track is known only when precedingInstr, the
