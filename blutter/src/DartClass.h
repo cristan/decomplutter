@@ -61,6 +61,9 @@ public:
 	std::vector<int32_t> DroppedFieldOffsets() const;
 	// Returns the name dart/ declares the instance field at the offset under, or nothing when it doesn't declare one in this class.
 	std::optional<std::string> DeclaredFieldName(int32_t offset) const;
+	// Returns the name of the constructor parameter that sets the field at the offset: the field's name in this class or the superclass that declares it.
+	// Returns nothing for a private name, which a named parameter can't have before Dart 3.12.
+	std::optional<std::string> FieldParameterName(int32_t offset) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 
 	void PrintHead(std::ostream& of);

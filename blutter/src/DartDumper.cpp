@@ -1856,6 +1856,7 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 }
 
 // Returns the declaration of the constructor that takes the fields at the offsets, such as `AnyhowException({this.field_8});`.
+// Fields of a superclass are plain parameters, as dart/ declares classes without their superclass.
 DartCode fieldsConstructorDeclaration(const DartClass& dartCls, const std::set<int32_t>& offsets, DartTypeDb& typeDb)
 {
 	std::string parameters;
@@ -1863,7 +1864,8 @@ DartCode fieldsConstructorDeclaration(const DartClass& dartCls, const std::set<i
 		const auto* dartField = dartCls.InstanceField(offset);
 		const bool isRequired = dartField != nullptr
 			&& !isNullableType(dartTypeOrDynamic(dart::Field::Handle(dartField->Ptr()).type(), typeDb, DartTypeScope{ &dartCls }).text);
-		parameters += std::format("{}{}this.{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", *dartCls.DeclaredFieldName(offset));
+		const bool isOwnField = dartField != nullptr || dartCls.HoldsDroppedField(offset);
+		parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", isOwnField ? "this." : "dynamic ", *dartCls.FieldParameterName(offset));
 	}
 	return DartCode{ std::format("{}({{{}}});", dartCls.Name(), parameters) };
 }

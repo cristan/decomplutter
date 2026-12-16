@@ -377,11 +377,10 @@ public:
 		for (const auto& [offset, store] : creation.storeOfField) {
 			if (store->valReg == A64::NULL_REG)
 				continue;
-			const auto name = creation.cls->DeclaredFieldName(offset);
+			const auto name = creation.cls->FieldParameterName(offset);
 			const auto stored = reaching.useOf.find({ store->Start(), (int)store->valReg });
 			const auto value = store->valReg == A64::Register::ZR ? literal("0") : stored != reaching.useOf.end() ? ObjectValue(stored->second, consumed) : std::nullopt;
-			// A named parameter can't be private before Dart 3.12.
-			if (!name || name->starts_with('_') || !value)
+			if (!name || !value)
 				return std::nullopt;
 			arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, value->text);
 			passedFields.insert(offset);
