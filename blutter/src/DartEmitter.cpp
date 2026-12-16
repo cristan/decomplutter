@@ -235,6 +235,7 @@ struct Expression {
 	int precedence;
 	// Whether it is an int that a double is computed from: Dart's int / takes it as it is, and the other operators after toDouble().
 	bool isInt = false;
+	bool equalsOnlyItself = false;
 };
 
 constexpr int kEqualityPrecedence = 7;
@@ -617,7 +618,7 @@ public:
 		return *typesText + "{" + *entries + "}";
 	}
 
-	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored is null or one ObjectValue writes.
+	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored can be written.
 	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
 		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
 		if (!name)
@@ -738,8 +739,10 @@ public:
 
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
-		const auto use = reaching.useOf.find({ addr, (int)reg });
-		return use != reaching.useOf.end() ? ObjectValue(use->second, consumed) : std::nullopt;
+		if (const auto use = reaching.useOf.find({ addr, (int)reg }); use != reaching.useOf.end())
+			return ObjectValue(use->second, consumed);
+		// The code often loads a constant into a scratch register, which the SSA doesn't track.
+		return expressionOf(RenderConstant(constantIn(reg, addr)), consumed);
 	}
 
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
@@ -751,11 +754,16 @@ public:
 
 private:
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const {
-		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
+		return expressionOf(RenderReturnValue(il_insns, reaching, params, isRecovered, value), consumed);
+	}
+
+	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
 		if (!render.grounded || !std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
 			return std::nullopt;
 		consumed.namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
-		return literal(render.text);
+		auto expression = literal(render.text);
+		expression.equalsOnlyItself = render.equalsOnlyItself;
+		return expression;
 	}
 
 	// Returns the Dart of the value that the instruction at the address stores from the register.
@@ -1289,7 +1297,7 @@ private:
 	}
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
-	const VarValue* constantIn(A64::Register reg, uint64_t addr) const {
+	VarValue* constantIn(A64::Register reg, uint64_t addr) const {
 		const MachineInstr* write = machineCode.LastWriteOfRegister(reg, addr);
 		if (write == nullptr)
 			return nullptr;
@@ -1551,7 +1559,7 @@ private:
 	}
 
 	// Returns the condition under which the branch that ends the block is taken:
-	// a comparison of ints, a bool, or whether an object is null. Returns nothing when it is something else or can't be written as Dart.
+	// a comparison of ints, a bool, whether an object is null, or whether two objects are the same. Returns nothing when it is something else or can't be written as Dart.
 	std::optional<Condition> takenCondition(int block) {
 		const auto& condition = *blocks[block].branch;
 		auto* branch = static_cast<ConditionalBranchInstr*>(values.IlAt(condition.terminatorAddr));
@@ -1603,8 +1611,12 @@ private:
 			const auto value = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
 			return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
 		}
-		if (compare->width != 8)
-			return std::nullopt;
+		if (compare->width != 8) {
+			if (compare->rhs.kind != CompareInstr::Operand::Reg || (cc != ARM64_CC_EQ && cc != ARM64_CC_NE))
+				return std::nullopt;
+			const auto isSame = conditionOfSameObject(compare);
+			return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
+		}
 		const auto lhs = intAt(compare->Start(), compare->lhs.reg);
 		auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
 		if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
@@ -1612,6 +1624,18 @@ private:
 		if (!lhs || !rhs)
 			return std::nullopt;
 		return comparison(*lhs, op->second, *rhs);
+	}
+
+	// Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
+	std::optional<Condition> conditionOfSameObject(CompareInstr* compare) {
+		const auto lhs = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+		const auto rhs = values.ObjectAt(compare->Start(), compare->rhs.reg, consumed);
+		if (!lhs || !rhs)
+			return std::nullopt;
+		if (lhs->equalsOnlyItself || rhs->equalsOnlyItself)
+			return comparison(operandText(*lhs, kEqualityPrecedence + 1), "==", operandText(*rhs, kEqualityPrecedence + 1));
+		const auto identical = std::format("identical({}, {})", lhs->text, rhs->text);
+		return Condition{ identical, "!" + identical };
 	}
 
 	// Returns the Dart of the unboxed int the register holds at the address.

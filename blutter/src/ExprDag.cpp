@@ -446,14 +446,15 @@ private:
 		return std::nullopt;
 	}
 
-	ReturnValueRender renderLiteral(VarValue* value) {
+public:
+	static ReturnValueRender renderLiteral(VarValue* value) {
 		if (!value || !value->HasValue())
 			return { "", false, ReturnValueKind::Unrecovered };
 		switch (value->RawTypeId()) {
 		case dart::kNullCid:
 			return { "null", true, ReturnValueKind::Literal };   // VarNull renders "Null"
 		case dart::kBoolCid:
-			return { value->ToString(), true, ReturnValueKind::Literal };
+			return { value->ToString(), true, ReturnValueKind::Literal, {}, true };
 		case dart::kIntegerCid:
 			// A NativeInt is an immediate the code loads. A function returning an unboxed int loads the int itself,
 			// and one returning a boxed int loads its tagged form, twice its value, so the immediate alone doesn't give the int.
@@ -469,7 +470,7 @@ private:
 			auto* instance = static_cast<VarInstance*>(value);
 			const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
 				&& Util::IsDartIdentifier(instance->enumValueName);
-			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls } }
+			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls }, true }
 				: ReturnValueRender{ "", false, ReturnValueKind::ConstObject };
 		}
 		case VarValue::DartConstant: {
@@ -487,6 +488,7 @@ private:
 		}
 	}
 
+private:
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
 	FnParams& params;
@@ -1086,6 +1088,10 @@ std::unordered_map<uint64_t, std::string> BuildExpressions(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions) {
 	return ExprDag(il_insns, reaching, params, isRecovered, fnAddr, contradictions).Run();
+}
+
+ReturnValueRender RenderConstant(VarValue* constant) {
+	return ExprDag::renderLiteral(constant);
 }
 
 ReturnValueRender RenderReturnValue(

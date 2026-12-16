@@ -56,7 +56,11 @@ struct ReturnValueRender {
 	ReturnValueKind kind;
 	// The classes that text names, such as the enum of an enum value.
 	std::set<const DartClass*> namedClasses;
+	// Whether it is an enum or bool constant, whose own `==` is true only for itself.
+	bool equalsOnlyItself = false;
 };
+
+ReturnValueRender RenderConstant(VarValue* constant);
 
 ReturnValueRender RenderReturnValue(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
