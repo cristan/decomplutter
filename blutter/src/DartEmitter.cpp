@@ -214,6 +214,18 @@ struct MapLookup {
 	LoadFieldInstr* dataLoad;
 };
 
+SsaValue* finalReplacement(SsaValue* value) {
+	while (value->replacedBy != nullptr)
+		value = value->replacedBy;
+	return value;
+}
+
+// The result and the fallback of `value ?? fallback`.
+struct NullReplacement {
+	SsaValue* result;
+	SsaValue* fallback;
+};
+
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
 struct EqualityBranch {
 	CompareInstr* compare;
@@ -676,6 +688,29 @@ public:
 		return std::set{ compare->Start(), branch->Start(), *stubCall };
 	}
 
+	// Returns the result and the fallback of `value ?? fallback`, when the block that defines the value ends in a branch on whether it is null.
+	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value) const {
+		const auto& blocks = cfg.Blocks();
+		const int block = blockContaining(blocks, value->defAddr);
+		const auto branch = equalityBranch(blocks, il_insns, block);
+		if (!branch || !branch->compare->rhs.IsNull())
+			return std::nullopt;
+		const auto compared = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
+		const int nullBlock = blockContaining(blocks, branch->targetWhereEqual);
+		if (compared == reaching.useOf.end() || compared->second != value || blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
+			return std::nullopt;
+		const int joinBlock = blocks[nullBlock].succs[0];
+		const auto& preds = blocks[joinBlock].preds;
+		if (preds.size() != 2)
+			return std::nullopt;
+		// A phi has its operands in the order of the predecessors of its block.
+		const int nullIndex = preds[0] == nullBlock ? 0 : 1;
+		for (SsaValue* user : value->users)
+			if (user->replacedBy == nullptr && user->block == joinBlock && finalReplacement(user->operands[1 - nullIndex]) == value)
+				return NullReplacement{ user, finalReplacement(user->operands[nullIndex]) };
+		return std::nullopt;
+	}
+
 	// Lets the expressions written for the instructions after the call read its result from a variable.
 	void AddNameOfResult(uint64_t callAddr, const std::string& name) {
 		if (const auto result = reaching.defOf.find({ callAddr, 0 }); result != reaching.defOf.end())
@@ -879,8 +914,7 @@ private:
 		ILInstr* load = nullptr;
 		ILInstr* stubCall = nullptr;
 		for (SsaValue* operand : value->operands) {
-			while (operand->replacedBy != nullptr)
-				operand = operand->replacedBy;
+			operand = finalReplacement(operand);
 			if (operand->kind != SsaValue::Def)
 				return std::nullopt;
 			if (ILInstr* il = IlAt(operand->defAddr); il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
@@ -1068,8 +1102,7 @@ private:
 		ILInstr* allocation = nullptr;
 		ILInstr* stubCall = nullptr;
 		for (SsaValue* operand : value->operands) {
-			while (operand->replacedBy != nullptr)
-				operand = operand->replacedBy;
+			operand = finalReplacement(operand);
 			if (operand->kind != SsaValue::Def)
 				return std::nullopt;
 			if (auto* allocate = ilOfKind<AllocateObjectInstr>(operand->defAddr, ILInstr::AllocateObject);
@@ -1435,26 +1468,19 @@ private:
 	}
 
 	// Returns the Dart of `call ?? fallback` for a returned value that is either the result of the call out ends with,
-	// or a constant the code loads only where the branch that ends the call's block finds that result null.
+	// or a constant that replaces it where the branch that ends the call's block finds it null.
 	std::optional<std::string> ifNullOfReturnedCall(SsaValue* returned, const DartStatements& out) {
 		if (returned->kind != SsaValue::Phi || returned->operands.size() != 2)
 			return std::nullopt;
-		const int joinBlock = blockContaining(blocks, returned->defAddr);
-		for (const int callResultIndex : { 0, 1 }) {
-			SsaValue* callResult = finalReplacement(returned->operands[callResultIndex]);
-			SsaValue* fallback = finalReplacement(returned->operands[1 - callResultIndex]);
+		for (SsaValue* operand : returned->operands) {
+			SsaValue* callResult = finalReplacement(operand);
 			const auto call = callAt.find(callResult->defAddr);
-			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first
-				|| fallback->kind != SsaValue::Def)
+			if (callResult->kind != SsaValue::Def || call == callAt.end() || out.lastStatementCall != call->first)
 				continue;
-			const int callBlock = blockContaining(blocks, callResult->defAddr);
-			const auto nullTarget = targetWhereNull(callBlock, callResult);
-			const int fallbackBlock = blockContaining(blocks, fallback->defAddr);
-			if (!nullTarget || *nullTarget != blocks[fallbackBlock].startAddr || blocks[fallbackBlock].preds != std::vector{ callBlock }
-				|| blocks[fallbackBlock].succs != std::vector{ joinBlock }
-				|| std::set(blocks[joinBlock].preds.begin(), blocks[joinBlock].preds.end()) != std::set{ callBlock, fallbackBlock })
+			const auto replacement = values.ReplacementOfNull(callResult);
+			if (!replacement || replacement->result != returned)
 				continue;
-			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, fallback);
+			const ReturnValueRender fallbackValue = RenderReturnValue(il_insns, reaching, params, isRecovered, replacement->fallback);
 			const bool isDartConstant = fallbackValue.kind == ReturnValueKind::StringLiteral ? fallbackValue.grounded
 				: fallbackValue.kind == ReturnValueKind::Literal
 					&& std::ranges::all_of(fallbackValue.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
@@ -1464,22 +1490,6 @@ private:
 			return std::format("{} ?? {}", call->second.text, fallbackValue.text);
 		}
 		return std::nullopt;
-	}
-
-	static SsaValue* finalReplacement(SsaValue* value) {
-		while (value->replacedBy != nullptr)
-			value = value->replacedBy;
-		return value;
-	}
-
-	// Returns the address the branch that ends the block continues at when its compare finds compared null,
-	// or nothing when the block doesn't end in a branch on a compare of compared with null.
-	std::optional<uint64_t> targetWhereNull(int block, SsaValue* compared) {
-		const auto branch = equalityBranch(blocks, il_insns, block);
-		if (!branch || !branch->compare->rhs.IsNull())
-			return std::nullopt;
-		const auto use = reaching.useOf.find({ branch->compare->Start(), (int)branch->compare->lhs.reg });
-		return use != reaching.useOf.end() && use->second == compared ? std::optional(branch->targetWhereEqual) : std::nullopt;
 	}
 
 	// Returns the Dart of the unboxed int the register holds at the address.
