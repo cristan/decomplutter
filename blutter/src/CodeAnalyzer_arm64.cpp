@@ -600,9 +600,9 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processSaveRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadSavedRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processInitAsyncInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processReturnInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processGdtCallInstr,
-	(AsmMatcherFn) &FunctionAnalyzer::processReturnInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processInstanceofNoTypeArgumentInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processBranchIfSmiInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadClassIdInstr,
@@ -3269,8 +3269,19 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 	if (insn.id() == ARM64_INS_RET) {
 		const auto ins0_addr = insn.address();
 		++insn;
-		return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr));
+		return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr), "ret");
 	}
+#ifdef HAS_INIT_ASYNC
+	// An async function returns by jumping to a stub, with the value in r0.
+	if (insn.id() == ARM64_INS_B && insn.ops(0).type == ARM64_OP_IMM)
+		if (auto* fn = app.GetFunction(insn.ops(0).imm); fn != nullptr && fn->IsStub()
+			&& (fn->AsStub()->kind == DartStub::ReturnAsyncStub || fn->AsStub()->kind == DartStub::ReturnAsyncNotFutureStub)) {
+			const auto ins0_addr = insn.address();
+			setCallTarget(ins0_addr, (uint64_t)insn.ops(0).imm);
+			++insn;
+			return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr), std::format("r0 = {}()", fn->Name()));
+		}
+#endif
 	return nullptr;
 }
 

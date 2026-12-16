@@ -32,6 +32,7 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::SaveRegister:
 	case ILInstr::RestoreRegister:
 	case ILInstr::SetupParameters:
+	case ILInstr::InitAsync:
 	case ILInstr::DecompressPointer:
 	case ILInstr::Return:
 	case ILInstr::MoveReg:
@@ -709,6 +710,20 @@ public:
 	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name) {
 		namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::nullopt });
 	}
+
+	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
+	// nothing else uses the result, and no other call or field store runs in between.
+	SsaValue* CallResultOnlyAwaited(const ILInstr* await) const {
+		SsaValue* value = reaching.useOf.at({ await->Start(), 0 });
+		const auto result = namedResults.find(value);
+		if (result == namedResults.end() || useAddrs(value).size() != 1 || std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0
+			|| blockContaining(cfg.Blocks(), result->second.statementAddr) != blockContaining(cfg.Blocks(), await->Start())
+			|| anyInstructionBetween(cfg, il_insns, result->second.statementAddr, await->Start(), callsOrStoresField))
+			return nullptr;
+		return value;
+	}
+
+	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 
 	// Returns the replacement when the code only uses the value as `value ?? fallback`, and the fallback can be written as Dart.
 	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value, Consumed& consumed) const {
@@ -1758,6 +1773,22 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
 		Consumed callConsumed;
+		if (IsAwait(call)) {
+			SsaValue* result = reaching.defOf.at({ call->Start(), 0 });
+			if (SsaValue* awaited = values.CallResultOnlyAwaited(call)) {
+				auto awaitedCall = callAt.extract(values.StatementAddr(awaited)).mapped();
+				consumed.instructions.insert(values.StatementAddr(awaited));
+				awaitedCall.text = "await " + awaitedCall.text;
+				callAt.emplace(il->Start(), std::move(awaitedCall));
+				values.AddNamedResult(result, il->Start(), values.SuggestedName(awaited));
+			}
+			else if (const auto future = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
+				callAt.emplace(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) });
+				consumed.merge(callConsumed);
+				values.AddNamedResult(result, il->Start(), "awaitedValue");
+			}
+			continue;
+		}
 		if (const auto map = values.MapLiteral(call, callConsumed)) {
 			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
