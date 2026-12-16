@@ -284,10 +284,10 @@ public:
 		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
 			return std::nullopt;
 
-		const auto argStore = argumentStore(call);
-		if (!argStore)
+		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
+		if (argStore == reaching.stackArgumentAtCall.end())
 			return std::nullopt;
-		const auto argUse = reaching.useOf.find(*argStore);
+		const auto argUse = reaching.useOf.find(argStore->second);
 		if (argUse == reaching.useOf.end())
 			return std::nullopt;
 		SsaValue* array = argUse->second;
@@ -299,8 +299,8 @@ public:
 			return std::nullopt;
 
 		StringInterpolation interpolation;
-		interpolation.instructionAddrs = { alloc->Start(), argStore->first, call->Start() };
-		std::set<std::pair<uint64_t, int>> arrayUses = { *argStore };
+		interpolation.instructionAddrs = { alloc->Start(), argStore->second.first, call->Start() };
+		std::set<std::pair<uint64_t, int>> arrayUses = { argStore->second };
 		std::map<int, std::string> pieceAt;
 		for (size_t i = 1; il_insns[i].get() != call; ++i) {
 			if (il_insns[i]->Kind() != ILInstr::StoreArrayElement)
@@ -338,30 +338,6 @@ private:
 			return nullptr;
 		const auto it = defInstrOf.find(value);
 		return it != defInstrOf.end() ? it->second : nullptr;
-	}
-
-	// The (address, register) of the store that passes call its argument.
-	std::optional<std::pair<uint64_t, int>> argumentStore(ILInstr* call) {
-		auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == call; });
-		while (it != il_insns.begin()) {
-			ILInstr* il = (--it)->get();
-			switch (il->Kind()) {
-			case ILInstr::Call:
-			case ILInstr::GdtCall:
-			case ILInstr::ClosureCall:
-			case ILInstr::CallLeafRuntime:
-				return std::nullopt;
-			case ILInstr::MoveArgument: {
-				auto* store = static_cast<MoveArgumentInstr*>(il);
-				if (store->firstSlot == 0 && store->srcRegs.size() == 1)
-					return std::make_pair(il->Start(), (int)store->srcRegs[0]);
-				return std::nullopt;
-			}
-			default:
-				break;
-			}
-		}
-		return std::nullopt;
 	}
 
 	// The element count AllocateArray is called with: a Smi constant in r2.
