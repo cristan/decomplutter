@@ -32,7 +32,8 @@ public:
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
-	DartField* GetStaticField(intptr_t offset) { return staticFields.at(offset); }
+	// Returns the static field at the offset in the static field table, or null when the app kept no Field object of it.
+	const DartField* StaticFieldAt(uint32_t offset) const;
 
 	dart::ObjectPool& GetObjectPool() { return *ppool; }
 	DartTypeDb* TypeDb() { return typeDb.get(); }
