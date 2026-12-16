@@ -130,6 +130,15 @@ struct FnParams {
 // Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 
+// Returns the register of each explicit parameter that dart/ declares for a function whose type the app lost: arg0, arg1 and so on.
+// Returns nothing when the function wasn't analyzed, or when a parameter it is known to read comes in a floating-point register or on the stack.
+std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn);
+
+// Returns the registers in which an analyzed function may take more arguments than its known parameters:
+// it can read them, or still hold them when it calls a function whose parameters aren't known,
+// like the key in `String? valueAt(Map map, String key) => map[key]`.
+std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
+
 class AnalyzingState {
 public:
 	AnalyzingState(uint32_t stackSize) : local_vars{ stackSize / sizeof(void*), nullptr } { regs.fill(nullptr); }

@@ -722,9 +722,22 @@ std::string dynamicParameters(int count)
 	return params;
 }
 
-std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
+// What a function whose type the app lost shows of its explicit parameters.
+struct ParametersInRegisters {
+	int count;
+	bool mayHaveMore;
+};
+
+ParametersInRegisters explicitParameters(DartFunction& dartFn)
 {
-	int paramCount = 0;
+	const auto registers = ExplicitParameterRegisters(dartFn);
+	return registers ? ParametersInRegisters{ (int)registers->size(), !PossibleFurtherArgumentRegisters(dartFn).empty() } : ParametersInRegisters{ 0, true };
+}
+
+// Returns the parameters of a function whose type the app lost: those it reads from registers, and those that its decompiled body names.
+std::string parametersWithoutType(int registerParamCount, const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
+{
+	int paramCount = registerParamCount;
 	static const std::regex argReference(R"(\barg(\d+)\b)");
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
@@ -742,7 +755,7 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
-// as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those unknownParameters writes,
+// as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those parametersWithoutType writes,
 // except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
@@ -757,12 +770,12 @@ std::string unknownParameters(const std::optional<DecompiledBody>& decompiledBod
 // which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
-std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
 	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null())
-		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), unknownParameters(decompiledBody, true)), { returnType });
+		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), parametersWithoutType(explicitParameters(dartFn).count, decompiledBody, true)), { returnType });
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
 	const auto kind = func.kind();
@@ -813,9 +826,10 @@ std::optional<DartCode> dartSignature(const DartFunction& dartFn, bool onlyExist
 		}
 		typeParamList.text += ">";
 	}
+	const auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
-		: unknownParameters(decompiledBody, !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+		: parametersWithoutType(inRegisters.count, decompiledBody, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();

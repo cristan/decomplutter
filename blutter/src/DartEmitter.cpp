@@ -158,30 +158,6 @@ struct DartCall {
 	std::string ifNullSuffix;
 };
 
-// Returns the Dart of a call to a top-level function, a static method or a function without a name,
-// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(/* unknown arguments */)`, with the class of a static method
-// or the function of the others.
-// Which registers and stack slots hold the arguments depends on compile-time data the app doesn't contain,
-// so the arguments are only written for a callee that takes none.
-std::optional<DartCall> dartCall(DartFnBase* callee) {
-	if (callee == nullptr || callee->IsStub())
-		return std::nullopt;
-	auto* fn = static_cast<DartFunction*>(callee);
-	if (fn->Name() == "__unknown_function__")
-		return DartCall{ std::format("fn_{:#x}({})", fn->Address(), UnknownArguments), nullptr, fn };
-	const auto& func = dart::Function::Handle(fn->Ptr());
-	if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
-		return std::nullopt;
-	const auto& cls = fn->Class();
-	if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
-		return std::nullopt;
-	const auto& sig = dart::FunctionType::Handle(func.signature());
-	const auto args = !sig.IsNull() && sig.NumParameters() == 0 && !func.IsGeneric() ? std::string_view() : UnknownArguments;
-	if (cls.IsTopClass())
-		return DartCall{ std::format("{}({})", fn->Name(), args), nullptr, fn };
-	return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), args), &cls };
-}
-
 std::string fromFirstLetter(const std::string& name) {
 	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
 }
@@ -307,6 +283,18 @@ public:
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const {
 		std::map<int, const MachineInstr*> writeReachingBlock;
 		return lastWriteOfRegister(reg, blockContaining(blocks, addr), indexOf(addr), writeReachingBlock);
+	}
+
+	// Returns whether the block makes a call before the address and doesn't write the register after the last one.
+	bool IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const {
+		for (size_t index = indexOf(addr); index > firstIndexOfBlock[blockContaining(blocks, addr)]; ) {
+			const auto& instr = instrs[--index];
+			if (instr.writes[reg])
+				return false;
+			if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+				return true;
+		}
+		return false;
 	}
 
 private:
@@ -537,14 +525,28 @@ public:
 		return joinedValue(value, consumed);
 	}
 
+	// Returns the Dart of a call to a top-level function, a static method or a function without a name,
+	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or the function of the others.
+	std::optional<DartCall> StaticCall(CallInstr* call, Consumed& consumed) {
+		if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
+			return std::nullopt;
+		auto* fn = static_cast<DartFunction*>(call->GetFunction());
+		const auto arguments = [&] { return callArguments(*fn, call, consumed).value_or(std::string(UnknownArguments)); };
+		if (fn->Name() == "__unknown_function__")
+			return DartCall{ std::format("fn_{:#x}({})", fn->Address(), arguments()), nullptr, fn };
+		const auto& func = dart::Function::Handle(fn->Ptr());
+		if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
+			return std::nullopt;
+		const auto& cls = fn->Class();
+		if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
+			return std::nullopt;
+		if (cls.IsTopClass())
+			return DartCall{ std::format("{}({})", fn->Name(), arguments()), nullptr, fn };
+		return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), arguments()), &cls };
+	}
+
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
-	// The receiver comes in r1. When the method wasn't analyzed, the receiver and arguments are taken to come in the registers
-	// Dart passes arguments in, in order, only when no path to the call stores an argument on the stack.
-	// When it was, they are taken from the registers its callers pass arguments in,
-	// or, when a parameter may hold a double, from the registers it reads.
-	// The arguments are written when the method has only fixed parameters, none of which may hold a double,
-	// and each argument value is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be;
-	// otherwise they are written as unknown.
+	// The receiver comes in r1.
 	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed) {
 		auto* callee = call->GetFunction();
 		if (callee == nullptr || callee->IsStub())
@@ -553,41 +555,15 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
-		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(func)).signature());
-		auto* analyzed = fn->GetAnalyzedData();
-		std::vector<A64::Register> argumentRegisters;
-		if (analyzed != nullptr) {
-			const auto passedRegisters = analyzed->params.ArgumentRegisters();
-			if (passedRegisters.empty() || passedRegisters[0] != A64::Register::R1)
-				return std::nullopt;
-			bool anyParameterMayHoldDouble = false;
-			if (!sig.IsNull())
-				for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
-					anyParameterMayHoldDouble = anyParameterMayHoldDouble || mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)));
-			if (!anyParameterMayHoldDouble)
-				argumentRegisters = passedRegisters;
-			else
-				for (const auto& param : analyzed->params.params)
-					argumentRegisters.push_back(param.paramReg);
-		}
-		else {
-			// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
-			if (sig.IsNull() || fn->Name().starts_with('_') || storesArgumentOnPathTo(call->Start()))
-				return std::nullopt;
-			for (int i = 0; i < sig.NumParameters() && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
-				argumentRegisters.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
-		}
-		const auto valueIn = [&](A64::Register reg) -> SsaValue* {
-			const auto& values = analyzed != nullptr ? reaching.useOf : reaching.registerAtCall;
-			const auto it = values.find({ call->Start(), (int)reg });
-			return it != values.end() ? it->second : nullptr;
-		};
+		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
+		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || storesArgumentOnPathTo(call->Start())))
+			return std::nullopt;
+		SsaValue* receiverValue = argumentIn(*fn, call, A64::Register::R1);
 		Consumed receiverConsumed;
-		SsaValue* receiverValue = valueIn(A64::Register::R1);
 		const auto receiver = receiverValue != nullptr ? ObjectValue(receiverValue, receiverConsumed) : std::nullopt;
 		if (!receiver)
 			return std::nullopt;
-		const auto arguments = argumentsText(sig, argumentRegisters, analyzed == nullptr, valueIn, consumed);
+		const auto arguments = callArguments(*fn, call, consumed);
 		consumed.merge(receiverConsumed);
 		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
 	}
@@ -1135,22 +1111,76 @@ private:
 		return render.kind == ReturnValueKind::Param ? std::optional(render.text) : std::nullopt;
 	}
 
-	// For a method that wasn't analyzed, argumentRegisters are those Dart passes arguments in,
-	// which a parameter that may hold a double could have been passed outside of.
-	std::optional<std::string> argumentsText(const dart::FunctionType& sig, const std::vector<A64::Register>& argumentRegisters,
-		bool byCallingConvention, const std::function<SsaValue*(A64::Register)>& valueIn, Consumed& consumed) {
-		if (sig.IsNull() || sig.IsGeneric() || sig.NumOptionalParameters() != 0 || (int)argumentRegisters.size() != sig.NumParameters())
+	bool hasStackArguments(const CallInstr* call) const {
+		const auto store = reaching.stackArgumentAtCall.lower_bound({ call->Start(), 0 });
+		if (store != reaching.stackArgumentAtCall.end() && store->first.first == call->Start())
+			return true;
+		// The stack arguments of a call can be stored in the blocks before its own, when a value among the arguments depends on a condition.
+		const uint64_t blockStart = cfg.Blocks()[blockContaining(cfg.Blocks(), call->Start())].startAddr;
+		const bool followsCallInBlock = std::ranges::any_of(il_insns, [&](const auto& il) { return il->Start() >= blockStart && il->Start() < call->Start() && classifyIl(il.get()) == IlClass::Call; });
+		return !followsCallInBlock && storesArgumentOnPathTo(call->Start());
+	}
+
+	// Returns the value that the register has when the function is called.
+	SsaValue* argumentIn(DartFunction& fn, const CallInstr* call, A64::Register reg) const {
+		const auto& values = fn.GetAnalyzedData() != nullptr ? reaching.useOf : reaching.registerAtCall;
+		const auto it = values.find({ call->Start(), (int)reg });
+		return it != values.end() ? it->second : nullptr;
+	}
+
+	// Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
+	// when it has optional or type parameters, when a parameter may hold a double and the function doesn't show which register it comes in,
+	// or when the app lost the function's type and the call may pass more arguments than the function is known to read from registers.
+	// The registers of a function that wasn't analyzed are those Dart passes arguments in, in order.
+	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const CallInstr* call) const {
+		const auto* analyzed = fn.GetAnalyzedData();
+		const auto& func = dart::Function::Handle(fn.Ptr());
+		const auto& sig = dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
+		if (sig.IsNull()) {
+			const auto registers = ExplicitParameterRegisters(fn);
+			if (!registers || analyzed->params.empty() || hasStackArguments(call))
+				return std::nullopt;
+			const bool mayPassMore = std::ranges::any_of(PossibleFurtherArgumentRegisters(fn), [&](A64::Register reg) { return !machineCode.IsUnwrittenSinceCall(reg, call->Start()); });
+			return mayPassMore ? std::nullopt : registers;
+		}
+		if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
+			return std::nullopt;
+		if (sig.NumParameters() == sig.num_implicit_parameters())
+			return std::vector<A64::Register>{};
+		bool anyParameterMayHoldDouble = false;
+		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
+			anyParameterMayHoldDouble = anyParameterMayHoldDouble || mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)));
+		std::vector<A64::Register> registers;
+		if (analyzed != nullptr && !anyParameterMayHoldDouble)
+			registers = analyzed->params.ArgumentRegisters();
+		else if (analyzed != nullptr)
+			for (const auto& param : analyzed->params.params)
+				registers.push_back(param.paramReg);
+		else if (!anyParameterMayHoldDouble && !storesArgumentOnPathTo(call->Start()))
+			for (int i = 0; i < sig.NumParameters() && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+				registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
+		if ((int)registers.size() != sig.NumParameters() || !std::ranges::all_of(registers, &A64::Register::IsSet))
+			return std::nullopt;
+		registers.erase(registers.begin(), registers.begin() + sig.num_implicit_parameters());
+		return registers;
+	}
+
+	// Returns the Dart of the explicit arguments of a call to the function, such as `arg0, "light"`,
+	// when each of them is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be.
+	std::optional<std::string> callArguments(DartFunction& fn, const CallInstr* call, Consumed& consumed) {
+		const auto registers = explicitArgumentRegisters(fn, call);
+		if (!registers)
 			return std::nullopt;
 		Consumed argumentsConsumed;
 		std::string text;
-		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i) {
-			SsaValue* value = argumentRegisters[i].IsSet() ? valueIn(argumentRegisters[i]) : nullptr;
-			if (value == nullptr || (byCallingConvention && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)))))
+		for (const auto reg : *registers) {
+			SsaValue* value = argumentIn(fn, call, reg);
+			if (value == nullptr)
 				return std::nullopt;
 			auto argument = ObjectValue(value, argumentsConsumed);
 			if (!argument)
-				if (const auto intValue = IntValue(value).value_or(oddImmediate(value).value_or("")); !intValue.empty())
-					argument = Expression{ intValue, intValue.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence };
+				if (const auto intText = IntValue(value).value_or(oddImmediate(value).value_or("")); !intText.empty())
+					argument = literal(intText);
 			if (!argument)
 				return std::nullopt;
 			text += (text.empty() ? "" : ", ") + argument->text;
@@ -1804,7 +1834,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			}
 			continue;
 		}
-		auto dart = dartCall(call->GetFunction());
+		auto dart = values.StaticCall(call, callConsumed);
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
 		if (dart) {
