@@ -48,4 +48,9 @@ void main() {
   test('names the configured theme and language', () {
     expect(themeAndLanguage('dark'), 'dark en');
   });
+
+  test('runs as the production flavor once the environment is set', () {
+    AppConfig.setEnvironment('dark');
+    expect(currentFlavor(), Flavor.production);
+  });
 }

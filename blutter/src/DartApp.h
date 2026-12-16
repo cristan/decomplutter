@@ -32,8 +32,10 @@ public:
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
-	// Returns the static field at the offset in the static field table, or null when the app kept no Field object of it.
-	const DartField* StaticFieldAt(uint32_t offset) const;
+	// Returns the static field at the offset in the static field table.
+	// One that the app kept no Field object of becomes a top-level variable of the recovered library, named after its offset.
+	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
+	DartField* StaticFieldAt(uint32_t offset);
 
 	dart::ObjectPool& GetObjectPool() { return *ppool; }
 	DartTypeDb* TypeDb() { return typeDb.get(); }
@@ -53,7 +55,7 @@ private:
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
-	// Returns the library for code that no Function object owns, creating it on first use.
+	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();
 	void loadFromObjectPool();
 	void walkObject(dart::Object& obj); // to check field types from existed object
