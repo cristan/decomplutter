@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -284,6 +285,25 @@ public:
 		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
 			return std::nullopt;
 
+		const auto array = filledArrayPassedTo(call);
+		if (!array)
+			return std::nullopt;
+
+		StringInterpolation interpolation{ "\"", array->instructionAddrs };
+		interpolation.instructionAddrs.insert(call->Start());
+		for (const auto& element : array->elements) {
+			const auto piece = interpolationPiece(element, otherElement);
+			if (!piece)
+				return std::nullopt;
+			interpolation.text += *piece;
+		}
+		interpolation.text += "\"";
+		return interpolation;
+	}
+
+private:
+	// Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
+	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
 		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (argStore == reaching.stackArgumentAtCall.end())
 			return std::nullopt;
@@ -298,10 +318,8 @@ public:
 		if (!length)
 			return std::nullopt;
 
-		StringInterpolation interpolation;
-		interpolation.instructionAddrs = { alloc->Start(), argStore->second.first, call->Start() };
-		std::set<std::pair<uint64_t, int>> arrayUses = { argStore->second };
-		std::map<int, std::string> pieceAt;
+		FilledArray filled{ .instructionAddrs = { alloc->Start(), argStore->second.first } };
+		std::map<int, FilledArray::Element> elementAt;
 		for (size_t i = 1; il_insns[i].get() != call; ++i) {
 			if (il_insns[i]->Kind() != ILInstr::StoreArrayElement)
 				continue;
@@ -309,29 +327,21 @@ public:
 			const auto target = reaching.useOf.find({ store->Start(), (int)store->arrReg });
 			if (target == reaching.useOf.end() || target->second != array)
 				continue;
-			if (store->idx.kind != VarStorage::SmallImm || pieceAt.contains(store->idx.offset))
+			if (store->idx.kind != VarStorage::SmallImm
+				|| !elementAt.emplace(store->idx.offset, storedElement(store->Start(), store->valReg, il_insns[i - 1].get())).second)
 				return std::nullopt;
-			auto piece = interpolationPiece(store, il_insns[i - 1].get(), otherElement);
-			if (!piece)
-				return std::nullopt;
-			pieceAt[store->idx.offset] = std::move(*piece);
-			arrayUses.insert({ store->Start(), (int)store->arrReg });
-			interpolation.instructionAddrs.insert(store->Start());
+			filled.instructionAddrs.insert(store->Start());
 		}
 		for (const auto& [use, usedValue] : reaching.useOf)
-			if (usedValue == array && !arrayUses.contains(use))
+			if (usedValue == array && !filled.instructionAddrs.contains(use.first))
 				return std::nullopt;
-		if ((int64_t)pieceAt.size() != *length || pieceAt.begin()->first != 0 || pieceAt.rbegin()->first != *length - 1)
+		if ((int64_t)elementAt.size() != *length || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length - 1)
 			return std::nullopt;
-
-		interpolation.text = "\"";
-		for (const auto& [index, piece] : pieceAt)
-			interpolation.text += piece;
-		interpolation.text += "\"";
-		return interpolation;
+		for (auto& element : elementAt | std::views::values)
+			filled.elements.push_back(std::move(element));
+		return filled;
 	}
 
-private:
 	ILInstr* defInstrOfValue(SsaValue* value) {
 		value = resolve(value);
 		if (!value || value->kind != SsaValue::Def)
@@ -357,25 +367,23 @@ private:
 		return raw >> dart::kSmiTagSize;
 	}
 
-	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
-	// A value in a scratch register the SSA does not track counts only when precedingInstr, the
+	// A value in a scratch register the SSA does not track is known only when precedingInstr, the
 	// instruction right before the store, loaded it.
-	std::optional<std::string> interpolationPiece(StoreArrayElementInstr* store, ILInstr* precedingInstr,
-		const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
-		ReturnValueRender element;
-		const auto use = reaching.useOf.find({ store->Start(), (int)store->valReg });
-		if (use != reaching.useOf.end())
-			element = renderReturn(use->second);
-		else if (precedingInstr->GetRegisterLoad().reg.IsSet() && precedingInstr->GetRegisterLoad().reg == store->valReg)
-			element = renderLiteral(precedingInstr->GetRegisterLoad().value);
-		else
-			return std::nullopt;
-		if (element.grounded && element.kind == ReturnValueKind::StringLiteral)
-			return element.text.substr(1, element.text.size() - 2);
-		if (element.grounded && element.kind == ReturnValueKind::Param)
-			return "${" + element.text + "}";
-		if (use != reaching.useOf.end())
-			if (const auto text = otherElement(use->second))
+	FilledArray::Element storedElement(uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
+		if (const auto use = reaching.useOf.find({ storeAddr, (int)valReg }); use != reaching.useOf.end())
+			return { use->second, renderReturn(use->second) };
+		const auto load = precedingInstr->GetRegisterLoad();
+		return { nullptr, renderLiteral(load.reg.IsSet() && load.reg == valReg ? load.value : nullptr) };
+	}
+
+	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
+	std::optional<std::string> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
+		if (element.render.grounded && element.render.kind == ReturnValueKind::StringLiteral)
+			return element.render.text.substr(1, element.render.text.size() - 2);
+		if (element.render.grounded && element.render.kind == ReturnValueKind::Param)
+			return "${" + element.render.text + "}";
+		if (element.value != nullptr)
+			if (const auto text = otherElement(element.value))
 				return "${" + *text + "}";
 		return std::nullopt;
 	}
