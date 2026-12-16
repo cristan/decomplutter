@@ -2019,8 +2019,8 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 			if (auto* callee = app.FunctionStartingAt(it.ops(0).imm); callee != nullptr && !callee->IsStub()) {
 				auto& calleeFn = *callee->AsFunction();
 				codeAnalyzer.Analyze(calleeFn);
-				if (const auto* analyzed = calleeFn.GetAnalyzedData())
-					for (const auto reg : analyzed->params.ArgumentRegisters())
+				if (const auto argumentRegisters = ArgumentRegistersOf(calleeFn))
+					for (const auto reg : *argumentRegisters)
 						recordRead(reg);
 			}
 			return read;
