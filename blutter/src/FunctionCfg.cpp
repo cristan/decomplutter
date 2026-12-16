@@ -186,6 +186,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		return cfg;
 
 	const uint64_t firstAddr = instrs.front().addr;
+	cfg.end = instrs.back().addr + 4;
 
 	std::vector<AddrRange> guardRanges;
 	for (const auto& ilp : fnData.il_insns) {
@@ -462,6 +463,16 @@ void FunctionCfg::ComputeLoops() {
 			follow = ipdom[header];
 		loopFollow[header] = follow;
 	}
+}
+
+std::vector<int> FunctionCfg::ReachablePreds(int block) const {
+	std::vector<int> preds;
+	std::ranges::copy_if(blocks[block].preds, std::back_inserter(preds), [&](int pred) { return idom[pred] != -1; });
+	return preds;
+}
+
+uint64_t FunctionCfg::BlockEnd(int block) const {
+	return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : end;
 }
 
 bool FunctionCfg::IsLoopHeader(int block) const {
