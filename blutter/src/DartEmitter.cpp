@@ -72,14 +72,12 @@ IlClass classifyIl(ILInstr* il) {
 	default:
 		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations, boxes,
 		// branches and any kind not modelled above: a side effect or value the emitter would drop.
-		// StoreStaticField shares ILInstr::LoadStaticField, so neither may move to the allowed set
-		// above or a static write would vanish.
 		return IlClass::Effectful;
 	}
 }
 
 bool callsOrStoresField(ILInstr* il) {
-	return classifyIl(il) == IlClass::Call || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField;
+	return classifyIl(il) == IlClass::Call || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
 }
 
 // The block whose address range holds addr: the block with the greatest start not past addr.
