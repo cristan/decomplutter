@@ -516,8 +516,11 @@ public:
 		if (Util::IsDartIdentifier(name->second))
 			return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second);
 		const auto binaryOperator = kBinaryOperators.find(name->second);
-		const auto argument = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
-		if (binaryOperator == kBinaryOperators.end() || argument == reaching.stackArgumentAtCall.end())
+		const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
+		if (binaryOperator == kBinaryOperators.end() || argumentStore == reaching.stackArgumentAtCall.end())
+			return std::nullopt;
+		const auto argument = reaching.useOf.find(argumentStore->second);
+		if (argument == reaching.useOf.end())
 			return std::nullopt;
 		const auto operand = ObjectValue(argument->second, consumed);
 		if (!operand)
