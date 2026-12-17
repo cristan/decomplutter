@@ -181,28 +181,14 @@ DartField* DartClass::AddField(const dart::ObjectPtr fieldPtr)
 	return dartField;
 }
 
-DartField* DartClass::AddField(intptr_t offset, DartAbstractType* type, bool nativeNumber)
+DartField* DartClass::AddField(intptr_t offset, DartAbstractType* type)
 {
 	auto dartField = FindField(offset);
 	if (dartField == nullptr) {
 		dartField = new DartField(*this, (uint32_t)offset, type);
 		fields.push_back(dartField);
 	}
-	else {
-		auto ctype = dartField->Type();
-		if (ctype != type) {
-			// TODO: make it be type parameter
-			//if (ctype->IsNull()) {
-			//	dartField->SetType(type);
-			//}
-			//else if (nativeNumber) {
-			//	// always assume double if possible (can be confirmed from register type in assembly)
-			//	if (type->Class().Id() == dart::kDoubleCid)
-			//		dartField->SetType(type);
-			//}
-			// TODO: subclass(polymorphic) or type parameter
-		}
-	}
+	dartField->AddValueType(type);
 	return dartField;
 }
 

@@ -959,13 +959,36 @@ bool isKnownOnlyFromConstants(const DartField* dartField)
 	return dartField->Ptr() == nullptr && !dartField->IsStatic();
 }
 
+// Returns the type of a field known only from constant objects: that of their values, nullable when one is null.
+// Values of different types make it `double` or `num` when they are ints and doubles, and `dynamic` otherwise.
+DartCode typeOfConstantValues(const DartField& dartField)
+{
+	std::map<std::string, DartCode> types;
+	for (const auto* valueType : dartField.ValueTypes()) {
+		auto type = dartTypeOfValue(*valueType);
+		types.emplace(type.text, std::move(type));
+	}
+	// The bits of a small double, such as 0.0, look like those of an int.
+	if (types.size() == 2 && types.contains("int") && types.contains("double"))
+		types = { { "", DartCode{ dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize) ? "double" : "num" } } };
+	if (types.size() != 1)
+		return DartCode{ "dynamic" };
+	auto type = types.begin()->second;
+	if (dartField.cls.HasNullValue((int32_t)dartField.Offset()) && !isNullableType(type.text))
+		type.text += "?";
+	return type;
+}
+
 // Returns a field's type. That of a field known only from constant objects is the type of their values,
-// and nullable when one of constructorCalls doesn't pass the field, which leaves it null.
+// or `dynamic` when one of constructorCalls passes the field, as it can pass a value of another type.
 DartCode dartFieldType(const DartField& dartField, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
 {
 	if (isKnownOnlyFromConstants(&dartField)) {
-		auto type = dartTypeOfValue(*dartField.Type());
-		if (!isNullableType(type.text) && std::ranges::any_of(constructorCalls, [&](const auto& passedFields) { return !passedFields.contains((int32_t)dartField.Offset()); }))
+		const auto passesField = [&](const auto& passedFields) { return passedFields.contains((int32_t)dartField.Offset()); };
+		if (std::ranges::any_of(constructorCalls, passesField))
+			return DartCode{ "dynamic" };
+		auto type = typeOfConstantValues(dartField);
+		if (!constructorCalls.empty() && !isNullableType(type.text))
 			type.text += "?";
 		return type;
 	}
@@ -1042,7 +1065,7 @@ std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const D
 {
 	const auto address = reinterpret_cast<uintptr_t>(instance.untag()) + dartField.Offset();
 	if (dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize)) {
-		if (dartField.Type()->ToString() != "_Mint")
+		if (typeOfConstantValues(dartField).text != "int")
 			return std::nullopt;
 		return std::to_string(*reinterpret_cast<int64_t*>(address));
 	}
@@ -1414,7 +1437,6 @@ std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dar
 	std::ranges::sort(ownFields, {}, &DartField::Offset);
 
 	std::map<int64_t, std::string> valueDeclarations;
-	std::set<DartField*> nullableFields;
 	auto& instance = dart::Instance::Handle();
 	for (const auto constant : constants) {
 		instance = constant;
@@ -1425,8 +1447,6 @@ std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dar
 			const auto literal = fieldValueLiteral(constant, *dartField, app.heap_base());
 			if (!literal)
 				return std::nullopt;
-			if (*literal == "null")
-				nullableFields.insert(dartField);
 			arguments += (arguments.empty() ? "" : ", ") + *literal;
 		}
 		if (!ownFields.empty())
@@ -1444,9 +1464,7 @@ std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dar
 	}
 	std::string parameters;
 	for (const auto dartField : ownFields) {
-		const auto type = dartTypeOfValue(*dartField->Type());
-		const auto nullable = nullableFields.contains(dartField) ? "?" : "";
-		lines.push_back(std::format("final {}{} field_{:x};", type.text, nullable, dartField->Offset()));
+		lines.push_back(std::format("final {} field_{:x};", typeOfConstantValues(*dartField).text, dartField->Offset()));
 		parameters += std::format("{}this.field_{:x}", parameters.empty() ? "" : ", ", dartField->Offset());
 	}
 	if (!ownFields.empty())
