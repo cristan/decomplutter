@@ -1052,24 +1052,47 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
 }
 
-// Returns the Dart of the class that a class extends, such as `State<HomePage>`,
-// or nothing when that is Object or a class that the class's library can't name.
-// Leaves out its type arguments when the library can't name one of them.
-// For now, also returns nothing when the class has a mixin.
-std::optional<DartCode> dartSuperclass(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
+// The types after `extends` or `on` and after `with` in a class's header.
+struct ClassHierarchy {
+	std::optional<DartCode> superclass;
+	std::vector<DartCode> mixins;
+};
+
+// Returns what a class extends and mixes in, such as `State<TrayWatcher>` and `TrayListener` for LocalSend's _TrayWatcherState.
+// Leaves out Object, what the class's library can't name, and the type arguments when the library can't name one of them.
+// For now, also leaves out the classes after `on` when a mixin has more than one.
+ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
 {
-	const auto* superclass = dartCls.Parent();
-	if (superclass == nullptr || superclass->Id() == dart::kInstanceCid || !Util::IsDartIdentifier(superclass->Name()))
-		return std::nullopt;
 	// An obfuscated app can have classes with the same name in different libraries.
 	const auto hasNameOfOwnClass = [&](const DartClass& named) { return std::ranges::find(dartCls.Library().classes, named.Name(), &DartClass::Name) != dartCls.Library().classes.end(); };
 	const auto isNameable = [&](const DartClass* named) {
 		return &named->Library() == &dartCls.Library() || (isNameableOutsideItsLibrary(*named, isObfuscated) && !hasNameOfOwnClass(*named));
 	};
-	if (!isNameable(superclass))
-		return std::nullopt;
-	const auto type = dartType(dart::Class::Handle(dartCls.Ptr()).super_type(), typeDb, DartTypeScope{ &dartCls });
-	return type && std::ranges::all_of(type->namedClasses, isNameable) ? *type : DartCode{ superclass->Name(), { superclass } };
+	// For `extends A with B, C` the compiler makes a class that extends A and adds B, and one that extends that and adds C.
+	// Those have the same type parameters as the class they are made for, or none.
+	const auto* cls = &dartCls;
+	const auto nameableType = [&](dart::TypePtr typePtr) -> std::optional<DartCode> {
+		const auto& named = typeDb.FindOrAdd(typePtr)->Class();
+		if (named.Id() == dart::kInstanceCid || !Util::IsDartIdentifier(named.Name()) || !isNameable(&named))
+			return std::nullopt;
+		const auto type = dartType(typePtr, typeDb, DartTypeScope{ cls, {}, &dartCls });
+		return type && std::ranges::all_of(type->namedClasses, isNameable) ? *type : DartCode{ named.Name(), { &named } };
+	};
+
+	ClassHierarchy hierarchy;
+	auto& interfaces = dart::Array::Handle();
+	for (;; cls = cls->Parent()) {
+		interfaces = dart::Class::Handle(cls->Ptr()).interfaces();
+		// The last interface of a class with a mixin is that mixin.
+		if (cls->Mixin() != nullptr)
+			if (const auto mixin = nameableType(dart::Type::RawCast(interfaces.At(interfaces.Length() - 1))))
+				hierarchy.mixins.insert(hierarchy.mixins.begin(), *mixin);
+		if (cls->Parent() == nullptr || !cls->Parent()->IsMadeForMixin())
+			break;
+	}
+	if (cls->Parent() != nullptr)
+		hierarchy.superclass = nameableType(dart::Class::Handle(cls->Ptr()).super_type());
+	return hierarchy;
 }
 
 // Returns the opening lines of a class's Dart source: the class's head as comments,
@@ -1095,9 +1118,19 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	}
 	if (!typeParams.text.empty())
 		typeParams.text += ">";
-	const auto superclass = cls.is_enum_class() ? std::nullopt : dartSuperclass(dartCls, typeDb, isObfuscated);
-	return dartCodeOf(std::format("{}\n{} {}{}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text, superclass ? (isMixin ? " on " : " extends ") + superclass->text : ""),
-		{ typeParams, superclass.value_or(DartCode{}) });
+	auto header = typeParams;
+	header.text = std::format("{}\n{} {}{}", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text);
+	const auto append = [&](std::string_view clause, const DartCode& type) {
+		header.text += std::format("{}{}", clause, type.text);
+		header.namedClasses.insert(type.namedClasses.begin(), type.namedClasses.end());
+	};
+	const auto hierarchy = classHierarchy(dartCls, typeDb, isObfuscated);
+	if (hierarchy.superclass)
+		append(isMixin ? " on " : " extends ", *hierarchy.superclass);
+	for (const auto& mixin : hierarchy.mixins)
+		append(&mixin == &hierarchy.mixins.front() ? " with " : ", ", mixin);
+	header.text += " {\n";
+	return header;
 }
 
 // Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
@@ -2109,8 +2142,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			if (dartClass.header) {
 				classes.declaredClasses.insert(dartCls);
-				if (!mixins.contains(dartCls) && dartSuperclass(*dartCls, *app.TypeDb(), isObfuscated))
-					classes.superclassOfClass.emplace(dartCls, dartCls->Parent());
+				if (!mixins.contains(dartCls) && classHierarchy(*dartCls, *app.TypeDb(), isObfuscated).superclass)
+					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
 			}
 			if (enumLines)
 				for (const auto& line : *enumLines)

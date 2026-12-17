@@ -245,6 +245,21 @@ DartField* DartClass::FindField(intptr_t offset)
 	return *it;
 }
 
+bool DartClass::IsMadeForMixin() const
+{
+	// Dart 3.11 and later have a library for those of the app. In older apps that aren't obfuscated,
+	// they are named after what they combine, like `_ScreenshotState&State&TickerProviderStateMixin`.
+	return mixin != nullptr && (lib.url == "dart:mixin_deduplication" || name.find('&') != std::string::npos);
+}
+
+DartClass* DartClass::ExtendedClass() const
+{
+	auto* superclass = superCls;
+	while (superclass != nullptr && superclass->IsMadeForMixin())
+		superclass = superclass->superCls;
+	return superclass;
+}
+
 std::string DartClass::FullNameWithPackage() const
 {
 	return "[" + lib.url + "] " + name + typeVectorName;
