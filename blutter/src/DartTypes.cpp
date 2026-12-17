@@ -195,7 +195,7 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	const auto* cls = scope.cls;
 	if (cls == nullptr || base != cls->NumTypeArguments() - cls->NumTypeParameters() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
-	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(cls->Ptr()).type_parameters());
+	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle((scope.classWithNames != nullptr ? scope.classWithNames : cls)->Ptr()).type_parameters());
 	return TypeParameterName(names, index - base) + suffix;
 }
 
