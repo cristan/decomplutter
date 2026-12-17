@@ -752,6 +752,8 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 // such as `int area(int arg0, int arg1)` for the test app's area function.
 // A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
 // Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
+// An instance method, getter or operator is written without that `dynamic` return type,
+// so that Dart gives it the return type of the member it overrides, if any, like `bool` for an operator `==`.
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
@@ -876,11 +878,12 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			return std::nullopt;
 		return dartCodeOf(std::format("{}{}({})", func.is_static() ? "factory " : "", name, params.text), { params });
 	}
+	const auto returnTypePrefix = !func.is_static() && returnType.text == "dynamic" ? "" : returnType.text + " ";
 	switch (kind) {
 	case dart::UntaggedFunction::kGetterFunction:
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
-		return dartCodeOf(std::format("{}{} get {}", staticPrefix, returnType.text, name), { returnType });
+		return dartCodeOf(std::format("{}{}get {}", staticPrefix, returnTypePrefix, name), { returnType });
 	case dart::UntaggedFunction::kSetterFunction:
 		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
@@ -913,11 +916,11 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 				return DartCode{ "void operator []=(dynamic arg0, dynamic arg1)" };
 			if (sig.IsNull())
 				params = DartCode{ name == "unary-" || name == "~" ? "" : "dynamic arg0" };
-			return dartCodeOf(std::format("{} operator {}({})", returnType.text, *op, params.text), { returnType, params });
+			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
 		}
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
-		return dartCodeOf(std::format("{}{} {}{}({})", staticPrefix, returnType.text, name, typeParamList.text, params.text), { returnType, typeParamList, params });
+		return dartCodeOf(std::format("{}{}{}{}({})", staticPrefix, returnTypePrefix, name, typeParamList.text, params.text), { returnType, typeParamList, params });
 	}
 }
 
