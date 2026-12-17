@@ -46,6 +46,7 @@ set(SRCS
     FunctionInstructions.cpp
     FunctionInstructions.h
     HtArrayIterator.h
+    ListLiteral.cpp
     MapLookup.cpp
     ObjectCreation.cpp
     Operation.cpp

@@ -15,7 +15,7 @@ bool allocatesObject(ILInstr* il) {
 }
 
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il))
+	if (allocatesObject(il) || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
 }
@@ -47,6 +47,32 @@ SsaValue* FunctionInstructions::ArgumentIn(CallInstr* call, A64::Register reg) c
 	const auto& values = call->GetFunction()->AsFunction()->GetAnalyzedData() != nullptr ? reaching.useOf : reaching.registerAtCall;
 	const auto it = values.find({ call->Start(), (int)reg });
 	return it != values.end() ? it->second : nullptr;
+}
+
+std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation) const {
+	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
+	std::set<std::pair<uint64_t, int>> storeTargets;
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier)
+			continue;
+		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
+		if (ValueReadAt(il->Start(), objReg) != initialized.object)
+			continue;
+		if (BlockOf(il->Start()) != BlockOf(allocation->Start()))
+			return std::nullopt;
+		storeTargets.insert({ il->Start(), (int)objReg });
+		initialized.instructionAddrs.insert(il->Start());
+		if (il->Kind() == ILInstr::StoreField) {
+			auto* store = static_cast<StoreFieldInstr*>(il.get());
+			initialized.storeOfField[(int32_t)store->offset + dart::kHeapObjectTag] = store;
+		}
+	}
+	const auto usesObjectBeforeLastStore = [&](const auto& use) {
+		return use.second == initialized.object && use.first.first <= *initialized.instructionAddrs.rbegin() && !storeTargets.contains(use.first);
+	};
+	if (std::ranges::any_of(reaching.useOf, usesObjectBeforeLastStore) || std::ranges::any_of(reaching.registerAtCall, usesObjectBeforeLastStore))
+		return std::nullopt;
+	return initialized;
 }
 
 VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg) const {

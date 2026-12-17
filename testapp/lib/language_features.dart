@@ -130,3 +130,24 @@ String themeAndLanguage(String theme) {
 
 @pragma('vm:entry-point', 'call')
 Flavor? currentFlavor() => AppConfig.flavor;
+
+class Session {
+  String status = 'signed out';
+  late final String token = _signIn();
+
+  @pragma('vm:never-inline')
+  String _signIn() {
+    status = 'signed in';
+    return 'secret';
+  }
+
+  @pragma('vm:never-inline')
+  Map<String, Object> toMap() {
+    final token = this.token;
+    final status = this.status;
+    return {'status': status, 'token': token};
+  }
+}
+
+@pragma('vm:entry-point', 'call')
+Map<String, Object> sessionDetails() => Session().toMap();

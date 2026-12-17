@@ -321,14 +321,17 @@ public:
 	}
 
 	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
-		indexDefInstrs();
 		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (argStore == reaching.stackArgumentAtCall.end())
 			return std::nullopt;
 		const auto argUse = reaching.useOf.find(argStore->second);
 		if (argUse == reaching.useOf.end())
 			return std::nullopt;
-		SsaValue* array = argUse->second;
+		return filledArrayUsedAt(argUse->second, argStore->second.first);
+	}
+
+	std::optional<FilledArray> filledArrayUsedAt(SsaValue* array, uint64_t useAddr) {
+		indexDefInstrs();
 		ILInstr* alloc = defInstrOfValue(array);
 		if (alloc == nullptr || !IsCallTo(alloc, "AllocateArrayStub"))
 			return std::nullopt;
@@ -336,9 +339,9 @@ public:
 		if (!length)
 			return std::nullopt;
 
-		FilledArray filled{ .instructionAddrs = { alloc->Start(), argStore->second.first } };
+		FilledArray filled{ .instructionAddrs = { alloc->Start(), useAddr } };
 		std::map<int, FilledArray::Element> elementAt;
-		for (size_t i = 1; il_insns[i].get() != call; ++i) {
+		for (size_t i = 1; il_insns[i]->Start() != useAddr; ++i) {
 			const auto store = elementStore(il_insns[i].get());
 			if (!store)
 				continue;
@@ -1113,6 +1116,13 @@ std::optional<FilledArray> FilledArrayPassedTo(
 	FnParams& params, bool isRecovered, const ILInstr* call) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
+}
+
+std::optional<FilledArray> FilledArrayUsedAt(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
+	std::vector<std::string> contradictions;
+	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayUsedAt(array, useAddr);
 }
 
 std::optional<StringInterpolation> RenderStringInterpolation(

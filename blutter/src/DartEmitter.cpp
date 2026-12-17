@@ -170,9 +170,16 @@ public:
 			if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
 				operations.Add(std::move(creation));
 		for (const auto& il : il_insns)
-			if (il->Kind() == ILInstr::Call)
-				if (auto lookup = FindMapLookup(code, static_cast<CallInstr*>(il.get())))
+			if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
+				if (auto lookup = FindMapLookup(code, call))
 					operations.Add(std::move(lookup));
+				if (auto list = FindListLiteral(code, params, isRecovered, call))
+					operations.Add(std::move(list));
+			}
+	}
+
+	ValueWriter ObjectValueWriter() {
+		return [this](SsaValue* value, Consumed& consumed) { return ObjectValue(value, consumed); };
 	}
 
 	const Operation* OperationWrittenAt(uint64_t addr) const { return operations.WrittenAt(addr); }
@@ -272,21 +279,10 @@ public:
 		if (cls.NumTypeParameters() != 0) {
 			if (typeArguments == nullptr || cls.NumTypeArguments() != cls.NumTypeParameters())
 				return std::nullopt;
-			if (typeArguments->RawTypeId() == dart::kTypeArgumentsCid) {
-				const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
-				const auto text = types.ToDartSyntax(DartTypeScope{});
-				if (!text)
-					return std::nullopt;
-				typesText = *text;
-				consumed.namedClasses.merge(types.NamedClasses());
-			}
-			else if (typeArguments->RawTypeId() == dart::kNullCid) {
-				for (uint32_t i = 0; i < cls.NumTypeParameters(); ++i)
-					typesText += i == 0 ? "<dynamic" : ", dynamic";
-				typesText += ">";
-			}
-			else
+			const auto text = TypeArgumentsText(*typeArguments, cls.NumTypeParameters(), consumed);
+			if (!text)
 				return std::nullopt;
+			typesText = *text;
 		}
 		const auto arguments = callArguments(fn, call, consumed).value_or(std::string(UnknownArguments));
 		return DartCall{ std::format("{}{}{}({})", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), &cls };
@@ -351,16 +347,14 @@ public:
 		if (!IsCallTo(call, kMapFromLiteral))
 			return std::nullopt;
 		const auto* typeArguments = code.StackArgumentConstant(call, 1);
-		if (typeArguments == nullptr || typeArguments->RawTypeId() != dart::kTypeArgumentsCid)
-			return std::nullopt;
-		const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
-		const auto typesText = types.ToDartSyntax(DartTypeScope{});
-		if (!typesText)
+		if (typeArguments == nullptr)
 			return std::nullopt;
 		const auto entries = mapEntries(call, consumed);
 		if (!entries)
 			return std::nullopt;
-		consumed.namedClasses.merge(types.NamedClasses());
+		const auto typesText = TypeArgumentsText(*typeArguments, 2, consumed);
+		if (!typesText)
+			return std::nullopt;
 		return *typesText + "{" + *entries + "}";
 	}
 
@@ -662,11 +656,22 @@ private:
 		return field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
 	}
 
+	// Returns whether Dart evaluates the value before the other values that the operation or call at the address reads.
+	bool isEvaluatedFirst(const SsaValue* value, uint64_t addr) const {
+		if (const auto* operation = operations.WrittenAt(addr)) {
+			const auto readValues = operation->ReadValues();
+			return !readValues.empty() && readValues.front() == value;
+		}
+		auto* call = code.InstructionOfKindAt<CallInstr>(addr, ILInstr::Call);
+		return call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub() && code.ArgumentIn(call, A64::Register::R1) == value;
+	}
+
 	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
 	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
 	// Right before the call to the stub, the code loads the field's Field object.
 	// Reading the field can run its initializer or throw, so the read isn't written when its value is used after a later call or field store,
+	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
 	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
 		auto read = lateFieldReadWithInitializer(value);
@@ -680,14 +685,11 @@ private:
 			return std::nullopt;
 		const auto wouldChangeOrderAt = [&](uint64_t use) {
 			const auto* operation = operations.WrittenAt(use);
-			const auto readValues = operation != nullptr ? operation->ReadValues() : std::vector<SsaValue*>{};
-			// Dart evaluates the values in this order, so a field read after this one can come before it unless this value is the first.
-			const bool laterReadCanComeFirst = std::ranges::find(readValues, value) != readValues.begin();
 			return std::ranges::any_of(il_insns, [&](const auto& il) {
 				if (il->Start() < read->end || il->Start() >= use)
 					return false;
 				const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
-				return (isFieldLoad && laterReadCanComeFirst)
+				return (isFieldLoad && !isEvaluatedFirst(value, use))
 					|| (callsOrStoresField(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
 			});
 		};
@@ -874,7 +876,7 @@ private:
 		for (size_t i = 0; i < array->elements.size(); ++i) {
 			const auto& element = array->elements[i];
 			Consumed elementConsumed;
-			const auto elementText = mapElement(element, elementConsumed);
+			const auto elementText = ElementText(element, ObjectValueWriter(), elementConsumed);
 			if (!elementText)
 				return std::nullopt;
 			if (!firstStoreOfReadValue && !elementConsumed.instructions.empty())
@@ -888,15 +890,6 @@ private:
 			return std::nullopt;
 		consumed.merge(entriesConsumed);
 		return text;
-	}
-
-	std::optional<std::string> mapElement(const FilledArray::Element& element, Consumed& consumed) {
-		if (element.render.grounded) {
-			consumed.namedClasses.insert(element.render.namedClasses.begin(), element.render.namedClasses.end());
-			return element.render.text;
-		}
-		const auto value = element.value != nullptr ? ObjectValue(element.value, consumed) : std::nullopt;
-		return value ? std::optional(value->text) : std::nullopt;
 	}
 
 	// Returns the Dart of the double in a floating-point register at the address,
@@ -1394,7 +1387,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			continue;
 		if (const auto* operation = values.OperationWrittenAt(il->Start())) {
 			Consumed operationConsumed;
-			if (auto written = operation->Write([&](SsaValue* value, Consumed& valueConsumed) { return values.ObjectValue(value, valueConsumed); }, operationConsumed)) {
+			if (auto written = operation->Write(values.ObjectValueWriter(), operationConsumed)) {
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
 				if (replacement)
 					written->ifNullSuffix = replacement->ifNullSuffix;

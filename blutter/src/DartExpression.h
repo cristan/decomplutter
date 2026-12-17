@@ -6,6 +6,7 @@
 #include <string>
 
 struct SsaValue;
+struct VarValue;
 
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
 // an operand of an operator that binds tighter needs parentheses.
@@ -46,6 +47,10 @@ struct Consumed {
 		namedClasses.merge(other.namedClasses);
 	}
 };
+
+// Returns the type arguments that the constant holds in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
+// The constant is null when all of them are dynamic.
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed);
 
 // The Dart text of a call, the class or top-level function it names, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.
