@@ -1,0 +1,64 @@
+#pragma once
+#include "DartEmitter.h"
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+
+struct SsaValue;
+
+// A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
+// an operand of an operator that binds tighter needs parentheses.
+struct Expression {
+	std::string text;
+	int precedence;
+	// Whether it is an int that a double is computed from: Dart's int / takes it as it is, and the other operators after toDouble().
+	bool isInt = false;
+	bool equalsOnlyItself = false;
+};
+
+constexpr int kEqualityPrecedence = 7;
+constexpr int kAdditivePrecedence = 13;
+constexpr int kMultiplicativePrecedence = 14;
+constexpr int kPrefixPrecedence = 15;
+constexpr int kPrimaryPrecedence = 17;
+
+// Returns the operand, in parentheses when it binds less tightly than the precedence.
+std::string operandText(const Expression& operand, int precedence);
+
+Expression literal(std::string text);
+
+// What the expressions written as Dart take from a function's code:
+// the instructions they stand for, the results of calls they read from variables,
+// the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables and classes they name.
+struct Consumed {
+	std::set<uint64_t> instructions;
+	std::set<SsaValue*> results;
+	std::set<SsaValue*> joinedValues;
+	std::set<const DartField*> staticFields;
+	std::set<const DartClass*> namedClasses;
+
+	void merge(Consumed& other) {
+		instructions.merge(other.instructions);
+		results.merge(other.results);
+		joinedValues.merge(other.joinedValues);
+		staticFields.merge(other.staticFields);
+		namedClasses.merge(other.namedClasses);
+	}
+};
+
+// The Dart text of a call, the class or top-level function it names, if any,
+// and the variable it declares for its result, when a later statement or return reads that result.
+struct DartCall {
+	std::string text;
+	const DartClass* namedClass = nullptr;
+	DartFunction* namedFunction = nullptr;
+	std::optional<std::string> resultVariable;
+	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
+	std::string ifNullSuffix;
+};
+
+// Returns the name without the characters before its first letter, such as `startTimer` for `_startTimer`.
+std::string fromFirstLetter(const std::string& name);
+
+std::string newObjectName(const std::string& className);

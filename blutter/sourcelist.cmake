@@ -12,6 +12,8 @@ set(SRCS
     DartDumper.h
     DartEmitter.cpp
     DartEmitter.h
+    DartExpression.cpp
+    DartExpression.h
     DartField.cpp
     DartField.h
     DartFnBase.h

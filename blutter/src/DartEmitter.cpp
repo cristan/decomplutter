@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartEmitter.h"
+#include "DartExpression.h"
 #include "ExprDag.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
@@ -84,29 +85,8 @@ std::string returnStatement(const std::string& value) {
 	return std::format("return {};", value);
 }
 
-// The Dart text of a call, the class or top-level function it names, if any,
-// and the variable it declares for its result, when a later statement or return reads that result.
-struct DartCall {
-	std::string text;
-	const DartClass* namedClass = nullptr;
-	DartFunction* namedFunction = nullptr;
-	std::optional<std::string> resultVariable;
-	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
-	std::string ifNullSuffix;
-};
-
-std::string fromFirstLetter(const std::string& name) {
-	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
-}
-
 std::string callResultName(const std::string& calleeName) {
 	return fromFirstLetter(calleeName) + "Result";
-}
-
-std::string newObjectName(const std::string& className) {
-	auto name = fromFirstLetter(className);
-	name[0] = (char)std::toupper((unsigned char)name[0]);
-	return "new" + name;
 }
 
 // An object the function creates: the call that allocates it, and the stores that set its fields, by the fields' offsets.
@@ -136,22 +116,6 @@ struct NullReplacement {
 	std::string ifNullSuffix;
 };
 
-// A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
-// an operand of an operator that binds tighter needs parentheses.
-struct Expression {
-	std::string text;
-	int precedence;
-	// Whether it is an int that a double is computed from: Dart's int / takes it as it is, and the other operators after toDouble().
-	bool isInt = false;
-	bool equalsOnlyItself = false;
-};
-
-constexpr int kEqualityPrecedence = 7;
-constexpr int kAdditivePrecedence = 13;
-constexpr int kMultiplicativePrecedence = 14;
-constexpr int kPrefixPrecedence = 15;
-constexpr int kPrimaryPrecedence = 17;
-
 struct BinaryOperator {
 	int precedence;
 	std::string resultNamePrefix;
@@ -161,39 +125,11 @@ const std::map<std::string, BinaryOperator> kBinaryOperators = {
 	{ "==", { kEqualityPrecedence, "equals" } },
 };
 
-std::string operandText(const Expression& operand, int precedence) {
-	return operand.precedence >= precedence ? operand.text : "(" + operand.text + ")";
-}
-
 Expression asDouble(const Expression& value) {
 	if (!value.isInt)
 		return value;
 	return { operandText(value, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
 }
-
-Expression literal(std::string text) {
-	const int precedence = text.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence;
-	return { std::move(text), precedence };
-}
-
-// What the expressions written as Dart take from a function's code:
-// the instructions they stand for, the results of calls they read from variables,
-// the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables and classes they name.
-struct Consumed {
-	std::set<uint64_t> instructions;
-	std::set<SsaValue*> results;
-	std::set<SsaValue*> joinedValues;
-	std::set<const DartField*> staticFields;
-	std::set<const DartClass*> namedClasses;
-
-	void merge(Consumed& other) {
-		instructions.merge(other.instructions);
-		results.merge(other.results);
-		joinedValues.merge(other.joinedValues);
-		staticFields.merge(other.staticFields);
-		namedClasses.merge(other.namedClasses);
-	}
-};
 
 // A variable for a value that depends on the path by which the code reached its block.
 struct JoinVariable {
