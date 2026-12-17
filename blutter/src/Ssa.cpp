@@ -793,6 +793,12 @@ SsaAnnotations SsaBuilder::Build() {
 
 } // namespace
 
+SsaValue* finalReplacement(SsaValue* value) {
+	while (value->replacedBy != nullptr)
+		value = value->replacedBy;
+	return value;
+}
+
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,

@@ -1,0 +1,231 @@
+#include "pch.h"
+#include "FunctionInstructions.h"
+#include "DartFunction.h"
+#include "DartStub.h"
+#include <algorithm>
+#include <iterator>
+
+static bool isCall(ILInstr* il) {
+	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall;
+}
+
+bool allocatesObject(ILInstr* il) {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() && callee->AsStub()->kind == DartStub::AllocateUserObjectStub;
+}
+
+bool callsOrStoresField(ILInstr* il) {
+	if (allocatesObject(il))
+		return false;
+	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
+}
+
+FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching)
+	: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), machineInstrs(machineInstrs), reaching(reaching) {
+	for (const auto& il : il_insns)
+		ilAt[il->Start()] = il.get();
+	for (const auto& block : blocks)
+		firstIndexOfBlock.push_back(indexOf(block.startAddr));
+	firstIndexOfBlock.push_back(machineInstrs.size());
+}
+
+ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
+	const auto il = ilAt.find(addr);
+	return il != ilAt.end() ? il->second : nullptr;
+}
+
+SsaValue* FunctionInstructions::ValueReadAt(uint64_t addr, A64::Register reg) const {
+	const auto use = reaching.useOf.find({ addr, (int)reg });
+	return use != reaching.useOf.end() ? use->second : nullptr;
+}
+
+SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
+	return reaching.defOf.at({ addr, (int)A64::Register{ dart::CallingConventions::kReturnReg } });
+}
+
+SsaValue* FunctionInstructions::ArgumentIn(CallInstr* call, A64::Register reg) const {
+	const auto& values = call->GetFunction()->AsFunction()->GetAnalyzedData() != nullptr ? reaching.useOf : reaching.registerAtCall;
+	const auto it = values.find({ call->Start(), (int)reg });
+	return it != values.end() ? it->second : nullptr;
+}
+
+VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg) const {
+	const MachineInstr* write = LastWriteOfRegister(reg, addr);
+	if (write == nullptr)
+		return nullptr;
+	const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
+	if (il == il_insns.end())
+		return nullptr;
+	const auto load = (*il)->GetRegisterLoad();
+	return load.reg == reg ? load.value : nullptr;
+}
+
+const VarValue* FunctionInstructions::StackArgumentConstant(const CallInstr* call, int slot) const {
+	const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
+	return store != reaching.stackArgumentAtCall.end() ? ConstantReadAt(store->second.first, A64::Register::Value{ store->second.second }) : nullptr;
+}
+
+std::optional<int64_t> FunctionInstructions::IntLoadedBefore(CompareInstr* compare, A64::Register reg) const {
+	const auto it = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == compare; });
+	if (it == il_insns.begin() || BlockOf((*std::prev(it))->Start()) != BlockOf(compare->Start()))
+		return std::nullopt;
+	const auto load = (*std::prev(it))->GetRegisterLoad();
+	if (load.reg != reg || load.value == nullptr || load.value->RawTypeId() != dart::kIntegerCid
+		|| static_cast<VarInteger*>(load.value)->intTypeId != VarValue::NativeInt)
+		return std::nullopt;
+	return static_cast<VarInteger*>(load.value)->val;
+}
+
+// Returns which blocks the block reaches, itself included, following the edges to its successors, or to its predecessors when not forward.
+std::vector<bool> FunctionInstructions::reachedBlocks(int start, bool forward) const {
+	std::vector<bool> reached(blocks.size());
+	reached[start] = true;
+	for (std::vector<int> pending{ start }; !pending.empty(); ) {
+		const int block = pending.back();
+		pending.pop_back();
+		for (int next : forward ? blocks[block].succs : blocks[block].preds)
+			if (!reached[next]) {
+				reached[next] = true;
+				pending.push_back(next);
+			}
+	}
+	return reached;
+}
+
+bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const {
+	const int fromBlock = BlockOf(from);
+	const int toBlock = BlockOf(to);
+	const auto isAfterFrom = reachedBlocks(fromBlock, true);
+	const auto isBeforeTo = reachedBlocks(toBlock, false);
+	return std::ranges::any_of(il_insns, [&](const auto& il) {
+		if (!predicate(il.get()))
+			return false;
+		const int block = BlockOf(il->Start());
+		return isAfterFrom[block] && isBeforeTo[block] && (block != fromBlock || il->Start() > from) && (block != toBlock || il->Start() < to);
+	});
+}
+
+bool FunctionInstructions::StoresArgumentOnPathTo(uint64_t addr) const {
+	const int addrBlock = BlockOf(addr);
+	const auto isBeforeAddr = reachedBlocks(addrBlock, false);
+	return std::ranges::any_of(il_insns, [&](const auto& il) {
+		if (il->Kind() != ILInstr::MoveArgument)
+			return false;
+		const int block = BlockOf(il->Start());
+		return isBeforeAddr[block] && (block != addrBlock || il->Start() < addr);
+	});
+}
+
+bool FunctionInstructions::HasStackArguments(const CallInstr* call) const {
+	const auto store = reaching.stackArgumentAtCall.lower_bound({ call->Start(), 0 });
+	if (store != reaching.stackArgumentAtCall.end() && store->first.first == call->Start())
+		return true;
+	// The stack arguments of a call can be stored in the blocks before its own, when a value among the arguments depends on a condition.
+	const uint64_t blockStart = blocks[BlockOf(call->Start())].startAddr;
+	const bool followsCallInBlock = std::ranges::any_of(il_insns, [&](const auto& il) { return il->Start() >= blockStart && il->Start() < call->Start() && isCall(il.get()); });
+	return !followsCallInBlock && StoresArgumentOnPathTo(call->Start());
+}
+
+size_t FunctionInstructions::indexOf(uint64_t addr) const {
+	return std::ranges::lower_bound(machineInstrs, addr, {}, &MachineInstr::addr) - machineInstrs.begin();
+}
+
+const MachineInstr* FunctionInstructions::LastWriteOfRegister(A64::Register reg, uint64_t addr) const {
+	std::map<int, const MachineInstr*> writeReachingBlock;
+	return lastWriteOfRegister(reg, BlockOf(addr), indexOf(addr), writeReachingBlock);
+}
+
+// writeReachingBlock holds what this returned for the start of each block it went through,
+// and nothing while it is still working that out, which a path that returns to the block gets.
+const MachineInstr* FunctionInstructions::lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const {
+	const auto isOfKind = [&](size_t index, ILInstr::ILKind kind) {
+		const ILInstr* il = InstructionAt(machineInstrs[index].addr);
+		return il != nullptr && il->Kind() == kind;
+	};
+	for (size_t index = endIndex; index > firstIndexOfBlock[block]; ) {
+		const auto& instr = machineInstrs[--index];
+		if (instr.writes[reg] && isOfKind(index, ILInstr::RestoreRegister)) {
+			const auto saves = [&] { return machineInstrs[index].reads[reg] && isOfKind(index, ILInstr::SaveRegister); };
+			while (index > firstIndexOfBlock[block] && !saves())
+				--index;
+			if (!saves())
+				return nullptr;
+			continue;
+		}
+		if (instr.writes[reg])
+			return &instr;
+		if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+			return nullptr;
+	}
+	if (block == 0)
+		return nullptr;
+	if (const auto known = writeReachingBlock.find(block); known != writeReachingBlock.end())
+		return known->second;
+	writeReachingBlock[block] = nullptr;
+	const MachineInstr* found = nullptr;
+	for (int pred : blocks[block].preds) {
+		if (cfg.Idom()[pred] == -1)
+			continue;
+		const MachineInstr* write = lastWriteOfRegister(reg, pred, firstIndexOfBlock[pred + 1], writeReachingBlock);
+		if (write == nullptr || (found != nullptr && write != found))
+			return nullptr;
+		found = write;
+	}
+	writeReachingBlock[block] = found;
+	return found;
+}
+
+bool FunctionInstructions::IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const {
+	for (size_t index = indexOf(addr); index > firstIndexOfBlock[BlockOf(addr)]; ) {
+		const auto& instr = machineInstrs[--index];
+		if (instr.writes[reg])
+			return false;
+		if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+			return true;
+	}
+	return false;
+}
+
+std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
+	const auto& condition = blocks[block].branch;
+	if (!condition || !condition->resolved)
+		return std::nullopt;
+	const auto branchIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Start() == condition->terminatorAddr; });
+	auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
+	if (branch->form != ConditionalBranchInstr::Form::Flags || (branch->cc != ARM64_CC_EQ && branch->cc != ARM64_CC_NE))
+		return std::nullopt;
+	// A resolved condition reads the flags of the block's last compare.
+	const auto compareIt = std::find_if(std::make_reverse_iterator(branchIt), il_insns.rend(), [](const auto& il) { return il->Kind() == ILInstr::Compare; });
+	auto* compare = static_cast<CompareInstr*>(compareIt->get());
+	if (compare->op != CompareInstr::Op::Cmp)
+		return std::nullopt;
+	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
+}
+
+bool FunctionInstructions::IsStackOverflowSlowPath(int block) const {
+	for (const auto& il : il_insns) {
+		if (BlockOf(il->Start()) != block)
+			continue;
+		if (il->Kind() == ILInstr::Call) {
+			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+			if (callee != nullptr && callee->IsStub() && callee->Name().find("StackOverflow") != std::string::npos)
+				continue;
+		}
+		if (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il.get())->machineInstr.id == ARM64_INS_B)
+			continue;
+		return false;
+	}
+	return true;
+}
+
+std::optional<uint64_t> FunctionInstructions::NullCastErrorCallIn(int block) const {
+	std::optional<uint64_t> stubCall;
+	for (const auto& il : il_insns) {
+		if (BlockOf(il->Start()) != block)
+			continue;
+		if (!IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") && !IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub"))
+			return std::nullopt;
+		stubCall = il->Start();
+	}
+	return stubCall;
+}
