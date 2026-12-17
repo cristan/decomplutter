@@ -2,6 +2,7 @@
 #include "DartTypes.h"
 #include "DartClass.h"
 #include <numeric>
+#include <set>
 #include <sstream>
 
 const DartTypeArguments DartTypeArguments::Null;
@@ -12,6 +13,15 @@ static std::string joined(const std::vector<std::string>& parts)
 	for (const auto& part : parts)
 		txt += (txt.empty() ? "" : ", ") + part;
 	return txt;
+}
+
+std::string TypeParameterName(const dart::TypeParameters& typeParams, intptr_t index)
+{
+	static const std::set<std::string> reservedWords{ "assert", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum",
+		"extends", "false", "final", "finally", "for", "if", "in", "is", "new", "null", "rethrow", "return", "super", "switch", "this", "throw", "true", "try",
+		"var", "void", "while", "with" };
+	const std::string name = dart::String::Handle(typeParams.NameAt(index)).ToCString();
+	return reservedWords.contains(name) ? name + "_" : name;
 }
 
 std::string DartTypeArguments::SubvectorName(int from_index, int len) const
@@ -186,7 +196,7 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	if (cls == nullptr || base != cls->NumTypeArguments() - cls->NumTypeParameters() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
 	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle(cls->Ptr()).type_parameters());
-	return std::string(dart::String::Handle(names.NameAt(index - base)).ToCString()) + suffix;
+	return TypeParameterName(names, index - base) + suffix;
 }
 
 std::set<const DartClass*> DartTypeParameter::NamedClasses() const
@@ -434,7 +444,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 		for (intptr_t i = 0; i < num_type_params; i++) {
 			auto dartTypeParam = new DartTypeParameter(false, (uint16_t)base, (uint16_t)(base + i), kIsClassTypeParameter);
 			dartTypeParam->bound = FindOrAdd(type_params.BoundAt(i));
-			typeParamNames.push_back(dart::String::Handle(type_params.NameAt(i)).ToCString());
+			typeParamNames.push_back(TypeParameterName(type_params, i));
 			// Note: there might be defaults to
 
 			typeParams.push_back(dartTypeParam);

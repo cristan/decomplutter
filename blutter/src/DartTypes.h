@@ -26,6 +26,9 @@ struct DartTypeScope {
 	std::vector<std::string> functionTypeParams;
 };
 
+// Returns the name that dart/ gives a type parameter, which is `is_` when the obfuscator named it `is`.
+std::string TypeParameterName(const dart::TypeParameters& typeParams, intptr_t index);
+
 class DartAbstractType {
 public:
 	enum Kind : uint8_t {
