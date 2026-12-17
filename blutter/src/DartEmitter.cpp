@@ -399,13 +399,16 @@ public:
 	}
 
 	// Returns whether every call and field store from the first instruction that an interpolation or its elements stand for up to the return at returnAddr
-	// is also one they stand for, and in the same block as the return.
+	// is also one they stand for, and that the call that builds the string and those of the elements are in the same block as the return.
+	// The instructions that allocate and fill the interpolation's array can be in other blocks, as boxing an int that is an element starts a new block.
 	bool RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed, uint64_t returnAddr) const {
 		auto consumed = interpolationAddrs;
 		consumed.insert(elementsConsumed.begin(), elementsConsumed.end());
+		const uint64_t interpolateCallAddr = *interpolationAddrs.rbegin();
 		const int returnBlock = code.BlockOf(returnAddr);
 		return std::ranges::none_of(il_insns, [&](const auto& il) {
-			return il->Start() >= *consumed.begin() && il->Start() < returnAddr && mayChangeFields(il.get())
+			const bool fillsArray = il->Start() != interpolateCallAddr && interpolationAddrs.contains(il->Start());
+			return il->Start() >= *consumed.begin() && il->Start() < returnAddr && mayChangeFields(il.get()) && !fillsArray
 				&& !(consumed.contains(il->Start()) && code.BlockOf(il->Start()) == returnBlock);
 		});
 	}
