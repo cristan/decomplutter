@@ -1874,10 +1874,17 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 }
 #endif
 
+// Returns whether a class's fields are final and set by a const constructor that the compiler ran or inlined instead of keeping.
+bool lostConstConstructor(DartClass& dartCls)
+{
+	const bool keptConstructor = std::ranges::any_of(dartCls.Functions(),
+		[](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn) && !dart::Function::Handle(dartFn->Ptr()).IsFactory(); });
+	return std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants) || (dartCls.HasConstConstructor() && !keptConstructor);
+}
+
 // Returns the declaration of a class's FieldsConstructor, such as `AnyhowException({this.field_8});`, with a parameter for each field that constructorCalls pass.
 // Fields of a superclass are plain parameters, as dart/ declares classes without their superclass.
-// Fields known only from constant objects are set by the const constructor that made those objects,
-// which the compiler ran instead of keeping. Declaring one lets the final fields compile.
+// A const constructor has a parameter for each field, as it has to set all of them.
 DartCode fieldsConstructorDeclaration(DartClass& dartCls, bool isConst, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
 {
 	std::set<int32_t> offsets;
@@ -1912,7 +1919,7 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, typeDb)))
 				declarations.push_back(*declaration);
 	}
-	const bool declaresConstConstructor = std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants);
+	const bool declaresConstConstructor = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets())
 		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
 	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });

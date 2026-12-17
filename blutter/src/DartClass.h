@@ -32,6 +32,7 @@ public:
 
 	//bool IsNative() { return lib.ptr == nullptr; }
 	bool IsTopClass() const;
+	bool HasConstConstructor() const { return is_const_constructor; }
 	uint32_t Id() const { return id; }
 	const DartLibrary& Library() const { return lib; }
 	dart::ClassPtr Ptr() const { return ptr; }
