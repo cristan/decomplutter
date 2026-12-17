@@ -1,0 +1,72 @@
+#include "pch.h"
+#include "FunctionInstructions.h"
+#include "Operation.h"
+#include "il.h"
+#include <format>
+
+namespace {
+
+// A list literal, such as `<String>["-Command", script]`.
+// The code fills an array with the elements, and then creates a growable list and stores the array and the length in it.
+// For an empty list it calls the factory of the growable list with length 0 instead.
+class ListLiteral : public Operation {
+public:
+	ListLiteral(SsaValue* list, const std::set<uint64_t>& instructionAddrs, const VarValue& typeArguments, std::vector<FilledArray::Element> elements)
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), list, newObjectName("List")), typeArguments(typeArguments), elements(std::move(elements)) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, Consumed& consumed) const override {
+		std::string text;
+		for (const auto& element : elements) {
+			const auto elementText = ElementText(element, writeValue, consumed);
+			if (!elementText)
+				return std::nullopt;
+			text += (text.empty() ? "" : ", ") + *elementText;
+		}
+		const auto typesText = TypeArgumentsText(typeArguments, 1, consumed);
+		return typesText ? std::optional(DartCall{ std::format("{}[{}]", *typesText, text) }) : std::nullopt;
+	}
+
+	std::vector<SsaValue*> ReadValues() const override {
+		std::vector<SsaValue*> values;
+		for (const auto& element : elements)
+			if (element.value != nullptr)
+				values.push_back(element.value);
+		return values;
+	}
+
+private:
+	const VarValue& typeArguments;
+	std::vector<FilledArray::Element> elements;
+};
+
+bool holdsInt(const FunctionInstructions& code, uint64_t addr, A64::Register reg, int64_t expected) {
+	const auto* value = code.ConstantReadAt(addr, reg);
+	return value != nullptr && value->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(value)->val == expected;
+}
+
+}  // namespace
+
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call) {
+	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && holdsInt(code, call->Start(), A64::Register::R2, 0);
+	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
+		return nullptr;
+	const auto* typeArguments = code.ConstantReadAt(call->Start(), A64::Register::R1);
+	if (typeArguments == nullptr)
+		return nullptr;
+	if (isEmpty)
+		return std::make_unique<ListLiteral>(code.ResultOfCallAt(call->Start()), std::set{ call->Start() }, *typeArguments, std::vector<FilledArray::Element>{});
+
+	const auto list = code.ObjectAllocatedBy(call);
+	if (!list || list->storeOfField.size() != 2)
+		return nullptr;
+	const auto dataStore = list->storeOfField.find(dart::GrowableObjectArray::data_offset());
+	const auto lengthStore = list->storeOfField.find(dart::GrowableObjectArray::length_offset());
+	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
+		return nullptr;
+	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
+	auto array = data != nullptr ? FilledArrayUsedAt(code.All(), code.Reaching(), params, isRecovered, data, dataStore->second->Start()) : std::nullopt;
+	if (!array || !holdsInt(code, lengthStore->second->Start(), lengthStore->second->valReg, (int64_t)array->elements.size() << dart::kSmiTagSize))
+		return nullptr;
+	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());
+	return std::make_unique<ListLiteral>(list->object, array->instructionAddrs, *typeArguments, std::move(array->elements));
+}

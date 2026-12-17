@@ -1,5 +1,6 @@
 #pragma once
 #include "DartExpression.h"
+#include "ExprDag.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -15,6 +16,9 @@ class ILInstr;
 
 // Returns the Dart of a value, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(SsaValue* value, Consumed& consumed)>;
+
+// Returns the Dart of an element of a list or map literal.
+std::optional<std::string> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
 
 // Something that one or more instructions do, and that Dart writes as one expression, such as a map lookup.
 class Operation {
@@ -64,3 +68,7 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
 // or null when the instruction doesn't allocate an object, when the object's class has no FieldsConstructor, when a store to it is in another block, or when something uses it before its last store.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+
+// Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
+// or null when the call doesn't create a list, or when its type argument or elements aren't known.
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);

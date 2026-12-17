@@ -66,8 +66,8 @@ ReturnValueRender RenderReturnValue(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, SsaValue* returnValue);
 
-// An array that a function fills and passes to a call, with one store for each element.
-// instructionAddrs are the addresses of the instructions that allocate it, fill it and pass it.
+// An array that a function fills, with one store for each element, and then uses once.
+// instructionAddrs are the addresses of the instructions that allocate it, fill it and use it.
 struct FilledArray {
 	struct Element {
 		uint64_t storeAddr;
@@ -90,6 +90,11 @@ struct StringInterpolation {
 std::optional<FilledArray> FilledArrayPassedTo(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, const ILInstr* call);
+
+// Returns the array, when the instruction at useAddr is the only one that does something else with it than fill it.
+std::optional<FilledArray> FilledArrayUsedAt(
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
+	FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr);
 
 // What produced a value a function returns, as far as it shows the value's type:
 // a constant, the result of a direct call, or an int the function boxed or tagged itself.

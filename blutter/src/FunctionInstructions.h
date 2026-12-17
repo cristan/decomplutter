@@ -7,18 +7,30 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
 // Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
 bool allocatesObject(ILInstr* il);
 
+// Returns whether the instruction stores a field or makes a call.
+// Calls of the stubs that allocate an object, an array or a growable list don't count, as those can't change a field.
 bool callsOrStoresField(ILInstr* il);
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
 struct EqualityBranch {
 	CompareInstr* compare;
 	uint64_t targetWhereEqual;
+};
+
+// An object that a function allocates and whose fields it sets in the same block, before it uses the object for anything else.
+struct InitializedObject {
+	SsaValue* object;
+	// By the offsets of the fields.
+	std::map<int32_t, StoreFieldInstr*> storeOfField;
+	// The addresses of the allocation, the stores and their write barriers.
+	std::set<uint64_t> instructionAddrs;
 };
 
 // The instructions of a function, what can run between them, and the values and constants they read from registers and the stack.
@@ -47,6 +59,9 @@ public:
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(CallInstr* call, A64::Register reg) const;
+
+	// Returns the object that the call allocates, or nothing when the function sets a field of it in another block or after another use.
+	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;

@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "DartExpression.h"
+#include "DartTypes.h"
+#include "VarValue.h"
 #include <algorithm>
 #include <cctype>
 
@@ -10,6 +12,20 @@ std::string operandText(const Expression& operand, int precedence) {
 Expression literal(std::string text) {
 	const int precedence = text.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence;
 	return { std::move(text), precedence };
+}
+
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed) {
+	if (typeArguments.RawTypeId() == dart::kNullCid) {
+		std::string text = "<dynamic";
+		for (size_t i = 1; i < count; ++i)
+			text += ", dynamic";
+		return text + ">";
+	}
+	if (typeArguments.RawTypeId() != dart::kTypeArgumentsCid)
+		return std::nullopt;
+	const auto& types = static_cast<const VarTypeArgument&>(typeArguments).typeArgs;
+	consumed.namedClasses.merge(types.NamedClasses());
+	return types.ToDartSyntax(DartTypeScope{});
 }
 
 std::string fromFirstLetter(const std::string& name) {

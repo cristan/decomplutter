@@ -58,4 +58,8 @@ void main() {
     AppConfig.setEnvironment('dark');
     expect(currentFlavor(), Flavor.production);
   });
+
+  test('signs in before it reads the status', () {
+    expect(sessionDetails(), {'status': 'signed in', 'token': 'secret'});
+  });
 }

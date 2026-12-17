@@ -4,7 +4,6 @@
 #include "DartClass.h"
 #include "DartFnBase.h"
 #include "il.h"
-#include <algorithm>
 #include <format>
 #include <ranges>
 
@@ -62,29 +61,11 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	const auto constructor = callee != nullptr ? fieldsConstructorOfClassId.find(callee->ReturnType()) : fieldsConstructorOfClassId.end();
 	if (constructor == fieldsConstructorOfClassId.end())
 		return nullptr;
-	SsaValue* object = code.ResultOfCallAt(il->Start());
-	std::map<int32_t, ObjectCreation::FieldStore> storeOfField;
-	std::set<uint64_t> instructionAddrs{ il->Start() };
-	std::set<std::pair<uint64_t, int>> storeTargets;
-	for (const auto& access : code.All()) {
-		if (access->Kind() != ILInstr::StoreField && access->Kind() != ILInstr::WriteBarrier)
-			continue;
-		const auto objReg = access->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(access.get())->objReg : static_cast<WriteBarrierInstr*>(access.get())->objReg;
-		if (code.ValueReadAt(access->Start(), objReg) != object)
-			continue;
-		if (code.BlockOf(access->Start()) != code.BlockOf(il->Start()))
-			return nullptr;
-		storeTargets.insert({ access->Start(), (int)objReg });
-		instructionAddrs.insert(access->Start());
-		if (access->Kind() == ILInstr::StoreField) {
-			auto* store = static_cast<StoreFieldInstr*>(access.get());
-			storeOfField[(int32_t)store->offset + dart::kHeapObjectTag] = { store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
-		}
-	}
-	const auto usesObjectBeforeComplete = [&](const auto& use) {
-		return use.second == object && use.first.first <= *instructionAddrs.rbegin() && !storeTargets.contains(use.first);
-	};
-	if (std::ranges::any_of(code.Reaching().useOf, usesObjectBeforeComplete) || std::ranges::any_of(code.Reaching().registerAtCall, usesObjectBeforeComplete))
+	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(il));
+	if (!initialized)
 		return nullptr;
-	return std::make_unique<ObjectCreation>(object, constructor->second, std::move(storeOfField), instructionAddrs);
+	std::map<int32_t, ObjectCreation::FieldStore> storeOfField;
+	for (const auto& [offset, store] : initialized->storeOfField)
+		storeOfField[offset] = { store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
+	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, std::move(storeOfField), initialized->instructionAddrs);
 }
