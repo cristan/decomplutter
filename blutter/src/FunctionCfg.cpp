@@ -465,6 +465,10 @@ void FunctionCfg::ComputeLoops() {
 	}
 }
 
+int FunctionCfg::BlockOf(uint64_t addr) const {
+	return (int)(std::ranges::upper_bound(blocks, addr, {}, &CfgBlock::startAddr) - blocks.begin()) - 1;
+}
+
 std::vector<int> FunctionCfg::ReachablePreds(int block) const {
 	std::vector<int> preds;
 	std::ranges::copy_if(blocks[block].preds, std::back_inserter(preds), [&](int pred) { return idom[pred] != -1; });

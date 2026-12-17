@@ -34,6 +34,9 @@ struct SsaValue {
 	SsaValue* replacedBy = nullptr;    // set when a trivial phi is removed
 };
 
+// Returns the value itself, or the one that replaced it when the SSA found it to be a trivial phi.
+SsaValue* finalReplacement(SsaValue* value);
+
 // Outlives Build() so a later pass can read the reaching definition behind a register use.
 // pool owns every SsaValue; the maps point into it, keyed by (instruction address, register).
 struct SsaReachingDefs {

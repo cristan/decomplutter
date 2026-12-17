@@ -41,6 +41,8 @@ set(SRCS
     FridaWriter.h
     FunctionCfg.cpp
     FunctionCfg.h
+    FunctionInstructions.cpp
+    FunctionInstructions.h
     HtArrayIterator.h
     Structure.cpp
     Structure.h

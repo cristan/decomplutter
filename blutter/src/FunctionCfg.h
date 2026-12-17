@@ -69,6 +69,8 @@ public:
 	// Blocks in postorder of the forward DFS from the entry; unreachable blocks are absent.
 	const std::vector<int>& PostOrder() const { return postorder; }
 
+	// Returns the block that holds the address, or -1 when the address is before the first block.
+	int BlockOf(uint64_t addr) const;
 	std::vector<int> ReachablePreds(int block) const;
 	uint64_t BlockEnd(int block) const;
 

@@ -1,0 +1,93 @@
+#pragma once
+#include "FunctionCfg.h"
+#include "Ssa.h"
+#include "il.h"
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+// Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
+bool allocatesObject(ILInstr* il);
+
+bool callsOrStoresField(ILInstr* il);
+
+// The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
+struct EqualityBranch {
+	CompareInstr* compare;
+	uint64_t targetWhereEqual;
+};
+
+// The instructions of a function, what can run between them, and the values and constants they read from registers and the stack.
+class FunctionInstructions {
+public:
+	FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching);
+
+	const FunctionCfg& Cfg() const { return cfg; }
+	const std::vector<std::unique_ptr<ILInstr>>& All() const { return il_insns; }
+	const SsaReachingDefs& Reaching() const { return reaching; }
+
+	int BlockOf(uint64_t addr) const { return cfg.BlockOf(addr); }
+
+	// Returns null when no instruction starts at the address.
+	ILInstr* InstructionAt(uint64_t addr) const;
+
+	template <typename T>
+	T* InstructionOfKindAt(uint64_t addr, ILInstr::ILKind kind) const {
+		ILInstr* il = InstructionAt(addr);
+		return il != nullptr && il->Kind() == kind ? static_cast<T*>(il) : nullptr;
+	}
+
+	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.
+	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;
+	// Throws when no call that can run is at the address.
+	SsaValue* ResultOfCallAt(uint64_t addr) const;
+	// Returns the value that the register has when the function is called, or null when it isn't known.
+	SsaValue* ArgumentIn(CallInstr* call, A64::Register reg) const;
+
+	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
+	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;
+	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
+	const VarValue* StackArgumentConstant(const CallInstr* call, int slot) const;
+	// Returns the int that the instruction right before the compare, in its block, loads into the register as an immediate,
+	// such as r17 in `r17 = 1000000; cmp r2, r17`.
+	std::optional<int64_t> IntLoadedBefore(CompareInstr* compare, A64::Register reg) const;
+
+	// Returns whether an instruction for which the predicate holds can run between the two addresses.
+	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
+	// Returns whether an instruction on a path from the function's entry to the address passes an argument on the stack.
+	bool StoresArgumentOnPathTo(uint64_t addr) const;
+	bool HasStackArguments(const CallInstr* call) const;
+
+	// Returns the instruction that last wrote the register before the address, on every path to it,
+	// or nothing when paths differ or a call may have changed the register.
+	// A register a block saves on the stack and restores keeps its value across what runs in between.
+	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
+	// Returns whether the block makes a call before the address and doesn't write the register after the last one.
+	bool IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const;
+
+	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
+	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
+	// Returns whether a block is the slow path of the stack-overflow check:
+	// only the call to a StackOverflow stub and the jump back.
+	bool IsStackOverflowSlowPath(int block) const;
+	// Returns the address of the call that the block makes to a stub that throws a null cast error, when the block does nothing else.
+	std::optional<uint64_t> NullCastErrorCallIn(int block) const;
+
+private:
+	const FunctionCfg& cfg;
+	const std::vector<CfgBlock>& blocks;
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
+	const std::vector<MachineInstr>& machineInstrs;
+	const SsaReachingDefs& reaching;
+	std::unordered_map<uint64_t, ILInstr*> ilAt;
+	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
+	std::vector<size_t> firstIndexOfBlock;
+
+	std::vector<bool> reachedBlocks(int start, bool forward) const;
+	size_t indexOf(uint64_t addr) const;
+	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
+};
