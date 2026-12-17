@@ -758,7 +758,7 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
 // as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those parametersWithoutType writes,
-// except for setters and operators, whose number of parameters Dart fixes.
+// but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
 // A field initializer's first line declares its field, with a value that a function called in place computes,
@@ -773,7 +773,7 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, DartTypeDb& typeDb)
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null())
@@ -828,7 +828,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		}
 		typeParamList.text += ">";
 	}
-	const auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
+	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
+	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
 	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
 		: parametersWithoutType(inRegisters.count, decompiledBody, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
@@ -1637,6 +1638,22 @@ struct FunctionCode {
 	bool callsInitAsync = false;
 };
 
+// Returns the highest number of explicit parameters that any method is seen to take in registers,
+// by the offset of its selector in the dispatch table and its name.
+// Methods with the same selector override each other or the same method, like the `build` of two widgets,
+// so their callers pass them the same arguments in registers, also when one of them doesn't read them.
+// Selectors of unrelated classes can have the same offset, so the name is part of the key. Unrelated methods that share both are counted together.
+std::map<std::pair<int64_t, std::string>, int> DartDumper::dispatchParameterCounts()
+{
+	std::map<std::pair<int64_t, std::string>, int> counts;
+	for (auto* dartFn : std::views::values(app.functions))
+		if (const auto selector = app.SelectorOffset(*dartFn)) {
+			auto& count = counts[{ *selector, dartFn->Name() }];
+			count = std::max(count, explicitParameters(*dartFn).count);
+		}
+	return counts;
+}
+
 #ifndef NO_CODE_ANALYSIS
 // What decompiling a function reads about the whole app, and what decompiling every function collects.
 struct DecompilationContext {
@@ -1937,6 +1954,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 #endif
 
+	const auto paramCountOfSelector = dispatchParameterCounts();
+
 	for (auto dartLib : app.libs) {
 		if (dartLib->isInternal)
 			continue;
@@ -1982,8 +2001,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
 					&& std::ranges::none_of(dartCls->Functions(),
 						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
+				const auto selector = app.SelectorOffset(*dartFn);
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
-					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, code.numStackParamsFromCallers, *app.TypeDb()) : std::nullopt;
+					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, code.numStackParamsFromCallers,
+						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, *app.TypeDb()) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
