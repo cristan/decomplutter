@@ -810,7 +810,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		const intptr_t base = fnSig.NumParentTypeArguments();
 		scope.functionTypeParams.resize(std::max<size_t>(scope.functionTypeParams.size(), base + typeParams.Length()));
 		for (intptr_t i = 0; i < typeParams.Length(); i++)
-			scope.functionTypeParams[base + i] = dart::String::Handle(zone, typeParams.NameAt(i)).ToCString();
+			scope.functionTypeParams[base + i] = TypeParameterName(typeParams, i);
 	}
 
 	const auto& signatureFunc = dart::Function::Handle(zone, functionWithType(func));
@@ -822,7 +822,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			auto bound = dartType(typeParams.BoundAt(i), typeDb, scope);
 			if (!bound)
 				return std::nullopt;
-			typeParamList.text += std::format("{}{}{}", i == 0 ? "<" : ", ", dart::String::Handle(zone, typeParams.NameAt(i)).ToCString(),
+			typeParamList.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(typeParams, i),
 				bound->text == "Object?" ? "" : " extends " + bound->text);
 			typeParamList.namedClasses.merge(bound->namedClasses);
 		}
@@ -1088,7 +1088,7 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
 	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
 		auto bound = dartType(params.BoundAt(i), typeDb, DartTypeScope{ &dartCls });
-		typeParams.text += std::format("{}{}{}", i == 0 ? "<" : ", ", dart::String::Handle(params.NameAt(i)).ToCString(),
+		typeParams.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(params, i),
 			bound && bound->text != "Object?" ? " extends " + bound->text : "");
 		if (bound)
 			typeParams.namedClasses.merge(bound->namedClasses);
