@@ -28,6 +28,7 @@ private:
 	std::unordered_set<int64_t> dispatchSelectorsWithUnboxedRecordReturn();
 	std::unordered_map<const DartFunction*, int> stackArgumentCounts();
 	std::unordered_map<int64_t, std::string> dispatchGetterAndOperatorNames();
+	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent();
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
