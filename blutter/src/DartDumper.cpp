@@ -1077,12 +1077,12 @@ std::optional<DartCode> dartSuperclass(const DartClass& dartCls, DartTypeDb& typ
 // or `abstract interface class Ref {` for the refena package's Ref.
 // A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
-std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
+std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isMixin, bool isObfuscated)
 {
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
-	const auto keyword = cls.is_enum_class() ? "enum" : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
+	const auto keyword = cls.is_enum_class() ? "enum" : isMixin ? std::string(cls.is_base_class() ? "base mixin" : "mixin") : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
 		cls.is_base_class() ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
 	DartCode typeParams;
 	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
@@ -1096,7 +1096,7 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	if (!typeParams.text.empty())
 		typeParams.text += ">";
 	const auto superclass = cls.is_enum_class() ? std::nullopt : dartSuperclass(dartCls, typeDb, isObfuscated);
-	return dartCodeOf(std::format("{}\n{} {}{}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text, superclass ? " extends " + superclass->text : ""),
+	return dartCodeOf(std::format("{}\n{} {}{}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text, superclass ? (isMixin ? " on " : " extends ") + superclass->text : ""),
 		{ typeParams, superclass.value_or(DartCode{}) });
 }
 
@@ -1919,7 +1919,7 @@ struct ClassesWithFields {
 	// For each class, the fields that each call of its FieldsConstructor passes.
 	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
 	std::unordered_set<const DartClass*> declaredClasses;
-	// The superclass of each class whose header names it.
+	// The superclass of each class whose header has it after `extends`.
 	std::unordered_map<const DartClass*, DartClass*> superclassOfClass;
 	// The classes of declaredClasses that another of them extends.
 	std::unordered_set<const DartClass*> declaredSuperclasses;
@@ -2083,6 +2083,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 	const auto paramCountOfSelector = dispatchParameterCounts();
 
+	std::unordered_set<const DartClass*> mixins;
+	for (const auto* dartCls : app.classes)
+		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dart::Class::Handle(dartCls->Mixin()->Ptr()).is_mixin_class())
+			mixins.insert(dartCls->Mixin());
+
 	for (auto dartLib : app.libs) {
 		if (dartLib->isInternal)
 			continue;
@@ -2100,11 +2105,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
 				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
 			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), isObfuscated);
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls), isObfuscated);
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			if (dartClass.header) {
 				classes.declaredClasses.insert(dartCls);
-				if (dartSuperclass(*dartCls, *app.TypeDb(), isObfuscated))
+				if (!mixins.contains(dartCls) && dartSuperclass(*dartCls, *app.TypeDb(), isObfuscated))
 					classes.superclassOfClass.emplace(dartCls, dartCls->Parent());
 			}
 			if (enumLines)
