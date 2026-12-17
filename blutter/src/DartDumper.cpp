@@ -1032,12 +1032,52 @@ std::string classHeadComment(DartClass& dartCls)
 	return comment;
 }
 
+// Returns whether dart/ can import a class into the files of other libraries:
+// not when its name is private, which only its own library can use,
+// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
+// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
+// the obfuscator renamed the others too.
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+{
+	static const std::unordered_set<std::string_view> vmSymbols{
+#define SYMBOL_LITERAL(symbol, literal) literal,
+		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
+#undef SYMBOL_LITERAL
+	};
+	const auto& library = dartCls.Library();
+	if (dartCls.Name().starts_with('_'))
+		return false;
+	if (!library.isInternal)
+		return true;
+	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
+}
+
+// Returns the Dart of the class that a class extends, such as `State<HomePage>`,
+// or nothing when that is Object or a class that the class's library can't name.
+// Leaves out its type arguments when the library can't name one of them.
+// For now, also returns nothing when the class has a mixin.
+std::optional<DartCode> dartSuperclass(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
+{
+	const auto* superclass = dartCls.Parent();
+	if (superclass == nullptr || superclass->Id() == dart::kInstanceCid || !Util::IsDartIdentifier(superclass->Name()))
+		return std::nullopt;
+	// An obfuscated app can have classes with the same name in different libraries.
+	const auto hasNameOfOwnClass = [&](const DartClass& named) { return std::ranges::find(dartCls.Library().classes, named.Name(), &DartClass::Name) != dartCls.Library().classes.end(); };
+	const auto isNameable = [&](const DartClass* named) {
+		return &named->Library() == &dartCls.Library() || (isNameableOutsideItsLibrary(*named, isObfuscated) && !hasNameOfOwnClass(*named));
+	};
+	if (!isNameable(superclass))
+		return std::nullopt;
+	const auto type = dartType(dart::Class::Handle(dartCls.Ptr()).super_type(), typeDb, DartTypeScope{ &dartCls });
+	return type && std::ranges::all_of(type->namedClasses, isNameable) ? *type : DartCode{ superclass->Name(), { superclass } };
+}
+
 // Returns the opening lines of a class's Dart source: the class's head as comments,
 // then a header such as `class MainApp {` for the test app's MainApp, `enum FileStatus {` for LocalSend's FileStatus
 // or `abstract interface class Ref {` for the refena package's Ref.
 // A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
-std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb)
+std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
 {
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
@@ -1055,7 +1095,9 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb)
 	}
 	if (!typeParams.text.empty())
 		typeParams.text += ">";
-	return dartCodeOf(std::format("{}\n{} {}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text), { typeParams });
+	const auto superclass = cls.is_enum_class() ? std::nullopt : dartSuperclass(dartCls, typeDb, isObfuscated);
+	return dartCodeOf(std::format("{}\n{} {}{}{} {{\n", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text, superclass ? " extends " + superclass->text : ""),
+		{ typeParams, superclass.value_or(DartCode{}) });
 }
 
 // Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
@@ -1229,26 +1271,6 @@ std::string uriToImport(const std::string& url)
 	static const std::regex inSourceDirectory(R"(^package:flutter/src/([^/]+)/)");
 	std::smatch directory;
 	return std::regex_search(url, directory, inSourceDirectory) ? std::format("package:flutter/{}.dart", directory[1].str()) : url;
-}
-
-// Returns whether dart/ can import a class into the files of other libraries:
-// not when its name is private, which only its own library can use,
-// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
-// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
-// the obfuscator renamed the others too.
-bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
-{
-	static const std::unordered_set<std::string_view> vmSymbols{
-#define SYMBOL_LITERAL(symbol, literal) literal,
-		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
-#undef SYMBOL_LITERAL
-	};
-	const auto& library = dartCls.Library();
-	if (dartCls.Name().starts_with('_'))
-		return false;
-	if (!library.isInternal)
-		return true;
-	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
 }
 
 // Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
@@ -1892,6 +1914,67 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 }
 #endif
 
+// What the FieldsConstructors and fields of the classes of dart/ are written from.
+struct ClassesWithFields {
+	// For each class, the fields that each call of its FieldsConstructor passes.
+	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
+	std::unordered_set<const DartClass*> declaredClasses;
+	// The superclass of each class whose header names it.
+	std::unordered_map<const DartClass*, DartClass*> superclassOfClass;
+	// The classes of declaredClasses that another of them extends.
+	std::unordered_set<const DartClass*> declaredSuperclasses;
+	DartTypeDb& typeDb;
+
+	// Returns the superclass that the class's header names, or null when dart/ doesn't declare it.
+	DartClass* DeclaredSuperclass(const DartClass& dartCls) const {
+		const auto superclass = superclassOfClass.find(&dartCls);
+		return superclass != superclassOfClass.end() && declaredClasses.contains(superclass->second) ? superclass->second : nullptr;
+	}
+	const std::vector<std::set<int32_t>>& ConstructorCalls(const DartClass& dartCls) const {
+		static const std::vector<std::set<int32_t>> none;
+		const auto calls = constructorCallsOfClass.find(&dartCls);
+		return calls != constructorCallsOfClass.end() ? calls->second : none;
+	}
+};
+
+// Moves what constant objects of a class show of its inherited fields to the classes that declare those.
+void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)
+{
+	const auto declaringClass = [&](int32_t offset) {
+		auto* declaring = &dartCls;
+		for (auto* superclass = classes.DeclaredSuperclass(dartCls); superclass != nullptr && offset < superclass->Size(); superclass = classes.DeclaredSuperclass(*superclass))
+			declaring = superclass;
+		return declaring;
+	};
+	std::erase_if(dartCls.Fields(), [&](const DartField* dartField) {
+		auto* declaring = declaringClass((int32_t)dartField->Offset());
+		if (!isKnownOnlyFromConstants(dartField) || declaring == &dartCls)
+			return false;
+		for (auto* valueType : dartField->ValueTypes())
+			declaring->AddField(dartField->Offset(), valueType);
+		return true;
+	});
+	for (const auto offset : dartCls.NullValueOffsets())
+		declaringClass(offset)->AddNullValue(offset);
+}
+
+struct FieldsConstructorDeclaration {
+	struct Parameter {
+		// The text before the name: `this.` or `super.`, or a type.
+		std::string prefix;
+		std::string name;
+		bool isRequired;
+	};
+	bool isConst;
+	std::vector<Parameter> parameters;
+};
+
+// Returns whether a class's FieldsConstructor is the constructor without a name that its subclasses call.
+bool hasUnnamedFieldsConstructor(DartClass& dartCls)
+{
+	return fieldsConstructorName(dartCls) == dartCls.Name();
+}
+
 // Returns whether a class's fields are final and set by a const constructor that the compiler ran or inlined instead of keeping.
 bool lostConstConstructor(DartClass& dartCls)
 {
@@ -1900,49 +1983,69 @@ bool lostConstConstructor(DartClass& dartCls)
 	return std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants) || (dartCls.HasConstConstructor() && !keptConstructor);
 }
 
-// Returns the declaration of a class's FieldsConstructor, such as `AnyhowException({this.field_8});`, with a parameter for each field that constructorCalls pass.
-// Fields of a superclass are plain parameters, as dart/ declares classes without their superclass.
-// A const constructor has a parameter for each field, as it has to set all of them.
-DartCode fieldsConstructorDeclaration(DartClass& dartCls, bool isConst, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
+// Returns a class's FieldsConstructor, or nothing when the class needs none.
+// It has a parameter for each field that a call passes, for each field that a lost const constructor set,
+// and for each parameter of its superclass's FieldsConstructor, which it passes on.
+std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartClass& dartCls, const ClassesWithFields& classes)
 {
+	auto* superclass = classes.DeclaredSuperclass(dartCls);
+	const auto superConstructor = superclass != nullptr && hasUnnamedFieldsConstructor(*superclass) ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
+
+	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
+	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
+	const bool lostConst = lostConstConstructor(dartCls);
+	const bool superRequiresArguments = superConstructor && std::ranges::any_of(superConstructor->parameters, &FieldsConstructorDeclaration::Parameter::isRequired);
+	// A class with only named constructors doesn't have the constructor without a name that a subclass calls.
+	const bool isCalledBySubclass = classes.declaredSuperclasses.contains(&dartCls) && hasUnnamedFieldsConstructor(dartCls);
+	if (!lostConst && !passesFields && !(hasConstructorFunction(dartCls) ? !constructorCalls.empty() || isCalledBySubclass : superRequiresArguments))
+		return std::nullopt;
+
 	std::set<int32_t> offsets;
 	for (const auto& passedFields : constructorCalls)
 		offsets.insert(passedFields.begin(), passedFields.end());
-	if (isConst) {
+	if (lostConst) {
 		for (const auto* dartField : dartCls.Fields() | std::views::filter(isKnownOnlyFromConstants))
 			offsets.insert((int32_t)dartField->Offset());
 		const auto droppedFieldOffsets = dartCls.DroppedFieldOffsets();
 		offsets.insert(droppedFieldOffsets.begin(), droppedFieldOffsets.end());
 	}
-	std::string parameters;
+	FieldsConstructorDeclaration constructor{ lostConst && (superclass == nullptr || (superConstructor && superConstructor->isConst)) };
+	const auto superParameters = superConstructor ? superConstructor->parameters : std::vector<FieldsConstructorDeclaration::Parameter>{};
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
-		const bool isRequired = dartField != nullptr && !isNullableType(dartFieldType(*dartField, constructorCalls, typeDb).text);
+		const bool isRequired = dartField != nullptr && !isNullableType(dartFieldType(*dartField, constructorCalls, classes.typeDb).text);
 		const bool isOwnField = dartField != nullptr || dartCls.HoldsDroppedField(offset);
 		// FieldParameterName returns nothing for an unboxed field, which only constant objects show.
 		const auto name = dartCls.FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
-		parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", isOwnField ? "this." : "dynamic ", name);
+		const bool isSuperParameter = !isOwnField && std::ranges::find(superParameters, name, &FieldsConstructorDeclaration::Parameter::name) != superParameters.end();
+		if (!isSuperParameter)
+			constructor.parameters.push_back({ isOwnField ? "this." : "dynamic ", name, isRequired });
 	}
-	return DartCode{ std::format("{}{}({});", isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}") };
+	for (const auto& parameter : superParameters)
+		constructor.parameters.push_back({ "super.", parameter.name, parameter.isRequired });
+	return constructor;
 }
 
-// Returns the declarations of a class's fields, and of its FieldsConstructor when constructorCalls or the fields need one.
-std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields,
-	const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
+// Returns the declarations of a class's fields, and of its FieldsConstructor when it needs one, such as `AnyhowException({this.field_8});`.
+std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes)
 {
+	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
 	std::vector<DartCode> declarations;
 	for (auto dartField : dartCls.Fields()) {
 		// A field whose initializer is written is already declared by it.
 		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
-			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, typeDb)))
+			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, classes.typeDb)))
 				declarations.push_back(*declaration);
 	}
-	const bool declaresConstConstructor = lostConstConstructor(dartCls);
+	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets())
-		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", declaresConstConstructor ? "final " : "", offset) });
-	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
-	if (declaresConstConstructor || passesFields || (!constructorCalls.empty() && hasConstructorFunction(dartCls)))
-		declarations.push_back(fieldsConstructorDeclaration(dartCls, declaresConstConstructor, constructorCalls, typeDb));
+		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", fieldsAreFinal ? "final " : "", offset) });
+	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
+		std::string parameters;
+		for (const auto& [prefix, name, isRequired] : constructor->parameters)
+			parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", prefix, name);
+		declarations.push_back(DartCode{ std::format("{}{}({});", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}") });
+	}
 	return declarations;
 }
 
@@ -1955,8 +2058,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_map<DartFunction*, std::string> asmOfFunctionWithoutDart;
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
-	std::unordered_set<const DartClass*> declaredClasses;
-	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
+	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
 	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
 	// The library of recovered functions, which isn't in the snapshot, has none either.
 	const bool isObfuscated = std::ranges::any_of(app.libs,
@@ -1998,10 +2100,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
 				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
 			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb());
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), isObfuscated);
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
-			if (dartClass.header)
-				declaredClasses.insert(dartCls);
+			if (dartClass.header) {
+				classes.declaredClasses.insert(dartCls);
+				if (dartSuperclass(*dartCls, *app.TypeDb(), isObfuscated))
+					classes.superclassOfClass.emplace(dartCls, dartCls->Parent());
+			}
 			if (enumLines)
 				for (const auto& line : *enumLines)
 					dartClass.declarations.push_back(DartCode{ line });
@@ -2037,7 +2142,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (signature) {
 					if (code.decompiledBody) {
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
-							constructorCallsOfClass[call.cls].push_back(call.passedFields);
+							classes.constructorCallsOfClass[call.cls].push_back(call.passedFields);
 						for (const auto* variable : code.decompiledBody->namedTopLevelVariables)
 							if (auto& recoveredClass = *app.recoveredLibrary().topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
 								auto& variables = recoveredClass.Fields();
@@ -2081,10 +2186,22 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		}
 	}
 
+	const auto directConstructorCalls = classes.constructorCallsOfClass;
+	for (const auto& dartFile : dartFiles)
+		for (auto* dartCls : std::get<const DartLibrary*>(dartFile)->classes)
+			if (auto* superclass = classes.DeclaredSuperclass(*dartCls); superclass != nullptr && classes.declaredClasses.contains(dartCls)) {
+				classes.declaredSuperclasses.insert(superclass);
+				moveInheritedFields(*dartCls, classes);
+				// A call of a class's FieldsConstructor passes on the fields of its superclass to that one's.
+				if (const auto calls = directConstructorCalls.find(dartCls); calls != directConstructorCalls.end())
+					for (; superclass != nullptr && hasUnnamedFieldsConstructor(*superclass); superclass = classes.DeclaredSuperclass(*superclass))
+						for (const auto& passedFields : calls->second)
+							classes.constructorCallsOfClass[superclass].push_back({ passedFields.begin(), passedFields.lower_bound(superclass->Size()) });
+			}
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : std::get<std::vector<DartClassSource>>(dartFile))
 			if (dartClass.classOfFields != nullptr)
-				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, constructorCallsOfClass[dartClass.classOfFields], *app.TypeDb()),
+				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, classes),
 					std::back_inserter(dartClass.declarations));
 
 	// The functions written as Dart inside a class: its functions, with the closures written inside them.
@@ -2148,7 +2265,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				file << "}\n";
 		}
 		std::filesystem::create_directories(dartFile.parent_path());
-		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, declaredClasses, dartSources, isObfuscated);
+		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
 		std::ofstream(dartFile) << importDirectives(namesOfImport) << file.str();

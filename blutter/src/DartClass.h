@@ -60,6 +60,7 @@ public:
 	void AddNullValue(intptr_t offset) { nullValueOffsets.insert((int32_t)offset); }
 	// Returns whether a constant object of the class holds null at the offset.
 	bool HasNullValue(int32_t offset) const { return nullValueOffsets.contains(offset); }
+	const std::set<int32_t>& NullValueOffsets() const { return nullValueOffsets; }
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments and that no field blutter knows is at.
 	bool HoldsDroppedField(int32_t offset) const;
