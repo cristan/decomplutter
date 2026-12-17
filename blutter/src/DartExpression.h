@@ -56,6 +56,8 @@ struct DartCall {
 	std::optional<std::string> resultVariable;
 	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
 	std::string ifNullSuffix;
+	// Set when it calls a FieldsConstructor.
+	std::optional<FieldsConstructorCall> fieldsConstructorCall;
 };
 
 // Returns the name without the characters before its first letter, such as `startTimer` for `_startTimer`.

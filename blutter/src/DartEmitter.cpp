@@ -1,9 +1,9 @@
 #include "pch.h"
 #include "DartEmitter.h"
-#include "DartExpression.h"
 #include "ExprDag.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
+#include "Operation.h"
 #include "Ssa.h"
 #include "il.h"
 #include "DartFunction.h"
@@ -89,27 +89,6 @@ std::string callResultName(const std::string& calleeName) {
 	return fromFirstLetter(calleeName) + "Result";
 }
 
-// An object the function creates: the call that allocates it, and the stores that set its fields, by the fields' offsets.
-struct ObjectCreation {
-	SsaValue* object;
-	const FieldsConstructor* constructor;
-	std::map<int32_t, StoreFieldInstr*> storeOfField;
-	std::set<uint64_t> instructions;
-
-	// The object is complete after its last store, and nothing uses it before.
-	uint64_t LastAddr() const { return *instructions.rbegin(); }
-};
-
-// A read of a map by a key, such as `AppConfig.config["theme"]`.
-// When Dart inlines it, the code calls `_getValueOrData`, which returns the key's value, or the map's `_data` when the map doesn't have the key.
-// Then it compares the result with `_data`, which dataLoad loads, and replaces it with null when they are equal.
-struct MapLookup {
-	SsaValue* map;
-	SsaValue* key;
-	SsaValue* value;
-	LoadFieldInstr* dataLoad;
-};
-
 // The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
 struct NullReplacement {
 	SsaValue* result;
@@ -188,52 +167,15 @@ public:
 				if (SsaValue* object = constructedObject(call))
 					constructedAllocations.insert(object->defAddr);
 		for (const auto& il : il_insns)
-			if (auto creation = !constructedAllocations.contains(il->Start()) ? objectCreation(il.get(), fieldsConstructorOfClassId) : std::nullopt)
-				creations.emplace(creation->LastAddr(), std::move(*creation));
+			if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
+				operations.Add(std::move(creation));
 		for (const auto& il : il_insns)
 			if (il->Kind() == ILInstr::Call)
-				if (const auto lookup = mapLookup(static_cast<CallInstr*>(il.get())))
-					lookups.emplace(il->Start(), *lookup);
+				if (auto lookup = FindMapLookup(code, static_cast<CallInstr*>(il.get())))
+					operations.Add(std::move(lookup));
 	}
 
-	// Returns the creation that the instruction at the address completes.
-	const ObjectCreation* CreationCompletedAt(uint64_t addr) const {
-		const auto creation = creations.find(addr);
-		return creation != creations.end() ? &creation->second : nullptr;
-	}
-
-	// Returns the Dart of an object's creation, such as `AnyhowException(field_8: sse_decode_StringResult)`, and adds the offsets of the fields it passes to passedFields.
-	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
-	std::optional<DartCall> Creation(const ObjectCreation& creation, std::set<int32_t>& passedFields, Consumed& consumed) {
-		std::string arguments;
-		for (const auto& [offset, store] : creation.storeOfField) {
-			if (store->valReg == A64::NULL_REG)
-				continue;
-			const auto name = creation.constructor->cls->FieldParameterName(offset);
-			SsaValue* stored = code.ValueReadAt(store->Start(), store->valReg);
-			const auto value = store->valReg == A64::Register::ZR ? literal("0") : stored != nullptr ? ObjectValue(stored, consumed) : std::nullopt;
-			if (!name || !value)
-				return std::nullopt;
-			arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, value->text);
-			passedFields.insert(offset);
-		}
-		return DartCall{ std::format("{}({})", creation.constructor->name, arguments), creation.constructor->cls };
-	}
-
-	// Returns the lookup that makes the call at the address.
-	const MapLookup* LookupAt(uint64_t callAddr) const {
-		const auto lookup = lookups.find(callAddr);
-		return lookup != lookups.end() ? &lookup->second : nullptr;
-	}
-
-	// Returns the Dart of a lookup, such as `AppConfig.config["theme"]`.
-	std::optional<std::string> Lookup(const MapLookup& lookup, Consumed& consumed) {
-		const auto map = ObjectValue(lookup.map, consumed);
-		const auto key = ObjectValue(lookup.key, consumed);
-		if (!map || !key)
-			return std::nullopt;
-		return std::format("{}[{}]", operandText(*map, kPrimaryPrecedence), key->text);
-	}
+	const Operation* OperationWrittenAt(uint64_t addr) const { return operations.WrittenAt(addr); }
 
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(value).statementAddr; }
 
@@ -571,85 +513,9 @@ private:
 		return value ? std::optional(value->text) : std::nullopt;
 	}
 
-	// Returns the creation of an object that the instruction allocates, when its fields are all stored in the same block
-	// and nothing uses the object before the last of those stores.
-	std::optional<ObjectCreation> objectCreation(ILInstr* allocation, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) const {
-		const auto* callee = allocation->Kind() == ILInstr::Call ? static_cast<CallInstr*>(allocation)->GetFunction() : nullptr;
-		const auto constructor = callee != nullptr ? fieldsConstructorOfClassId.find(callee->ReturnType()) : fieldsConstructorOfClassId.end();
-		if (constructor == fieldsConstructorOfClassId.end())
-			return std::nullopt;
-		ObjectCreation creation{ code.ResultOfCallAt(allocation->Start()), &constructor->second, {}, { allocation->Start() } };
-		std::set<std::pair<uint64_t, int>> storeTargets;
-		for (const auto& il : il_insns) {
-			if (il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier)
-				continue;
-			const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
-			if (code.ValueReadAt(il->Start(), objReg) != creation.object)
-				continue;
-			if (code.BlockOf(il->Start()) != code.BlockOf(allocation->Start()))
-				return std::nullopt;
-			storeTargets.insert({ il->Start(), (int)objReg });
-			creation.instructions.insert(il->Start());
-			if (il->Kind() == ILInstr::StoreField) {
-				auto* store = static_cast<StoreFieldInstr*>(il.get());
-				creation.storeOfField[(int32_t)store->offset + dart::kHeapObjectTag] = store;
-			}
-		}
-		const auto usesObjectBeforeComplete = [&](const auto& use) {
-			return use.second == creation.object && use.first.first <= creation.LastAddr() && !storeTargets.contains(use.first);
-		};
-		if (std::ranges::any_of(reaching.useOf, usesObjectBeforeComplete) || std::ranges::any_of(reaching.registerAtCall, usesObjectBeforeComplete))
-			return std::nullopt;
-		return creation;
-	}
-
-	// Returns the lookup that the call is part of, when the code after the call turns `_data` into null.
-	std::optional<MapLookup> mapLookup(CallInstr* call) const {
-		if (call->GetFunction() == nullptr || !IsGetValueOrData(call->GetFunction()->FullName()))
-			return std::nullopt;
-		const auto argumentRegisters = *ArgumentRegistersOf(*call->GetFunction()->AsFunction());
-		SsaValue* map = code.ValueReadAt(call->Start(), argumentRegisters[0]);
-		SsaValue* key = code.ValueReadAt(call->Start(), argumentRegisters[1]);
-		SsaValue* valueOrData = code.ResultOfCallAt(call->Start());
-		const auto& blocks = cfg.Blocks();
-		const int block = code.BlockOf(call->Start());
-		const auto branch = code.EqualityBranchAtEndOf(block);
-		if (!branch)
-			return std::nullopt;
-		LoadFieldInstr* dataLoad = nullptr;
-		bool comparesResult = false;
-		for (const auto& operand : { branch->compare->lhs, branch->compare->rhs }) {
-			const SsaValue* compared = code.ValueReadAt(branch->compare->Start(), operand.reg);
-			if (compared == nullptr || compared->kind != SsaValue::Def)
-				return std::nullopt;
-			if (compared == valueOrData)
-				comparesResult = true;
-			else
-				dataLoad = code.InstructionOfKindAt<LoadFieldInstr>(compared->defAddr, ILInstr::LoadField);
-		}
-		if (!comparesResult || dataLoad == nullptr || dataLoad->offset != dart::LinkedHashBase::data_offset() - dart::kHeapObjectTag
-			|| code.ValueReadAt(dataLoad->Start(), dataLoad->objReg) != map)
-			return std::nullopt;
-		const int missingBlock = code.BlockOf(branch->targetWhereEqual);
-		if (blocks[missingBlock].preds != std::vector{ block } || blocks[missingBlock].succs.size() != 1)
-			return std::nullopt;
-		const auto isNullOfMissingBlock = [&](SsaValue* value) {
-			if (value->kind != SsaValue::Def || code.BlockOf(value->defAddr) != missingBlock)
-				return false;
-			const auto load = code.InstructionAt(value->defAddr)->GetRegisterLoad();
-			return load.value != nullptr && load.value->RawTypeId() == dart::kNullCid;
-		};
-		for (SsaValue* value : valueOrData->users)
-			if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
-				&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
-				return MapLookup{ map, key, value, dataLoad };
-		return std::nullopt;
-	}
-
-	// Returns whether the instruction may change a field that the function reads, which creating an object doesn't.
+	// Returns whether the instruction may change a field that the function reads. The field stores of an operation go to an object that it creates.
 	bool mayChangeFields(ILInstr* il) const {
-		return callsOrStoresField(il)
-			&& std::ranges::none_of(creations, [&](const auto& creation) { return creation.second.instructions.contains(il->Start()); });
+		return callsOrStoresField(il) && !(il->Kind() == ILInstr::StoreField && operations.Containing(il->Start()) != nullptr);
 	}
 
 	const FunctionInstructions& code;
@@ -664,8 +530,7 @@ private:
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const std::function<bool(const DartClass&)>& isNameable;
 	std::set<SsaValue*> unboxedInts;
-	std::map<uint64_t, ObjectCreation> creations;
-	std::map<uint64_t, MapLookup> lookups;
+	Operations operations;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
 	std::set<std::string> takenNames;
@@ -811,17 +676,16 @@ private:
 		if (!isNameableField(field))
 			return std::nullopt;
 		const auto wouldChangeOrderAt = [&](uint64_t use) {
-			const auto* creation = CreationCompletedAt(use);
-			const auto* lookup = LookupAt(use);
-			// A constructor call takes its arguments in the order of the fields, and a lookup reads the map before the key,
-			// so a field read after this one can come before it.
-			const bool laterReadCanComeFirst = creation != nullptr || (lookup != nullptr && lookup->key == value);
+			const auto* operation = operations.WrittenAt(use);
+			const auto readValues = operation != nullptr ? operation->ReadValues() : std::vector<SsaValue*>{};
+			// Dart evaluates the values in this order, so a field read after this one can come before it unless this value is the first.
+			const bool laterReadCanComeFirst = std::ranges::find(readValues, value) != readValues.begin();
 			return std::ranges::any_of(il_insns, [&](const auto& il) {
 				if (il->Start() < read->end || il->Start() >= use)
 					return false;
 				const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
 				return (isFieldLoad && laterReadCanComeFirst)
-					|| (callsOrStoresField(il.get()) && !(creation != nullptr && creation->instructions.contains(il->Start())));
+					|| (callsOrStoresField(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
 			});
 		};
 		const int blockAfterRead = code.BlockOf(read->end);
@@ -857,15 +721,13 @@ private:
 	}
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
-	// A value stored in an object the function creates is used where the creation is complete, as that is where the constructor call is written.
-	// For the same reason, a map that a lookup loads `_data` from is used at the lookup's call.
+	// An instruction that is part of an operation uses it where the operation is written.
 	std::vector<uint64_t> useAddrs(const SsaValue* value) const {
 		std::vector<uint64_t> addrs;
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == value) {
-				const auto creation = std::ranges::find_if(creations, [&](const auto& entry) { return entry.second.instructions.contains(use.first); });
-				const auto lookup = std::ranges::find_if(lookups, [&](const auto& entry) { return entry.second.dataLoad->Start() == use.first; });
-				addrs.push_back(creation != creations.end() ? creation->first : lookup != lookups.end() ? lookup->first : use.first);
+				const auto* operation = operations.Containing(use.first);
+				addrs.push_back(operation != nullptr ? operation->StatementAddr() : use.first);
 			}
 		for (const auto& [use, usedValue] : reaching.registerAtCall)
 			if (usedValue == value)
@@ -1523,20 +1385,20 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	}
 
 	std::map<uint64_t, DartCall> callAt;
-	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
 			continue;
-		if (const auto* creation = values.CreationCompletedAt(il->Start())) {
-			Consumed creationConsumed;
-			std::set<int32_t> passedFields;
-			if (const auto created = values.Creation(*creation, passedFields, creationConsumed)) {
-				callAt.emplace(il->Start(), *created);
-				consumed.merge(creationConsumed);
-				consumed.instructions.insert(creation->instructions.begin(), creation->instructions.end());
-				values.AddNamedResult(creation->object, il->Start(), newObjectName(created->namedClass->Name()));
-				fieldsConstructorCalls.push_back({ created->namedClass, std::move(passedFields) });
+		if (const auto* operation = values.OperationWrittenAt(il->Start())) {
+			Consumed operationConsumed;
+			if (auto written = operation->Write([&](SsaValue* value, Consumed& valueConsumed) { return values.ObjectValue(value, valueConsumed); }, operationConsumed)) {
+				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
+				if (replacement)
+					written->ifNullSuffix = replacement->ifNullSuffix;
+				callAt.emplace(il->Start(), *written);
+				consumed.merge(operationConsumed);
+				consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+				values.AddNamedResult(replacement ? replacement->result : operation->Result(), il->Start(), operation->SuggestedName());
 			}
 			continue;
 		}
@@ -1585,15 +1447,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
 			values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(), newObjectName("Map"));
-			continue;
-		}
-		if (const auto* lookup = values.LookupAt(il->Start())) {
-			if (const auto value = values.Lookup(*lookup, callConsumed)) {
-				const auto replacement = values.ReplacementOfNull(lookup->value, callConsumed);
-				callAt.emplace(il->Start(), DartCall{ .text = *value, .ifNullSuffix = replacement ? replacement->ifNullSuffix : "" });
-				consumed.merge(callConsumed);
-				values.AddNamedResult(replacement ? replacement->result : lookup->value, il->Start(), "mapValue");
-			}
 			continue;
 		}
 		auto dart = values.StaticCall(call, callConsumed);
@@ -1706,12 +1559,14 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		return std::nullopt;
 	}
 
-	DecompiledBody body{ .fieldsConstructorCalls = std::move(fieldsConstructorCalls) };
+	DecompiledBody body;
 	for (const auto& [addr, call] : callAt) {
 		if (call.namedClass != nullptr)
 			body.namedClasses.insert(call.namedClass);
 		if (call.namedFunction != nullptr)
 			body.namedFunctions.insert(call.namedFunction);
+		if (call.fieldsConstructorCall)
+			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);
 	}
 	body.namedClasses.merge(consumed.namedClasses);
 	for (const auto* field : consumed.staticFields) {
