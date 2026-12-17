@@ -984,6 +984,9 @@ void DartApp::walkObject(dart::Object& obj)
 						}
 					}
 				}
+				else {
+					dartCls->AddNullValue(offset);
+				}
 			}
 			offset += dart::kCompressedWordSize;
 		}

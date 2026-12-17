@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <set>
 #include <string>
 #include "DartField.h"
 
@@ -27,7 +28,7 @@ public:
 	DartFunction* AddFunction(const dart::Code& code);
 	DartFunction* AddFunction(uint64_t epOffset, uint64_t sz);
 	DartField* AddField(const dart::ObjectPtr fieldPtr);
-	DartField* AddField(intptr_t offset, DartAbstractType* type, bool nativeNumber = false);
+	DartField* AddField(intptr_t offset, DartAbstractType* type);
 	DartField* FindField(intptr_t offset);
 
 	//bool IsNative() { return lib.ptr == nullptr; }
@@ -56,6 +57,9 @@ public:
 
 	std::vector<DartField*>& Fields() { return fields; }
 	const DartField* InstanceField(int32_t offset) const;
+	void AddNullValue(intptr_t offset) { nullValueOffsets.insert((int32_t)offset); }
+	// Returns whether a constant object of the class holds null at the offset.
+	bool HasNullValue(int32_t offset) const { return nullValueOffsets.contains(offset); }
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments and that no field blutter knows is at.
 	bool HoldsDroppedField(int32_t offset) const;
@@ -99,6 +103,7 @@ private:
 	bool is_const_constructor;
 	bool is_transformed_mixin;
 	std::vector<DartField*> fields;
+	std::set<int32_t> nullValueOffsets;
 	std::vector<DartFunction*> functions;
 
 	friend class DartApp;

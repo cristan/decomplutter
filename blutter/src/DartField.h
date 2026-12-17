@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include <string>
 #include "DartTypes.h"
 
@@ -29,13 +30,15 @@ public:
 	// The Dart of the value that a static field without a Field object starts with.
 	const std::string& InitialValue() const { return initialValue; }
 
-	DartAbstractType* Type() const { return type; }
-	void SetType(DartAbstractType* type) { this->type = type; }
+	// The types of the values that constant objects hold in the field.
+	const std::set<DartAbstractType*>& ValueTypes() const { return valueTypes; }
+	void AddValueType(DartAbstractType* valueType) { valueTypes.insert(valueType); }
 
 	const DartClass& cls;
 
 private:
 	DartAbstractType* type;
+	std::set<DartAbstractType*> valueTypes;
 	dart::FieldPtr ptr;
 	dart::AbstractTypePtr typePtr;
 	std::string typeName;
