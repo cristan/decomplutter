@@ -714,6 +714,11 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
+std::string closureName(const DartFunction& closure)
+{
+	return closure.Name() == "<anonymous closure>" ? std::format("closure_{:#x}", closure.Address()) : closure.Name();
+}
+
 std::string dynamicParameters(int count)
 {
 	std::string params;
@@ -889,12 +894,12 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
 		return dartCodeOf(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text), { params });
-	case dart::UntaggedFunction::kClosureFunction:
-		if (name == "<anonymous closure>")
-			return dartCodeOf(std::format("{} closure_{:#x}{}({})", returnType.text, dartFn.Address(), typeParamList.text, params.text), { returnType, typeParamList, params });
-		if (!Util::IsDartIdentifier(name))
+	case dart::UntaggedFunction::kClosureFunction: {
+		const auto localName = closureName(dartFn);
+		if (!Util::IsDartIdentifier(localName))
 			return std::nullopt;
-		return dartCodeOf(std::format("{} {}{}({})", returnType.text, name, typeParamList.text, params.text), { returnType, typeParamList, params });
+		return dartCodeOf(std::format("{} {}{}({})", returnType.text, localName, typeParamList.text, params.text), { returnType, typeParamList, params });
+	}
 	case dart::UntaggedFunction::kFieldInitializer: {
 		const auto& field = dart::Field::Handle(zone, func.accessor_field());
 		const std::string fieldName = member ? member->name : field.UserVisibleNameCString();
@@ -1261,6 +1266,19 @@ std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const st
 		if (!isNonImplicitClosure(*parent))
 			visit(&parent->Class().Library(), parent);
 	return inOtherFiles;
+}
+
+// Returns the names of the closures written inside one function.
+// Leaves out names that aren't Dart, such as `#ffiClosure9`, and names that several of the closures have.
+std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures)
+{
+	std::unordered_map<const DartFnBase*, std::string> names;
+	for (const auto* closure : closures) {
+		const auto name = closureName(*closure);
+		if (Util::IsDartIdentifier(name) && std::ranges::count(closures, name, [](const DartFunction* other) { return closureName(*other); }) == 1)
+			names.emplace(closure, name);
+	}
+	return names;
 }
 
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
@@ -1746,6 +1764,7 @@ struct DecompilationContext {
 	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
+	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
@@ -1791,9 +1810,9 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 		+ emitStats.rejectUnnameableClass;
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches), {} gate-pass\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches, gatePass);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={}\n",
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={} closure={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue);
+		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure);
 	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={} irreducible={}\n",
 		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
 		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
@@ -1845,7 +1864,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
-			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, context.emitStats);
+			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, context.closureNamesOfFunction[dartFn], context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -2120,6 +2139,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
+	for (const auto& [dartFn, closuresInside] : closures)
+		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside));
 #endif
 
 	const auto paramCountOfSelector = dispatchParameterCounts();
