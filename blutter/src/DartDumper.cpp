@@ -1052,13 +1052,15 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
 }
 
-// The types after `extends` or `on` and after `with` in a class's header.
+// The types after `extends` or `on`, after `with` and after `implements` in a class's header.
 struct ClassHierarchy {
 	std::optional<DartCode> superclass;
 	std::vector<DartCode> mixins;
+	std::vector<DartCode> interfaces;
 };
 
-// Returns what a class extends and mixes in, such as `State<TrayWatcher>` and `TrayListener` for LocalSend's _TrayWatcherState.
+// Returns what a class extends, mixes in and implements, such as `ScrollPositionWithSingleContext`, nothing and `PageMetrics`
+// for the extended_image package's _PagePosition.
 // Leaves out Object, what the class's library can't name, and the type arguments when the library can't name one of them.
 // For now, also leaves out the classes after `on` when a mixin has more than one.
 ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
@@ -1081,12 +1083,16 @@ ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool
 
 	ClassHierarchy hierarchy;
 	auto& interfaces = dart::Array::Handle();
+	const auto interfaceAt = [&](intptr_t i) { return nameableType(dart::Type::RawCast(interfaces.At(i))); };
 	for (;; cls = cls->Parent()) {
 		interfaces = dart::Class::Handle(cls->Ptr()).interfaces();
 		// The last interface of a class with a mixin is that mixin.
-		if (cls->Mixin() != nullptr)
-			if (const auto mixin = nameableType(dart::Type::RawCast(interfaces.At(interfaces.Length() - 1))))
-				hierarchy.mixins.insert(hierarchy.mixins.begin(), *mixin);
+		const intptr_t numInterfaces = interfaces.Length() - (cls->Mixin() != nullptr);
+		for (intptr_t i = 0; cls == &dartCls && i < numInterfaces; ++i)
+			if (const auto interface = interfaceAt(i))
+				hierarchy.interfaces.push_back(*interface);
+		if (const auto mixin = cls->Mixin() != nullptr ? interfaceAt(numInterfaces) : std::nullopt)
+			hierarchy.mixins.insert(hierarchy.mixins.begin(), *mixin);
 		if (cls->Parent() == nullptr || !cls->Parent()->IsMadeForMixin())
 			break;
 	}
@@ -1129,6 +1135,8 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 		append(isMixin ? " on " : " extends ", *hierarchy.superclass);
 	for (const auto& mixin : hierarchy.mixins)
 		append(&mixin == &hierarchy.mixins.front() ? " with " : ", ", mixin);
+	for (const auto& interface : hierarchy.interfaces)
+		append(&interface == &hierarchy.interfaces.front() ? " implements " : ", ", interface);
 	header.text += " {\n";
 	return header;
 }
