@@ -154,6 +154,15 @@ struct VarFunctionCode : public VarValue {
 	std::string dynamicCallSelector;
 };
 
+// A Function object, which code loads to create a closure.
+struct VarFunctionObject : public VarValue {
+	VarFunctionObject(const DartFnBase* fn, std::string text) : VarValue(dart::kFunctionCid, true), fn(fn), text(std::move(text)) {}
+	virtual std::string ToString() { return text; }
+
+	const DartFnBase* fn;
+	std::string text;
+};
+
 struct VarField : public VarValue {
 	explicit VarField(DartField& field) : VarValue(dart::kFieldCid, true), field(field) {}
 	virtual std::string ToString() { return field.Name(); }

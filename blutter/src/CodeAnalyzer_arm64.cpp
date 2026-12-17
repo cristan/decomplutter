@@ -306,8 +306,9 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 				return new VarArray(dart::Array::Cast(obj).ptr());
 			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
 		}
-		// should function and closure be their var types?
 		case dart::kFunctionCid:
+			return new VarFunctionObject(app.FunctionStartingAt(dart::Function::Cast(obj).entry_point() - app.base()), obj.ToCString());
+		// should closure have its own var type?
 		case dart::kClosureCid:
 			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
 #ifdef HAS_RECORD_TYPE

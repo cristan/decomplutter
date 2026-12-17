@@ -62,4 +62,8 @@ void main() {
   test('signs in before it reads the status', () {
     expect(sessionDetails(), {'status': 'signed in', 'token': 'secret'});
   });
+
+  test('builds the URL for preparing an upload to a device', () {
+    expect(prepareUploadUrl('http', '0.0.0.0'), 'http://0.0.0.0:8080/api/localsend/v2/prepare-upload');
+  });
 }

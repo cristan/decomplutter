@@ -151,3 +151,10 @@ class Session {
 
 @pragma('vm:entry-point', 'call')
 Map<String, Object> sessionDetails() => Session().toMap();
+
+class ApiRoutes {
+  static final prepareUpload = (String scheme, String ip) => '$scheme://$ip:8080/api/localsend/v2/prepare-upload';
+}
+
+@pragma('vm:entry-point', 'call')
+String prepareUploadUrl(String scheme, String ip) => ApiRoutes.prepareUpload(scheme, ip);

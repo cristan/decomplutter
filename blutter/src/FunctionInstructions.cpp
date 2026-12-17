@@ -14,8 +14,13 @@ bool allocatesObject(ILInstr* il) {
 	return callee != nullptr && callee->IsStub() && callee->AsStub()->kind == DartStub::AllocateUserObjectStub;
 }
 
+bool allocatesClosure(ILInstr* il) {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() && callee->Name().starts_with("AllocateClosure");
+}
+
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il) || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
+	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
 }

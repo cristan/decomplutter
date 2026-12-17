@@ -14,8 +14,10 @@
 // Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
 bool allocatesObject(ILInstr* il);
 
+bool allocatesClosure(ILInstr* il);
+
 // Returns whether the instruction stores a field or makes a call.
-// Calls of the stubs that allocate an object, an array or a growable list don't count, as those can't change a field.
+// Calls of the stubs that allocate an object, a closure, an array or a growable list don't count, as those can't change a field.
 bool callsOrStoresField(ILInstr* il);
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
