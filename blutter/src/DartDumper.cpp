@@ -1009,7 +1009,8 @@ std::string classHeadComment(DartClass& dartCls)
 }
 
 // Returns the opening lines of a class's Dart source: the class's head as comments,
-// then a header such as `class MainApp {` for the test app's MainApp, or `enum FileStatus {` for LocalSend's FileStatus.
+// then a header such as `class MainApp {` for the test app's MainApp, `enum FileStatus {` for LocalSend's FileStatus
+// or `abstract interface class Ref {` for the refena package's Ref.
 // A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
 // For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
 std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb)
@@ -1017,7 +1018,8 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb)
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
-	const auto keyword = cls.is_enum_class() ? "enum" : cls.is_abstract() ? "abstract class" : "class";
+	const auto keyword = cls.is_enum_class() ? "enum" : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
+		cls.is_base_class() ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
 	DartCode typeParams;
 	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
 	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
