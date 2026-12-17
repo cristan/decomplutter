@@ -433,8 +433,13 @@ public:
 			if (il->Kind() == ILInstr::BoxInt64)
 				if (const auto use = reaching.useOf.find({ il->Start(), (int)static_cast<BoxInt64Instr*>(il.get())->srcReg }); use != reaching.useOf.end())
 					unboxedInts.insert(use->second);
+		std::set<uint64_t> constructedAllocations;
 		for (const auto& il : il_insns)
-			if (auto creation = objectCreation(il.get(), fieldsConstructorOfClassId))
+			if (auto* call = ilOfKind<CallInstr>(il->Start(), ILInstr::Call))
+				if (SsaValue* object = constructedObject(call))
+					constructedAllocations.insert(object->defAddr);
+		for (const auto& il : il_insns)
+			if (auto creation = !constructedAllocations.contains(il->Start()) ? objectCreation(il.get(), fieldsConstructorOfClassId) : std::nullopt)
 				creations.emplace(creation->LastAddr(), std::move(*creation));
 		for (const auto& il : il_insns)
 			if (il->Kind() == ILInstr::Call)
@@ -535,8 +540,8 @@ public:
 		return joinedValue(value, consumed);
 	}
 
-	// Returns the Dart of a call to a top-level function, a static method or a function without a name,
-	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or the function of the others.
+	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
+	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
 	std::optional<DartCall> StaticCall(CallInstr* call, Consumed& consumed) {
 		if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 			return std::nullopt;
@@ -545,6 +550,8 @@ public:
 		if (fn->Name() == "__unknown_function__")
 			return DartCall{ std::format("fn_{:#x}({})", fn->Address(), arguments()), nullptr, fn };
 		const auto& func = dart::Function::Handle(fn->Ptr());
+		if (func.IsFactory())
+			return constructorCall(*fn, call, constantIn(A64::Register::R1, call->Start()), consumed);
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
 			return std::nullopt;
 		const auto& cls = fn->Class();
@@ -553,6 +560,58 @@ public:
 		if (cls.IsTopClass())
 			return DartCall{ std::format("{}({})", fn->Name(), arguments()), nullptr, fn };
 		return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), arguments()), &cls };
+	}
+
+	// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
+	// The classes differ when the compiler inlined the constructor of a subclass, which leaves the call of the superclass's constructor.
+	SsaValue* constructedObject(CallInstr* call) const {
+		if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
+			return nullptr;
+		auto* fn = static_cast<DartFunction*>(call->GetFunction());
+		if (fn->Ptr() == dart::Function::null() || !dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor())
+			return nullptr;
+		SsaValue* object = argumentIn(*fn, call, A64::Register::R1);
+		ILInstr* allocation = object != nullptr && object->kind == SsaValue::Def ? IlAt(object->defAddr) : nullptr;
+		if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != fn->Class().Id())
+			return nullptr;
+		return object;
+	}
+
+	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
+	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
+		return constructorCall(*call->GetFunction()->AsFunction(), call, constantIn(A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }, object->defAddr), consumed);
+	}
+
+	// Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.
+	// typeArguments is the constant with the type arguments of the object, or null when they aren't constant.
+	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed) {
+		const auto& cls = fn.Class();
+		const auto constructorName = fn.Name().substr(std::min(cls.Name().size() + 1, fn.Name().size()));
+		const bool isPrivateToOtherLibrary = constructorName.starts_with('_') && &cls.Library() != libraryOfPrivateNames;
+		if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || isPrivateToOtherLibrary)
+			return std::nullopt;
+		std::string typesText;
+		if (cls.NumTypeParameters() != 0) {
+			if (typeArguments == nullptr || cls.NumTypeArguments() != cls.NumTypeParameters())
+				return std::nullopt;
+			if (typeArguments->RawTypeId() == dart::kTypeArgumentsCid) {
+				const auto& types = static_cast<const VarTypeArgument*>(typeArguments)->typeArgs;
+				const auto text = types.ToDartSyntax(DartTypeScope{});
+				if (!text)
+					return std::nullopt;
+				typesText = *text;
+				consumed.namedClasses.merge(types.NamedClasses());
+			}
+			else if (typeArguments->RawTypeId() == dart::kNullCid) {
+				for (uint32_t i = 0; i < cls.NumTypeParameters(); ++i)
+					typesText += i == 0 ? "<dynamic" : ", dynamic";
+				typesText += ">";
+			}
+			else
+				return std::nullopt;
+		}
+		const auto arguments = callArguments(fn, call, consumed).value_or(std::string(UnknownArguments));
+		return DartCall{ std::format("{}{}{}({})", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), &cls };
 	}
 
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
@@ -1852,6 +1911,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			}
 			continue;
 		}
+		if (SsaValue* object = values.constructedObject(call)) {
+			if (const auto constructed = values.GenerativeConstructorCall(call, object, callConsumed)) {
+				callAt.emplace(il->Start(), *constructed);
+				consumed.merge(callConsumed);
+				consumed.instructions.insert(object->defAddr);
+				values.AddNamedResult(object, il->Start(), newObjectName(constructed->namedClass->Name()));
+			}
+			continue;
+		}
 		if (const auto map = values.MapLiteral(call, callConsumed)) {
 			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
@@ -1883,7 +1951,9 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
-			values.AddNamedResult(result, call->Start(), callResultName(callee->Name() == "__unknown_function__" ? std::format("fn_{:#x}", callee->Address()) : callee->Name()));
+			const auto name = callee->Name() == "__unknown_function__" ? callResultName(std::format("fn_{:#x}", callee->Address()))
+				: dart::Function::Handle(callee->Ptr()).IsFactory() ? newObjectName(callee->Class().Name()) : callResultName(callee->Name());
+			values.AddNamedResult(result, call->Start(), name);
 		}
 	}
 
