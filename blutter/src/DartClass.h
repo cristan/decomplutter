@@ -38,6 +38,8 @@ public:
 	const DartLibrary& Library() const { return lib; }
 	dart::ClassPtr Ptr() const { return ptr; }
 	DartClass* Parent() const { return superCls; }
+	// Returns the mixin of a class that the compiler made for a `with`, or of a `class A = B with C`, or null for other classes.
+	const DartClass* Mixin() const { return mixin; }
 
 	DartType* DeclarationType() { return declarationType; }
 
