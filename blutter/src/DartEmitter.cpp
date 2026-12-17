@@ -8,6 +8,7 @@
 #include "DartClass.h"
 #include "DartField.h"
 #include "DartStatements.h"
+#include "DartStub.h"
 #include "Util.h"
 #include <format>
 #include <functional>
@@ -77,7 +78,15 @@ IlClass classifyIl(ILInstr* il) {
 	}
 }
 
+// Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
+bool allocatesObject(ILInstr* il) {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() && callee->AsStub()->kind == DartStub::AllocateUserObjectStub;
+}
+
 bool callsOrStoresField(ILInstr* il) {
+	if (allocatesObject(il))
+		return false;
 	return classifyIl(il) == IlClass::Call || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
 }
 
