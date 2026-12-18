@@ -16,5 +16,9 @@ Fix the root cause, no workarounds if at all possible.
   such as `loginResult` for `var x = login()`, and otherwise pick any name that makes a little sense.
 
 # Apps without source
-- Before improving how an app without source is decompiled, find the same code pattern in an app whose source we have,
-  or else reproduce it in testapp/. Compare the decompiled Dart of that app with its source.
+- Never name such an app in commit messages, comments or testapp/, nor quote its names or strings.
+
+# Test app
+- Before improving how an app is decompiled, find the testapp/ feature that compiles to the same assembly,
+  and compare its decompiled Dart with its source. Add a minimal feature only when none does.
+- The test app serves real apps: change it to reproduce what real apps do, not to raise how much of it decompiles.
