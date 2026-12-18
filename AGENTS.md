@@ -11,7 +11,7 @@ Fix the root cause, no workarounds if at all possible.
 
 # Output
 
-- What is decompiled is working Dart; everything else goes into dart/ as comments.
+- Ideally, what is decompiled is working Dart. What we cannot decompile yet goes into dart/ as comments. However, the compiled app sometimes lacks what Dart needs to compile, such as types, parameters or access to a private name. Non-compiling Dart that correctly describes the code is better than no Dart at all. 
 - Made-up names belong in that Dart: name a thing after what it holds when the code shows that,
   such as `loginResult` for `var x = login()`, and otherwise pick any name that makes a little sense.
 
