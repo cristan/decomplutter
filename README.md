@@ -61,34 +61,31 @@ B(l)utter outputs only assembly. A part:
 Decomplutter decompiles this to actually working Dart:
 ```dart
 extension IntFileSize on dynamic {
-  static String asReadableFileSize(int arg0) {
-    if (arg0 < 1000) {
-      return "${arg0} B";
+  String get asReadableFileSize {
+    if (this < 1000) {
+      return "${this} B";
     }
-    if (arg0 < 1000000) {
-      return "${(arg0 / 1000.0).toStringAsFixed(1)} KB";
+    if (this < 1000000) {
+      return "${(this / 1000.0).toStringAsFixed(1)} KB";
     }
-    if (arg0 < 1000000000) {
-      return "${(arg0 / 1000000.0).toStringAsFixed(1)} MB";
+    if (this < 1000000000) {
+      return "${(this / 1000000.0).toStringAsFixed(1)} MB";
     }
-    return "${(arg0 / 1000000000.0).toStringAsFixed(1)} GB";
+    return "${(this / 1000000000.0).toStringAsFixed(1)} GB";
   }
 }
 ```
 
 Don't get too excited though: a lot of methods are still a lot of commented out assembly code which throws an UnimplementedError at the end. Still: the fact that this is now there within its context (the method this is in), gives way more context what's up. And this is definitely enough for an LLM to figure out what's happening.
 
-
-Currently the application supports only Android libapp.so (arm64 only).
-Also the application is currently work only against recent Dart versions.
-
-For high priority missing features, see [TODO](#todo)
+Only Android apps for arm64 are supported.
 
 <!-- MarkdownTOC -->
 
 - [Environment Setup](#environment-setup)
 	- [Debian Unstable \(gcc 13\)](#debian-unstable-gcc-13)
 	- [Windows](#windows)
+	- [macOS Sequoia](#macos-sequoia)
 	- [macOS Ventura and Sonoma \(clang 16\)](#macos-ventura-and-sonoma-clang-16)
 - [Usage](#usage)
 - [Update](#update)
@@ -98,7 +95,6 @@ For high priority missing features, see [TODO](#todo)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 	- [Generating Visual Studio Solution](#generating-visual-studio-solution)
-	- [TODO](#todo)
 
 <!-- /MarkdownTOC -->
 
@@ -160,7 +156,8 @@ The blutter.py will automatically detect the Dart version from the flutter engin
 If the blutter executable for required Dart version does not exists, the script will automatically checkout Dart source code and compiling it.
 
 ## Update
-You can use ```git pull``` to update and run blutter.py with ```--rebuild``` option to force rebuild the executable
+After a ```git pull``` that changes the C++ source, blutter.py rebuilds the executable by itself, because that source is then newer than the executable.
+The ```--rebuild``` option forces a rebuild, for example after a change to blutter.py's build settings:
 ```
 python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 ```
@@ -168,6 +165,7 @@ python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 ## Output files
 - **dart/\*** the app's libraries as Dart files; what isn't decompiled yet is there as comments
 - **blutter_frida.js** the frida script template for the target application
+- **ida_script/\*** a script for IDA that names the app's functions, and a header with the Dart thread and object pool structs it adds
 
 
 ## Directories
@@ -219,14 +217,3 @@ I use Visual Studio to delevlop Blutter on Windows. ```--vs-sln``` options can b
 ```
 python blutter.py path\to\lib\arm64-v8a build\vs --vs-sln
 ```
-
-### TODO
-- More code analysis
-  - Function arguments and return type
-  - Some psuedo code for code pattern
-- Generate better Frida script
-  - More internal classes
-  - Object modification
-- Obfuscated app (still missing many functions)
-- Reading iOS binary
-- Input as ipa
