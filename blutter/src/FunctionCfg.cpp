@@ -188,30 +188,27 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	const uint64_t firstAddr = instrs.front().addr;
 	cfg.end = instrs.back().addr + 4;
 
-	std::vector<AddrRange> guardRanges;
-	for (const auto& ilp : fnData.il_insns) {
-		if (ilp->Kind() == ILInstr::CheckStackOverflow)
-			guardRanges.push_back(ilp->Range());
-	}
-	const auto isGuard = [&](uint64_t addr) {
-		for (const auto& range : guardRanges)
-			if (range.Has(addr))
-				return true;
-		return false;
-	};
-
 	const auto n = instrs.size();
 	std::unordered_map<uint64_t, size_t> instrIdxOfAddr;
 	for (size_t i = 0; i < n; ++i)
 		instrIdxOfAddr[instrs[i].addr] = i;
 
-	std::vector<TermKind> term(n, TermKind::None);
-	for (size_t i = 0; i < n; ++i) {
-		if (isGuard(instrs[i].addr))
-			continue;
-		const TermKind kind = callsThrowingStub(instrs[i], fnData.app) ? TermKind::Trap : classify(instrs[i]);
-		term[i] = kind;
+	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
+	for (const auto& il : fnData.il_insns) {
+		const auto range = il->Range();
+		const auto landsWithinOrRightAfter = [&](uint64_t target) { return target >= range.start && target <= range.end; };
+		for (auto i = instrIdxOfAddr.at(range.start); i < n && instrs[i].addr < range.end; ++i) {
+			const auto kind = classify(instrs[i]);
+			if ((kind == TermKind::Jump || kind == TermKind::CondBranch)
+				&& (il->Kind() == ILInstr::CheckStackOverflow || landsWithinOrRightAfter(instrs[i].branchTarget)))
+				addrsOfBranchesWithoutEdge.insert(instrs[i].addr);
+		}
 	}
+
+	std::vector<TermKind> term(n, TermKind::None);
+	for (size_t i = 0; i < n; ++i)
+		if (!addrsOfBranchesWithoutEdge.contains(instrs[i].addr))
+			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::Trap : classify(instrs[i]);
 
 	std::vector<uint64_t> leaders{ firstAddr };
 	for (size_t i = 0; i < n; ++i) {

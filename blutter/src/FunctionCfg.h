@@ -43,8 +43,9 @@ struct CfgBlock {
 // Dart AOT puts allocation and type-test slow paths at the function tail and rejoins
 // the fast path with a backward branch; the rejoin target is also reached on the fast
 // path, so it does not dominate the slow path and the rejoin is not counted as a loop.
-// The stack-overflow guard is skipped while building, so its branch adds no edge and
-// its slow path drops out as unreachable.
+// A branch that lands within the IL instruction it is part of, or right after it, adds no edge,
+// such as the one that skips a store's write barrier.
+// The stack-overflow check's branch adds none either, so its slow path drops out as unreachable.
 class FunctionCfg {
 public:
 	static FunctionCfg Build(AnalyzedFnData& fnData);
