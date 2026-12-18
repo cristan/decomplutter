@@ -217,6 +217,34 @@ bool FunctionInstructions::IsUnwrittenSinceCall(A64::Register reg, uint64_t addr
 	return false;
 }
 
+bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const {
+	const auto callsDartFunction = [&](const MachineInstr& instr) {
+		if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
+			return false;
+		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(instr.addr); });
+		if (il == il_insns.end())
+			return false;
+		auto* callee = (*il)->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il->get())->GetFunction() : nullptr;
+		return (*il)->Kind() == ILInstr::GdtCall || (*il)->Kind() == ILInstr::ClosureCall || (callee != nullptr && !callee->IsStub());
+	};
+	std::set<int> visited;
+	const std::function<bool(int, size_t)> mayHoldValue = [&](int block, size_t endIndex) {
+		for (size_t index = endIndex; index > firstIndexOfBlock[block]; ) {
+			const auto& instr = machineInstrs[--index];
+			if (instr.writes[reg])
+				return true;
+			if (callsDartFunction(instr))
+				return reg == A64::Register::V0;
+		}
+		if (block == 0)
+			return heldAtEntry;
+		if (!visited.insert(block).second)
+			return false;
+		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return cfg.Idom()[pred] != -1 && mayHoldValue(pred, firstIndexOfBlock[pred + 1]); });
+	};
+	return mayHoldValue(BlockOf(addr), indexOf(addr));
+}
+
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
 	const auto& condition = blocks[block].branch;
 	if (!condition || !condition->resolved)

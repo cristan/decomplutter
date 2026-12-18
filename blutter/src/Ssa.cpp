@@ -113,6 +113,7 @@ private:
 	std::map<int, SsaValue*> pushedValues;
 	// The (instruction address, register) of each store the current block has made on the stack since its previous call, keyed by slot, counted in words above SP.
 	std::map<int, std::pair<uint64_t, int>> stackArgumentsOfNextCall;
+	std::optional<int> registerArgumentCountOfNextCall;
 	// The instruction before the current one in its block.
 	ILInstr* previousInstr = nullptr;
 	std::unordered_set<uint64_t> addrsOfIlLines;
@@ -365,6 +366,10 @@ private:
 			const auto load = il->GetRegisterLoad();
 			if (load.reg.IsSet())
 				defineRegister((int)load.reg, block, addr);
+			if (load.reg == A64::Register::R4 && load.value != nullptr && load.value->RawTypeId() == dart::kArrayCid && load.value->HasValue()) {
+				const dart::ArgumentsDescriptor descriptor(dart::Array::Handle(static_cast<VarArray*>(load.value)->ptr));
+				registerArgumentCountOfNextCall = (int)(descriptor.Count() - descriptor.Size());
+			}
 			break;
 		}
 		case ILInstr::LoadField: {
@@ -551,6 +556,11 @@ private:
 					for (const auto reg : *argumentRegisters)
 						useRegister((int)reg, block, addr);
 				}
+				else if (registerArgumentCountOfNextCall)
+					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
+						const int reg = (int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] };
+						reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
+					}
 				else
 					for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
 						const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
@@ -563,6 +573,7 @@ private:
 			for (const auto& [slot, store] : stackArgumentsOfNextCall)
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();
+			registerArgumentCountOfNextCall.reset();
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
 			if (il->Kind() == ILInstr::Call && withUnboxedRecordReturn.contains(static_cast<CallInstr*>(il)->GetFunction()))
@@ -628,6 +639,7 @@ private:
 		pushedValues.clear();
 		pushedBytes = 0;
 		stackArgumentsOfNextCall.clear();
+		registerArgumentCountOfNextCall.reset();
 		previousInstr = nullptr;
 		for (ILInstr* il : bucket[block]) {
 			applyInstr(il, block);

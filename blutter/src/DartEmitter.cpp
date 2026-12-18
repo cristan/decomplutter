@@ -334,15 +334,15 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
-		const auto stackArguments = stackArgumentsOfGenericCall(*fn, call);
+		const auto described = writableDescribedArguments(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
 		// Nor is it known where a call to one that stores arguments on the stack passes the receiver, unless an arguments descriptor counts them.
-		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!stackArguments && code.StoresArgumentOnPathTo(call->Start()))))
+		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!described && code.StoresArgumentOnPathTo(call->Start()))))
 			return std::nullopt;
 		Consumed receiverConsumed;
 		std::optional<Expression> receiver;
-		if (stackArguments)
-			receiver = stackArgument(call, stackArguments->SlotOf(0), receiverConsumed);
+		if (described)
+			receiver = describedArgument(call, *described, 0, receiverConsumed);
 		else if (SsaValue* receiverValue = code.ArgumentIn(call, A64::Register::R1))
 			receiver = ObjectValue(receiverValue, receiverConsumed);
 		if (!receiver)
@@ -883,39 +883,55 @@ private:
 		return registers;
 	}
 
-	// What a call passes on the stack: an argument in each slot, the first in the highest, and the type arguments, when it passes them, in the slot above them.
-	struct StackArguments {
+	struct DescribedArguments {
 		int typeArgumentCount;
 		// The number of arguments, the receiver included.
 		int count;
-
-		int SlotOf(int argument) const { return count - 1 - argument; }
+		int stackCount;
+		std::vector<std::string> names;
 	};
 
-	// Returns what the call passes on the stack, as counted by the arguments descriptor in r4,
-	// which Dart passes to a function that is generic or has optional parameters,
-	// or nothing when the call doesn't pass one.
-	std::optional<StackArguments> describedStackArguments(const CallInstr* call) const {
+	std::optional<DescribedArguments> argumentsInDescriptor(const CallInstr* call) const {
 		const auto* descriptor = code.ConstantReadAt(call->Start(), A64::Register::R4);
 		if (descriptor == nullptr || descriptor->RawTypeId() != dart::kArrayCid || !descriptor->HasValue())
 			return std::nullopt;
 		const dart::ArgumentsDescriptor arguments(dart::Array::Handle(static_cast<const VarArray*>(descriptor)->ptr));
-		return StackArguments{ (int)arguments.TypeArgsLen(), (int)arguments.Count() };
+		DescribedArguments described{ (int)arguments.TypeArgsLen(), (int)arguments.Count(), (int)arguments.Size(), std::vector<std::string>(arguments.Count()) };
+		for (intptr_t i = 0; i < arguments.NamedCount(); ++i)
+			described.names[arguments.PositionAt(i)] = dart::String::Handle(arguments.NameAt(i)).ToCString();
+		return described;
 	}
 
-	// Returns what a call to a generic function without optional parameters passes on the stack.
-	std::optional<StackArguments> stackArgumentsOfGenericCall(DartFunction& fn, const CallInstr* call) const {
+	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const CallInstr* call) const {
 		const auto& sig = signatureOf(fn);
-		if (sig.IsNull() || !sig.IsGeneric() || sig.NumOptionalParameters() != 0)
+		const auto described = !sig.IsNull() || fn.GetAnalyzedData() == nullptr ? argumentsInDescriptor(call) : std::nullopt;
+		if (!described)
 			return std::nullopt;
-		return describedStackArguments(call);
+		if (sig.IsNull()) {
+			const bool mayPassDouble = std::ranges::any_of(dart::DartCallingConvention::kFpuRegistersForArgs, [&](auto fpuRegister) {
+				const A64::Register reg{ (A64::Register::Value)(A64::Register::V0 + (int)fpuRegister) };
+				return code.MayHoldValueWrittenSinceCall(reg, call->Start(), std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.paramReg == reg; }));
+			});
+			return mayPassDouble ? std::nullopt : described;
+		}
+		// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
+		const int implicitCount = dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
+		for (int i = implicitCount; i < described->count - described->stackCount; ++i)
+			if (mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i - implicitCount + sig.num_implicit_parameters()))))
+				return std::nullopt;
+		return described;
 	}
 
-	// Returns the Dart of the receiver of a call to an extension's instance getter, which is the getter's one argument:
-	// on the stack for a generic extension's getter whose type the app lost, and otherwise in the first argument register.
+	std::optional<Expression> describedArgument(CallInstr* call, const DescribedArguments& described, int index, Consumed& consumed) {
+		if (index >= described.count - described.stackCount)
+			return stackArgument(call, described.count - 1 - index, consumed);
+		SsaValue* value = code.ArgumentIn(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] });
+		return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
+	}
+
 	std::optional<Expression> extensionGetterReceiver(CallInstr* call, Consumed& consumed) {
-		if (const auto stack = describedStackArguments(call))
-			return stack->count == 1 ? stackArgument(call, stack->SlotOf(0), consumed) : std::nullopt;
+		if (const auto described = argumentsInDescriptor(call))
+			return described->count == 1 ? describedArgument(call, *described, 0, consumed) : std::nullopt;
 		SsaValue* value = code.ArgumentIn(call, A64::Register::R1);
 		return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
 	}
@@ -939,19 +955,24 @@ private:
 		return std::nullopt;
 	}
 
-	// Returns the Dart of the type arguments and the explicit arguments of a call to the function, such as `(arg0, "light")` or `<int>()`.
 	std::optional<std::string> argumentPart(DartFunction& fn, CallInstr* call, Consumed& consumed) {
 		Consumed argumentsConsumed;
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
-		if (const auto stack = stackArgumentsOfGenericCall(fn, call)) {
-			const auto* typeArguments = code.StackArgumentConstant(call, stack->count);
-			const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, stack->typeArgumentCount, argumentsConsumed) : std::nullopt;
-			if (!text)
-				return std::nullopt;
-			typesText = *text;
-			for (int i = signatureOf(fn).num_implicit_parameters(); i < stack->count; ++i)
-				arguments.push_back(stackArgument(call, stack->SlotOf(i), argumentsConsumed));
+		if (const auto described = writableDescribedArguments(fn, call)) {
+			if (described->typeArgumentCount != 0) {
+				const auto* typeArguments = code.StackArgumentConstant(call, described->stackCount);
+				const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described->typeArgumentCount, argumentsConsumed) : std::nullopt;
+				if (!text)
+					return std::nullopt;
+				typesText = *text;
+			}
+			for (int i = dart::Function::Handle(fn.Ptr()).NumImplicitParameters(); i < described->count; ++i) {
+				auto argument = describedArgument(call, *described, i, argumentsConsumed);
+				if (argument && !described->names[i].empty())
+					argument->text = described->names[i] + ": " + argument->text;
+				arguments.push_back(argument);
+			}
 		}
 		else {
 			const auto registers = explicitArgumentRegisters(fn, call);
