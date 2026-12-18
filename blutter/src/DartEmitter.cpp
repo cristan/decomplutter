@@ -85,6 +85,10 @@ std::string returnStatement(const std::string& value) {
 	return std::format("return {};", value);
 }
 
+std::string unknownArgumentPart() {
+	return std::format("({})", UnknownArguments);
+}
+
 std::string callResultName(const std::string& calleeName) {
 	return fromFirstLetter(calleeName) + "Result";
 }
@@ -239,9 +243,9 @@ public:
 		if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 			return std::nullopt;
 		auto* fn = static_cast<DartFunction*>(call->GetFunction());
-		const auto arguments = [&] { return callArguments(*fn, call, consumed).value_or(std::string(UnknownArguments)); };
+		const auto arguments = [&] { return argumentPart(*fn, call, consumed).value_or(unknownArgumentPart()); };
 		if (fn->Name() == "__unknown_function__")
-			return DartCall{ std::format("fn_{:#x}({})", fn->Address(), arguments()), nullptr, fn };
+			return DartCall{ std::format("fn_{:#x}{}", fn->Address(), arguments()), nullptr, fn };
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.IsFactory())
 			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
@@ -251,8 +255,8 @@ public:
 		if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 			return std::nullopt;
 		if (cls.IsTopClass())
-			return DartCall{ std::format("{}({})", fn->Name(), arguments()), nullptr, fn };
-		return DartCall{ std::format("{}.{}({})", cls.Name(), fn->Name(), arguments()), &cls };
+			return DartCall{ std::format("{}{}", fn->Name(), arguments()), nullptr, fn };
+		return DartCall{ std::format("{}.{}{}", cls.Name(), fn->Name(), arguments()), &cls };
 	}
 
 	// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
@@ -292,8 +296,8 @@ public:
 				return std::nullopt;
 			typesText = *text;
 		}
-		const auto arguments = callArguments(fn, call, consumed).value_or(std::string(UnknownArguments));
-		return DartCall{ .text = std::format("{}{}{}({})", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
+		const auto arguments = argumentPart(fn, call, consumed).value_or(unknownArgumentPart());
+		return DartCall{ .text = std::format("{}{}{}{}", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
 			.createdType = cls.Name() + typesText };
 	}
 
@@ -307,17 +311,22 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
+		const auto stackArguments = stackArgumentsOf(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
-		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || code.StoresArgumentOnPathTo(call->Start())))
+		// Nor is it known where a call to one that stores arguments on the stack passes the receiver, unless an arguments descriptor counts them.
+		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!stackArguments && code.StoresArgumentOnPathTo(call->Start()))))
 			return std::nullopt;
-		SsaValue* receiverValue = code.ArgumentIn(call, A64::Register::R1);
 		Consumed receiverConsumed;
-		const auto receiver = receiverValue != nullptr ? ObjectValue(receiverValue, receiverConsumed) : std::nullopt;
+		std::optional<Expression> receiver;
+		if (stackArguments)
+			receiver = stackArgument(call, stackArguments->SlotOf(0), receiverConsumed);
+		else if (SsaValue* receiverValue = code.ArgumentIn(call, A64::Register::R1))
+			receiver = ObjectValue(receiverValue, receiverConsumed);
 		if (!receiver)
 			return std::nullopt;
-		const auto arguments = callArguments(*fn, call, consumed);
+		const auto arguments = argumentPart(*fn, call, consumed);
 		consumed.merge(receiverConsumed);
-		return DartCall{ std::format("{}.{}({})", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(std::string(UnknownArguments))) };
+		return DartCall{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(unknownArgumentPart())) };
 	}
 
 	// Returns the Dart of a call through the dispatch table to a getter or a binary operator, such as `arg0.hashCode` or `arg0 == arg1`,
@@ -810,14 +819,18 @@ private:
 		return render.kind == ReturnValueKind::Param ? std::optional(render.text) : std::nullopt;
 	}
 
+	static const dart::FunctionType& signatureOf(DartFunction& fn) {
+		const auto& func = dart::Function::Handle(fn.Ptr());
+		return dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
+	}
+
 	// Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
 	// when it has optional or type parameters, when a parameter may hold a double and the function doesn't show which register it comes in,
 	// or when the app lost the function's type and the call may pass more arguments than the function is known to read from registers.
 	// The registers of a function that wasn't analyzed are those Dart passes arguments in, in order.
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const CallInstr* call) const {
 		const auto* analyzed = fn.GetAnalyzedData();
-		const auto& func = dart::Function::Handle(fn.Ptr());
-		const auto& sig = dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
+		const auto& sig = signatureOf(fn);
 		if (sig.IsNull()) {
 			const auto registers = ExplicitParameterRegisters(fn);
 			if (!registers || analyzed->params.empty() || code.HasStackArguments(call))
@@ -847,28 +860,80 @@ private:
 		return registers;
 	}
 
-	// Returns the Dart of the explicit arguments of a call to the function, such as `arg0, "light"`,
-	// when each of them is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be.
-	std::optional<std::string> callArguments(DartFunction& fn, CallInstr* call, Consumed& consumed) {
-		const auto registers = explicitArgumentRegisters(fn, call);
-		if (!registers)
+	// What a call passes on the stack: an argument in each slot, the first in the highest, and the type arguments, when it passes them, in the slot above them.
+	struct StackArguments {
+		int typeArgumentCount;
+		// The number of arguments, the receiver included.
+		int count;
+		// The number of arguments before the explicit ones: one, the receiver, for a method.
+		int implicitCount;
+
+		int SlotOf(int argument) const { return count - 1 - argument; }
+	};
+
+	// Returns what a call to a generic function without optional parameters passes on the stack,
+	// as counted by the arguments descriptor in r4, which Dart passes to such a function.
+	std::optional<StackArguments> stackArgumentsOf(DartFunction& fn, const CallInstr* call) const {
+		const auto& sig = signatureOf(fn);
+		if (sig.IsNull() || !sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 			return std::nullopt;
+		const auto* descriptor = code.ConstantReadAt(call->Start(), A64::Register::R4);
+		if (descriptor == nullptr || descriptor->RawTypeId() != dart::kArrayCid || !descriptor->HasValue())
+			return std::nullopt;
+		const dart::ArgumentsDescriptor arguments(dart::Array::Handle(static_cast<const VarArray*>(descriptor)->ptr));
+		return StackArguments{ (int)arguments.TypeArgsLen(), (int)arguments.Count(), (int)sig.num_implicit_parameters() };
+	}
+
+	// Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
+	std::optional<Expression> stackArgument(CallInstr* call, int slot, Consumed& consumed) {
+		const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
+		if (store == reaching.stackArgumentAtCall.end())
+			return std::nullopt;
+		const auto [storeAddr, reg] = store->second;
+		SsaValue* value = code.ValueReadAt(storeAddr, A64::Register::Value{ reg });
+		return value != nullptr ? argumentValue(value, consumed) : ObjectAt(storeAddr, A64::Register::Value{ reg }, consumed);
+	}
+
+	// Returns the Dart of an argument that is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be.
+	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed) {
+		if (auto argument = ObjectValue(value, consumed))
+			return argument;
+		if (const auto intText = IntValue(value).value_or(oddImmediate(value).value_or("")); !intText.empty())
+			return literal(intText);
+		return std::nullopt;
+	}
+
+	// Returns the Dart of the type arguments and the explicit arguments of a call to the function, such as `(arg0, "light")` or `<int>()`.
+	std::optional<std::string> argumentPart(DartFunction& fn, CallInstr* call, Consumed& consumed) {
 		Consumed argumentsConsumed;
-		std::string text;
-		for (const auto reg : *registers) {
-			SsaValue* value = code.ArgumentIn(call, reg);
-			if (value == nullptr)
+		std::string typesText;
+		std::vector<std::optional<Expression>> arguments;
+		if (const auto stack = stackArgumentsOf(fn, call)) {
+			const auto* typeArguments = code.StackArgumentConstant(call, stack->count);
+			const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, stack->typeArgumentCount, argumentsConsumed) : std::nullopt;
+			if (!text)
 				return std::nullopt;
-			auto argument = ObjectValue(value, argumentsConsumed);
-			if (!argument)
-				if (const auto intText = IntValue(value).value_or(oddImmediate(value).value_or("")); !intText.empty())
-					argument = literal(intText);
+			typesText = *text;
+			for (int i = stack->implicitCount; i < stack->count; ++i)
+				arguments.push_back(stackArgument(call, stack->SlotOf(i), argumentsConsumed));
+		}
+		else {
+			const auto registers = explicitArgumentRegisters(fn, call);
+			if (!registers)
+				return std::nullopt;
+			for (const auto reg : *registers) {
+				SsaValue* value = code.ArgumentIn(call, reg);
+				arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
+			}
+		}
+		std::string text;
+		for (const auto& argument : arguments) {
 			if (!argument)
 				return std::nullopt;
 			text += (text.empty() ? "" : ", ") + argument->text;
 		}
 		consumed.merge(argumentsConsumed);
-		return text;
+		return std::format("{}({})", typesText, text);
 	}
 
 	// Returns an odd immediate the value was loaded as: a Smi is even, so only an unboxed int can be odd.
