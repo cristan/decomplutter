@@ -308,9 +308,17 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		}
 		case dart::kFunctionCid:
 			return new VarFunctionObject(app.FunctionStartingAt(dart::Function::Cast(obj).entry_point() - app.base()), obj.ToCString());
-		// should closure have its own var type?
-		case dart::kClosureCid:
-			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
+		case dart::kClosureCid: {
+			const auto& closure = dart::Closure::Cast(obj);
+			const auto& function = dart::Function::Handle(closure.function());
+			const auto& target = dart::Function::Handle(function.parent_function());
+			const auto functionOf = [&](const dart::Function& func) -> DartFunction* {
+				auto* fn = !func.IsNull() && func.HasCode() ? app.FunctionStartingAt(func.entry_point() - app.base()) : nullptr;
+				return fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() == func.ptr() ? fn->AsFunction() : nullptr;
+			};
+			auto* declaration = functionOf(target);
+			return new VarClosure(closure.ptr(), declaration != nullptr ? declaration : functionOf(function), obj.ToCString());
+		}
 #ifdef HAS_RECORD_TYPE
 		case dart::kRecordCid: {
 			// temporary expression for Record object (need full object for analysis)

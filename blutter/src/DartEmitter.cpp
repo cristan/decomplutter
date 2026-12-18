@@ -524,7 +524,33 @@ public:
 		if (SsaValue* value = code.ValueReadAt(addr, reg))
 			return ObjectValue(value, consumed);
 		// The code often loads a constant into a scratch register, which the SSA doesn't track.
-		return expressionOf(RenderConstant(code.ConstantReadAt(addr, reg)), consumed);
+		VarValue* constant = code.ConstantReadAt(addr, reg);
+		if (auto tearOff = ConstructorTearOff(constant, consumed))
+			return tearOff;
+		return expressionOf(RenderConstant(constant), consumed);
+	}
+
+	const VarValue* LoadedConstant(const SsaValue* value) const {
+		ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+		return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+	}
+
+	// Returns the Dart of a constructor's tear-off that the code loads as a constant, such as `Settings.new` or `Uint8List.fromList`.
+	std::optional<Expression> ConstructorTearOff(const VarValue* constant, Consumed& consumed) const {
+		if (constant == nullptr || constant->RawTypeId() != dart::kClosureCid)
+			return std::nullopt;
+		const auto* closure = static_cast<const VarClosure*>(constant);
+		const auto& target = dart::Function::Handle(dart::Function::Handle(dart::Closure::Handle(closure->ptr).function()).parent_function());
+		if (closure->declaration == nullptr || !(target.IsGenerativeConstructor() || target.IsFactory()))
+			return std::nullopt;
+		const auto& cls = closure->declaration->Class();
+		const std::string name = target.UserVisibleNameCString();
+		const auto constructorName = name.substr(std::min(cls.Name().size() + 1, name.size()));
+		const bool isPrivateToOtherLibrary = constructorName.starts_with('_') && &cls.Library() != libraryOfPrivateNames;
+		if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || isPrivateToOtherLibrary)
+			return std::nullopt;
+		consumed.namedClasses.insert(&cls);
+		return Expression{ std::format("{}.{}", cls.Name(), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
 	}
 
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
@@ -1683,6 +1709,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		if (returnValue == reaching.returnOf.end() || computedReturnOfBlock.contains(block) || values.ResultVariable(returnValue->second))
 			continue;
 		Consumed objectConsumed;
+		if (const auto tearOff = values.ConstructorTearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			consumed.merge(objectConsumed);
+			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
+			continue;
+		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
 		if (!object || (objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
 			continue;
