@@ -736,6 +736,53 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
+
+std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool isObfuscated)
+{
+	const auto* analyzed = dartFn.GetAnalyzedData();
+	if (analyzed == nullptr || analyzed->params.NumOptionalParam() == 0)
+		return std::nullopt;
+	const auto& params = analyzed->params;
+	if (params.isNamedParam && (dartFn.Ptr() == dart::Function::null()
+		|| std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); })))
+		return std::nullopt;
+	const auto registers = params.ArgumentRegisters();
+	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && !PossibleFurtherArgumentRegisters(dartFn).empty()))
+		return std::nullopt;
+	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
+	std::vector<std::string> fixedNames;
+	for (int i = 0; i < explicitFixedCount; ++i)
+		fixedNames.push_back(std::format("arg{}", i));
+	for (int i = 0; i < params.NumParam(); ++i) {
+		const auto name = params.ArgName(i);
+		const bool isFixedName = std::ranges::find(fixedNames, name) != fixedNames.end();
+		if (i < params.numFixedParam ? name != params.implicitParamName && !isFixedName : !params.isNamedParam && isFixedName)
+			return std::nullopt;
+	}
+	const auto isNameable = [&](const DartClass* dartCls) { return &dartCls->Library() == &dartFn.Class().Library() || isNameableOutsideItsLibrary(*dartCls, isObfuscated); };
+	std::string fixed;
+	for (const auto& name : fixedNames)
+		fixed += std::format("{}dynamic {}", fixed.empty() ? "" : ", ", name);
+	DartCode optional;
+	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
+		const auto& param = params.params[i];
+		optional.text += std::format("{}{}dynamic {}", optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "", params.isNamedParam ? param.name : params.ArgName(i));
+		if (!param.val)
+			continue;
+		const auto defaultValue = RenderConstant(param.val.get());
+		if (defaultValue.grounded && std::ranges::all_of(defaultValue.namedClasses, isNameable)) {
+			optional.text += " = " + defaultValue.text;
+			optional.namedClasses.insert(defaultValue.namedClasses.begin(), defaultValue.namedClasses.end());
+		}
+		else
+			optional.text += std::format(" /* = {} */", param.val->ToString());
+	}
+	if (!params.isNamedParam)
+		return dartCodeOf(std::format("[{}{}{}]", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
+}
+
 // Returns the first line of a function's Dart source,
 // such as `int area(int arg0, int arg1)` for the test app's area function.
 // A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
@@ -760,11 +807,13 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb)
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb, bool isObfuscated)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
-	if (dartFn.Ptr() == dart::Function::null())
-		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), parametersWithoutType(explicitParameters(dartFn).count, decompiledBody, true)), { returnType });
+	if (dartFn.Ptr() == dart::Function::null()) {
+		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(explicitParameters(dartFn).count, decompiledBody, true) });
+		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), params.text), { returnType, params });
+	}
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
 	const auto kind = func.kind();
@@ -817,7 +866,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	}
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
-	DartCode params{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
+	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, isObfuscated) : std::nullopt;
+	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
 		: parametersWithoutType(inRegisters.count, decompiledBody, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
@@ -2239,7 +2289,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				const auto selector = app.SelectorOffset(*dartFn);
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
 					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, code.numStackParamsFromCallers,
-						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, *app.TypeDb()) : std::nullopt;
+						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, *app.TypeDb(), isObfuscated) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
