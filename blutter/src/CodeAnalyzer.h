@@ -120,6 +120,8 @@ struct FnParams {
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
+	// Unlike numFixedParam, it counts the fixed parameters that the function doesn't read.
+	int numSubtractedFixedParam{ 0 };
 	// The name of the implicit parameter, when the function has one.
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
 	std::optional<std::string> implicitParamName;

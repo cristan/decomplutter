@@ -2396,6 +2396,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 			// else paramCnt is also the number of optional parameters
 			if (insn.id() == ARM64_INS_SUB && insn.ops(1).reg == paramCntReg) {
 				fixedParamCnt = (int)insn.ops(2).imm >> dart::kSmiTagShift;
+				fnInfo->params.numSubtractedFixedParam = fixedParamCnt;
 				optionalParamCntReg = insn.ops(0).reg;
 				++insn;
 			}
