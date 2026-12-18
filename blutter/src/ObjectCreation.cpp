@@ -37,7 +37,7 @@ public:
 			passedFields.insert(offset);
 		}
 		return DartCall{ .text = std::format("{}({})", constructor.name, arguments), .namedClass = constructor.cls,
-			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) } };
+			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = constructor.cls->Name() };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
