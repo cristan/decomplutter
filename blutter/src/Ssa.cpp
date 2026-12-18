@@ -552,9 +552,16 @@ private:
 			if (IsCallTo(il, "AllocateArrayStub"))
 				useRegister(2, block, addr);   // the element count, as a Smi
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee != nullptr && !callee->IsStub()) {
-				if (const auto argumentRegisters = ArgumentRegistersOf(*callee->AsFunction())) {
+				auto* fn = callee->AsFunction();
+				if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
 					for (const auto reg : *argumentRegisters)
 						useRegister((int)reg, block, addr);
+					// The parameter analysis misses a receiver that a method first reads after its prologue.
+					// A function without a Function object has no known receiver.
+					const A64::Register receiverReg{ dart::DartCallingConvention::kCpuRegistersForArgs[0] };
+					if (registerArgumentCountOfNextCall && *registerArgumentCountOfNextCall > 0 && fn->Ptr() != dart::Function::null() && !fn->IsStatic()
+						&& std::ranges::find(*argumentRegisters, receiverReg) == argumentRegisters->end())
+						useRegister((int)receiverReg, block, addr);
 				}
 				else if (registerArgumentCountOfNextCall)
 					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
