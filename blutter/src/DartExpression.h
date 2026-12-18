@@ -63,6 +63,8 @@ struct DartCall {
 	std::string ifNullSuffix;
 	// Set when it calls a FieldsConstructor.
 	std::optional<FieldsConstructorCall> fieldsConstructorCall;
+	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.
+	std::optional<std::string> createdType;
 };
 
 // Returns the name without the characters before its first letter, such as `startTimer` for `_startTimer`.

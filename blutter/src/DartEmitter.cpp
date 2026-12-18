@@ -117,6 +117,8 @@ struct JoinVariable {
 		Consumed consumed;
 	};
 	std::string name;
+	// The type it is declared with, such as `MarkdownStyleSheet` or `dynamic`.
+	std::string type;
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 
@@ -124,6 +126,8 @@ struct JoinVariable {
 struct NamedResult {
 	std::string suggestedName;
 	uint64_t statementAddr;
+	// The type of the object, when the statement creates it.
+	std::optional<std::string> createdType;
 	// The variable's name, once something reads it.
 	std::optional<std::string> variable;
 };
@@ -289,7 +293,8 @@ public:
 			typesText = *text;
 		}
 		const auto arguments = callArguments(fn, call, consumed).value_or(std::string(UnknownArguments));
-		return DartCall{ std::format("{}{}{}({})", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), &cls };
+		return DartCall{ .text = std::format("{}{}{}({})", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
+			.createdType = cls.Name() + typesText };
 	}
 
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
@@ -429,8 +434,8 @@ public:
 	}
 
 	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
-	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name) {
-		namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::nullopt });
+	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType = std::nullopt) {
+		namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::move(createdType), std::nullopt });
 	}
 
 	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
@@ -550,20 +555,54 @@ private:
 			return std::nullopt;
 		if (!joinVariables.contains(value)) {
 			JoinVariable variable;
+			std::vector<std::optional<std::string>> assignedTypes;
 			const auto preds = cfg.ReachablePreds(value->block);
 			for (size_t i = 0; i < preds.size(); ++i) {
 				JoinVariable::Assignment assignment;
-				const auto assigned = ObjectValue(finalReplacement(value->operands[i]), assignment.consumed);
+				SsaValue* operand = finalReplacement(value->operands[i]);
+				const auto assigned = ObjectValue(operand, assignment.consumed);
 				if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 					return std::nullopt;
 				assignment.text = assigned->text;
 				variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
+				assignedTypes.push_back(createdOrLiteralType(operand));
 			}
 			variable.name = takeName("value");
+			variable.type = commonType(assignedTypes);
 			joinVariables.emplace(value, std::move(variable));
 		}
 		consumed.joinedValues.insert(value);
 		return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
+	}
+
+	// Returns the type of a value that a constructor or factory creates or that the function loads as a literal, such as `String` or `Null`.
+	std::optional<std::string> createdOrLiteralType(SsaValue* value) const {
+		if (const auto result = namedResults.find(value); result != namedResults.end())
+			return result->second.createdType;
+		ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+		const VarValue* constant = load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+		static const std::unordered_map<int32_t, std::string> literalTypes{
+			{ dart::kNullCid, "Null" }, { dart::kBoolCid, "bool" }, { dart::kIntegerCid, "int" }, { dart::kDoubleCid, "double" }, { dart::kStringCid, "String" } };
+		const auto type = constant != nullptr ? literalTypes.find(constant->RawTypeId()) : literalTypes.end();
+		return type != literalTypes.end() ? std::optional(type->second) : std::nullopt;
+	}
+
+	// Returns the type a variable needs to hold values of these types:
+	// their one type, nullable when some are `Null`, or `dynamic` otherwise.
+	static std::string commonType(const std::vector<std::optional<std::string>>& types) {
+		std::set<std::string> nonNullTypes;
+		bool hasNull = false;
+		for (const auto& type : types) {
+			if (!type)
+				return "dynamic";
+			if (*type == "Null")
+				hasNull = true;
+			else
+				nonNullTypes.insert(*type);
+		}
+		if (nonNullTypes.size() != 1)
+			return "dynamic";
+		return *nonNullTypes.begin() + (hasNull ? "?" : "");
 	}
 
 	// Returns whether the expression only boxes ints, creates closures and loads fields that can't change before the end of the block.
@@ -1098,7 +1137,7 @@ private:
 	void writeFrom(int block, std::vector<DartStatement>& out) {
 		std::ranges::move(statementsOf(block), std::back_inserter(out));
 		for (SsaValue* value : joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block; }))
-			out.push_back({ .kind = DartStatement::Simple, .text = std::format("dynamic {};", values.VariableOfJoinedValue(value).name) });
+			out.push_back({ .kind = DartStatement::Simple, .text = std::format("{} {};", values.VariableOfJoinedValue(value).type, values.VariableOfJoinedValue(value).name) });
 		const auto firstAfterBlock = out.size();
 		writeReturnOrBranch(block, out);
 		for (const int dominated : immediatelyDominatedBlocks[block]) {
@@ -1417,7 +1456,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 				callAt.emplace(il->Start(), *written);
 				consumed.merge(operationConsumed);
 				consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
-				values.AddNamedResult(replacement ? replacement->result : operation->Result(), il->Start(), operation->SuggestedName());
+				values.AddNamedResult(replacement ? replacement->result : operation->Result(), il->Start(), operation->SuggestedName(), written->createdType);
 			}
 			continue;
 		}
@@ -1458,7 +1497,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 				callAt.emplace(il->Start(), *constructed);
 				consumed.merge(callConsumed);
 				consumed.instructions.insert(object->defAddr);
-				values.AddNamedResult(object, il->Start(), newObjectName(constructed->namedClass->Name()));
+				values.AddNamedResult(object, il->Start(), newObjectName(constructed->namedClass->Name()), constructed->createdType);
 			}
 			continue;
 		}
@@ -1486,7 +1525,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
 			const auto name = callee->Name() == "__unknown_function__" ? callResultName(std::format("fn_{:#x}", callee->Address()))
 				: dart::Function::Handle(callee->Ptr()).IsFactory() ? newObjectName(callee->Class().Name()) : callResultName(callee->Name());
-			values.AddNamedResult(result, call->Start(), name);
+			values.AddNamedResult(result, call->Start(), name, dart->createdType);
 		}
 	}
 
