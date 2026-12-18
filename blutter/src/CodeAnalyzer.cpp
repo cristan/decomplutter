@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include <ranges>
 #include <set>
 
 #ifndef NO_CODE_ANALYSIS
@@ -204,6 +205,31 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0);
 	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0);
 	return possible;
+}
+
+std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
+{
+	const auto* analyzed = fn.GetAnalyzedData();
+	if (analyzed == nullptr || analyzed->params.NumOptionalParam() == 0)
+		return std::nullopt;
+	const auto& params = analyzed->params;
+	if (params.isNamedParam && (fn.Ptr() == dart::Function::null()
+		|| std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); })))
+		return std::nullopt;
+	const auto registers = params.ArgumentRegisters();
+	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && !PossibleFurtherArgumentRegisters(fn).empty()))
+		return std::nullopt;
+	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
+	std::vector<std::string> fixedNames;
+	for (int i = 0; i < explicitFixedCount; ++i)
+		fixedNames.push_back(std::format("arg{}", i));
+	for (int i = 0; i < params.NumParam(); ++i) {
+		const auto name = params.ArgName(i);
+		const bool isFixedName = std::ranges::find(fixedNames, name) != fixedNames.end();
+		if (i < params.numFixedParam ? name != params.implicitParamName && !isFixedName : !params.isNamedParam && isFixedName)
+			return std::nullopt;
+	}
+	return explicitFixedCount;
 }
 
 FnParamInfo* FnParams::findValReg(A64::Register reg)

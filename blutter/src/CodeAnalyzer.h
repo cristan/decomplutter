@@ -141,6 +141,10 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 // like the key in `String? valueAt(Map map, String key) => map[key]`.
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 
+// Returns how many parameters dart/ declares before the optional ones it declares from a function's prologue,
+// or nothing when it doesn't declare those.
+std::optional<int> DeclaredFixedParameterCount(DartFunction& fn);
+
 class AnalyzingState {
 public:
 	AnalyzingState(uint32_t stackSize) : local_vars{ stackSize / sizeof(void*), nullptr } { regs.fill(nullptr); }

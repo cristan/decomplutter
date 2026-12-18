@@ -740,30 +740,14 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
 
 std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool isObfuscated)
 {
-	const auto* analyzed = dartFn.GetAnalyzedData();
-	if (analyzed == nullptr || analyzed->params.NumOptionalParam() == 0)
+	const auto fixedCount = DeclaredFixedParameterCount(dartFn);
+	if (!fixedCount)
 		return std::nullopt;
-	const auto& params = analyzed->params;
-	if (params.isNamedParam && (dartFn.Ptr() == dart::Function::null()
-		|| std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); })))
-		return std::nullopt;
-	const auto registers = params.ArgumentRegisters();
-	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && !PossibleFurtherArgumentRegisters(dartFn).empty()))
-		return std::nullopt;
-	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
-	std::vector<std::string> fixedNames;
-	for (int i = 0; i < explicitFixedCount; ++i)
-		fixedNames.push_back(std::format("arg{}", i));
-	for (int i = 0; i < params.NumParam(); ++i) {
-		const auto name = params.ArgName(i);
-		const bool isFixedName = std::ranges::find(fixedNames, name) != fixedNames.end();
-		if (i < params.numFixedParam ? name != params.implicitParamName && !isFixedName : !params.isNamedParam && isFixedName)
-			return std::nullopt;
-	}
+	const auto& params = dartFn.GetAnalyzedData()->params;
 	const auto isNameable = [&](const DartClass* dartCls) { return &dartCls->Library() == &dartFn.Class().Library() || isNameableOutsideItsLibrary(*dartCls, isObfuscated); };
 	std::string fixed;
-	for (const auto& name : fixedNames)
-		fixed += std::format("{}dynamic {}", fixed.empty() ? "" : ", ", name);
+	for (int i = 0; i < *fixedCount; ++i)
+		fixed += std::format("{}dynamic arg{}", fixed.empty() ? "" : ", ", i);
 	DartCode optional;
 	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
 		const auto& param = params.params[i];
