@@ -1,0 +1,65 @@
+import 'type_system.dart';
+import 'enums.dart';
+import 'support.dart';
+
+final startTime = DateTime.now();
+
+final defaultThemeSentence = 'The default theme is ${extensionGetter()}';
+
+var counter = 0;
+
+@neverInline
+DateTime topLevelFinalWithInitializer() => startTime;
+
+@neverInline
+String topLevelFinalWithCallInInitializer() => defaultThemeSentence;
+
+@neverInline
+int topLevelVariableIncrement() => ++counter;
+
+class AppConfig {
+  static Flavor? flavor;
+  static late Map<String, dynamic> config;
+  static final instance = AppConfig._();
+  static int launches = 0;
+
+  AppConfig._();
+
+  @neverInline
+  static dynamic get theme => config['theme'];
+
+  @neverInline
+  static dynamic get language => config['language'];
+
+  @neverInline
+  static void setEnvironment(String theme) {
+    flavor = Flavor.production;
+    config = {'theme': theme, 'language': 'en'};
+  }
+}
+
+@neverInline
+String staticFieldAssignment(String theme) {
+  AppConfig.setEnvironment(theme);
+  return '${AppConfig.theme} ${AppConfig.language}';
+}
+
+@neverInline
+Flavor? staticFieldRead() => AppConfig.flavor;
+
+@neverInline
+AppConfig staticFinalSingleton() => AppConfig.instance;
+
+@neverInline
+int staticFieldIncrement() => AppConfig.launches += 1;
+
+@entryPoint
+void exerciseFields() {
+  use(topLevelFinalWithInitializer());
+  use(topLevelFinalWithCallInInitializer());
+  use(topLevelVariableIncrement());
+  use(staticFieldAssignment(unknown()));
+  use(staticFieldRead());
+  use(staticFinalSingleton());
+  use(staticFieldIncrement());
+}

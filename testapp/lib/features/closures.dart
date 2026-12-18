@@ -1,0 +1,89 @@
+import 'classes.dart';
+import 'support.dart';
+
+class ApiRoutes {
+  static final prepareUpload = (String scheme, String ip) => '$scheme://$ip:8080/api/localsend/v2/prepare-upload';
+}
+
+@neverInline
+String closureInStaticField(String scheme, String ip) => ApiRoutes.prepareUpload(scheme, ip);
+
+final closureInTopLevelVariable = (int value) => value * 2;
+
+@neverInline
+int callClosureInTopLevelVariable(int value) => closureInTopLevelVariable(value);
+
+@neverInline
+int Function(int) closureWithoutCaptures() => (int value) => value + 1;
+
+@neverInline
+int Function(int) closureCapturingParameter(int amount) => (int value) => value + amount;
+
+@neverInline
+int Function() closureCapturingLocal(int start) {
+  var count = start;
+  return () => ++count;
+}
+
+@neverInline
+List<int Function()> closuresCapturingLoopVariable(int count) {
+  final closures = <int Function()>[];
+  for (var index = 0; index < count; index++) {
+    closures.add(() => index * 10);
+  }
+  return closures;
+}
+
+class Counter {
+  int count = 0;
+
+  @neverInline
+  void Function() incrementer() => () => count++;
+}
+
+@neverInline
+void Function() closureCapturingThis() => Counter().incrementer();
+
+@neverInline
+List<int Function(int)> localFunctionTornOffTwice() {
+  int negate(int value) => -value;
+  return [negate, negate];
+}
+
+@neverInline
+int Function(int) Function(int) closureReturningClosure() => (int a) => (int b) => a * b;
+
+@neverInline
+Future<int> Function(int) asyncClosure() => (int value) async => value * 2;
+
+@neverInline
+T Function(T) genericClosure<T>() => (T value) => value;
+
+@neverInline
+int Function(int, int) staticTearOff() => _add;
+
+int _add(int a, int b) => a + b;
+
+@neverInline
+String? Function(String) instanceTearOff() => Settings().valueOf;
+
+@neverInline
+Settings Function() constructorTearOff() => Settings.new;
+
+@entryPoint
+void exerciseClosures() {
+  use(closureInStaticField(unknown(), unknown()));
+  use(callClosureInTopLevelVariable(unknown()));
+  use(closureWithoutCaptures());
+  use(closureCapturingParameter(unknown()));
+  use(closureCapturingLocal(unknown()));
+  use(closuresCapturingLoopVariable(unknown()));
+  use(closureCapturingThis());
+  use(localFunctionTornOffTwice());
+  use(closureReturningClosure());
+  use(asyncClosure());
+  use(genericClosure());
+  use(staticTearOff());
+  use(instanceTearOff());
+  use(constructorTearOff());
+}

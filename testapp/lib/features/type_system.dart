@@ -1,0 +1,275 @@
+import 'classes.dart';
+import 'support.dart';
+
+abstract class Shape {
+  double area();
+
+  @neverInline
+  String describe() => 'A shape with area ${area()}';
+}
+
+class Square extends Shape {
+  final double side;
+
+  Square(this.side);
+
+  @override
+  @neverInline
+  double area() => side * side;
+}
+
+class Circle extends Shape {
+  final double radius;
+
+  Circle(this.radius);
+
+  @override
+  @neverInline
+  double area() => 3.14159 * radius * radius;
+}
+
+@neverInline
+double abstractMethodCall(Shape shape) => shape.area();
+
+@neverInline
+String inheritedMethodCall(double side) => Square(side).describe();
+
+@neverInline
+List<Shape> subclasses(double size) => [Square(size), Circle(size)];
+
+abstract interface class Named {
+  String get name;
+}
+
+class Person implements Named {
+  @override
+  final String name;
+
+  Person(this.name);
+}
+
+@neverInline
+String interfaceGetter(Named named) => named.name;
+
+@neverInline
+Named implementsInterface(String name) => Person(name);
+
+mixin Greeter {
+  String get name;
+
+  @neverInline
+  String greet() => 'Hello, $name';
+}
+
+mixin LoudGreeter on Greeter {
+  @neverInline
+  String greetLoudly() => greet().toUpperCase();
+}
+
+class Host with Greeter, LoudGreeter {
+  @override
+  final String name;
+
+  Host(this.name);
+}
+
+@neverInline
+String mixinMethod(String name) => Host(name).greet();
+
+@neverInline
+String mixinOnMixin(String name) => Host(name).greetLoudly();
+
+extension SettingsWithFallbacks on Settings {
+  @neverInline
+  String get theme => valueOf('theme') ?? 'light';
+
+  @neverInline
+  String get language => valueOf('language') ?? 'en';
+}
+
+@neverInline
+String extensionGetter() => Settings().theme;
+
+@neverInline
+String secondExtensionGetter() => Settings().language;
+
+extension IntFileSize on int {
+  @neverInline
+  String get asKilobytes => '${(this / 1000).toStringAsFixed(1)} KB';
+
+  @neverInline
+  int timesTwo() => this * 2;
+}
+
+@neverInline
+String extensionGetterOnInt(int bytes) => bytes.asKilobytes;
+
+@neverInline
+int extensionMethodOnInt(int value) => value.timesTwo();
+
+extension IntListSumOfSquares on List<int> {
+  @neverInline
+  int get sumOfSquares {
+    var total = 0;
+    for (final value in this) {
+      total += value * value;
+    }
+    return total;
+  }
+}
+
+extension FirstOrDefault<T> on List<T> {
+  @neverInline
+  T firstOr(T fallback) => isEmpty ? fallback : first;
+}
+
+@neverInline
+int extensionOnListOfInt(List<int> numbers) => numbers.sumOfSquares;
+
+@neverInline
+String genericExtension(List<String> names) => names.firstOr('nobody');
+
+extension type UserId(int value) {
+  @neverInline
+  bool get isValid => value > 0;
+}
+
+@neverInline
+bool extensionType(int value) => UserId(value).isValid;
+
+sealed class Result {}
+
+class Success extends Result {
+  final String value;
+
+  Success(this.value);
+}
+
+class Failure extends Result {
+  final String error;
+
+  Failure(this.error);
+}
+
+@neverInline
+String sealedClassSwitch(Result result) => switch (result) {
+  Success(:final value) => 'Success: $value',
+  Failure(:final error) => 'Failure: $error',
+};
+
+final class Configuration {
+  final String name;
+
+  Configuration(this.name);
+}
+
+base class Repository {
+  @neverInline
+  String load() => 'data';
+}
+
+base class CachedRepository extends Repository {
+  @override
+  @neverInline
+  String load() => 'cached ${super.load()}';
+}
+
+@neverInline
+String finalClass(String name) => Configuration(name).name.toUpperCase();
+
+@neverInline
+String baseClassOverride() => CachedRepository().load();
+
+class Box<T> {
+  final T value;
+
+  Box(this.value);
+
+  @neverInline
+  Box<R> map<R>(R Function(T value) transform) => Box(transform(value));
+}
+
+@neverInline
+Box<int> genericClass(Box<String> box) => box.map((value) => value.length);
+
+class NumberBox<T extends num> {
+  final T value;
+
+  NumberBox(this.value);
+
+  @neverInline
+  double half() => value / 2;
+}
+
+@neverInline
+double genericClassWithBound(int value) => NumberBox(value).half();
+
+class Pet {
+  @neverInline
+  String chase(covariant Pet other) => 'chases a pet';
+}
+
+class Cat extends Pet {
+  final String name;
+
+  Cat(this.name);
+
+  @override
+  @neverInline
+  String chase(Cat other) => '$name chases ${other.name}';
+}
+
+@neverInline
+String covariantParameter(Cat cat, Cat other) => cat.chase(other);
+
+@neverInline
+bool isCheck(Object value) => value is String;
+
+@neverInline
+bool isNotCheck(Object value) => value is! int;
+
+@neverInline
+bool isCheckOfClass(Shape shape) => shape is Circle;
+
+@neverInline
+bool isCheckOfGeneric(Object value) => value is List<String>;
+
+@neverInline
+String asCast(Object value) => value as String;
+
+@neverInline
+Square asCastOfClass(Shape shape) => shape as Square;
+
+/// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
+@entryPoint
+List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box('')];
+
+@entryPoint
+void exerciseTypeSystem() {
+  use(abstractMethodCall(unknown()));
+  use(inheritedMethodCall(unknown()));
+  use(subclasses(unknown()));
+  use(interfaceGetter(unknown()));
+  use(implementsInterface(unknown()));
+  use(mixinMethod(unknown()));
+  use(mixinOnMixin(unknown()));
+  use(extensionGetter());
+  use(secondExtensionGetter());
+  use(extensionGetterOnInt(unknown()));
+  use(extensionMethodOnInt(unknown()));
+  use(extensionOnListOfInt(unknown()));
+  use(genericExtension(unknown()));
+  use(extensionType(unknown()));
+  use(sealedClassSwitch(unknown()));
+  use(finalClass(unknown()));
+  use(baseClassOverride());
+  use(genericClass(unknown()));
+  use(genericClassWithBound(unknown()));
+  use(covariantParameter(unknown(), unknown()));
+  use(isCheck(unknown()));
+  use(isNotCheck(unknown()));
+  use(isCheckOfClass(unknown()));
+  use(isCheckOfGeneric(unknown()));
+  use(asCast(unknown()));
+  use(asCastOfClass(unknown()));
+}

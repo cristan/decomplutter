@@ -1,0 +1,99 @@
+import 'support.dart';
+
+enum Flavor { development, production }
+
+@neverInline
+Flavor enumValue() => Flavor.production;
+
+@neverInline
+bool enumComparison(Flavor flavor) => flavor == Flavor.production;
+
+@neverInline
+String switchOnEnum(Flavor flavor) {
+  switch (flavor) {
+    case Flavor.development:
+      return 'dev';
+    case Flavor.production:
+      return 'prod';
+  }
+}
+
+@neverInline
+String switchExpressionOnEnum(Flavor flavor) => switch (flavor) {
+  Flavor.development => 'dev',
+  Flavor.production => 'prod',
+};
+
+@neverInline
+String enumName(Flavor flavor) => flavor.name;
+
+@neverInline
+int enumIndex(Flavor flavor) => flavor.index;
+
+@neverInline
+List<Flavor> enumValues() => Flavor.values;
+
+@neverInline
+Flavor enumByName(String name) => Flavor.values.byName(name);
+
+@neverInline
+Flavor? enumFromString(String name) => Flavor.values.where((flavor) => flavor.name == name).firstOrNull;
+
+enum Coin {
+  penny(1),
+  dime(10);
+
+  final int cents;
+
+  const Coin(this.cents);
+
+  @neverInline
+  double get euros => cents / 100;
+}
+
+@neverInline
+double enhancedEnumGetter(Coin coin) => coin.euros;
+
+@neverInline
+int enhancedEnumField(Coin coin) => coin.cents;
+
+enum Direction implements Comparable<Direction> {
+  north,
+  east,
+  south,
+  west;
+
+  @neverInline
+  Direction get opposite => Direction.values[(index + 2) % 4];
+
+  @override
+  @neverInline
+  int compareTo(Direction other) => index - other.index;
+}
+
+@neverInline
+Direction enhancedEnumMethod(Direction direction) => direction.opposite;
+
+@neverInline
+int enumCompareTo(Direction a, Direction b) => a.compareTo(b);
+
+/// Creates the values that the features above receive, as the compiler would otherwise conclude that they can't exist.
+@entryPoint
+List<Object> createEnumArguments() => [Coin.penny, Coin.dime, Direction.north];
+
+@entryPoint
+void exerciseEnums() {
+  use(enumValue());
+  use(enumComparison(unknown()));
+  use(switchOnEnum(unknown()));
+  use(switchExpressionOnEnum(unknown()));
+  use(enumName(unknown()));
+  use(enumIndex(unknown()));
+  use(enumValues());
+  use(enumByName(unknown()));
+  use(enumFromString(unknown()));
+  use(enhancedEnumGetter(unknown()));
+  use(enhancedEnumField(unknown()));
+  use(enhancedEnumMethod(unknown()));
+  use(enumCompareTo(unknown(), unknown()));
+}

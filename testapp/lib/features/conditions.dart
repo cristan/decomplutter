@@ -1,0 +1,129 @@
+import 'support.dart';
+
+@neverInline
+bool logicalAnd(bool a, bool b) => a && b;
+
+@neverInline
+bool logicalOr(bool a, bool b) => a || b;
+
+@neverInline
+bool logicalNot(bool a) => !a;
+
+@neverInline
+bool isInRange(int value, int min, int max) => value >= min && value <= max;
+
+@neverInline
+int conditionalExpression(bool condition, int a, int b) => condition ? a : b;
+
+@neverInline
+String ifElse(int number) {
+  if (number < 0) {
+    return 'negative';
+  } else {
+    return 'not negative';
+  }
+}
+
+@neverInline
+String ifElseChain(int number) {
+  if (number < 0) {
+    return 'negative';
+  }
+  if (number == 0) {
+    return 'zero';
+  }
+  return 'positive';
+}
+
+@neverInline
+int ifWithoutElse(int number) {
+  var result = number;
+  if (number < 0) {
+    result = -number;
+  }
+  return result;
+}
+
+@neverInline
+String nestedIf(int a, int b) {
+  if (a > 0) {
+    if (b > 0) {
+      return 'both positive';
+    }
+    return 'only a positive';
+  }
+  return 'a not positive';
+}
+
+@neverInline
+String switchOnInt(int day) {
+  switch (day) {
+    case 1:
+      return 'Monday';
+    case 2:
+      return 'Tuesday';
+    case 6:
+    case 7:
+      return 'Weekend';
+    default:
+      return 'Midweek';
+  }
+}
+
+@neverInline
+int switchOnString(String unit) {
+  switch (unit) {
+    case 'KB':
+      return 1000;
+    case 'MB':
+      return 1000000;
+    default:
+      return 1;
+  }
+}
+
+@neverInline
+String switchExpression(int statusCode) => switch (statusCode) {
+  200 => 'OK',
+  404 => 'Not Found',
+  500 => 'Internal Server Error',
+  _ => 'Unknown',
+};
+
+@neverInline
+String switchExpressionWithRanges(int number) => switch (number) {
+  < 0 => 'negative',
+  0 => 'zero',
+  >= 1 && <= 9 => 'digit',
+  _ => 'large',
+};
+
+@neverInline
+String switchWithGuard(int a, int b) {
+  switch (a) {
+    case 0 when b == 0:
+      return 'both zero';
+    case 0:
+      return 'a zero';
+    default:
+      return 'a not zero';
+  }
+}
+
+@entryPoint
+void exerciseConditions() {
+  use(logicalAnd(unknown(), unknown()));
+  use(logicalOr(unknown(), unknown()));
+  use(logicalNot(unknown()));
+  use(isInRange(unknown(), unknown(), unknown()));
+  use(conditionalExpression(unknown(), unknown(), unknown()));
+  use(ifElse(unknown()));
+  use(ifElseChain(unknown()));
+  use(ifWithoutElse(unknown()));
+  use(nestedIf(unknown(), unknown()));
+  use(switchOnInt(unknown()));
+  use(switchOnString(unknown()));
+  use(switchExpression(unknown()));
+  use(switchExpressionWithRanges(unknown()));
+  use(switchWithGuard(unknown(), unknown()));
+}

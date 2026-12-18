@@ -1,0 +1,118 @@
+import 'support.dart';
+
+@neverInline
+int square(int value) => value * value;
+
+@neverInline
+int callFunction(int value) => square(value) + 1;
+
+@neverInline
+int nestedCall(int value) => square(square(value));
+
+@neverInline
+String optionalPositional(String name, [String greeting = 'Hello']) => '$greeting, $name';
+
+@neverInline
+String callWithOptionalPositional(String name, bool formal) =>
+    formal ? optionalPositional(name, 'Good day') : optionalPositional(name);
+
+@neverInline
+String namedParameters({required String name, int age = 30, String? city}) => '$name, $age, $city';
+
+@neverInline
+String callWithNamedParameters(String name, String city) => namedParameters(name: name, city: city);
+
+@neverInline
+String unusedPositional(String first, String second, String unused) => '$first-$second';
+
+@neverInline
+String unusedNamed({required String first, required String second, required String unused}) => '$first-$second';
+
+@neverInline
+String unusedInTearOff(String first, String second, String unused) => '$first-$second';
+
+abstract class Describer {
+  String describe(String first, String second, String third);
+}
+
+class DescriberUsingAll implements Describer {
+  @override
+  @neverInline
+  String describe(String first, String second, String third) => '$first-$second-$third';
+}
+
+class DescriberUsingTwo implements Describer {
+  @override
+  @neverInline
+  String describe(String first, String second, String third) => '$first+$second';
+}
+
+/// Called from the app's build method, so that the compiler sees every call of these functions and drops their unused parameters.
+String exerciseUnusedParameters(String seed) {
+  final first = '$seed.1';
+  final second = '$seed.2';
+  final third = '$seed.3';
+  final Function tornOff = unusedInTearOff;
+  final describers = <Describer>[DescriberUsingAll(), DescriberUsingTwo()];
+  final described = describers[seed.length % 2].describe(first, second, third);
+  return [
+    unusedPositional(first, second, third),
+    unusedNamed(first: first, second: second, unused: third),
+    tornOff(first, second, third) as String,
+    described,
+  ].join(',');
+}
+
+@neverInline
+int recursion(int n) => n <= 1 ? 1 : n * recursion(n - 1);
+
+@neverInline
+T firstOf<T>(List<T> items) => items.first;
+
+@neverInline
+T largest<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
+
+@neverInline
+int applyFunction(int Function(int) function, int value) => function(value);
+
+@neverInline
+int localFunction(int value) {
+  int twice(int x) => x * 2;
+  return twice(value) + twice(value + 1);
+}
+
+@neverInline
+String arrowFunction(String name) => name.isEmpty ? 'anonymous' : name;
+
+@neverInline
+void printMessage(String message) {
+  print('Message: $message');
+}
+
+@neverInline
+void voidFunction(List<String> log, String message) {
+  log.add(message);
+}
+
+@neverInline
+List<int> cascade(int a, int b) => <int>[]
+  ..add(a)
+  ..add(b)
+  ..sort();
+
+@entryPoint
+void exerciseFunctions() {
+  use(callFunction(unknown()));
+  use(nestedCall(unknown()));
+  use(callWithOptionalPositional(unknown(), unknown()));
+  use(callWithNamedParameters(unknown(), unknown()));
+  use(recursion(unknown()));
+  use(firstOf(unknown()));
+  use(largest<String>(unknown(), unknown()));
+  use(applyFunction(unknown(), unknown()));
+  use(localFunction(unknown()));
+  use(arrowFunction(unknown()));
+  printMessage(unknown());
+  voidFunction(unknown(), unknown());
+  use(cascade(unknown(), unknown()));
+}
