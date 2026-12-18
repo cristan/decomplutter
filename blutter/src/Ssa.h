@@ -44,8 +44,7 @@ struct SsaReachingDefs {
 	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
 	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
 	std::map<uint64_t, SsaValue*> returnOf;                // value in r0 at the ReturnInstr at this address
-	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known,
-	// when the call's block read or wrote that register before the call.
+	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
 	// The store that filled a stack slot for a call, as (instruction address, register), keyed by the call's address and the slot, counted in words above SP,
 	// when the call's block made that store after its previous call.
