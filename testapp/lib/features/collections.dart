@@ -1,0 +1,236 @@
+import 'dart:typed_data';
+
+import 'type_system.dart';
+import 'support.dart';
+
+@neverInline
+List<String> listLiteral(String item) => [item, 'b', 'c'];
+
+@neverInline
+List<int> emptyList() => [];
+
+@neverInline
+List<String> constList() => const ['a', 'b', 'c'];
+
+@neverInline
+List<List<int>> nestedList(int a, int b) => [
+  [a, b],
+  [b, a],
+];
+
+@neverInline
+List<int> listGenerate(int count) => List.generate(count, (index) => index * index);
+
+@neverInline
+List<String> listFilled(int count) => List.filled(count, '');
+
+@neverInline
+int listIndex(List<int> numbers) => numbers[1];
+
+@neverInline
+List<int> listIndexAssignment(List<int> numbers, int value) {
+  numbers[0] = value;
+  return numbers;
+}
+
+@neverInline
+List<int> listAdd(List<int> numbers, int value) {
+  numbers.add(value);
+  return numbers;
+}
+
+@neverInline
+int listLength(List<int> numbers) => numbers.length;
+
+@neverInline
+int listFirst(List<int> numbers) => numbers.first;
+
+@neverInline
+bool listContains(List<int> numbers, int value) => numbers.contains(value);
+
+@neverInline
+List<int> listMap(List<int> numbers) => numbers.map((number) => number * 2).toList();
+
+@neverInline
+List<int> listWhere(List<int> numbers) => numbers.where((number) => number > 0).toList();
+
+@neverInline
+int listFold(List<int> numbers) => numbers.fold(0, (total, number) => total + number);
+
+@neverInline
+int listReduce(List<int> numbers) => numbers.reduce((a, b) => a > b ? a : b);
+
+@neverInline
+bool listAny(List<int> numbers) => numbers.any((number) => number < 0);
+
+@neverInline
+bool listEvery(List<int> numbers) => numbers.every((number) => number > 0);
+
+@neverInline
+int listFirstWhere(List<int> numbers) => numbers.firstWhere((number) => number > 10, orElse: () => -1);
+
+@neverInline
+List<String> listSort(List<String> names) {
+  names.sort((a, b) => a.length.compareTo(b.length));
+  return names;
+}
+
+@neverInline
+List<int> listReversed(List<int> numbers) => numbers.reversed.toList();
+
+@neverInline
+List<int> listSublist(List<int> numbers) => numbers.sublist(1, 3);
+
+@neverInline
+List<int> listRemoveWhere(List<int> numbers) {
+  numbers.removeWhere((number) => number == 0);
+  return numbers;
+}
+
+@neverInline
+List<int> spread(List<int> first, List<int> second) => [...first, ...second];
+
+@neverInline
+List<int> nullAwareSpread(List<int>? numbers) => [0, ...?numbers];
+
+@neverInline
+List<String> collectionIf(bool admin) => ['home', if (admin) 'settings', 'about'];
+
+@neverInline
+List<String> collectionFor(List<int> numbers) => ['start', for (final number in numbers) 'item $number'];
+
+@neverInline
+Map<String, String> mapLiteral(String theme) => {'theme': theme, 'language': 'en'};
+
+@neverInline
+Map<String, Object?> nestedMap(String theme, Object? newMap) => {
+  'old': {'theme': theme},
+  'new': newMap,
+};
+
+@neverInline
+Map<String, Object?> nestedMapWithCall({Object? newMap}) => {
+  'old': {'theme': extensionGetter()},
+  'new': newMap,
+};
+
+@neverInline
+Map<String, int> emptyMap() => {};
+
+@neverInline
+Map<String, int> constMap() => const {'one': 1, 'two': 2};
+
+@neverInline
+String? mapLookup(Map<String, String> values, String key) => values[key];
+
+@neverInline
+Map<String, int> mapAssignment(Map<String, int> counts, String key) {
+  counts[key] = (counts[key] ?? 0) + 1;
+  return counts;
+}
+
+@neverInline
+bool mapContainsKey(Map<String, int> counts, String key) => counts.containsKey(key);
+
+@neverInline
+List<String> mapKeys(Map<String, int> counts) => counts.keys.toList();
+
+@neverInline
+Map<String, int> mapFromIterable(List<String> words) => {for (final word in words) word: word.length};
+
+@neverInline
+int mapPutIfAbsent(Map<String, int> counts, String key) => counts.putIfAbsent(key, () => key.length);
+
+@neverInline
+int? mapRemove(Map<String, int> counts, String key) => counts.remove(key);
+
+@neverInline
+int mapForEach(Map<String, int> counts) {
+  var total = 0;
+  counts.forEach((key, value) => total += value);
+  return total;
+}
+
+@neverInline
+List<int> listExpand(List<List<int>> rows) => rows.expand((row) => row).toList();
+
+@neverInline
+List<int> listTakeSkip(List<int> numbers) => numbers.skip(1).take(2).toList();
+
+@neverInline
+Map<int, String> mapMap(Map<String, int> counts) => counts.map((key, value) => MapEntry(value, key));
+
+@neverInline
+Set<String> setLiteral(String item) => {item, 'b'};
+
+@neverInline
+bool setContains(Set<String> names, String name) => names.contains(name);
+
+@neverInline
+Set<int> listToSet(List<int> numbers) => numbers.toSet();
+
+@neverInline
+Uint8List typedList(int length) {
+  final bytes = Uint8List(length);
+  bytes[0] = 255;
+  return bytes;
+}
+
+@neverInline
+int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
+
+@neverInline
+int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
+
+@entryPoint
+void exerciseCollections() {
+  use(listLiteral(unknown()));
+  use(emptyList());
+  use(constList());
+  use(nestedList(unknown(), unknown()));
+  use(listGenerate(unknown()));
+  use(listFilled(unknown()));
+  use(listIndex(unknown()));
+  use(listIndexAssignment(unknown(), unknown()));
+  use(listAdd(unknown(), unknown()));
+  use(listLength(unknown()));
+  use(listFirst(unknown()));
+  use(listContains(unknown(), unknown()));
+  use(listMap(unknown()));
+  use(listWhere(unknown()));
+  use(listFold(unknown()));
+  use(listReduce(unknown()));
+  use(listAny(unknown()));
+  use(listEvery(unknown()));
+  use(listFirstWhere(unknown()));
+  use(listSort(unknown()));
+  use(listReversed(unknown()));
+  use(listSublist(unknown()));
+  use(listRemoveWhere(unknown()));
+  use(spread(unknown(), unknown()));
+  use(nullAwareSpread(unknown()));
+  use(collectionIf(unknown()));
+  use(collectionFor(unknown()));
+  use(mapLiteral(unknown()));
+  use(nestedMap(unknown(), unknown()));
+  use(nestedMapWithCall(newMap: unknown()));
+  use(emptyMap());
+  use(constMap());
+  use(mapLookup(unknown(), unknown()));
+  use(mapAssignment(unknown(), unknown()));
+  use(mapContainsKey(unknown(), unknown()));
+  use(mapKeys(unknown()));
+  use(mapFromIterable(unknown()));
+  use(mapPutIfAbsent(unknown(), unknown()));
+  use(mapRemove(unknown(), unknown()));
+  use(mapForEach(unknown()));
+  use(listExpand(unknown()));
+  use(listTakeSkip(unknown()));
+  use(mapMap(unknown()));
+  use(setLiteral(unknown()));
+  use(setContains(unknown(), unknown()));
+  use(listToSet(unknown()));
+  use(typedList(unknown()));
+  use(typedListRead(unknown()));
+  use(byteDataRead(unknown()));
+}

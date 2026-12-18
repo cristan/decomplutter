@@ -1,6 +1,7 @@
-import 'package:flutter/widgets.dart';
-import 'package:testapp/language_features.dart';
-import 'package:testapp/unused_parameters.dart';
+// The apps import material.dart, and Flutter versions before 3.47 have nothing to replace it with.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:testapp/features.dart';
 
 void main() {
   runApp(const MainApp());
@@ -11,8 +12,8 @@ class MainApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Text(greet(exerciseUnusedParameters(DateTime.now().toString())), textDirection: TextDirection.ltr),
+    return MaterialApp(
+      home: Center(child: Text(exerciseUnusedParameters(DateTime.now().toString()))),
     );
   }
 }

@@ -1,0 +1,80 @@
+import 'collections.dart';
+import 'support.dart';
+
+@neverInline
+int? nullableReturn(bool present) => present ? 1 : null;
+
+@neverInline
+bool isNull(String? text) => text == null;
+
+@neverInline
+int nullCheckWithEarlyReturn(String? text) {
+  if (text == null) {
+    return 0;
+  }
+  return text.length;
+}
+
+@neverInline
+int? nullAwareAccess(String? text) => text?.length;
+
+@neverInline
+String? nullAwareMethodCall(String? text) => text?.toUpperCase();
+
+@neverInline
+int ifNull(int? value) => value ?? 0;
+
+@neverInline
+int nullAwareAccessWithIfNull(String? text) => text?.length ?? 0;
+
+@neverInline
+String ifNullWithParameter(String? value, String fallback) => value ?? fallback;
+
+@neverInline
+int nullAssertion(int? value) => value!;
+
+@neverInline
+String ifNullOnCallResult(Map<String, String> values, String key) => mapLookup(values, key) ?? 'none';
+
+@neverInline
+String nullAssertionOnCallResult(Map<String, String> values, String key) => mapLookup(values, key)!;
+
+@neverInline
+int? nullAwareIndex(List<int>? numbers) => numbers?[0];
+
+@neverInline
+List<int> nullAwareAssignment(List<int>? numbers) {
+  numbers ??= [];
+  numbers.add(1);
+  return numbers;
+}
+
+@neverInline
+int promotionByTypeTest(Object value) {
+  if (value is String) {
+    return value.length;
+  }
+  return 0;
+}
+
+@neverInline
+List<String> nullAwareElements(String? first, String second) => [?first, second];
+
+@entryPoint
+void exerciseNullability() {
+  use(nullableReturn(unknown()));
+  use(isNull(unknown()));
+  use(nullCheckWithEarlyReturn(unknown()));
+  use(nullAwareAccess(unknown()));
+  use(nullAwareMethodCall(unknown()));
+  use(ifNull(unknown()));
+  use(nullAwareAccessWithIfNull(unknown()));
+  use(ifNullWithParameter(unknown(), unknown()));
+  use(nullAssertion(unknown()));
+  use(ifNullOnCallResult(unknown(), unknown()));
+  use(nullAssertionOnCallResult(unknown(), unknown()));
+  use(nullAwareIndex(unknown()));
+  use(nullAwareAssignment(unknown()));
+  use(promotionByTypeTest(unknown()));
+  use(nullAwareElements(unknown(), unknown()));
+}

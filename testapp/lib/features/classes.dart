@@ -1,0 +1,277 @@
+import 'fields.dart';
+import 'support.dart';
+import 'type_system.dart';
+
+class Point {
+  final int x;
+  final int y;
+
+  const Point(this.x, this.y);
+
+  const Point.origin() : this(0, 0);
+
+  Point.fromList(List<int> coordinates)
+      : x = coordinates[0],
+        y = coordinates[1];
+
+  factory Point.parse(String text) {
+    final parts = text.split(',');
+    return Point(int.parse(parts[0]), int.parse(parts[1]));
+  }
+
+  @neverInline
+  int get manhattanDistance => x.abs() + y.abs();
+
+  @neverInline
+  Point operator +(Point other) => Point(x + other.x, y + other.y);
+
+  @neverInline
+  Point operator -() => Point(-x, -y);
+
+  @override
+  @neverInline
+  bool operator ==(Object other) => other is Point && other.x == x && other.y == y;
+
+  @override
+  @neverInline
+  int get hashCode => Object.hash(x, y);
+
+  @override
+  @neverInline
+  String toString() => 'Point($x, $y)';
+}
+
+@neverInline
+Point generativeConstructor(int x, int y) => Point(x, y);
+
+@neverInline
+Point constConstructor() => const Point(1, 2);
+
+@neverInline
+Point redirectingConstructor() => const Point.origin();
+
+@neverInline
+Point initializerList(List<int> coordinates) => Point.fromList(coordinates);
+
+@neverInline
+Point factoryConstructor(String text) => Point.parse(text);
+
+@neverInline
+int fieldRead(Point point) => point.x + point.y;
+
+@neverInline
+int instanceGetter(Point point) => point.manhattanDistance;
+
+@neverInline
+Point binaryOperator(Point a, Point b) => a + b;
+
+@neverInline
+Point unaryOperator(Point point) => -point;
+
+@neverInline
+bool equalityOperator(Point a, Point b) => a == b;
+
+@neverInline
+int hashCodeOverride(Point point) => point.hashCode;
+
+@neverInline
+String toStringOverride(Point point) => point.toString();
+
+class Temperature {
+  double _celsius = 0;
+
+  @neverInline
+  double get fahrenheit => _celsius * 9 / 5 + 32;
+
+  @neverInline
+  set fahrenheit(double value) => _celsius = (value - 32) * 5 / 9;
+}
+
+@neverInline
+double instanceSetter(double fahrenheit) {
+  final temperature = Temperature()..fahrenheit = fahrenheit;
+  return temperature.fahrenheit;
+}
+
+class Matrix {
+  final List<double> _values = List.filled(4, 0);
+
+  @neverInline
+  double operator [](int index) => _values[index];
+
+  @neverInline
+  void operator []=(int index, double value) => _values[index] = value;
+}
+
+@neverInline
+double indexOperators(int index, double value) {
+  final matrix = Matrix();
+  matrix[index] = value;
+  return matrix[index];
+}
+
+class Animal {
+  final String name;
+
+  Animal(this.name);
+
+  @neverInline
+  String describe() => 'An animal called $name';
+}
+
+class Dog extends Animal {
+  final bool goodBoy;
+
+  Dog(super.name, {this.goodBoy = true});
+
+  @override
+  @neverInline
+  String describe() => '${super.describe()}, a ${goodBoy ? 'good' : 'naughty'} dog';
+}
+
+@neverInline
+String superCall(String name) => Dog(name).describe();
+
+@neverInline
+Animal superParameters(String name, bool goodBoy) => Dog(name, goodBoy: goodBoy);
+
+final defaults = {'theme': 'dark'};
+
+class Settings {
+  @neverInline
+  String? valueOf(String key) => defaults[key];
+
+  @neverInline
+  String valueOrKey(String key) => defaults[key] ?? key;
+}
+
+@neverInline
+String instanceMethodReadingTopLevel(String key) => Settings().valueOrKey(key);
+
+class ThemeDescription {
+  String? name;
+  String? sentence;
+
+  @neverInline
+  void fill() {
+    name = extensionGetter();
+    sentence = defaultThemeSentence;
+  }
+}
+
+@neverInline
+String fieldStores() {
+  final description = ThemeDescription()..fill();
+  return '${description.name}: ${description.sentence}';
+}
+
+class Session {
+  String status = 'signed out';
+  late final String token = _signIn();
+
+  @neverInline
+  String _signIn() {
+    status = 'signed in';
+    return 'secret';
+  }
+
+  @neverInline
+  Map<String, Object> toMap() {
+    final token = this.token;
+    final status = this.status;
+    return {'status': status, 'token': token};
+  }
+}
+
+@neverInline
+Map<String, Object> lateFieldWithInitializer() => Session().toMap();
+
+class Connection {
+  late String host;
+
+  @neverInline
+  String describe() => 'Connected to $host';
+}
+
+@neverInline
+String lateFieldWithoutInitializer(String host) {
+  final connection = Connection()..host = host;
+  return connection.describe();
+}
+
+class PriceFormatter {
+  final String currency;
+
+  PriceFormatter(this.currency);
+
+  @neverInline
+  static String formatCents(int cents) => '${cents ~/ 100}.${(cents % 100).toString().padLeft(2, '0')}';
+
+  @neverInline
+  String format(int cents) => '$currency ${formatCents(cents)}';
+}
+
+class Profile {
+  final String name;
+  final int age;
+  final String? email;
+
+  const Profile({required this.name, required this.age, this.email});
+
+  @neverInline
+  Profile copyWith({String? name, int? age, String? email}) =>
+      Profile(name: name ?? this.name, age: age ?? this.age, email: email ?? this.email);
+}
+
+@neverInline
+Profile copyWith(Profile profile, int age) => profile.copyWith(age: age);
+
+class Logger {
+  static final _instance = Logger._();
+  final List<String> lines = [];
+
+  Logger._();
+
+  factory Logger() => _instance;
+}
+
+@neverInline
+Logger singletonFactory() => Logger();
+
+@neverInline
+String staticMethodCall(int cents) => PriceFormatter.formatCents(cents);
+
+@neverInline
+String instanceMethodCall(String currency, int cents) => PriceFormatter(currency).format(cents);
+
+/// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
+@entryPoint
+List<Object> createClassesArguments() => [const Profile(name: '', age: 0)];
+
+@entryPoint
+void exerciseClasses() {
+  use(generativeConstructor(unknown(), unknown()));
+  use(constConstructor());
+  use(redirectingConstructor());
+  use(initializerList(unknown()));
+  use(factoryConstructor(unknown()));
+  use(fieldRead(unknown()));
+  use(instanceGetter(unknown()));
+  use(binaryOperator(unknown(), unknown()));
+  use(unaryOperator(unknown()));
+  use(equalityOperator(unknown(), unknown()));
+  use(hashCodeOverride(unknown()));
+  use(toStringOverride(unknown()));
+  use(instanceSetter(unknown()));
+  use(indexOperators(unknown(), unknown()));
+  use(superCall(unknown()));
+  use(superParameters(unknown(), unknown()));
+  use(instanceMethodReadingTopLevel(unknown()));
+  use(fieldStores());
+  use(lateFieldWithInitializer());
+  use(lateFieldWithoutInitializer(unknown()));
+  use(copyWith(unknown(), unknown()));
+  use(singletonFactory());
+  use(staticMethodCall(unknown()));
+  use(instanceMethodCall(unknown(), unknown()));
+}

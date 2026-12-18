@@ -1,0 +1,196 @@
+// The apps import material.dart, and Flutter versions before 3.47 have nothing to replace it with.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import 'support.dart';
+
+class GreetingCard extends StatelessWidget {
+  final String name;
+  final VoidCallback onTap;
+
+  const GreetingCard({super.key, required this.name, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text('Hello, $name', style: Theme.of(context).textTheme.titleLarge),
+      ),
+    );
+  }
+}
+
+class CounterPage extends StatefulWidget {
+  final int start;
+
+  const CounterPage({super.key, required this.start});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> {
+  late int _count;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _count = widget.start;
+  }
+
+  @neverInline
+  void increment() {
+    setState(() {
+      _count++;
+    });
+  }
+
+  @neverInline
+  Future<void> reload() async {
+    setState(() => _loading = true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (!mounted) {
+      return;
+    }
+    setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return Column(
+      children: [
+        Text('$_count'),
+        ElevatedButton(onPressed: increment, child: const Text('Increment')),
+        IconButton(onPressed: reload, icon: const Icon(Icons.refresh)),
+        for (var index = 0; index < _count; index++) Text('Item $index'),
+      ],
+    );
+  }
+}
+
+@neverInline
+Widget statelessBuild(String name, BuildContext context) => GreetingCard(name: name, onTap: () {}).build(context);
+
+@neverInline
+Widget statefulWidgetConstructor(int start) => CounterPage(start: start);
+
+@neverInline
+Color themeColor(BuildContext context) => Theme.of(context).colorScheme.primary;
+
+@neverInline
+Future<void> navigation(BuildContext context, String route) => Navigator.of(context).pushNamed(route);
+
+@neverInline
+Size screenSize(BuildContext context) => MediaQuery.of(context).size;
+
+class CartModel extends ChangeNotifier {
+  final List<String> _items = [];
+
+  int get count => _items.length;
+
+  @neverInline
+  void add(String item) {
+    _items.add(item);
+    notifyListeners();
+  }
+}
+
+@neverInline
+int changeNotifier(String item) {
+  final cart = CartModel();
+  var notifications = 0;
+  cart.addListener(() => notifications++);
+  cart.add(item);
+  return cart.count + notifications;
+}
+
+@neverInline
+ValueNotifier<int> valueNotifier(int start) => ValueNotifier(start)..value += 1;
+
+@neverInline
+Widget futureBuilder(Future<String> future) => FutureBuilder<String>(
+  future: future,
+  builder: (context, snapshot) {
+    if (snapshot.hasError) {
+      return Text('Error: ${snapshot.error}');
+    }
+    if (!snapshot.hasData) {
+      return const CircularProgressIndicator();
+    }
+    return Text(snapshot.data!);
+  },
+);
+
+@neverInline
+Widget streamBuilder(Stream<int> stream) => StreamBuilder<int>(
+  stream: stream,
+  builder: (context, snapshot) => Text('${snapshot.data ?? 0}'),
+);
+
+@neverInline
+Widget listViewBuilder(List<String> items) => ListView.builder(
+  itemCount: items.length,
+  itemBuilder: (context, index) => ListTile(title: Text(items[index]), onTap: () => debugPrint(items[index])),
+);
+
+@neverInline
+Future<void> navigatorPush(BuildContext context, String name) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => GreetingCard(name: name, onTap: () {})));
+
+@neverInline
+Future<bool?> showConfirmationDialog(BuildContext context, String question) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(question),
+    actions: [
+      TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('No')),
+      TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Yes')),
+    ],
+  ),
+);
+
+class SearchField extends StatefulWidget {
+  const SearchField({super.key});
+
+  @override
+  State<SearchField> createState() => _SearchFieldState();
+}
+
+class _SearchFieldState extends State<SearchField> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(controller: _controller, onChanged: (text) => setState(() {}));
+}
+
+@neverInline
+Widget textFieldWithController() => const SearchField();
+
+@entryPoint
+void exerciseWidgets() {
+  use(statelessBuild(unknown(), unknown()));
+  use(statefulWidgetConstructor(unknown()));
+  use(themeColor(unknown()));
+  use(navigation(unknown(), unknown()));
+  use(screenSize(unknown()));
+  use(changeNotifier(unknown()));
+  use(valueNotifier(unknown()));
+  use(futureBuilder(unknown()));
+  use(streamBuilder(unknown()));
+  use(listViewBuilder(unknown()));
+  use(navigatorPush(unknown(), unknown()));
+  use(showConfirmationDialog(unknown(), unknown()));
+  use(textFieldWithController());
+}
