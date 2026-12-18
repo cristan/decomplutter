@@ -93,6 +93,21 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 
 std::string UnimplementedStatement(uint64_t fnAddr);
 
+// The two parts of an extension member's name, such as `FavoriteDevicesExt` and `findDevice`.
+struct ExtensionMember {
+	std::string extension;
+	std::string name;
+};
+
+// Returns the parts of an extension member's name, like LocalSend's `FavoriteDevicesExt.findDevice`,
+// or nothing when the name has no extension, as in obfuscated apps.
+// An extension without a name, which the compiler calls `_extension#0`, `_extension#1` and so on, is named `_Extension0`, `_Extension1`.
+std::optional<ExtensionMember> extensionMember(const std::string& name);
+
+// Returns whether dart/ declares a member of an extension as an instance getter, like `dynamic get ref` of refena_flutter's ContextRefExt.
+// A getter can't declare type parameters, which a generic extension's members take as their own, so dart/ declares a generic extension's getter as a static method.
+bool isDeclaredAsExtensionGetter(DartFunction& fn);
+
 // Returns the function itself, or its tear-off when the app lost the function's type,
 // which an AOT app keeps for every closure, like `Frame Function(String)` for the stack_trace package's `Frame.parseVM`.
 dart::FunctionPtr functionWithType(const dart::Function& func);

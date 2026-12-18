@@ -645,28 +645,6 @@ std::optional<std::string> dartOperator(const std::string& name)
 	return std::nullopt;
 }
 
-// The two parts of an extension member's name, such as `FavoriteDevicesExt` and `findDevice`.
-struct ExtensionMember {
-	std::string extension;
-	std::string name;
-};
-
-// Returns the parts of an extension member's name, like LocalSend's `FavoriteDevicesExt.findDevice`,
-// or nothing when the name has no extension, as in obfuscated apps.
-// An extension without a name, which the compiler calls `_extension#0`, `_extension#1` and so on, is named `_Extension0`, `_Extension1`.
-std::optional<ExtensionMember> extensionMember(const std::string& name)
-{
-	const auto dot = name.find('.');
-	if (dot == std::string::npos)
-		return std::nullopt;
-	static const std::regex unnamed(R"(_extension#(\d+))");
-	std::smatch match;
-	auto extension = name.substr(0, dot);
-	if (std::regex_match(extension, match, unnamed))
-		extension = "_Extension" + match[1].str();
-	return ExtensionMember{ extension, name.substr(dot + 1) };
-}
-
 // Returns whether a function is an extension type's constructor,
 // which the compiler names like `JStaticMethodId|constructor#_`, or `_AxisSize|constructor#` without a name of its own.
 bool isExtensionTypeConstructor(const dart::Function& func)
@@ -914,8 +892,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			fieldType.text, fieldName), { fieldType });
 	}
 	default:
-		// A getter can't declare type parameters, which a generic extension's members take as their own.
-		if (dartFn.IsExtensionInstanceGetter() && typeParamList.text.empty()) {
+		if (isDeclaredAsExtensionGetter(dartFn)) {
 			if (!Util::IsDartIdentifier(name))
 				return std::nullopt;
 			return dartCodeOf(std::format("{} get {}", returnType.text, name), { returnType });
@@ -1397,7 +1374,8 @@ std::string uriToImport(const std::string& url)
 // or otherwise, when it is of the SDK or Flutter, from the URI that uriToImport returns for its library.
 // It imports none of dart:core, which every library imports, nor of a private library of the SDK.
 // In an obfuscated app it imports no function or variable of the SDK, as the obfuscator renamed some of them.
-// It doesn't import a name that two of namedClasses, namedFunctions and namedTopLevelVariables have, which the code can't tell apart,
+// It doesn't import a name that two declarations among namedClasses, namedFunctions and namedTopLevelVariables have, which the code can't tell apart,
+// counting the members of an extension as one, the extension, which their calls name,
 // nor the name of a class the file declares,
 // nor a class that isNameableOutsideItsLibrary says other libraries can't name, nor classes such as void and dynamic,
 // which aren't in a library of the snapshot. In an obfuscated app, most of Flutter's libraries got renamed URLs, so dart/ declares their classes.
@@ -1407,13 +1385,19 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	const std::unordered_set<const DartClass*>& declaredClasses, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
 	const auto functionName = [](const DartFunction& fn) {
-		return fn.Ptr() == dart::Function::null() ? std::format("fn_{:#x}", fn.Address()) : fn.Name();
+		if (fn.Ptr() == dart::Function::null())
+			return std::format("fn_{:#x}", fn.Address());
+		const auto member = dart::Function::Handle(fn.Ptr()).is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
+		return member ? member->extension : fn.Name();
 	};
 	std::unordered_map<std::string, int> declarationsWithName;
 	for (const auto dartCls : namedClasses)
 		declarationsWithName[dartCls->Name()]++;
+	std::set<std::pair<std::string, const DartLibrary*>> functionDeclarations;
 	for (const auto fn : namedFunctions)
-		declarationsWithName[functionName(*fn)]++;
+		functionDeclarations.emplace(functionName(*fn), &fn->Class().Library());
+	for (const auto& name : std::views::keys(functionDeclarations))
+		declarationsWithName[name]++;
 	for (const auto variable : namedTopLevelVariables)
 		declarationsWithName[variable->Name()]++;
 	for (const auto dartCls : library.classes)

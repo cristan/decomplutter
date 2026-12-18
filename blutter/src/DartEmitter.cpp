@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <ranges>
+#include <regex>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -249,14 +250,36 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.IsFactory())
 			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
-		if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static() || func.is_extension_member())
+		if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static())
 			return std::nullopt;
+		if (func.is_extension_member())
+			return extensionMemberCall(*fn, call, consumed);
 		const auto& cls = fn->Class();
 		if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 			return std::nullopt;
 		if (cls.IsTopClass())
 			return DartCall{ std::format("{}{}", fn->Name(), arguments()), nullptr, fn };
 		return DartCall{ std::format("{}.{}{}", cls.Name(), fn->Name(), arguments()), &cls };
+	}
+
+	// Returns the Dart of a call to a member of an extension as dart/ declares it:
+	// a getter of the receiver, such as `ContextRefExt(arg0).ref`, or a static method that takes the receiver first, such as `FilePathStringExt.guessFileType(arg0)`.
+	// A function that wasn't analyzed is of a library that dart/ doesn't write, such as dart:core's EnumByName, whose members aren't declared that way.
+	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
+		if (fn.GetAnalyzedData() == nullptr)
+			return std::nullopt;
+		const auto member = extensionMember(fn.Name());
+		if (!member || !Util::IsDartIdentifier(member->extension) || !Util::IsDartIdentifier(member->name))
+			return std::nullopt;
+		const bool isPrivate = member->extension.starts_with('_') || member->name.starts_with('_');
+		if (isPrivate && &fn.Class().Library() != libraryOfPrivateNames)
+			return std::nullopt;
+		if (!isDeclaredAsExtensionGetter(fn))
+			return DartCall{ .text = std::format("{}.{}{}", member->extension, member->name, argumentPart(fn, call, consumed).value_or(unknownArgumentPart())), .namedFunction = &fn };
+		const auto receiver = extensionGetterReceiver(call, consumed);
+		if (!receiver)
+			return std::nullopt;
+		return DartCall{ .text = std::format("{}({}).{}", member->extension, receiver->text, member->name), .namedFunction = &fn };
 	}
 
 	// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
@@ -311,7 +334,7 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
-		const auto stackArguments = stackArgumentsOf(*fn, call);
+		const auto stackArguments = stackArgumentsOfGenericCall(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
 		// Nor is it known where a call to one that stores arguments on the stack passes the receiver, unless an arguments descriptor counts them.
 		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!stackArguments && code.StoresArgumentOnPathTo(call->Start()))))
@@ -865,23 +888,36 @@ private:
 		int typeArgumentCount;
 		// The number of arguments, the receiver included.
 		int count;
-		// The number of arguments before the explicit ones: one, the receiver, for a method.
-		int implicitCount;
 
 		int SlotOf(int argument) const { return count - 1 - argument; }
 	};
 
-	// Returns what a call to a generic function without optional parameters passes on the stack,
-	// as counted by the arguments descriptor in r4, which Dart passes to such a function.
-	std::optional<StackArguments> stackArgumentsOf(DartFunction& fn, const CallInstr* call) const {
-		const auto& sig = signatureOf(fn);
-		if (sig.IsNull() || !sig.IsGeneric() || sig.NumOptionalParameters() != 0)
-			return std::nullopt;
+	// Returns what the call passes on the stack, as counted by the arguments descriptor in r4,
+	// which Dart passes to a function that is generic or has optional parameters,
+	// or nothing when the call doesn't pass one.
+	std::optional<StackArguments> describedStackArguments(const CallInstr* call) const {
 		const auto* descriptor = code.ConstantReadAt(call->Start(), A64::Register::R4);
 		if (descriptor == nullptr || descriptor->RawTypeId() != dart::kArrayCid || !descriptor->HasValue())
 			return std::nullopt;
 		const dart::ArgumentsDescriptor arguments(dart::Array::Handle(static_cast<const VarArray*>(descriptor)->ptr));
-		return StackArguments{ (int)arguments.TypeArgsLen(), (int)arguments.Count(), (int)sig.num_implicit_parameters() };
+		return StackArguments{ (int)arguments.TypeArgsLen(), (int)arguments.Count() };
+	}
+
+	// Returns what a call to a generic function without optional parameters passes on the stack.
+	std::optional<StackArguments> stackArgumentsOfGenericCall(DartFunction& fn, const CallInstr* call) const {
+		const auto& sig = signatureOf(fn);
+		if (sig.IsNull() || !sig.IsGeneric() || sig.NumOptionalParameters() != 0)
+			return std::nullopt;
+		return describedStackArguments(call);
+	}
+
+	// Returns the Dart of the receiver of a call to an extension's instance getter, which is the getter's one argument:
+	// on the stack for a generic extension's getter whose type the app lost, and otherwise in the first argument register.
+	std::optional<Expression> extensionGetterReceiver(CallInstr* call, Consumed& consumed) {
+		if (const auto stack = describedStackArguments(call))
+			return stack->count == 1 ? stackArgument(call, stack->SlotOf(0), consumed) : std::nullopt;
+		SsaValue* value = code.ArgumentIn(call, A64::Register::R1);
+		return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
 	}
 
 	// Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
@@ -908,13 +944,13 @@ private:
 		Consumed argumentsConsumed;
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
-		if (const auto stack = stackArgumentsOf(fn, call)) {
+		if (const auto stack = stackArgumentsOfGenericCall(fn, call)) {
 			const auto* typeArguments = code.StackArgumentConstant(call, stack->count);
 			const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, stack->typeArgumentCount, argumentsConsumed) : std::nullopt;
 			if (!text)
 				return std::nullopt;
 			typesText = *text;
-			for (int i = stack->implicitCount; i < stack->count; ++i)
+			for (int i = signatureOf(fn).num_implicit_parameters(); i < stack->count; ++i)
 				arguments.push_back(stackArgument(call, stack->SlotOf(i), argumentsConsumed));
 		}
 		else {
@@ -1428,6 +1464,25 @@ dart::FunctionPtr functionWithType(const dart::Function& func) {
 	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
 }
 
+std::optional<ExtensionMember> extensionMember(const std::string& name) {
+	const auto dot = name.find('.');
+	if (dot == std::string::npos)
+		return std::nullopt;
+	static const std::regex unnamed(R"(_extension#(\d+))");
+	std::smatch match;
+	auto extension = name.substr(0, dot);
+	if (std::regex_match(extension, match, unnamed))
+		extension = "_Extension" + match[1].str();
+	return ExtensionMember{ extension, name.substr(dot + 1) };
+}
+
+bool isDeclaredAsExtensionGetter(DartFunction& fn) {
+	if (!fn.IsExtensionInstanceGetter())
+		return false;
+	const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(fn.Ptr()))).signature());
+	return sig.IsNull() || sig.NumTypeParameters() == 0;
+}
+
 bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
 	const auto& blocks = cfg.Blocks();
 	std::set<int> visited;
@@ -1577,8 +1632,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
+			const auto& calleeFunc = dart::Function::Handle(callee->Ptr());
 			const auto name = callee->Name() == "__unknown_function__" ? callResultName(std::format("fn_{:#x}", callee->Address()))
-				: dart::Function::Handle(callee->Ptr()).IsFactory() ? newObjectName(callee->Class().Name()) : callResultName(callee->Name());
+				: calleeFunc.IsFactory() ? newObjectName(callee->Class().Name())
+				: calleeFunc.is_extension_member() ? callResultName(extensionMember(callee->Name())->name) : callResultName(callee->Name());
 			values.AddNamedResult(result, call->Start(), name, dart->createdType);
 		}
 	}
