@@ -194,9 +194,11 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		instrIdxOfAddr[instrs[i].addr] = i;
 
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
+	std::vector<uint64_t> slowPathAddrs;
 	for (const auto& il : fnData.il_insns) {
 		const auto range = il->Range();
 		const auto landsWithinOrRightAfter = [&](uint64_t target) { return target >= range.start && target <= range.end; };
+		const bool branchesOutToSlowPath = il->Kind() == ILInstr::CheckStackOverflow || il->Kind() == ILInstr::AllocateObject;
 		for (auto i = instrIdxOfAddr.at(range.start); i < n && instrs[i].addr < range.end; ++i) {
 			const auto kind = classify(instrs[i]);
 			if (kind != TermKind::Jump && kind != TermKind::CondBranch)
@@ -206,8 +208,10 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 				for (auto skipped = i + 1; skipped < n && instrs[skipped].addr < instrs[i].branchTarget; ++skipped)
 					cfg.skippableAddrs.insert(instrs[skipped].addr);
 			}
-			else if (il->Kind() == ILInstr::CheckStackOverflow)
+			else if (branchesOutToSlowPath) {
 				addrsOfBranchesWithoutEdge.insert(instrs[i].addr);
+				slowPathAddrs.push_back(instrs[i].branchTarget);
+			}
 		}
 	}
 
@@ -217,6 +221,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::Trap : classify(instrs[i]);
 
 	std::vector<uint64_t> leaders{ firstAddr };
+	leaders.insert(leaders.end(), slowPathAddrs.begin(), slowPathAddrs.end());
 	for (size_t i = 0; i < n; ++i) {
 		if (term[i] == TermKind::None)
 			continue;
@@ -233,6 +238,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		cfg.blocks.push_back(CfgBlock{ leaders[i], {}, {} });
 		blockOfAddr[leaders[i]] = i;
 	}
+	for (const auto addr : slowPathAddrs)
+		cfg.slowPaths.insert(blockOfAddr.at(addr));
 
 	for (int i = 0; i < (int)cfg.blocks.size(); ++i) {
 		const size_t endInstrIdx = (i + 1 < (int)cfg.blocks.size()) ? instrIdxOfAddr.at(cfg.blocks[i + 1].startAddr) : n;

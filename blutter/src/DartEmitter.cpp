@@ -885,24 +885,13 @@ private:
 		return std::to_string(static_cast<VarInteger*>(load.value)->val);
 	}
 
-	// Returns the Dart of a double the function boxes: its inline allocation and the allocation stub its slow path calls
-	// meet in a phi, and the one store to the new object sets its value before anything else reads it.
+	// Returns the Dart of a double the function boxes: it allocates the object inline,
+	// and the one store to the new object sets its value before anything else reads it.
 	std::optional<Expression> boxedDouble(SsaValue* value, Consumed& consumed) {
-		if (value->kind != SsaValue::Phi || value->operands.size() != 2)
+		if (value->kind != SsaValue::Def)
 			return std::nullopt;
-		ILInstr* allocation = nullptr;
-		ILInstr* stubCall = nullptr;
-		for (SsaValue* operand : value->operands) {
-			operand = finalReplacement(operand);
-			if (operand->kind != SsaValue::Def)
-				return std::nullopt;
-			if (auto* allocate = code.InstructionOfKindAt<AllocateObjectInstr>(operand->defAddr, ILInstr::AllocateObject);
-				allocate != nullptr && allocate->dartCls.Id() == dart::kDoubleCid && (int)allocate->dstReg == operand->var.reg)
-				allocation = allocate;
-			else if (ILInstr* il = code.InstructionAt(operand->defAddr); il != nullptr && IsCallTo(il, "AllocateDoubleStub") && operand->var.reg == 0)
-				stubCall = il;
-		}
-		if (allocation == nullptr || stubCall == nullptr)
+		auto* allocation = code.InstructionOfKindAt<AllocateObjectInstr>(value->defAddr, ILInstr::AllocateObject);
+		if (allocation == nullptr || allocation->dartCls.Id() != dart::kDoubleCid || (int)allocation->dstReg != value->var.reg)
 			return std::nullopt;
 		std::vector<StoreFieldInstr*> stores;
 		for (const auto& il : il_insns)
@@ -918,7 +907,7 @@ private:
 		const auto stored = doubleIn(store->valReg, store->Start());
 		if (!stored)
 			return std::nullopt;
-		consumed.instructions.insert({ allocation->Start(), stubCall->Start(), store->Start() });
+		consumed.instructions.insert({ allocation->Start(), store->Start() });
 		return asDouble(*stored);
 	}
 
@@ -1408,7 +1397,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	}
 	const FunctionInstructions code(cfg, il_insns, machineInstrs, reaching);
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
-		if (cfg.Idom()[block] == -1 && !code.IsStackOverflowSlowPath(block)) {
+		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
 			++stats.rejectUnreachableCode;
 			return std::nullopt;
 		}
