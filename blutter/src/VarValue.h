@@ -163,6 +163,18 @@ struct VarFunctionObject : public VarValue {
 	std::string text;
 };
 
+// A Closure object that the code loads as a constant, such as a constructor's tear-off.
+struct VarClosure : public VarValue {
+	VarClosure(dart::ClosurePtr ptr, DartFunction* declaration, std::string text) : VarValue(dart::kClosureCid, true), ptr(ptr), declaration(declaration), text(std::move(text)) {}
+	virtual std::string ToString() { return text; }
+
+	dart::ClosurePtr ptr;
+	// The function dart/ declares for the torn-off one: that one or, when only the tear-off has code of its own, the tear-off.
+	// Null otherwise.
+	DartFunction* declaration;
+	std::string text;
+};
+
 struct VarField : public VarValue {
 	explicit VarField(DartField& field) : VarValue(dart::kFieldCid, true), field(field) {}
 	virtual std::string ToString() { return field.Name(); }
