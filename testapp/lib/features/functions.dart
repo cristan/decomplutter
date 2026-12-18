@@ -20,7 +20,8 @@ String callWithOptionalPositional(String name, bool formal) =>
 String namedParameters({required String name, int age = 30, String? city}) => '$name, $age, $city';
 
 @neverInline
-String callWithNamedParameters(String name, String city) => namedParameters(name: name, city: city);
+String callWithNamedParameters(String name, String city, bool detailed) =>
+    detailed ? namedParameters(name: name, age: 40, city: city) : namedParameters(name: name);
 
 @neverInline
 String unusedPositional(String first, String second, String unused) => '$first-$second';
@@ -105,7 +106,7 @@ void exerciseFunctions() {
   use(callFunction(unknown()));
   use(nestedCall(unknown()));
   use(callWithOptionalPositional(unknown(), unknown()));
-  use(callWithNamedParameters(unknown(), unknown()));
+  use(callWithNamedParameters(unknown(), unknown(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));
   use(largest<String>(unknown(), unknown()));

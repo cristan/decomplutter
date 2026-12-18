@@ -114,6 +114,9 @@ int changeNotifier(String item) {
 ValueNotifier<int> valueNotifier(int start) => ValueNotifier(start)..value += 1;
 
 @neverInline
+FocusNode focusNodeWithLabel(String label) => FocusNode(debugLabel: label);
+
+@neverInline
 Widget futureBuilder(Future<String> future) => FutureBuilder<String>(
   future: future,
   builder: (context, snapshot) {
@@ -187,6 +190,7 @@ void exerciseWidgets() {
   use(screenSize(unknown()));
   use(changeNotifier(unknown()));
   use(valueNotifier(unknown()));
+  use(focusNodeWithLabel(unknown()));
   use(futureBuilder(unknown()));
   use(streamBuilder(unknown()));
   use(listViewBuilder(unknown()));
