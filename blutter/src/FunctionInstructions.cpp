@@ -211,7 +211,7 @@ bool FunctionInstructions::IsUnwrittenSinceCall(A64::Register reg, uint64_t addr
 		const auto& instr = machineInstrs[--index];
 		if (instr.writes[reg])
 			return false;
-		if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+		if ((instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr))
 			return true;
 	}
 	return false;

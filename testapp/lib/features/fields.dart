@@ -53,6 +53,18 @@ AppConfig staticFinalSingleton() => AppConfig.instance;
 @neverInline
 int staticFieldIncrement() => AppConfig.launches += 1;
 
+class Countdown {
+  int seconds = unknown();
+  Object? label;
+
+  @neverInline
+  double doubleReturnedAfterFieldAssignment(Object newLabel) {
+    final minutes = seconds / 60;
+    label = newLabel;
+    return minutes;
+  }
+}
+
 @entryPoint
 void exerciseFields() {
   use(topLevelFinalWithInitializer());
@@ -62,4 +74,7 @@ void exerciseFields() {
   use(staticFieldRead());
   use(staticFinalSingleton());
   use(staticFieldIncrement());
+  final countdown = Countdown();
+  use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
+  use(countdown.label);
 }

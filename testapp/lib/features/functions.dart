@@ -100,6 +100,12 @@ List<int> cascade(int a, int b) => <int>[]
   ..add(b)
   ..sort();
 
+@neverInline
+bool comesBefore(Comparable<Object> first, Object second) => first.compareTo(second) < 0;
+
+@neverInline
+bool intPassedAsObject(int first, Object second) => comesBefore(first, second);
+
 @entryPoint
 void exerciseFunctions() {
   use(callFunction(unknown()));
@@ -115,4 +121,6 @@ void exerciseFunctions() {
   printMessage(unknown());
   voidFunction(unknown(), unknown());
   use(cascade(unknown(), unknown()));
+  use(comesBefore(unknown(), unknown()));
+  use(intPassedAsObject(unknown(), unknown()));
 }

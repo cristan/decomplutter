@@ -83,7 +83,7 @@ public:
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
-	// Returns whether the block makes a call before the address and doesn't write the register after the last one.
+	// Returns whether the block makes a call that always runs before the address, and doesn't write the register after the last one.
 	bool IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const;
 
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.

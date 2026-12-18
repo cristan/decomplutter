@@ -1383,7 +1383,7 @@ bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& mach
 			const auto& instr = *std::prev(it);
 			if (instr.writes[A64::Register::V0])
 				return true;
-			if (instr.writes[A64::Register::R0] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+			if (instr.writes[A64::Register::R0] || ((instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr)))
 				return false;
 		}
 		if (!visited.insert(block).second)
