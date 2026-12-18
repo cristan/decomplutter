@@ -766,8 +766,7 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 // but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
-// A field initializer's first line declares its field, with a value that a function called in place computes,
-// like LocalSend's `late final StateProvider<bool> sleepProvider = (()`.
+// A field initializer's first line declares its field, like LocalSend's `late final StateProvider<bool> sleepProvider`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a function that only exists as its tear-off, whose first line is that function's,
 // and a constructor's that of a factory, like obfuscated Aves's `factory tT()`.
@@ -906,7 +905,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		if (!Util::IsDartIdentifier(fieldName))
 			return std::nullopt;
 		const auto fieldType = dartTypeOrDynamic(field.type(), typeDb, scope);
-		return dartCodeOf(std::format("{}{}{}{} {} = (()", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
+		return dartCodeOf(std::format("{}{}{}{} {}", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
 			fieldType.text, fieldName), { fieldType });
 	}
 	default:
@@ -1178,6 +1177,9 @@ struct DartFunctionSource {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
+	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.
+	std::optional<std::string> declarationWithValue;
 };
 
 // Returns a function's assembly as Dart comments, indented two less.
@@ -1204,15 +1206,21 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 		: statements;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
-	const auto opening = isFieldInitializer ? "{ // " + dartFieldComment(dart::Field::Handle(func.accessor_field())) : "{";
+	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
+	const auto opening = isFieldInitializer ? "= (() { // " + fieldComment : "{";
 	const auto marker = func.IsNull() ? (callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
 	auto namedClasses = signature.namedClasses;
 	if (decompiledBody)
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
-	return { std::format("\n// {:#x} bytes at {:#x}\n{}{} {}\n", dartFn.PayloadSize(), dartFn.Address(), signature.text, marker, opening),
+	const auto sizeAndAddress = std::format("\n// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
+	std::optional<std::string> declarationWithValue;
+	if (isFieldInitializer && decompiledBody && statements.find(UnknownArguments) == std::string::npos
+		&& decompiledBody->statements.size() == 1 && decompiledBody->statements[0].starts_with("return "))
+		declarationWithValue = std::format("{}{} = {} // {}\n", sizeAndAddress, signature.text, decompiledBody->statements[0].substr(std::string_view("return ").size()), fieldComment);
+	return { std::format("{}{}{} {}\n", sizeAndAddress, signature.text, marker, opening),
 		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
-		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>() };
+		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(), std::move(declarationWithValue) };
 }
 
 // Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
@@ -1283,6 +1291,7 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
 // leaving out a closure that dartFn is itself written inside.
+// A field initializer without closures inside it that only returns a value is written as the declaration of its field with that value.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
 DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surroundingLibrary, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
@@ -1290,18 +1299,20 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 {
 	const auto& source = sources.at(dartFn);
 	const auto& library = dartFn->Class().Library();
-	DartCode result{ (&library == &surroundingLibrary ? "" : "\n// from library " + library.url) + source.head, source.namedClasses, source.namedFunctions, source.namedTopLevelVariables };
+	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables };
+	std::string closuresText;
 	enclosing.push_back(dartFn);
 	if (const auto it = closures.find(dartFn); it != closures.end())
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
 				auto closureSource = sourceWithClosures(closure, library, sources, closures, enclosing);
-				result.text += Util::IndentedByTwo(closureSource.text);
+				closuresText += Util::IndentedByTwo(closureSource.text);
 				result.namedClasses.merge(closureSource.namedClasses);
 				result.namedFunctions.merge(closureSource.namedFunctions);
 				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
 			}
-	result.text += source.body;
+	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url)
+		+ (source.declarationWithValue && closuresText.empty() ? *source.declarationWithValue : source.head + closuresText + source.body);
 	return result;
 }
 
