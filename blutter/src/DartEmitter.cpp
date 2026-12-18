@@ -904,7 +904,7 @@ private:
 
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const CallInstr* call) const {
 		const auto& sig = signatureOf(fn);
-		const auto described = !sig.IsNull() || fn.GetAnalyzedData() == nullptr ? argumentsInDescriptor(call) : std::nullopt;
+		const auto described = !sig.IsNull() || fn.GetAnalyzedData() == nullptr || DeclaredFixedParameterCount(fn) ? argumentsInDescriptor(call) : std::nullopt;
 		if (!described)
 			return std::nullopt;
 		if (sig.IsNull()) {
@@ -960,14 +960,16 @@ private:
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
 		if (const auto described = writableDescribedArguments(fn, call)) {
-			if (described->typeArgumentCount != 0) {
+			const bool isDeclaredWithoutTypeParameters = signatureOf(fn).IsNull() && fn.GetAnalyzedData() != nullptr;
+			if (described->typeArgumentCount != 0 && !isDeclaredWithoutTypeParameters) {
 				const auto* typeArguments = code.StackArgumentConstant(call, described->stackCount);
 				const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described->typeArgumentCount, argumentsConsumed) : std::nullopt;
 				if (!text)
 					return std::nullopt;
 				typesText = *text;
 			}
-			for (int i = dart::Function::Handle(fn.Ptr()).NumImplicitParameters(); i < described->count; ++i) {
+			const int implicitCount = fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
+			for (int i = implicitCount; i < described->count; ++i) {
 				auto argument = describedArgument(call, *described, i, argumentsConsumed);
 				if (argument && !described->names[i].empty())
 					argument->text = described->names[i] + ": " + argument->text;
