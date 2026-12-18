@@ -40,12 +40,10 @@ struct CfgBlock {
 
 // Basic blocks and dominator tree of one analyzed function, built from its
 // machine instructions. A loop is a back edge: an edge whose target dominates its source.
-// Dart AOT puts allocation and type-test slow paths at the function tail and rejoins
-// the fast path with a backward branch; the rejoin target is also reached on the fast
-// path, so it does not dominate the slow path and the rejoin is not counted as a loop.
 // A branch that lands within the IL instruction it is part of, or right after it, adds no edge,
 // such as the one that skips a store's write barrier.
-// The stack-overflow check's branch adds none either, so its slow path drops out as unreachable.
+// Neither does the branch of a stack-overflow check or an inline allocation to its slow path at the function's end:
+// that slow path, which jumps back, drops out as unreachable.
 class FunctionCfg {
 public:
 	static FunctionCfg Build(AnalyzedFnData& fnData);
@@ -58,6 +56,9 @@ public:
 	// construction declines such functions because its fill schedule yields minimal SSA
 	// only for reducible control flow.
 	bool IsIrreducible() const;
+
+	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to.
+	bool IsSlowPath(int block) const { return slowPaths.contains(block); }
 
 	const std::vector<CfgBlock>& Blocks() const { return blocks; }
 	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
@@ -94,4 +95,5 @@ private:
 	std::vector<int> postorder;
 	std::unordered_map<int, std::vector<int>> loopBody;
 	std::unordered_map<int, int> loopFollow;
+	std::unordered_set<int> slowPaths;
 };

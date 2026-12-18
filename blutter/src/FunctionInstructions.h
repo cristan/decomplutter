@@ -88,9 +88,6 @@ public:
 
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
-	// Returns whether a block is the slow path of the stack-overflow check:
-	// only the call to a StackOverflow stub and the jump back.
-	bool IsStackOverflowSlowPath(int block) const;
 	// Returns the address of the call that the block makes to a stub that throws a null cast error, when the block does nothing else.
 	std::optional<uint64_t> NullCastErrorCallIn(int block) const;
 

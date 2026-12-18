@@ -233,22 +233,6 @@ std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int bl
 	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
 }
 
-bool FunctionInstructions::IsStackOverflowSlowPath(int block) const {
-	for (const auto& il : il_insns) {
-		if (BlockOf(il->Start()) != block)
-			continue;
-		if (il->Kind() == ILInstr::Call) {
-			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
-			if (callee != nullptr && callee->IsStub() && callee->Name().find("StackOverflow") != std::string::npos)
-				continue;
-		}
-		if (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il.get())->machineInstr.id == ARM64_INS_B)
-			continue;
-		return false;
-	}
-	return true;
-}
-
 std::optional<uint64_t> FunctionInstructions::NullCastErrorCallIn(int block) const {
 	std::optional<uint64_t> stubCall;
 	for (const auto& il : il_insns) {
