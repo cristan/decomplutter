@@ -39,6 +39,8 @@ struct Consumed {
 	std::set<const DartField*> staticFields;
 	std::set<const DartClass*> namedClasses;
 	std::set<FieldAccessor> fieldAccessors;
+	// The private classes of other libraries that the expressions name by their typedef.
+	std::set<const DartClass*> aliasedClasses;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
@@ -47,6 +49,7 @@ struct Consumed {
 		staticFields.merge(other.staticFields);
 		namedClasses.merge(other.namedClasses);
 		fieldAccessors.merge(other.fieldAccessors);
+		aliasedClasses.merge(other.aliasedClasses);
 	}
 };
 

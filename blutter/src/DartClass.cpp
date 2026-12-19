@@ -327,3 +327,19 @@ void DartClass::PrintHead(std::ostream& of)
 	
 	of << "\n";
 }
+
+std::string DartClass::NameInOtherLibraries() const
+{
+	if (!name.starts_with('_') || lib.isInternal)
+		return name;
+	const auto publicName = name.substr(name.find_first_not_of('_'));
+	const auto isTaken = [&](const std::string& candidate) {
+		return std::ranges::any_of(lib.classes, [&](const DartClass* dartCls) { return dartCls->Name() == candidate; })
+			|| std::ranges::any_of(lib.topClass->Fields(), [&](const DartField* field) { return field->Name() == candidate; })
+			|| std::ranges::any_of(lib.topClass->Functions(), [&](const DartFunction* fn) { return fn->Size() > 0 && fn->Name() == candidate; });
+	};
+	auto aliasName = publicName;
+	for (int number = 2; isTaken(aliasName); ++number)
+		aliasName = publicName + std::to_string(number);
+	return aliasName;
+}

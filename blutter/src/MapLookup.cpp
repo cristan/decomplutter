@@ -17,7 +17,7 @@ public:
 	MapLookup(CallInstr* call, LoadFieldInstr* dataLoad, SsaValue* map, SsaValue* key, SsaValue* value)
 		: Operation({ call->Start(), dataLoad->Start() }, call->Start(), value, "mapValue"), map(map), key(key) {}
 
-	std::optional<DartCall> Write(const ValueWriter& writeValue, Consumed& consumed) const override {
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		const auto mapText = writeValue(map, consumed);
 		const auto keyText = writeValue(key, consumed);
 		if (!mapText || !keyText)
