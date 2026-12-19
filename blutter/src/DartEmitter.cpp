@@ -798,41 +798,48 @@ private:
 		return call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub() && code.ArgumentIn(call, A64::Register::R1) == value;
 	}
 
-	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
-	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
-	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
+	std::optional<LateFieldRead> lateFieldRead(SsaValue* value) const {
+		if (auto read = lateFieldReadWithInitializer(value))
+			return read;
+		return lateFieldReadWithoutInitializer(value);
+	}
+
 	// Right before the call to the stub, the code loads the field's Field object.
-	// Reading the field can run its initializer or throw, so the read isn't written when its value is used after a later call or field store,
+	const DartField& fieldOf(const LateFieldRead& read) const {
+		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == read.stubCall; });
+		return static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
+	}
+
+	// Reading the field can run its initializer or throw, so the order changes when its value is used after a later call or field store,
 	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
 	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.
-	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
-		auto read = lateFieldReadWithInitializer(value);
-		if (!read)
-			read = lateFieldReadWithoutInitializer(value);
-		if (!read)
-			return std::nullopt;
-		const auto stubCallIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == read->stubCall; });
-		const auto& field = static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
-		if (!isNameableField(field))
-			return std::nullopt;
+	bool keepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const {
 		const auto wouldChangeOrderAt = [&](uint64_t use) {
 			const auto* operation = operations.WrittenAt(use);
 			return std::ranges::any_of(il_insns, [&](const auto& il) {
-				if (il->Start() < read->end || il->Start() >= use)
+				if (il->Start() < read.end || il->Start() >= use)
 					return false;
 				const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
 				return (isFieldLoad && !isEvaluatedFirst(value, use))
 					|| (callsOrStoresField(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
 			});
 		};
-		const int blockAfterRead = code.BlockOf(read->end);
-		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) {
-			return use >= read->end && (code.BlockOf(use) != blockAfterRead || wouldChangeOrderAt(use));
-		}))
+		const int blockAfterRead = code.BlockOf(read.end);
+		return std::ranges::none_of(useAddrs(value), [&](uint64_t use) {
+			return use >= read.end && (code.BlockOf(use) != blockAfterRead || wouldChangeOrderAt(use));
+		});
+	}
+
+	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
+	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
+	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
+	std::optional<std::string> lateFieldText(const LateFieldRead& read, Consumed& consumed) {
+		const auto& field = fieldOf(read);
+		if (!isNameableField(field))
 			return std::nullopt;
 		std::string text;
-		if (read->load->Kind() == ILInstr::LoadField) {
-			const auto object = ObjectAt(read->load->Start(), static_cast<LoadFieldInstr*>(read->load)->objReg, consumed);
+		if (read.load->Kind() == ILInstr::LoadField) {
+			const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, consumed);
 			if (!object)
 				return std::nullopt;
 			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name());
@@ -841,10 +848,18 @@ private:
 			text = *staticFieldName(field, consumed);
 		}
 		for (const auto& il : il_insns)
-			if (il->Start() >= read->load->Start() && il->Start() < read->end)
+			if (il->Start() >= read.load->Start() && il->Start() < read.end)
 				consumed.instructions.insert(il->Start());
-		consumed.instructions.insert(read->stubCall->Start());
-		return Expression{ std::move(text), kPrimaryPrecedence };
+		consumed.instructions.insert(read.stubCall->Start());
+		return text;
+	}
+
+	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed) {
+		const auto read = lateFieldRead(value);
+		if (!read || !keepsOrderWhereUsed(*read, value))
+			return std::nullopt;
+		auto text = lateFieldText(*read, consumed);
+		return text ? std::optional(Expression{ std::move(*text), kPrimaryPrecedence }) : std::nullopt;
 	}
 
 	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
