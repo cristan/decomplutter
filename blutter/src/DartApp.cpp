@@ -9,6 +9,7 @@ PRAGMA_WARNING(push, 0)
 #include <vm/heap/safepoint.h>
 #include <vm/dispatch_table.h>
 PRAGMA_WARNING(pop)
+#include "Util.h"
 #include <format>
 #include <unordered_set>
 #include <iostream> // for debugging purpose
@@ -196,6 +197,8 @@ void DartApp::LoadInfo()
 	finalizeFunctionsInfo();
 
 	loadCodeSizesFromInstructionsTable();
+
+	pickTypeAliasNames();
 
 #ifndef NO_CODE_ANALYSIS
 	if (const auto* table = ig->dispatch_table())
@@ -831,6 +834,31 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 		}
 		if (offsets.size() == 1)
 			selectorOffsets.emplace(dartFn, offsets.front());
+	}
+}
+
+// Picks the typedef name of each private class of a library dart/ writes, unique among all classes, top-level members and typedefs.
+void DartApp::pickTypeAliasNames()
+{
+	std::unordered_set<std::string> takenNames;
+	for (const auto* dartLib : libs) {
+		for (const auto* dartCls : dartLib->classes)
+			takenNames.insert(dartCls->Name());
+		for (const auto* field : dartLib->topClass->Fields())
+			takenNames.insert(field->Name());
+		for (const auto* fn : dartLib->topClass->Functions())
+			if (fn->Size() > 0)
+				takenNames.insert(fn->Name());
+	}
+	for (const auto* dartLib : libs) {
+		if (dartLib->isInternal)
+			continue;
+		for (auto* dartCls : dartLib->classes) {
+			if (!dartCls->Name().starts_with('_'))
+				continue;
+			dartCls->aliasName = Util::FreePublicName(dartCls->Name(), [&](const std::string& name) { return takenNames.contains(name); });
+			takenNames.insert(dartCls->aliasName);
+		}
 	}
 }
 
