@@ -1,0 +1,38 @@
+#pragma once
+#include <optional>
+#include <set>
+#include <string>
+
+class DartAbstractType;
+class DartClass;
+class DartField;
+class DartFunction;
+class DartTypeDb;
+struct DartTypeScope;
+
+// Dart code, the classes of the types it was written from, the top-level functions it calls, and the top-level variables it reads.
+struct DartCode {
+	std::string text;
+	std::set<const DartClass*> namedClasses;
+	std::set<DartFunction*> namedFunctions;
+	std::set<const DartField*> namedTopLevelVariables;
+};
+
+// A function's Dart source without indentation, split where the source of the closures written inside it goes.
+struct DartFunctionSource {
+	std::string head;
+	std::string body;
+	std::set<const DartClass*> namedClasses;
+	std::set<DartFunction*> namedFunctions;
+	std::set<const DartField*> namedTopLevelVariables;
+	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
+	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.
+	std::optional<std::string> declarationWithValue;
+};
+
+std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);
+DartCode dartTypeOrDynamic(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);
+DartCode dartCodeOf(std::string text, std::initializer_list<DartCode> parts);
+bool hasPrivateName(const std::string& type);
+DartCode dartTypeOfValue(const DartAbstractType& type);
+bool isNullableType(const std::string& typeText);
