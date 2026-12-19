@@ -54,6 +54,7 @@ private:
 	void loadFieldsFromHeap();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
+	void pickTypeAliasNames();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();

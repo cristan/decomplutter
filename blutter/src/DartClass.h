@@ -49,7 +49,7 @@ public:
 
 	const std::string& Name() const { return name; }
 	// Returns the name that other libraries use: for a private class of a library dart/ writes, that of the typedef dart/ declares for them.
-	std::string NameInOtherLibraries() const;
+	const std::string& NameInOtherLibraries() const { return aliasName.empty() ? name : aliasName; }
 	std::string FullName() const { return name + typeVectorName; }
 	std::string FullNameWithPackage() const;
 
@@ -97,6 +97,7 @@ private:
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;
+	std::string aliasName;
 	std::string typeVectorName; // <type parameters>
 	std::string parentTypeVectorName; // <type parameters> of parent class for this class
 	ClassType type;
