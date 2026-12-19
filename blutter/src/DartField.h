@@ -18,6 +18,8 @@ public:
 	DartField& operator=(const DartField&) = delete;
 
 	void Print(std::ostream& of) const;
+	// Returns the name that other libraries use: for a private field of a library dart/ writes, that of its accessor, like `state` for `_state`.
+	std::string NameInOtherLibraries() const;
 
 	dart::FieldPtr Ptr() const { return ptr; }
 	const std::string& Name() const { return name; }

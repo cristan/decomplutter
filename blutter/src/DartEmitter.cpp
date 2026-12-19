@@ -421,7 +421,7 @@ public:
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
 	std::optional<std::string> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
 		const auto* field = staticFieldAt(store->fieldOffset);
-		const auto name = field != nullptr && !field->IsFinal() ? staticFieldName(*field, consumed) : std::nullopt;
+		const auto name = field != nullptr && !field->IsFinal() ? staticFieldName(*field, true, consumed) : std::nullopt;
 		const auto value = storedValue(store->Start(), store->valReg, consumed);
 		return name && value ? std::optional(std::format("{} = {}", *name, *value)) : std::nullopt;
 	}
@@ -795,16 +795,29 @@ private:
 
 	// A parameter hides a top-level variable of the same name.
 	bool hasUsableName(const DartField& field) const {
-		const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == field.Name(); });
+		const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == writtenFieldName(field); });
 		return !isHidden && Util::IsDartIdentifier(field.Name());
 	}
 
+	// Returns the name by which the code reads or sets the field, which is that of an accessor for a private field of another library.
+	std::string writtenFieldName(const DartField& field) const {
+		return &field.cls.Library() == libraryOfPrivateNames ? field.Name() : field.NameInOtherLibraries();
+	}
+
+	std::string accessedFieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
+		const auto name = writtenFieldName(field);
+		if (name != field.Name())
+			consumed.fieldAccessors.insert({ &field, isSetter });
+		return name;
+	}
+
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
-	std::optional<std::string> staticFieldName(const DartField& field, Consumed& consumed) const {
+	std::optional<std::string> staticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
 		if (!hasUsableName(field))
 			return std::nullopt;
 		consumed.staticFields.insert(&field);
-		return field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
+		const auto name = accessedFieldName(field, isSetter, consumed);
+		return field.cls.IsTopClass() ? name : std::format("{}.{}", field.cls.Name(), name);
 	}
 
 	// Returns whether Dart evaluates the value before the other values that the operation or call at the address reads.
@@ -861,10 +874,10 @@ private:
 			const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, consumed);
 			if (!object)
 				return std::nullopt;
-			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), field.Name());
+			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), accessedFieldName(field, false, consumed));
 		}
 		else {
-			text = *staticFieldName(field, consumed);
+			text = *staticFieldName(field, false, consumed);
 		}
 		for (const auto& il : il_insns)
 			if (il->Start() >= read.load->Start() && il->Start() < read.end)
@@ -1854,6 +1867,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);
 	}
 	body.namedClasses.merge(consumed.namedClasses);
+	body.fieldAccessors = consumed.fieldAccessors;
 	for (const auto* field : consumed.staticFields) {
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);

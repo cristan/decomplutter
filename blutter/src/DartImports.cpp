@@ -60,7 +60,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto& name : std::views::keys(functionDeclarations))
 		declarationsWithName[name]++;
 	for (const auto variable : namedTopLevelVariables)
-		declarationsWithName[variable->Name()]++;
+		declarationsWithName[&variable->cls.Library() == &library ? variable->Name() : variable->NameInOtherLibraries()]++;
 	for (const auto dartCls : library.classes)
 		if (declaredClasses.contains(dartCls) && !namedClasses.contains(dartCls))
 			declarationsWithName[dartCls->Name()]++;
@@ -87,7 +87,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto fn : namedFunctions)
 		importTopLevelName(functionName(*fn), fn->Class().Library(), dartSources.contains(fn));
 	for (const auto variable : namedTopLevelVariables)
-		importTopLevelName(variable->Name(), variable->cls.Library(), true);
+		importTopLevelName(variable->NameInOtherLibraries(), variable->cls.Library(), true);
 	return namesOfImport;
 }
 

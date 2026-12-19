@@ -629,6 +629,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					if (code.decompiledBody) {
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
 							classes.constructorCallsOfClass[call.cls].push_back(call.passedFields);
+						classes.fieldAccessors.insert(code.decompiledBody->fieldAccessors.begin(), code.decompiledBody->fieldAccessors.end());
 						for (const auto* variable : code.decompiledBody->namedTopLevelVariables)
 							if (auto& recoveredClass = *app.recoveredLibrary().topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
 								auto& variables = recoveredClass.Fields();

@@ -1,5 +1,8 @@
 #include "pch.h"
 #include "DartField.h"
+#include "DartClass.h"
+#include "DartFunction.h"
+#include "DartLibrary.h"
 
 DartField::DartField(const DartClass& cls_, dart::FieldPtr ptr_) : cls(cls_), type(nullptr), ptr(ptr_)
 {
@@ -52,4 +55,22 @@ void DartField::Print(std::ostream& of) const
 		of << typeName << " " << name;
 		of << std::format("; // offset: {:#x}", offset);
 	}
+}
+
+std::string DartField::NameInOtherLibraries() const
+{
+	if (!name.starts_with('_') || cls.Library().isInternal)
+		return name;
+	const auto publicName = name.substr(name.find_first_not_of('_'));
+	const auto isTaken = [&](const std::string& candidate) {
+		for (const DartClass* dartCls = &cls; dartCls != nullptr; dartCls = dartCls->Parent())
+			if (std::ranges::any_of(dartCls->Fields(), [&](const DartField* field) { return field->Name() == candidate; })
+				|| std::ranges::any_of(dartCls->Functions(), [&](const DartFunction* fn) { return fn->Size() > 0 && (fn->Name() == candidate || fn->Name() == candidate + "="); }))
+				return true;
+		return false;
+	};
+	auto accessorName = publicName;
+	for (int number = 2; isTaken(accessorName); ++number)
+		accessorName = publicName + std::to_string(number);
+	return accessorName;
 }
