@@ -265,8 +265,8 @@ struct VarConstant : public VarValue {
 
 // object instance
 struct VarInstance : public VarValue {
-	explicit VarInstance(DartClass* cls, std::string enumValueName = {}, std::string constantText = {})
-		: VarValue(dart::kInstanceCid, true), cls(cls), enumValueName(std::move(enumValueName)), constantText(std::move(constantText)) {}
+	explicit VarInstance(DartClass* cls, std::string enumValueName = {}, std::string constantText = {}, dart::InstancePtr instance = dart::Instance::null())
+		: VarValue(dart::kInstanceCid, true), cls(cls), enumValueName(std::move(enumValueName)), constantText(std::move(constantText)), instance(instance) {}
 	explicit VarInstance() : VarValue(dart::kInstanceCid, false), cls(nullptr) {}
 	virtual ValueType TypeId() { return cls->Id(); }
 	// An enum value is written as Dart, such as `ThemeMode.dark`, and another constant object as its constantText.
@@ -281,6 +281,7 @@ struct VarInstance : public VarValue {
 	std::string enumValueName;
 	// A constant object that isn't an enum value as its class and field values, or empty when this isn't one.
 	std::string constantText;
+	dart::InstancePtr instance = dart::Instance::null();
 	//TODO: TypeArguments;
 };
 

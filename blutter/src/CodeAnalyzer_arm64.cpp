@@ -369,7 +369,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			}
 			auto enumName = enumValueName(app, obj, *dartCls);
 			auto text = enumName.empty() ? constantObjectText(app, dart::Instance::Cast(obj), *dartCls) : std::string();
-			return new VarInstance(dartCls, std::move(enumName), std::move(text));
+			return new VarInstance(dartCls, std::move(enumName), std::move(text), dart::Instance::Cast(obj).ptr());
 		}
 
 		throw std::runtime_error("unhandle object class in getPoolObject");
