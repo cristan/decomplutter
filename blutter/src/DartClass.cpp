@@ -203,10 +203,18 @@ int32_t DartClass::firstOwnFieldOffset() const
 	return superCls != nullptr ? superCls->Size() : (int32_t)dart::Instance::NextFieldOffset();
 }
 
+bool DartClass::startsUnboxedField(int32_t offset) const
+{
+	auto fieldOffset = (int32_t)dart::Instance::NextFieldOffset();
+	while (fieldOffset < offset)
+		fieldOffset += unboxed_fields_bitmap.Get(fieldOffset / dart::kCompressedWordSize) ? (int32_t)sizeof(int64_t) : dart::kCompressedWordSize;
+	return fieldOffset == offset && unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize);
+}
+
 bool DartClass::HoldsDroppedField(int32_t offset) const
 {
-	return offset >= firstOwnFieldOffset() && offset < size && offset != type_argument_offset
-		&& !unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) && InstanceField(offset) == nullptr;
+	return offset >= firstOwnFieldOffset() && offset < size && offset != type_argument_offset && InstanceField(offset) == nullptr
+		&& (!unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) || startsUnboxedField(offset));
 }
 
 std::vector<int32_t> DartClass::DroppedFieldOffsets() const
@@ -220,7 +228,7 @@ std::vector<int32_t> DartClass::DroppedFieldOffsets() const
 
 std::optional<std::string> DartClass::DeclaredFieldName(int32_t offset) const
 {
-	if (type == ENUM || unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize))
+	if (type == ENUM)
 		return std::nullopt;
 	const auto* field = InstanceField(offset);
 	if (field == nullptr && !HoldsDroppedField(offset))

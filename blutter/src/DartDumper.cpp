@@ -2147,8 +2147,7 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		const auto* dartField = dartCls.InstanceField(offset);
 		const bool isRequired = dartField != nullptr && !isNullableType(dartFieldType(*dartField, constructorCalls, classes.typeDb).text);
 		const bool isOwnField = dartField != nullptr || dartCls.HoldsDroppedField(offset);
-		// FieldParameterName returns nothing for an unboxed field, which only constant objects show.
-		const auto name = dartCls.FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
+		const auto name = dartCls.FieldParameterName(offset).value();
 		const bool isSuperParameter = !isOwnField && std::ranges::find(superParameters, name, &FieldsConstructorDeclaration::Parameter::name) != superParameters.end();
 		if (!isSuperParameter)
 			constructor.parameters.push_back({ isOwnField ? "this." : "dynamic ", name, isRequired });

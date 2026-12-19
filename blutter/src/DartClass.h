@@ -68,7 +68,8 @@ public:
 	bool HasNullValue(int32_t offset) const { return nullValueOffsets.contains(offset); }
 	const std::set<int32_t>& NullValueOffsets() const { return nullValueOffsets; }
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
-	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments and that no field blutter knows is at.
+	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments or starts an unboxed int or double,
+	// and that no field blutter knows is at.
 	bool HoldsDroppedField(int32_t offset) const;
 	std::vector<int32_t> DroppedFieldOffsets() const;
 	// Returns the name dart/ declares the instance field at the offset under, or nothing when it doesn't declare one in this class.
@@ -88,6 +89,7 @@ private:
 	DartClass* superCls; // super class, initialized as NULL, set after all classes are loaded
 
 	int32_t firstOwnFieldOffset() const;
+	bool startsUnboxedField(int32_t offset) const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;

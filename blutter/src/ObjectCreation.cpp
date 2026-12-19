@@ -30,7 +30,10 @@ public:
 			if (store.reg == A64::NULL_REG)
 				continue;
 			const auto name = constructor.cls->FieldParameterName(offset);
-			const auto value = store.reg == A64::Register::ZR ? literal("0") : store.value != nullptr ? writeValue(store.value, consumed) : std::nullopt;
+			// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
+			const bool isUnboxed = constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize);
+			const auto value = store.reg == A64::Register::ZR ? (isUnboxed ? std::nullopt : std::optional(literal("0")))
+				: store.value != nullptr ? writeValue(store.value, consumed) : std::nullopt;
 			if (!name || !value)
 				return std::nullopt;
 			arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, value->text);
