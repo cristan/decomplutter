@@ -1,17 +1,27 @@
 set(SRCS 
     ArrayLiterals.cpp
     ArrayLiterals.h
+    ClassFields.cpp
+    ClassFields.h
     CodeAnalyzer.cpp
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp
     DartApp.cpp
     DartApp.h
+    DartCallSites.cpp
     DartClass.cpp
     DartClass.h
+    DartClassHeader.cpp
+    DartClassHeader.h
+    DartClosures.cpp
+    DartClosures.h
+    DartCode.cpp
+    DartCode.h
     DartDumper.cpp
     DartDumper.h
     DartEmitter.cpp
     DartEmitter.h
+    DartEnums.cpp
     DartExpression.cpp
     DartExpression.h
     DartField.cpp
@@ -19,10 +29,16 @@ set(SRCS
     DartFnBase.h
     DartFunction.cpp
     DartFunction.h
+    DartIdaScript.cpp
+    DartImports.cpp
+    DartImports.h
     DartLibrary.cpp
     DartLibrary.h
     DartLoader.cpp
     DartLoader.h
+    DartObjectText.cpp
+    DartSignature.cpp
+    DartSignature.h
     DartStatements.cpp
     DartStatements.h
     DartStub.cpp

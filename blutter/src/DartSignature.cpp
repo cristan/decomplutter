@@ -1,0 +1,399 @@
+#include "pch.h"
+#include "DartSignature.h"
+#include "DartClassHeader.h"
+#include "DartCode.h"
+#include "CodeAnalyzer.h"
+#include "FunctionCfg.h"
+#include "Ssa.h"
+#include "ExprDag.h"
+#include "DartEmitter.h"
+#include "il.h"
+#include "Util.h"
+#include "DartTypes.h"
+#include "DartApp.h"
+#include <regex>
+#include <ranges>
+#include <map>
+#include <set>
+#include <optional>
+
+namespace {
+
+// Returns the Dart type of what produced a returned value, such as `String` for a string literal,
+// or nothing when that doesn't show a type.
+std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTypeDb& typeDb)
+{
+	switch (returned.kind) {
+	case ReturnedValue::Constant:
+		if (returned.constant == nullptr)
+			return std::nullopt;
+		switch (returned.constant->RawTypeId()) {
+		case dart::kNullCid: return DartCode{ "Null" };
+		case dart::kBoolCid: return DartCode{ "bool" };
+		case dart::kIntegerCid: return DartCode{ "int" };
+		case dart::kDoubleCid: return DartCode{ "double" };
+		case dart::kStringCid: return DartCode{ "String" };
+		}
+		return std::nullopt;
+	case ReturnedValue::BoxedOrTaggedInt:
+		return DartCode{ "int" };
+	case ReturnedValue::CallResult: {
+		if (returned.callee == nullptr || returned.callee->IsStub())
+			return std::nullopt;
+		auto* callee = returned.callee->AsFunction();
+		if (callee->Ptr() == dart::Function::null())
+			return std::nullopt;
+		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(callee->Ptr()))).signature());
+		if (sig.IsNull())
+			return std::nullopt;
+		// A type parameter in the callee's return type stands for a type argument of the object it is called on or of the call,
+		// which the caller's code can't name.
+		const auto type = dartTypeOrDynamic(sig.result_type(), typeDb, DartTypeScope{});
+		return type.text == "dynamic" || hasPrivateName(type.text) ? std::nullopt : std::optional<DartCode>(type);
+	}
+	case ReturnedValue::Unknown:
+		break;
+	}
+	return std::nullopt;
+}
+
+std::optional<std::string> dartOperator(const std::string& name)
+{
+	static const std::set<std::string> operators{ "==", "[]", "[]=", "+", "-", "*", "/", "%", "~/",
+		"<", ">", "<=", ">=", "<<", ">>", ">>>", "&", "|", "^", "~" };
+	if (name == "unary-")
+		return "-";
+	if (operators.contains(name))
+		return name;
+	return std::nullopt;
+}
+
+// Returns whether a function is an extension type's constructor,
+// which the compiler names like `JStaticMethodId|constructor#_`, or `_AxisSize|constructor#` without a name of its own.
+bool isExtensionTypeConstructor(const dart::Function& func)
+{
+	return func.is_extension_type_member() && std::string(dart::String::Handle(func.name()).ToCString()).find("|constructor#") != std::string::npos;
+}
+
+// Returns whether the first line that dartSignature writes for a function can declare type parameters:
+// that of a closure, or of a regular function or its tear-off,
+// other than an extension type's constructor, an operator or a constructor's tear-off, which is written as a factory.
+// The compiler gives a member of a generic extension or extension type the extension's type parameters as its own,
+// so the jni package's operator `[]` of the extension type `JArray<E>` has an `E` that its Dart can't declare.
+bool canDeclareTypeParameters(const DartFunction& dartFn)
+{
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (func.kind() == dart::UntaggedFunction::kClosureFunction)
+		return true;
+	if (func.kind() == dart::UntaggedFunction::kImplicitClosureFunction)
+		return !isNamedAfterItsClass(dartFn);
+	if (func.kind() != dart::UntaggedFunction::kRegularFunction || isExtensionTypeConstructor(func))
+		return false;
+	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
+	return !dartOperator(member ? member->name : dartFn.Name());
+}
+
+std::string dynamicParameters(int count)
+{
+	std::string params;
+	for (int i = 0; i < count; ++i)
+		params += std::format("{}dynamic arg{}", i == 0 ? "" : ", ", i);
+	return params;
+}
+
+// Returns the parameters of a function whose type the app lost: those it reads from registers, and those that its decompiled body names.
+std::string parametersWithoutType(int registerParamCount, const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
+{
+	int paramCount = registerParamCount;
+	static const std::regex argReference(R"(\barg(\d+)\b)");
+	if (decompiledBody)
+		for (const auto& statement : decompiledBody->statements)
+			for (std::sregex_iterator it(statement.begin(), statement.end(), argReference), end; it != end; ++it)
+				paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
+	if (paramCount == 0)
+		return "/* unknown parameters */";
+	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
+}
+
+std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool isObfuscated)
+{
+	const auto fixedCount = DeclaredFixedParameterCount(dartFn);
+	if (!fixedCount)
+		return std::nullopt;
+	const auto& params = dartFn.GetAnalyzedData()->params;
+	const auto isNameable = [&](const DartClass* dartCls) { return &dartCls->Library() == &dartFn.Class().Library() || isNameableOutsideItsLibrary(*dartCls, isObfuscated); };
+	std::string fixed;
+	for (int i = 0; i < *fixedCount; ++i)
+		fixed += std::format("{}dynamic arg{}", fixed.empty() ? "" : ", ", i);
+	DartCode optional;
+	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
+		const auto& param = params.params[i];
+		optional.text += std::format("{}{}dynamic {}", optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "", params.isNamedParam ? param.name : params.ArgName(i));
+		if (!param.val)
+			continue;
+		const auto defaultValue = RenderConstant(param.val.get());
+		if (defaultValue.grounded && std::ranges::all_of(defaultValue.namedClasses, isNameable)) {
+			optional.text += " = " + defaultValue.text;
+			optional.namedClasses.insert(defaultValue.namedClasses.begin(), defaultValue.namedClasses.end());
+		}
+		else
+			optional.text += std::format(" /* = {} */", param.val->ToString());
+	}
+	if (!params.isNamedParam)
+		return dartCodeOf(std::format("[{}{}{}]", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
+}
+
+}  // namespace
+
+// Returns the Dart type a function returns, read from what produces the value at each of its returns.
+// A null among the values makes the type nullable.
+// Returns nothing when a returned value shows no type, or the values show more than one,
+// or only null, or when the function has no return.
+// Also nothing for a function with a jump to another function, whose result it returns without a return of its own.
+// Nor for an async or generator function, whose returns hand values to its suspension instead of its caller:
+// such a function calls one of the Init stubs that set up its suspension.
+// Nor when d0 was written after r0 on the way to a return, which may also just be scratch work after r0 got the value.
+std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILInstr>>& il_insns,
+	const std::vector<MachineInstr>& machineInstrs, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb)
+{
+	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
+	std::set<uint64_t> callAddrs;
+	for (const auto& il : il_insns) {
+		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
+		if (il->Kind() == ILInstr::InitAsync || (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name())))
+			return std::nullopt;
+		if (il->Kind() == ILInstr::Call)
+			callAddrs.insert(il->Start());
+	}
+	for (const auto& instr : machineInstrs)
+		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))
+			return std::nullopt;
+
+	std::map<std::string, std::set<const DartClass*>> classesOfType;
+	bool returnsNull = false;
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::Return)
+			continue;
+		if (D0WrittenLast(cfg, machineInstrs, il->Start()))
+			return std::nullopt;
+		const auto returnValue = reaching.returnOf.find(il->Start());
+		if (returnValue == reaching.returnOf.end())
+			return std::nullopt;
+		for (const auto& returned : ReturnedValues(il_insns, reaching, params, returnValue->second)) {
+			auto type = returnedValueType(returned, typeDb);
+			if (!type)
+				return std::nullopt;
+			if (type->text == "Null")
+				returnsNull = true;
+			else
+				classesOfType[type->text].merge(type->namedClasses);
+		}
+	}
+	if (classesOfType.size() != 1)
+		return std::nullopt;
+	const auto& [type, classes] = *classesOfType.begin();
+	return DartCode{ returnsNull && !type.ends_with('?') && type != "void" ? type + "?" : type, classes };
+}
+
+// Returns whether a function is named after its class, like obfuscated Aves's `tT` or `tgc.prk`, which only a constructor is.
+bool isNamedAfterItsClass(const DartFunction& dartFn)
+{
+	const auto& name = dartFn.Name();
+	const auto& className = dartFn.Class().Name();
+	return name == className || name.starts_with(className + ".");
+}
+
+bool isAnonymous(const DartFunction& closure)
+{
+	return closure.Name() == "<anonymous closure>";
+}
+
+std::string closureName(const DartFunction& closure)
+{
+	return isAnonymous(closure) ? std::format("closure_{:#x}", closure.Address()) : closure.Name();
+}
+
+ParametersInRegisters explicitParameters(DartFunction& dartFn)
+{
+	const auto registers = ExplicitParameterRegisters(dartFn);
+	return registers ? ParametersInRegisters{ (int)registers->size(), !PossibleFurtherArgumentRegisters(dartFn).empty() } : ParametersInRegisters{ 0, true };
+}
+
+// Returns the first line of a function's Dart source,
+// such as `int area(int arg0, int arg1)` for the test app's area function.
+// A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
+// Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
+// An instance method, getter or operator is written without that `dynamic` return type,
+// so that Dart gives it the return type of the member it overrides, if any, like `bool` for an operator `==`.
+// The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
+// like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
+// When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
+// as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those parametersWithoutType writes,
+// but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
+// A function without a Function object is named after its address, like `fn_0x451e94`.
+// A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
+// A field initializer's first line declares its field, like LocalSend's `late final StateProvider<bool> sleepProvider`.
+// Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
+// with the exception of a function that only exists as its tear-off, whose first line is that function's,
+// and a constructor's that of a factory, like obfuscated Aves's `factory tT()`.
+// An extension or extension type member is the static function the compiler makes of it,
+// except that an extension's instance getter, such as LocalSend's `IterableDoubleExtension.sum`, is a getter,
+// and the type parameters of a generic extension are among those of the method, like `E` of mapIndexed's `ListExtensions<E>`,
+// which keeps a generic extension's getter a static method.
+// For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
+// and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb, bool isObfuscated)
+{
+	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
+	if (dartFn.Ptr() == dart::Function::null()) {
+		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(explicitParameters(dartFn).count, decompiledBody, true) });
+		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), params.text), { returnType, params });
+	}
+	auto zone = dart::Thread::Current()->zone();
+	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
+	const auto kind = func.kind();
+	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
+		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
+		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
+	if (!(hasSource || onlyExistsAsTearOff))
+		return std::nullopt;
+	// A closure is written with its parent function, and one without a known parent inside every function creating it,
+	// which can be of any class.
+	const DartFunction* outermost = &dartFn;
+	while (outermost->ParentFunction() != nullptr)
+		outermost = outermost->ParentFunction();
+	const bool isWrittenInCreators = dart::Function::Handle(zone, outermost->Ptr()).kind() == dart::UntaggedFunction::kClosureFunction;
+	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
+	if (func.is_extension_member() && !member)
+		return std::nullopt;
+	DartTypeScope scope{ isWrittenInCreators ? nullptr : &dartFn.Class() };
+	// The type parameters that the function and the functions it is written in declare,
+	// and those of a constructor's tear-off, which are its class's.
+	for (const DartFunction* fn = &dartFn; fn != nullptr; fn = fn->ParentFunction()) {
+		const bool isConstructorTearOff = dart::Function::Handle(zone, fn->Ptr()).kind() == dart::UntaggedFunction::kImplicitClosureFunction
+			&& isNamedAfterItsClass(*fn);
+		if (!canDeclareTypeParameters(*fn) && !isConstructorTearOff)
+			continue;
+		const auto& fnSig = dart::FunctionType::Handle(zone, dart::Function::Handle(zone, functionWithType(dart::Function::Handle(zone, fn->Ptr()))).signature());
+		if (fnSig.IsNull() || fnSig.NumTypeParameters() == 0)
+			continue;
+		const auto& typeParams = dart::TypeParameters::Handle(zone, fnSig.type_parameters());
+		const intptr_t base = fnSig.NumParentTypeArguments();
+		scope.functionTypeParams.resize(std::max<size_t>(scope.functionTypeParams.size(), base + typeParams.Length()));
+		for (intptr_t i = 0; i < typeParams.Length(); i++)
+			scope.functionTypeParams[base + i] = TypeParameterName(typeParams, i);
+	}
+
+	const auto& signatureFunc = dart::Function::Handle(zone, functionWithType(func));
+	const auto& sig = dart::FunctionType::Handle(zone, signatureFunc.signature());
+	DartCode typeParamList;
+	if (canDeclareTypeParameters(dartFn) && !sig.IsNull() && sig.NumTypeParameters() > 0) {
+		const auto& typeParams = dart::TypeParameters::Handle(zone, sig.type_parameters());
+		for (intptr_t i = 0; i < typeParams.Length(); i++) {
+			auto bound = dartType(typeParams.BoundAt(i), typeDb, scope);
+			if (!bound)
+				return std::nullopt;
+			typeParamList.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(typeParams, i),
+				bound->text == "Object?" ? "" : " extends " + bound->text);
+			typeParamList.namedClasses.merge(bound->namedClasses);
+		}
+		typeParamList.text += ">";
+	}
+	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
+	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
+	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, isObfuscated) : std::nullopt;
+	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
+		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
+		: parametersWithoutType(inRegisters.count, decompiledBody, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+	if (!sig.IsNull()) {
+		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
+		const auto numImplicit = sig.num_implicit_parameters();
+		const auto numFixed = sig.num_fixed_parameters();
+		// The tear-off of an instance method has `Object?` for each covariant parameter,
+		// like for the `Map<K, V>?` parameters of package:collection's `MapEquality<K, V>.equals`,
+		// so there `Object?` can stand for any type.
+		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
+		std::string required, optional;
+		std::set<const DartClass*> paramClasses;
+		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
+			const auto& paramType = dart::AbstractType::Handle(zone, sig.ParameterTypeAt(i));
+			auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? DartCode{ "dynamic" } : dartTypeOrDynamic(paramType.ptr(), typeDb, scope);
+			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
+				auto& part = i < numFixed ? required : optional;
+				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type.text, i - numImplicit);
+			}
+			else {
+				const auto& paramName = dart::String::Handle(zone, sig.ParameterNameAt(i));
+				optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type.text, paramName.ToCString());
+			}
+			paramClasses.merge(type.namedClasses);
+		}
+		params = DartCode{ required, paramClasses };
+		if (!optional.empty()) {
+			const auto brackets = sig.HasOptionalPositionalParameters() ? "[]" : "{}";
+			params.text += std::format("{}{}{}{}", required.empty() ? "" : ", ", brackets[0], optional, brackets[1]);
+		}
+	}
+
+	if (member && isExtensionTypeConstructor(func)) {
+		if (member->name.empty())
+			return dartCodeOf(std::format("{}({})", member->extension, params.text), { params });
+		if (!Util::IsDartIdentifier(member->name))
+			return std::nullopt;
+		return dartCodeOf(std::format("{}.{}({})", member->extension, member->name, params.text), { params });
+	}
+
+	const auto name = member ? member->name : dartFn.Name();
+	const auto staticPrefix = member || (func.is_static() && !dartFn.Class().IsTopClass()) ? "static " : "";
+	if (kind == dart::UntaggedFunction::kConstructor || (onlyExistsAsTearOff && isNamedAfterItsClass(dartFn))) {
+		const auto dot = name.find('.');
+		if (!Util::IsDartIdentifier(name.substr(0, dot)) || (dot != std::string::npos && !Util::IsDartIdentifier(name.substr(dot + 1))))
+			return std::nullopt;
+		return dartCodeOf(std::format("{}{}({})", func.is_static() ? "factory " : "", name, params.text), { params });
+	}
+	const auto returnTypePrefix = !func.is_static() && returnType.text == "dynamic" ? "" : returnType.text + " ";
+	switch (kind) {
+	case dart::UntaggedFunction::kGetterFunction:
+		if (!Util::IsDartIdentifier(name))
+			return std::nullopt;
+		return dartCodeOf(std::format("{}{}get {}", staticPrefix, returnTypePrefix, name), { returnType });
+	case dart::UntaggedFunction::kSetterFunction:
+		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
+			return std::nullopt;
+		return dartCodeOf(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text), { params });
+	case dart::UntaggedFunction::kClosureFunction: {
+		const auto localName = closureName(dartFn);
+		if (!Util::IsDartIdentifier(localName))
+			return std::nullopt;
+		return dartCodeOf(std::format("{} {}{}({})", returnType.text, localName, typeParamList.text, params.text), { returnType, typeParamList, params });
+	}
+	case dart::UntaggedFunction::kFieldInitializer: {
+		const auto& field = dart::Field::Handle(zone, func.accessor_field());
+		const std::string fieldName = member ? member->name : field.UserVisibleNameCString();
+		if (!Util::IsDartIdentifier(fieldName))
+			return std::nullopt;
+		const auto fieldType = dartTypeOrDynamic(field.type(), typeDb, scope);
+		return dartCodeOf(std::format("{}{}{}{} {}", staticPrefix, field.is_late() ? "late " : "", field.is_final() ? "final " : "",
+			fieldType.text, fieldName), { fieldType });
+	}
+	default:
+		if (isDeclaredAsExtensionGetter(dartFn)) {
+			if (!Util::IsDartIdentifier(name))
+				return std::nullopt;
+			return dartCodeOf(std::format("{} get {}", returnType.text, name), { returnType });
+		}
+		if (const auto op = dartOperator(name)) {
+			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
+			if (sig.IsNull() && name == "[]=")
+				return DartCode{ "void operator []=(dynamic arg0, dynamic arg1)" };
+			if (sig.IsNull())
+				params = DartCode{ name == "unary-" || name == "~" ? "" : "dynamic arg0" };
+			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
+		}
+		if (!Util::IsDartIdentifier(name))
+			return std::nullopt;
+		return dartCodeOf(std::format("{}{}{}{}({})", staticPrefix, returnTypePrefix, name, typeParamList.text, params.text), { returnType, typeParamList, params });
+	}
+}

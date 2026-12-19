@@ -1,0 +1,149 @@
+#include "pch.h"
+#include "DartClassHeader.h"
+#include "DartCode.h"
+#include "DartEmitter.h"
+#include "Util.h"
+#include "DartTypes.h"
+#include "DartApp.h"
+#include <sstream>
+#include <ranges>
+#include <unordered_set>
+#include <optional>
+#include <vm/symbols.h>
+
+// Returns a class's head as Dart comments:
+// its class id, size and where its fields start, then its declaration, which can take more than one line,
+// such as `// class SimpleDelimiter extends Object` and `//     implements Delimiter` for the markdown package's SimpleDelimiter.
+std::string classHeadComment(DartClass& dartCls)
+{
+	std::ostringstream head;
+	dartCls.PrintHead(head);
+	std::istringstream lines(head.str());
+	std::string comment;
+	for (std::string line; std::getline(lines, line);) {
+		if (line.empty())
+			continue;
+		comment += (comment.empty() ? "" : "\n") + (line.starts_with("//") ? line : "// " + line);
+	}
+	return comment;
+}
+
+// Returns whether dart/ can import a class into the files of other libraries:
+// not when its name is private, which only its own library can use,
+// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
+// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
+// the obfuscator renamed the others too.
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+{
+	static const std::unordered_set<std::string_view> vmSymbols{
+#define SYMBOL_LITERAL(symbol, literal) literal,
+		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
+#undef SYMBOL_LITERAL
+	};
+	const auto& library = dartCls.Library();
+	if (dartCls.Name().starts_with('_'))
+		return false;
+	if (!library.isInternal)
+		return true;
+	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
+}
+
+// Returns what a class extends, mixes in and implements, such as `ScrollPositionWithSingleContext`, nothing and `PageMetrics`
+// for the extended_image package's _PagePosition.
+// Leaves out Object, what the class's library can't name, and the type arguments when the library can't name one of them.
+// For now, also leaves out the classes after `on` when a mixin has more than one.
+ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
+{
+	// An obfuscated app can have classes with the same name in different libraries.
+	const auto hasNameOfOwnClass = [&](const DartClass& named) { return std::ranges::find(dartCls.Library().classes, named.Name(), &DartClass::Name) != dartCls.Library().classes.end(); };
+	const auto isNameable = [&](const DartClass* named) {
+		return &named->Library() == &dartCls.Library() || (isNameableOutsideItsLibrary(*named, isObfuscated) && !hasNameOfOwnClass(*named));
+	};
+	// For `extends A with B, C` the compiler makes a class that extends A and adds B, and one that extends that and adds C.
+	// Those have the same type parameters as the class they are made for, or none.
+	const auto* cls = &dartCls;
+	const auto nameableType = [&](dart::TypePtr typePtr) -> std::optional<DartCode> {
+		const auto& named = typeDb.FindOrAdd(typePtr)->Class();
+		if (named.Id() == dart::kInstanceCid || !Util::IsDartIdentifier(named.Name()) || !isNameable(&named))
+			return std::nullopt;
+		const auto type = dartType(typePtr, typeDb, DartTypeScope{ cls, {}, &dartCls });
+		return type && std::ranges::all_of(type->namedClasses, isNameable) ? *type : DartCode{ named.Name(), { &named } };
+	};
+
+	ClassHierarchy hierarchy;
+	auto& interfaces = dart::Array::Handle();
+	const auto interfaceAt = [&](intptr_t i) { return nameableType(dart::Type::RawCast(interfaces.At(i))); };
+	for (;; cls = cls->Parent()) {
+		interfaces = dart::Class::Handle(cls->Ptr()).interfaces();
+		// The last interface of a class with a mixin is that mixin.
+		const intptr_t numInterfaces = interfaces.Length() - (cls->Mixin() != nullptr);
+		for (intptr_t i = 0; cls == &dartCls && i < numInterfaces; ++i)
+			if (const auto interface = interfaceAt(i))
+				hierarchy.interfaces.push_back(*interface);
+		if (const auto mixin = cls->Mixin() != nullptr ? interfaceAt(numInterfaces) : std::nullopt)
+			hierarchy.mixins.insert(hierarchy.mixins.begin(), *mixin);
+		if (cls->Parent() == nullptr || !cls->Parent()->IsMadeForMixin())
+			break;
+	}
+	if (cls->Parent() != nullptr)
+		hierarchy.superclass = nameableType(dart::Class::Handle(cls->Ptr()).super_type());
+	return hierarchy;
+}
+
+// Returns the opening lines of a class's Dart source: the class's head as comments,
+// then a header such as `class MainApp {` for the test app's MainApp, `enum FileStatus {` for LocalSend's FileStatus
+// or `abstract interface class Ref {` for the refena package's Ref.
+// A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
+// For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
+std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isMixin, bool isObfuscated)
+{
+	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
+		return std::nullopt;
+	const auto& cls = dart::Class::Handle(dartCls.Ptr());
+	const auto keyword = cls.is_enum_class() ? "enum" : isMixin ? std::string(cls.is_base_class() ? "base mixin" : "mixin") : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
+		cls.is_base_class() ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
+	DartCode typeParams;
+	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
+	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
+		auto bound = dartType(params.BoundAt(i), typeDb, DartTypeScope{ &dartCls });
+		typeParams.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(params, i),
+			bound && bound->text != "Object?" ? " extends " + bound->text : "");
+		if (bound)
+			typeParams.namedClasses.merge(bound->namedClasses);
+	}
+	if (!typeParams.text.empty())
+		typeParams.text += ">";
+	auto header = typeParams;
+	header.text = std::format("{}\n{} {}{}", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text);
+	const auto append = [&](std::string_view clause, const DartCode& type) {
+		header.text += std::format("{}{}", clause, type.text);
+		header.namedClasses.insert(type.namedClasses.begin(), type.namedClasses.end());
+	};
+	const auto hierarchy = classHierarchy(dartCls, typeDb, isObfuscated);
+	if (hierarchy.superclass)
+		append(isMixin ? " on " : " extends ", *hierarchy.superclass);
+	for (const auto& mixin : hierarchy.mixins)
+		append(&mixin == &hierarchy.mixins.front() ? " with " : ", ", mixin);
+	for (const auto& interface : hierarchy.interfaces)
+		append(&interface == &hierarchy.interfaces.front() ? " implements " : ", ", interface);
+	header.text += " {\n";
+	return header;
+}
+
+// Returns the opening line of the block that a member of an extension or extension type goes in,
+// such as `extension FavoriteDevicesExt on dynamic {` for LocalSend's `FavoriteDevicesExt.findDevice`
+// or `extension type JniFlutterPlugin(dynamic representation) {` for the jni_flutter package's `JniFlutterPlugin._class`,
+// or nothing for other functions and for members whose names lost their extension, as in obfuscated apps.
+std::optional<std::string> extensionHeader(const DartFunction& dartFn)
+{
+	if (dartFn.Ptr() == dart::Function::null())
+		return std::nullopt;
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (!func.is_extension_member() && !func.is_extension_type_member())
+		return std::nullopt;
+	const auto member = extensionMember(dartFn.Name());
+	if (!member)
+		return std::nullopt;
+	return func.is_extension_member() ? std::format("extension {} on dynamic {{\n", member->extension)
+		: std::format("extension type {}(dynamic representation) {{\n", member->extension);
+}

@@ -1,0 +1,18 @@
+#pragma once
+#include "DartCode.h"
+#include <optional>
+#include <string>
+#include <vector>
+
+// The types after `extends` or `on`, after `with` and after `implements` in a class's header.
+struct ClassHierarchy {
+	std::optional<DartCode> superclass;
+	std::vector<DartCode> mixins;
+	std::vector<DartCode> interfaces;
+};
+
+std::string classHeadComment(DartClass& dartCls);
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
+ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated);
+std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isMixin, bool isObfuscated);
+std::optional<std::string> extensionHeader(const DartFunction& dartFn);
