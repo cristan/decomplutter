@@ -1,3 +1,4 @@
+import 'classes.dart';
 import 'type_system.dart';
 import 'enums.dart';
 import 'support.dart';
@@ -65,6 +66,11 @@ class Countdown {
   }
 }
 
+final settings = Settings();
+
+@neverInline
+String? topLevelFinalsReadInARow() => settings.valueOf(defaultThemeSentence);
+
 @entryPoint
 void exerciseFields() {
   use(topLevelFinalWithInitializer());
@@ -77,4 +83,5 @@ void exerciseFields() {
   final countdown = Countdown();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
   use(countdown.label);
+  use(topLevelFinalsReadInARow());
 }
