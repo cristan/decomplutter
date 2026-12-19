@@ -1,3 +1,4 @@
+import 'classes.dart';
 import 'type_system.dart';
 import 'enums.dart';
 import 'support.dart';
@@ -53,6 +54,11 @@ AppConfig staticFinalSingleton() => AppConfig.instance;
 @neverInline
 int staticFieldIncrement() => AppConfig.launches += 1;
 
+final settings = Settings();
+
+@neverInline
+String? topLevelFinalsReadInARow() => settings.valueOf(defaultThemeSentence);
+
 @entryPoint
 void exerciseFields() {
   use(topLevelFinalWithInitializer());
@@ -62,4 +68,5 @@ void exerciseFields() {
   use(staticFieldRead());
   use(staticFinalSingleton());
   use(staticFieldIncrement());
+  use(topLevelFinalsReadInARow());
 }

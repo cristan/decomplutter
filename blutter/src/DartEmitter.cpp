@@ -100,6 +100,12 @@ struct NullReplacement {
 	std::string ifNullSuffix;
 };
 
+struct LateFieldStatement {
+	std::string text;
+	SsaValue* value;
+	std::string suggestedName;
+};
+
 struct BinaryOperator {
 	int precedence;
 	std::string resultNamePrefix;
@@ -127,7 +133,7 @@ struct JoinVariable {
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 
-// A result of a call or map lookup written as Dart, which can be read from a variable.
+// A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
 struct NamedResult {
 	std::string suggestedName;
 	uint64_t statementAddr;
@@ -210,7 +216,7 @@ public:
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a closure, a field of `this`,
-	// a late field, the variable that holds the result of a call or map lookup written as Dart,
+	// a late field, the variable that holds a value that a statement written as Dart computes,
 	// or the variable for a value that depends on the path the code took.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
@@ -511,7 +517,21 @@ public:
 		return fallback ? std::optional(NullReplacement{ result, " ?? " + fallback->text }) : std::nullopt;
 	}
 
-	// Returns the name of the variable that holds the result of a call or map lookup written as Dart.
+	std::optional<LateFieldStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed) {
+		const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
+		if (def == reaching.defOf.end())
+			return std::nullopt;
+		SsaValue* loaded = def->second;
+		const auto readWithInitializer = std::ranges::find_if(loaded->users, [&](SsaValue* user) { return lateFieldRead(user).has_value(); });
+		SsaValue* value = readWithInitializer != loaded->users.end() ? *readWithInitializer : loaded;
+		const auto read = lateFieldRead(value);
+		if (!read || keepsOrderWhereUsed(*read, value))
+			return std::nullopt;
+		auto text = lateFieldText(*read, consumed);
+		return text ? std::optional(LateFieldStatement{ std::move(*text), value, fromFirstLetter(fieldOf(*read).Name()) }) : std::nullopt;
+	}
+
+	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
 		const auto result = namedResults.find(value);
 		if (result == namedResults.end())
@@ -1655,6 +1675,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 				const auto& name = getterOrOperatorNameOfSelector.at(call->Offset());
 				const auto binaryOperator = kBinaryOperators.find(name);
 				values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(), callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name));
+			}
+			continue;
+		}
+		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
+			Consumed readConsumed;
+			if (const auto read = values.LateFieldReadStatement(il.get(), readConsumed)) {
+				callAt.emplace(il->Start(), DartCall{ read->text });
+				consumed.merge(readConsumed);
+				values.AddNamedResult(read->value, il->Start(), read->suggestedName);
 			}
 			continue;
 		}
