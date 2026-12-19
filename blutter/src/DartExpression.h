@@ -38,6 +38,7 @@ struct Consumed {
 	std::set<SsaValue*> joinedValues;
 	std::set<const DartField*> staticFields;
 	std::set<const DartClass*> namedClasses;
+	std::set<FieldAccessor> fieldAccessors;
 
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
@@ -45,6 +46,7 @@ struct Consumed {
 		joinedValues.merge(other.joinedValues);
 		staticFields.merge(other.staticFields);
 		namedClasses.merge(other.namedClasses);
+		fieldAccessors.merge(other.fieldAccessors);
 	}
 };
 
