@@ -56,6 +56,7 @@ struct EmitterStats {
 };
 
 // The constructor that takes the fields of a class's objects as named parameters, such as `AnyhowException` or `FR.fromFields`.
+// dart/ declares it, except for classes of Flutter and the Dart SDK.
 struct FieldsConstructor {
 	const DartClass* cls;
 	std::string name;
