@@ -238,6 +238,14 @@ class Logger {
 @neverInline
 Logger singletonFactory() => Logger();
 
+class Notifier {
+  late String _state;
+
+  String get state => _state;
+
+  set state(String value) => _state = value;
+}
+
 @neverInline
 String staticMethodCall(int cents) => PriceFormatter.formatCents(cents);
 
