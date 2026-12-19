@@ -793,16 +793,15 @@ private:
 		return LateFieldRead{ load, stubCall->get(), branch->falseTarget };
 	}
 
-	// Returns whether code of libraryOfPrivateNames can name the field. A parameter hides a top-level variable of the same name.
-	bool isNameableField(const DartField& field) const {
-		const bool isPrivateToOtherLibrary = field.Name().starts_with('_') && &field.cls.Library() != libraryOfPrivateNames;
+	// A parameter hides a top-level variable of the same name.
+	bool hasUsableName(const DartField& field) const {
 		const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == field.Name(); });
-		return !isPrivateToOtherLibrary && !isHidden && Util::IsDartIdentifier(field.Name());
+		return !isHidden && Util::IsDartIdentifier(field.Name());
 	}
 
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> staticFieldName(const DartField& field, Consumed& consumed) const {
-		if (!isNameableField(field))
+		if (!hasUsableName(field))
 			return std::nullopt;
 		consumed.staticFields.insert(&field);
 		return field.cls.IsTopClass() ? field.Name() : std::format("{}.{}", field.cls.Name(), field.Name());
@@ -855,7 +854,7 @@ private:
 	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
 	std::optional<std::string> lateFieldText(const LateFieldRead& read, Consumed& consumed) {
 		const auto& field = fieldOf(read);
-		if (!isNameableField(field))
+		if (!hasUsableName(field))
 			return std::nullopt;
 		std::string text;
 		if (read.load->Kind() == ILInstr::LoadField) {

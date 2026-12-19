@@ -71,6 +71,9 @@ final settings = Settings();
 @neverInline
 String? topLevelFinalsReadInARow() => settings.valueOf(defaultThemeSentence);
 
+@neverInline
+String privateLateFieldOfOtherLibrary(Notifier notifier) => notifier.state;
+
 @entryPoint
 void exerciseFields() {
   use(topLevelFinalWithInitializer());
@@ -84,4 +87,5 @@ void exerciseFields() {
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
   use(countdown.label);
   use(topLevelFinalsReadInARow());
+  use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
 }
