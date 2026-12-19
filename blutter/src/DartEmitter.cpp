@@ -148,9 +148,10 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable)
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable)
 		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
-		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), nameOfClosure(nameOfClosure), isNameable(isNameable) {
+		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& name : std::views::values(nameOfClosure))
@@ -218,6 +219,8 @@ public:
 		}
 		if (auto expression = constantOrParameter(value, consumed))
 			return expression;
+		if (auto object = ConstantObject(LoadedConstant(value), consumed))
+			return object;
 		if (value->kind == SsaValue::Def)
 			if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64); box != nullptr && (int)box->objReg == value->var.reg) {
 				SsaValue* source = code.ValueReadAt(box->Start(), box->srcReg);
@@ -527,6 +530,8 @@ public:
 		VarValue* constant = code.ConstantReadAt(addr, reg);
 		if (auto tearOff = ConstructorTearOff(constant, consumed))
 			return tearOff;
+		if (auto object = ConstantObject(constant, consumed))
+			return object;
 		return expressionOf(RenderConstant(constant), consumed);
 	}
 
@@ -551,6 +556,12 @@ public:
 			return std::nullopt;
 		consumed.namedClasses.insert(&cls);
 		return Expression{ std::format("{}.{}", cls.Name(), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
+	}
+
+	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const {
+		if (constant == nullptr || constant->RawTypeId() != dart::kInstanceCid)
+			return std::nullopt;
+		return expressionOf(constantObject(*static_cast<const VarInstance*>(constant)), consumed);
 	}
 
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
@@ -592,6 +603,7 @@ private:
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	const std::function<bool(const DartClass&)>& isNameable;
 	std::set<SsaValue*> unboxedInts;
@@ -1555,7 +1567,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats) {
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats) {
 	if (cfg.IsIrreducible()) {
 		++stats.rejectIrreducible;
 		return std::nullopt;
@@ -1571,7 +1584,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			return std::nullopt;
 		}
 
-	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, nameOfClosure, isNameable);
+	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, constantObject, nameOfClosure, isNameable);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1712,6 +1725,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		if (const auto tearOff = values.ConstructorTearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
 			consumed.merge(objectConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
+			continue;
+		}
+		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			consumed.merge(objectConsumed);
+			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral });
 			continue;
 		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
