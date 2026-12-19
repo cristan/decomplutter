@@ -81,6 +81,9 @@ Widget statelessBuild(String name, BuildContext context) => GreetingCard(name: n
 Widget statefulWidgetConstructor(int start) => CounterPage(start: start);
 
 @neverInline
+Widget inlinedWidgetConstructor(Widget child) => SizedBox.expand(child: child);
+
+@neverInline
 Color themeColor(BuildContext context) => Theme.of(context).colorScheme.primary;
 
 @neverInline
@@ -185,6 +188,7 @@ Widget textFieldWithController() => const SearchField();
 void exerciseWidgets() {
   use(statelessBuild(unknown(), unknown()));
   use(statefulWidgetConstructor(unknown()));
+  use(inlinedWidgetConstructor(unknown()));
   use(themeColor(unknown()));
   use(navigation(unknown(), unknown()));
   use(screenSize(unknown()));

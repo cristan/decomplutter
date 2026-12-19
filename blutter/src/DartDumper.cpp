@@ -1842,14 +1842,12 @@ struct DecompilationContext {
 	EmitterStats emitStats;
 };
 
-// Returns the FieldsConstructor of each class dart/ declares, by class id.
+// Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
 // For now, leaves out generic classes, whose type arguments aren't written.
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
-		if (dartLib->isInternal)
-			continue;
 		for (auto* dartCls : dartLib->classes)
 			if (dartCls->NumTypeParameters() == 0 && Util::IsDartIdentifier(dartCls->Name()))
 				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
