@@ -48,6 +48,8 @@ public:
 	DartType* DeclarationType() { return declarationType; }
 
 	const std::string& Name() const { return name; }
+	// Returns the name that other libraries use: for a private class of a library dart/ writes, that of the typedef dart/ declares for them.
+	std::string NameInOtherLibraries() const;
 	std::string FullName() const { return name + typeVectorName; }
 	std::string FullNameWithPackage() const;
 

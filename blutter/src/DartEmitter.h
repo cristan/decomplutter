@@ -86,6 +86,7 @@ struct DecompiledBody {
 	std::set<const DartField*> namedTopLevelVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<FieldAccessor> fieldAccessors;
+	std::set<const DartClass*> aliasedClasses;
 };
 
 // Returns the Dart statements of one function's body,

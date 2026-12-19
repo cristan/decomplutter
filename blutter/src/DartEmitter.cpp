@@ -200,6 +200,16 @@ public:
 		return [this](SsaValue* value, Consumed& consumed) { return ObjectValue(value, consumed); };
 	}
 
+	// Returns the name by which the code names the class, which is that of its typedef for a private class of another library.
+	std::string ClassName(const DartClass& cls, Consumed& consumed) const {
+		if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
+			consumed.namedClasses.insert(&cls);
+			return cls.Name();
+		}
+		consumed.aliasedClasses.insert(&cls);
+		return cls.NameInOtherLibraries();
+	}
+
 	const Operation* OperationWrittenAt(uint64_t addr) const { return operations.WrittenAt(addr); }
 
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(value).statementAddr; }
@@ -268,7 +278,7 @@ public:
 			return std::nullopt;
 		if (cls.IsTopClass())
 			return DartCall{ std::format("{}{}", fn->Name(), arguments()), nullptr, fn };
-		return DartCall{ std::format("{}.{}{}", cls.Name(), fn->Name(), arguments()), &cls };
+		return DartCall{ std::format("{}.{}{}", ClassName(cls, consumed), fn->Name(), arguments()), &cls };
 	}
 
 	// Returns the Dart of a call to a member of an extension as dart/ declares it:
@@ -329,8 +339,9 @@ public:
 			typesText = *text;
 		}
 		const auto arguments = argumentPart(fn, call, consumed).value_or(unknownArgumentPart());
-		return DartCall{ .text = std::format("{}{}{}{}", cls.Name(), typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
-			.createdType = cls.Name() + typesText };
+		const auto className = ClassName(cls, consumed);
+		return DartCall{ .text = std::format("{}{}{}{}", className, typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
+			.createdType = className + typesText };
 	}
 
 	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
@@ -574,8 +585,7 @@ public:
 		const bool isPrivateToOtherLibrary = constructorName.starts_with('_') && &cls.Library() != libraryOfPrivateNames;
 		if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || isPrivateToOtherLibrary)
 			return std::nullopt;
-		consumed.namedClasses.insert(&cls);
-		return Expression{ std::format("{}.{}", cls.Name(), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
+		return Expression{ std::format("{}.{}", ClassName(cls, consumed), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
 	}
 
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const {
@@ -817,7 +827,7 @@ private:
 			return std::nullopt;
 		consumed.staticFields.insert(&field);
 		const auto name = accessedFieldName(field, isSetter, consumed);
-		return field.cls.IsTopClass() ? name : std::format("{}.{}", field.cls.Name(), name);
+		return field.cls.IsTopClass() ? name : std::format("{}.{}", ClassName(field.cls, consumed), name);
 	}
 
 	// Returns whether Dart evaluates the value before the other values that the operation or call at the address reads.
@@ -1667,7 +1677,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			continue;
 		if (const auto* operation = values.OperationWrittenAt(il->Start())) {
 			Consumed operationConsumed;
-			if (auto written = operation->Write(values.ObjectValueWriter(), operationConsumed)) {
+			if (auto written = operation->Write(values.ObjectValueWriter(), [&](const DartClass& cls, Consumed& classConsumed) { return values.ClassName(cls, classConsumed); }, operationConsumed)) {
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
 				if (replacement)
 					written->ifNullSuffix = replacement->ifNullSuffix;
@@ -1859,8 +1869,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 
 	DecompiledBody body;
 	for (const auto& [addr, call] : callAt) {
-		if (call.namedClass != nullptr)
-			body.namedClasses.insert(call.namedClass);
 		if (call.namedFunction != nullptr)
 			body.namedFunctions.insert(call.namedFunction);
 		if (call.fieldsConstructorCall)
@@ -1868,12 +1876,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	}
 	body.namedClasses.merge(consumed.namedClasses);
 	body.fieldAccessors = consumed.fieldAccessors;
-	for (const auto* field : consumed.staticFields) {
+	body.aliasedClasses = consumed.aliasedClasses;
+	for (const auto* field : consumed.staticFields)
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);
-		else
-			body.namedClasses.insert(&field->cls);
-	}
 	if (!std::ranges::all_of(body.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
 		++stats.rejectUnnameableClass;
 		return std::nullopt;
