@@ -5,6 +5,7 @@
 #include "DartStub.h"
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 namespace dart {
@@ -35,6 +36,11 @@ public:
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
+	// Returns the methods at the offset of the dispatch table:
+	// for each concrete class, the method that its entry runs when the class inherits it and the method's selector fits the offset.
+	// An entry that runs code of a method that blutter has no Function object of gets a target without a name,
+	// with the function blutter registered for the code as its method. Returns nothing when there is no such function either.
+	const std::optional<std::vector<DispatchTarget>>& DispatchTargetsAt(int64_t offset) const;
 	// Returns the static field at the offset in the static field table.
 	// One that the app kept no Field object of becomes a top-level variable of the recovered library, named after its offset.
 	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
@@ -59,6 +65,9 @@ private:
 	void loadCodeSizesFromInstructionsTable();
 	void pickTypeAliasNames();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
+	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
+	std::optional<uint64_t> dispatchEntryAddress(int64_t offset, int64_t cid) const;
+	bool isDispatchTableNullError(uint64_t addr) const;
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();
 	void loadFromObjectPool();
@@ -86,6 +95,10 @@ private:
 	std::unordered_map<uint64_t, DartStub*> stubs;
 	std::unordered_map<uint64_t, DartField*> staticFields;
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
+	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
+	std::span<const uintptr_t> dispatchEntries;
+	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
+	mutable std::unordered_map<int64_t, std::optional<std::vector<DispatchTarget>>> dispatchTargetsAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
 
 	// the dart Bulit-in type class id

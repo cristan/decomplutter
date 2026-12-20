@@ -67,17 +67,6 @@ std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn
 	return selectors;
 }
 
-// Returns whether an array has the shape of an arguments descriptor: four counts first and null last.
-static bool isArgumentsDescriptor(const dart::Array& array)
-{
-	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
-		return false;
-	for (intptr_t i = 0; i < 4; i++)
-		if (!array.At(i).IsSmi())
-			return false;
-	return true;
-}
-
 // Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls
 // and calls through their dispatch table selector all pass the same number, and at least one.
 // The type arguments that a call to a generic function passes in the stack slot above them don't count.
@@ -106,7 +95,7 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 			else if (il->Kind() == ILInstr::LoadValue && il->GetRegisterLoad().reg == A64::Register::R4) {
 				const auto storage = static_cast<LoadValueInstr*>(il.get())->GetValue().Storage();
 				const auto& object = dart::Object::Handle(storage.kind == VarStorage::Pool ? pool.ObjectAt(dart::ObjectPool::IndexFromOffset(storage.offset)) : dart::Object::null());
-				r4Descriptor = object.IsArray() && isArgumentsDescriptor(dart::Array::Cast(object)) ? dart::Array::Cast(object).ptr() : dart::Array::null();
+				r4Descriptor = object.IsArray() && IsArgumentsDescriptor(dart::Array::Cast(object)) ? dart::Array::Cast(object).ptr() : dart::Array::null();
 			}
 			else if (il->Kind() == ILInstr::MoveArgument) {
 				auto* store = static_cast<MoveArgumentInstr*>(il.get());

@@ -422,7 +422,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
-			[&](uint32_t offset) { return app.StaticFieldAt(offset); },
+			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
 			[&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); },
 			context.closureNamesOfFunction[dartFn], context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))

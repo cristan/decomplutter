@@ -129,6 +129,11 @@ struct FnParams {
 	std::vector<FnParamInfo> params;
 };
 
+// Returns whether an array has the shape of an arguments descriptor: four counts first and null last.
+bool IsArgumentsDescriptor(const dart::Array& array);
+// Returns the arguments descriptor that a loaded constant is, or null when it is none.
+dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value);
+
 // Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 

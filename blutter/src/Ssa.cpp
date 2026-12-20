@@ -366,8 +366,8 @@ private:
 			const auto load = il->GetRegisterLoad();
 			if (load.reg.IsSet())
 				defineRegister((int)load.reg, block, addr);
-			if (load.reg == A64::Register::R4 && load.value != nullptr && load.value->RawTypeId() == dart::kArrayCid && load.value->HasValue()) {
-				const dart::ArgumentsDescriptor descriptor(dart::Array::Handle(static_cast<VarArray*>(load.value)->ptr));
+			if (const auto& array = dart::Array::Handle(load.reg == A64::Register::R4 ? ArgumentsDescriptorIn(load.value) : dart::Array::null()); !array.IsNull()) {
+				const dart::ArgumentsDescriptor descriptor(array);
 				registerArgumentCountOfNextCall = (int)(descriptor.Count() - descriptor.Size());
 			}
 			break;
@@ -577,6 +577,9 @@ private:
 			}
 			if (il->Kind() == ILInstr::GdtCall || IsAwait(il))
 				useRegister(0, block, addr);
+			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
+				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+					useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
 			for (const auto& [slot, store] : stackArgumentsOfNextCall)
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();

@@ -48,8 +48,9 @@ SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
 	return reaching.defOf.at({ addr, (int)A64::Register{ dart::CallingConventions::kReturnReg } });
 }
 
-SsaValue* FunctionInstructions::ArgumentIn(CallInstr* call, A64::Register reg) const {
-	const auto& values = call->GetFunction()->AsFunction()->GetAnalyzedData() != nullptr ? reaching.useOf : reaching.registerAtCall;
+SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
+	const bool recordsArgumentUses = call->Kind() == ILInstr::GdtCall || static_cast<CallInstr*>(call)->GetFunction()->AsFunction()->GetAnalyzedData() != nullptr;
+	const auto& values = recordsArgumentUses ? reaching.useOf : reaching.registerAtCall;
 	const auto it = values.find({ call->Start(), (int)reg });
 	return it != values.end() ? it->second : nullptr;
 }
@@ -91,7 +92,7 @@ VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg)
 	return load.reg == reg ? load.value : nullptr;
 }
 
-const VarValue* FunctionInstructions::StackArgumentConstant(const CallInstr* call, int slot) const {
+const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call, int slot) const {
 	const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
 	return store != reaching.stackArgumentAtCall.end() ? ConstantReadAt(store->second.first, A64::Register::Value{ store->second.second }) : nullptr;
 }
@@ -147,7 +148,7 @@ bool FunctionInstructions::StoresArgumentOnPathTo(uint64_t addr) const {
 	});
 }
 
-bool FunctionInstructions::HasStackArguments(const CallInstr* call) const {
+bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
 	const auto store = reaching.stackArgumentAtCall.lower_bound({ call->Start(), 0 });
 	if (store != reaching.stackArgumentAtCall.end() && store->first.first == call->Start())
 		return true;

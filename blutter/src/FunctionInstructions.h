@@ -60,7 +60,7 @@ public:
 	// Throws when no call that can run is at the address.
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
-	SsaValue* ArgumentIn(CallInstr* call, A64::Register reg) const;
+	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
 
 	// Returns the object that the call allocates, or nothing when the function sets a field of it in another block or after another use.
 	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
@@ -68,7 +68,7 @@ public:
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;
 	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
-	const VarValue* StackArgumentConstant(const CallInstr* call, int slot) const;
+	const VarValue* StackArgumentConstant(const ILInstr* call, int slot) const;
 	// Returns the int that the instruction right before the compare, in its block, loads into the register as an immediate,
 	// such as r17 in `r17 = 1000000; cmp r2, r17`.
 	std::optional<int64_t> IntLoadedBefore(CompareInstr* compare, A64::Register reg) const;
@@ -77,7 +77,7 @@ public:
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	// Returns whether an instruction on a path from the function's entry to the address passes an argument on the stack.
 	bool StoresArgumentOnPathTo(uint64_t addr) const;
-	bool HasStackArguments(const CallInstr* call) const;
+	bool HasStackArguments(const ILInstr* call) const;
 
 	// Returns the instruction that last wrote the register before the address, on every path to it,
 	// or nothing when paths differ or a call may have changed the register.

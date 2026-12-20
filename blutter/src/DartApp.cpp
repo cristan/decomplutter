@@ -13,6 +13,7 @@ PRAGMA_WARNING(pop)
 #include <format>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <unordered_set>
 #include <iostream> // for debugging purpose
 
@@ -127,6 +128,87 @@ std::optional<int64_t> DartApp::SelectorOffset(const DartFunction& dartFn) const
 	if (const auto offset = selectorOffsets.find(&dartFn); offset != selectorOffsets.end())
 		return offset->second;
 	return std::nullopt;
+}
+
+const std::optional<std::vector<DispatchTarget>>& DartApp::DispatchTargetsAt(int64_t offset) const
+{
+	if (const auto known = dispatchTargetsAtOffset.find(offset); known != dispatchTargetsAtOffset.end())
+		return known->second;
+	std::vector<DispatchTarget> targets;
+	std::unordered_set<const dart::UntaggedFunction*> checked;
+	for (int64_t cid = 0; cid < (int64_t)classes.size(); cid++) {
+		const auto* receiverClass = classes[cid];
+		if (receiverClass == nullptr)
+			continue;
+		const auto addr = dispatchEntryAddress(offset, cid);
+		if (!addr || dart::Class::Handle(receiverClass->Ptr()).is_abstract())
+			continue;
+		auto* registered = FunctionStartingAt(*addr);
+		auto* registeredFunction = registered != nullptr && !registered->IsStub() && registered->AsFunction()->Ptr() != dart::Function::null() ? registered->AsFunction() : nullptr;
+		const auto methods = methodsOfCode.find(*addr);
+		if (methods == methodsOfCode.end()) {
+			if (isDispatchTableNullError(*addr))
+				continue;
+			if (registeredFunction == nullptr)
+				return dispatchTargetsAtOffset.emplace(offset, std::nullopt).first->second;
+			if (checked.insert(registeredFunction->Ptr().untag()).second)
+				targets.push_back({ registeredFunction->Ptr(), "", registeredFunction });
+			continue;
+		}
+		for (const auto methodPtr : methods->second) {
+			const auto& method = dart::Function::Handle(methodPtr);
+			const auto ownerId = method.Owner().untag()->id();
+			bool inherits = false;
+			for (const auto* cls = receiverClass; cls != nullptr && !inherits; cls = cls->Parent())
+				inherits = (int64_t)cls->Id() == ownerId;
+			if (!inherits || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
+				continue;
+			targets.push_back({ methodPtr, method.UserVisibleNameCString(), registeredFunction });
+		}
+	}
+	return dispatchTargetsAtOffset.emplace(offset, std::move(targets)).first->second;
+}
+
+// A selector's offset puts a method of its name at the entry of each concrete class that inherits the method:
+// the method itself, or one that overrides it, which can be a method that blutter has no Function object of.
+bool DartApp::selectorFitsOffset(const dart::Function& method, int64_t offset) const
+{
+	const std::string name = method.UserVisibleNameCString();
+	std::vector<uint32_t> pending{ (uint32_t)method.Owner().untag()->id() };
+	while (!pending.empty()) {
+		const auto cid = pending.back();
+		pending.pop_back();
+		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
+			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
+		if (dart::Class::Handle(classes[cid]->Ptr()).is_abstract())
+			continue;
+		const auto addr = dispatchEntryAddress(offset, cid);
+		if (!addr)
+			return false;
+		const auto methods = methodsOfCode.find(*addr);
+		if (methods == methodsOfCode.end()) {
+			if (isDispatchTableNullError(*addr))
+				return false;
+			continue;
+		}
+		if (std::ranges::none_of(methods->second, [&](dart::FunctionPtr atEntry) { return dart::Function::Handle(atEntry).UserVisibleNameCString() == name; }))
+			return false;
+	}
+	return true;
+}
+
+std::optional<uint64_t> DartApp::dispatchEntryAddress(int64_t offset, int64_t cid) const
+{
+	const int64_t index = offset + cid + dart::DispatchTable::kOriginElement;
+	if (index < 0 || index >= (int64_t)dispatchEntries.size())
+		return std::nullopt;
+	return dispatchEntries[index] - base();
+}
+
+bool DartApp::isDispatchTableNullError(uint64_t addr) const
+{
+	const auto* stub = FunctionStartingAt(addr);
+	return stub != nullptr && stub->IsStub() && stub->Name() == "DispatchTableNullError";
 }
 
 DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::Class& cls)
@@ -591,6 +673,12 @@ void DartApp::findFunctionInHeap()
 			continue;
 		addFunction(ep_offset, func);
 	}
+
+	for (dart::FunctionPtr func_ptr : funcPtrs) {
+		func = func_ptr;
+		if (func.kind() != dart::UntaggedFunction::kFfiTrampoline && func.IsDynamicFunction() && func.HasCode())
+			methodsOfCode[func.entry_point() - base()].push_back(func_ptr);
+	}
 }
 
 class HeapFieldVisitor : public dart::ObjectVisitor {
@@ -800,12 +888,12 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 {
 	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
+	dispatchEntries = std::span(entries, table.length());
 	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
 	for (intptr_t i = 0; i < table.length(); i++)
 		if (auto* fn = FunctionStartingAt(entries[i] - base()); fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() != dart::Function::null())
 			indexesOf[fn->AsFunction()].push_back(i - dart::DispatchTable::kOriginElement);
 
-	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
 	for (const auto* dartCls : classes)
 		if (dartCls != nullptr && dartCls->Parent() != nullptr)
 			directSubclassIds[dartCls->Parent()->Id()].push_back(dartCls->Id());

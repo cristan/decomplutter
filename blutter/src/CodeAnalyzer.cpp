@@ -97,6 +97,24 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 	return registers;
 }
 
+bool IsArgumentsDescriptor(const dart::Array& array)
+{
+	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
+		return false;
+	for (intptr_t i = 0; i < 4; i++)
+		if (!array.At(i).IsSmi())
+			return false;
+	return true;
+}
+
+dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value)
+{
+	if (value == nullptr || value->RawTypeId() != dart::kArrayCid || !value->HasValue())
+		return dart::Array::null();
+	const auto ptr = static_cast<const VarArray*>(value)->ptr;
+	return IsArgumentsDescriptor(dart::Array::Handle(ptr)) ? ptr : dart::Array::null();
+}
+
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn)
 {
 	if (fn.FullName() == kMapFromLiteral)

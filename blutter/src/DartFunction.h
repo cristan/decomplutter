@@ -130,3 +130,11 @@ private:
 	friend class DartApp;
 };
 
+// A method at an offset of the dispatch table.
+// The function blutter registered for its code can be another method, as methods with identical code share it.
+// Without a name, it stands for a method blutter has no Function object of, and the registered function for its parameters.
+struct DispatchTarget {
+	dart::FunctionPtr method;
+	std::string name;
+	DartFunction* registeredFunction;
+};

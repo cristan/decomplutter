@@ -16,6 +16,7 @@ class DartClass;
 class DartField;
 class DartFnBase;
 class DartFunction;
+struct DispatchTarget;
 class DartLibrary;
 class FunctionCfg;
 class ILInstr;
@@ -98,8 +99,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats);
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats);
 
 // Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
 // A function that returns an unboxed double returns it in d0, so r0 then holds something else.

@@ -154,10 +154,12 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+		const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable)
 		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
-		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable) {
+		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), dispatchTargetsAt(dispatchTargetsAt),
+		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& name : std::views::values(nameOfClosure))
@@ -375,13 +377,17 @@ public:
 		return DartCall{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(unknownArgumentPart())) };
 	}
 
-	// Returns the Dart of a call through the dispatch table to a getter or a binary operator, such as `arg0.hashCode` or `arg0 == arg1`,
+	struct DispatchCallText {
+		std::string text;
+		std::string calleeName;
+	};
+
+	// Returns the Dart of a call through the dispatch table, such as `arg0.hashCode` or `arg0 == arg1`,
 	// on the object the call's class id was loaded from.
 	// A binary operator's second operand is the last argument, which is in the stack slot at SP.
-	std::optional<std::string> DispatchCall(GdtCallInstr* call, Consumed& consumed) {
-		const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
+	std::optional<DispatchCallText> DispatchCall(GdtCallInstr* call, Consumed& consumed) {
 		SsaValue* classId = code.ValueReadAt(call->Start(), A64::Register::R0);
-		if (name == getterOrOperatorNameOfSelector.end() || classId->kind != SsaValue::Def)
+		if (classId->kind != SsaValue::Def)
 			return std::nullopt;
 		auto* load = code.InstructionOfKindAt<LoadClassIdInstr>(classId->defAddr, ILInstr::LoadClassId);
 		if (load == nullptr || (int)load->cidReg != classId->var.reg)
@@ -389,8 +395,19 @@ public:
 		const auto receiver = ObjectAt(load->Start(), load->objReg, consumed);
 		if (!receiver)
 			return std::nullopt;
+		if (const auto& descriptor = dart::Array::Handle(argumentsDescriptor(call)); !descriptor.IsNull()) {
+			const auto targets = dispatchTargetsAt(call->Offset());
+			const auto* target = targets ? targetTakingArguments(*targets, dart::ArgumentsDescriptor(descriptor)) : nullptr;
+			const auto arguments = target != nullptr && writableDescribedArguments(*target->registeredFunction, call) ? argumentPart(*target->registeredFunction, call, consumed) : std::nullopt;
+			if (!arguments)
+				return std::nullopt;
+			return DispatchCallText{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), target->name, *arguments), target->name };
+		}
+		const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
+		if (name == getterOrOperatorNameOfSelector.end())
+			return std::nullopt;
 		if (Util::IsDartIdentifier(name->second))
-			return std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second);
+			return DispatchCallText{ std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second), name->second };
 		const auto binaryOperator = kBinaryOperators.find(name->second);
 		const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (binaryOperator == kBinaryOperators.end() || argumentStore == reaching.stackArgumentAtCall.end())
@@ -402,7 +419,7 @@ public:
 		if (!operand)
 			return std::nullopt;
 		const int operandPrecedence = binaryOperator->second.precedence + 1;
-		return std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence));
+		return DispatchCallText{ std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence)), name->second };
 	}
 
 	// Returns the Dart of a map literal when the call creates one.
@@ -636,6 +653,7 @@ private:
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
+	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	const std::function<bool(const DartClass&)>& isNameable;
@@ -949,7 +967,7 @@ private:
 	// when it has optional or type parameters, when a parameter may hold a double and the function doesn't show which register it comes in,
 	// or when the app lost the function's type and the call may pass more arguments than the function is known to read from registers.
 	// The registers of a function that wasn't analyzed are those Dart passes arguments in, in order.
-	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const CallInstr* call) const {
+	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const {
 		const auto* analyzed = fn.GetAnalyzedData();
 		const auto& sig = signatureOf(fn);
 		if (sig.IsNull()) {
@@ -989,18 +1007,66 @@ private:
 		std::vector<std::string> names;
 	};
 
-	std::optional<DescribedArguments> argumentsInDescriptor(const CallInstr* call) const {
-		const auto* descriptor = code.ConstantReadAt(call->Start(), A64::Register::R4);
-		if (descriptor == nullptr || descriptor->RawTypeId() != dart::kArrayCid || !descriptor->HasValue())
+	dart::ArrayPtr argumentsDescriptor(const ILInstr* call) const {
+		return ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4));
+	}
+
+	static bool mayTakeArguments(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
+		const auto& func = dart::Function::Handle(target.method);
+		if (func.IsGetterFunction() || func.IsImplicitGetterFunction() || func.IsSetterFunction() || func.IsImplicitSetterFunction())
+			return false;
+		const auto& withType = dart::Function::Handle(functionWithType(func));
+		return withType.signature() == dart::FunctionType::null() || withType.AreValidArguments(arguments, nullptr);
+	}
+
+	// A call passes an arguments descriptor only through a selector with a generic method or one with optional parameters,
+	// and type arguments only to a generic one.
+	static bool mayHaveOptionalOrTypeParameters(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
+		const auto& withType = dart::Function::Handle(functionWithType(dart::Function::Handle(target.method)));
+		if (withType.signature() == dart::FunctionType::null())
+			return true;
+		return arguments.TypeArgsLen() != 0 ? withType.IsGeneric() : withType.IsGeneric() || withType.HasOptionalParameters();
+	}
+
+	// An offset can hold the methods of unrelated selectors, such as String.contains and LocalSend's runFix.
+	// The methods of one selector have one name, but one of them can have optional parameters that another doesn't.
+	const DispatchTarget* targetTakingArguments(const std::vector<DispatchTarget>& targets, const dart::ArgumentsDescriptor& arguments) const {
+		std::set<std::string> takingNames, namesWithDescriptor;
+		for (const auto& target : targets) {
+			const bool takes = mayTakeArguments(target, arguments);
+			const bool withDescriptor = mayHaveOptionalOrTypeParameters(target, arguments);
+			if (target.name.empty()) {
+				if (takes && withDescriptor)
+					return nullptr;
+				continue;
+			}
+			if (takes)
+				takingNames.insert(target.name);
+			if (withDescriptor)
+				namesWithDescriptor.insert(target.name);
+		}
+		std::erase_if(takingNames, [&](const std::string& name) { return !namesWithDescriptor.contains(name); });
+		if (takingNames.size() != 1)
+			return nullptr;
+		// Arguments are written for the parameters of the function blutter registered for the code, which must be the method itself.
+		const auto writable = std::ranges::find_if(targets, [&](const DispatchTarget& target) {
+			return target.name == *takingNames.begin() && target.registeredFunction != nullptr && target.registeredFunction->Ptr() == target.method && mayTakeArguments(target, arguments);
+		});
+		return writable != targets.end() ? &*writable : nullptr;
+	}
+
+	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const {
+		const auto& descriptor = dart::Array::Handle(argumentsDescriptor(call));
+		if (descriptor.IsNull())
 			return std::nullopt;
-		const dart::ArgumentsDescriptor arguments(dart::Array::Handle(static_cast<const VarArray*>(descriptor)->ptr));
+		const dart::ArgumentsDescriptor arguments(descriptor);
 		DescribedArguments described{ (int)arguments.TypeArgsLen(), (int)arguments.Count(), (int)arguments.Size(), std::vector<std::string>(arguments.Count()) };
 		for (intptr_t i = 0; i < arguments.NamedCount(); ++i)
 			described.names[arguments.PositionAt(i)] = dart::String::Handle(arguments.NameAt(i)).ToCString();
 		return described;
 	}
 
-	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const CallInstr* call) const {
+	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const {
 		const auto& sig = signatureOf(fn);
 		const auto described = !sig.IsNull() || fn.GetAnalyzedData() == nullptr || DeclaredFixedParameterCount(fn) ? argumentsInDescriptor(call) : std::nullopt;
 		if (!described)
@@ -1020,7 +1086,7 @@ private:
 		return described;
 	}
 
-	std::optional<Expression> describedArgument(CallInstr* call, const DescribedArguments& described, int index, Consumed& consumed) {
+	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed) {
 		if (index >= described.count - described.stackCount)
 			return stackArgument(call, described.count - 1 - index, consumed);
 		SsaValue* value = code.ArgumentIn(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] });
@@ -1035,7 +1101,7 @@ private:
 	}
 
 	// Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
-	std::optional<Expression> stackArgument(CallInstr* call, int slot, Consumed& consumed) {
+	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed) {
 		const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
 		if (store == reaching.stackArgumentAtCall.end())
 			return std::nullopt;
@@ -1053,7 +1119,7 @@ private:
 		return std::nullopt;
 	}
 
-	std::optional<std::string> argumentPart(DartFunction& fn, CallInstr* call, Consumed& consumed) {
+	std::optional<std::string> argumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 		Consumed argumentsConsumed;
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
@@ -1627,8 +1693,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats) {
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats) {
 	if (cfg.IsIrreducible()) {
 		++stats.rejectIrreducible;
 		return std::nullopt;
@@ -1644,7 +1710,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			return std::nullopt;
 		}
 
-	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, constantObject, nameOfClosure, isNameable);
+	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1695,11 +1761,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			auto* call = static_cast<GdtCallInstr*>(il.get());
 			Consumed callConsumed;
 			if (const auto dispatchCall = values.DispatchCall(call, callConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ *dispatchCall });
+				callAt.emplace(il->Start(), DartCall{ dispatchCall->text });
 				consumed.merge(callConsumed);
-				const auto& name = getterOrOperatorNameOfSelector.at(call->Offset());
-				const auto binaryOperator = kBinaryOperators.find(name);
-				values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(), callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : name));
+				const auto binaryOperator = kBinaryOperators.find(dispatchCall->calleeName);
+				values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(),
+					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName));
 			}
 			continue;
 		}
