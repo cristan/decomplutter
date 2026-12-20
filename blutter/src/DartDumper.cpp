@@ -411,8 +411,12 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto structure = BuildStructure(cfg, il_insns, context.structStats);
 		const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, context.structStats);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
+		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
+		// as dart/ has no file for its library to declare a public name in.
 		const auto isNameable = [&](const DartClass& dartCls) {
-			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
+			const bool isPrivateClassOfSdkOrFlutter = dartCls.Name().starts_with('_') && dartCls.Library().isInternal;
+			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
+				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();

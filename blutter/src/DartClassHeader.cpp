@@ -28,24 +28,30 @@ std::string classHeadComment(DartClass& dartCls)
 	return comment;
 }
 
-// Returns whether dart/ can import a class into the files of other libraries:
-// not when its name is private, which only its own library can use,
-// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
-// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
-// the obfuscator renamed the others too.
-bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+// Returns whether a class of the SDK or of Flutter has the name its source gives it:
+// in an obfuscated app only when the VM has a symbol for its name, such as Future and _RegExp have, as the obfuscator renamed the others.
+bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 {
 	static const std::unordered_set<std::string_view> vmSymbols{
 #define SYMBOL_LITERAL(symbol, literal) literal,
 		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
 #undef SYMBOL_LITERAL
 	};
+	return !isObfuscated || vmSymbols.contains(dartCls.Name());
+}
+
+// Returns whether dart/ can import a class into the files of other libraries:
+// not when its name is private, which only its own library can use,
+// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
+// nor when it is of the SDK or of Flutter and lost its name.
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+{
 	const auto& library = dartCls.Library();
 	if (dartCls.Name().starts_with('_'))
 		return false;
 	if (!library.isInternal)
 		return true;
-	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
+	return !library.url.starts_with("dart:_") && hasSourceName(dartCls, isObfuscated);
 }
 
 // Returns what a class extends, mixes in and implements, such as `ScrollPositionWithSingleContext`, nothing and `PageMetrics`
