@@ -63,9 +63,9 @@ def checkout_dart(info: DartLibInfo):
     if not os.path.exists(clonedir):
         # minimum clone repository at the target branch
         subprocess.run([GIT_CMD, '-c', 'advice.detachedHead=false', 'clone', '-b', info.version, '--depth', '1', '--filter=blob:none', '--sparse', '--progress', DART_GIT_URL, clonedir], check=True)
-        # checkout only needed sources (runtime and tools)
+        # checkout only needed sources (runtime and tools, and the libraries for sdk_factories.py)
         # since Dart 3.3 "third_party/double-conversion" is moved to outside of "runtime" directory
-        subprocess.run([GIT_CMD, 'sparse-checkout', 'set', 'runtime', 'tools', 'third_party/double-conversion'], cwd=clonedir, check=True)
+        subprocess.run([GIT_CMD, 'sparse-checkout', 'set', 'runtime', 'tools', 'third_party/double-conversion', 'sdk/lib'], cwd=clonedir, check=True)
         # delete some unnecessary files
         with os.scandir(clonedir) as it:
             for entry in it:
@@ -203,6 +203,14 @@ def warn_on_snapshot_mismatch(info: DartLibInfo, clonedir: str):
     print(f'release tag. Deserializing against this source will most likely crash. Check out the exact')
     print(f'Dart commit the app was built with into {clonedir} and rebuild.')
     print(bar)
+
+def checkout_sdk_lib(info: DartLibInfo) -> str:
+    """Returns the directory of the Dart SDK's libraries, adding it to a clone that lacks it."""
+    clonedir = checkout_dart(info)
+    sdk_lib_dir = os.path.join(clonedir, 'sdk', 'lib')
+    if not os.path.exists(sdk_lib_dir):
+        subprocess.run([GIT_CMD, 'sparse-checkout', 'add', 'sdk/lib'], cwd=clonedir, check=True)
+    return sdk_lib_dir
 
 def fetch_and_build(info: DartLibInfo):
     outdir = checkout_dart(info)

@@ -3,6 +3,7 @@
 #include "DartClass.h"
 #include "DartFunction.h"
 #include "DartStub.h"
+#include <filesystem>
 #include <optional>
 #include <unordered_map>
 
@@ -21,6 +22,8 @@ public:
 	void ExitScope();
 
 	void LoadInfo();
+	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
+	void LoadSdkFactories(const std::filesystem::path& path);
 
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uint32_t offset(intptr_t addr) const { return (uint32_t)(addr - base()); }
@@ -54,6 +57,7 @@ private:
 	void loadFieldsFromHeap();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
+	void pickTypeAliasNames();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();

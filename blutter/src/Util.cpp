@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cctype>
+#include <functional>
 
 // only ascii and no \0
 static void unescape_char(std::string& s, char c)
@@ -97,6 +98,15 @@ bool Util::IsDartIdentifier(const std::string& name)
 {
 	return !name.empty() && !std::isdigit((unsigned char)name[0])
 		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
+}
+
+std::string Util::FreePublicName(const std::string& privateName, const std::function<bool(const std::string&)>& isTaken)
+{
+	const auto publicName = privateName.substr(privateName.find_first_not_of('_'));
+	auto name = publicName;
+	for (int number = 2; isTaken(name); ++number)
+		name = publicName + std::to_string(number);
+	return name;
 }
 
 std::string Util::IndentedByTwo(const std::string& text)

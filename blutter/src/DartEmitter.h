@@ -70,6 +70,14 @@ struct FieldsConstructorCall {
 	std::set<int32_t> passedFields;
 };
 
+// A getter or setter that dart/ declares for a private field, because code of another library reads or sets the field.
+struct FieldAccessor {
+	const DartField* field;
+	bool isSetter;
+
+	auto operator<=>(const FieldAccessor&) const = default;
+};
+
 // The Dart statements of a function's body, and the classes, top-level functions and top-level variables they name.
 struct DecompiledBody {
 	std::vector<std::string> statements;
@@ -77,6 +85,8 @@ struct DecompiledBody {
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
+	std::set<FieldAccessor> fieldAccessors;
+	std::set<const DartClass*> aliasedClasses;
 };
 
 // Returns the Dart statements of one function's body,

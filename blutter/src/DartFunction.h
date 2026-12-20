@@ -1,6 +1,7 @@
 #pragma once
 #include "DartFnBase.h"
 #include "CodeAnalyzer.h"
+#include <optional>
 
 class DartClass;
 class DartApp;
@@ -93,6 +94,14 @@ public:
 	void SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data);
 	AnalyzedFnData* GetAnalyzedData() { return analyzedData.get(); }
 
+	// A public factory of the SDK that is the same as this private constructor, as it only passes it its own parameters, such as `RegExp` for `_RegExp`.
+	struct PublicFactory {
+		const DartClass* cls;
+		// Empty for an unnamed one, like RegExp's.
+		std::string name;
+	};
+	const std::optional<PublicFactory>& PublicFactoryCallingIt() const { return publicFactory; }
+
 	std::string ToCallStatement(const std::vector<std::shared_ptr<VarItem>>& args) const;
 	void PrintHead(std::ostream& of) const;
 
@@ -109,6 +118,7 @@ private:
 	bool is_abstract;
 	bool is_async;
 	bool is_extension_instance_getter = false;
+	std::optional<PublicFactory> publicFactory;
 
 	uint64_t payload_addr; // the start of whole function data (most of them are same as entry point)
 	uint64_t morphic_addr; // Monomorphic entry point (used for check class id before normal entry point)

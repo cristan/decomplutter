@@ -48,6 +48,8 @@ public:
 	DartType* DeclarationType() { return declarationType; }
 
 	const std::string& Name() const { return name; }
+	// Returns the name that other libraries use: for a private class of a library dart/ writes, that of the typedef dart/ declares for them.
+	const std::string& NameInOtherLibraries() const { return aliasName.empty() ? name : aliasName; }
 	std::string FullName() const { return name + typeVectorName; }
 	std::string FullNameWithPackage() const;
 
@@ -62,6 +64,7 @@ public:
 	int32_t TypeArgumentOffset() const { return type_argument_offset; }
 
 	std::vector<DartField*>& Fields() { return fields; }
+	const std::vector<DartField*>& Fields() const { return fields; }
 	const DartField* InstanceField(int32_t offset) const;
 	void AddNullValue(intptr_t offset) { nullValueOffsets.insert((int32_t)offset); }
 	// Returns whether a constant object of the class holds null at the offset.
@@ -78,6 +81,7 @@ public:
 	// Returns nothing for a private name, which a named parameter can't have before Dart 3.12.
 	std::optional<std::string> FieldParameterName(int32_t offset) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
+	const std::vector<DartFunction*>& Functions() const { return functions; };
 
 	void PrintHead(std::ostream& of);
 
@@ -93,6 +97,7 @@ private:
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;
+	std::string aliasName;
 	std::string typeVectorName; // <type parameters>
 	std::string parentTypeVectorName; // <type parameters> of parent class for this class
 	ClassType type;

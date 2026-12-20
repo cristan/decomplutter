@@ -237,8 +237,10 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const auto opening = isFieldInitializer ? "= (() { // " + fieldComment : "{";
 	const auto marker = func.IsNull() ? (callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
 	auto namedClasses = signature.namedClasses;
-	if (decompiledBody)
+	if (decompiledBody) {
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
+		namedClasses.insert(decompiledBody->aliasedClasses.begin(), decompiledBody->aliasedClasses.end());
+	}
 	const auto sizeAndAddress = std::format("\n// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
 	std::optional<std::string> declarationWithValue;
 	if (isFieldInitializer && decompiledBody && statements.find(UnknownArguments) == std::string::npos
@@ -409,8 +411,12 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto structure = BuildStructure(cfg, il_insns, context.structStats);
 		const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, context.structStats);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
+		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
+		// as dart/ has no file for its library to declare a public name in.
 		const auto isNameable = [&](const DartClass& dartCls) {
-			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
+			const bool isPrivateClassOfSdkOrFlutter = dartCls.Name().starts_with('_') && dartCls.Library().isInternal;
+			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
+				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
 		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
@@ -538,6 +544,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
+	std::set<const DartClass*> aliasedClasses;
 	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
 	// The library of recovered functions, which isn't in the snapshot, has none either.
 	const bool isObfuscated = std::ranges::any_of(app.libs,
@@ -629,6 +636,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					if (code.decompiledBody) {
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
 							classes.constructorCallsOfClass[call.cls].push_back(call.passedFields);
+						classes.fieldAccessors.insert(code.decompiledBody->fieldAccessors.begin(), code.decompiledBody->fieldAccessors.end());
+						aliasedClasses.insert(code.decompiledBody->aliasedClasses.begin(), code.decompiledBody->aliasedClasses.end());
 						for (const auto* variable : code.decompiledBody->namedTopLevelVariables)
 							if (auto& recoveredClass = *app.recoveredLibrary().topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
 								auto& variables = recoveredClass.Fields();
@@ -670,6 +679,15 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			fileOfLibrary.emplace(dartLib, out_file);
 			dartFiles.emplace_back(out_file, dartLib, std::move(dartClasses));
 		}
+	}
+
+	for (auto& [dartFile, dartLib, dartClasses] : dartFiles) {
+		DartClassSource aliases;
+		for (auto* dartCls : dartLib->classes)
+			if (aliasedClasses.contains(dartCls) && classes.declaredClasses.contains(dartCls))
+				aliases.declarations.push_back(dartTypeAlias(*dartCls, *app.TypeDb()));
+		if (!aliases.declarations.empty())
+			dartClasses.push_back(std::move(aliases));
 	}
 
 	const auto directConstructorCalls = classes.constructorCallsOfClass;
@@ -751,7 +769,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				file << "}\n";
 		}
 		std::filesystem::create_directories(dartFile.parent_path());
-		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
+		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, aliasedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
 		std::ofstream(dartFile) << importDirectives(namesOfImport) << file.str();

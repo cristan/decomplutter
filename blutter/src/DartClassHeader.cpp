@@ -28,24 +28,30 @@ std::string classHeadComment(DartClass& dartCls)
 	return comment;
 }
 
-// Returns whether dart/ can import a class into the files of other libraries:
-// not when its name is private, which only its own library can use,
-// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
-// nor in an obfuscated app when it is of the SDK or of Flutter and the VM has no symbol for its name, such as Future has:
-// the obfuscator renamed the others too.
-bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+// Returns whether a class of the SDK or of Flutter has the name its source gives it:
+// in an obfuscated app only when the VM has a symbol for its name, such as Future and _RegExp have, as the obfuscator renamed the others.
+bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 {
 	static const std::unordered_set<std::string_view> vmSymbols{
 #define SYMBOL_LITERAL(symbol, literal) literal,
 		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
 #undef SYMBOL_LITERAL
 	};
+	return !isObfuscated || vmSymbols.contains(dartCls.Name());
+}
+
+// Returns whether dart/ can import a class into the files of other libraries:
+// not when its name is private, which only its own library can use,
+// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
+// nor when it is of the SDK or of Flutter and lost its name.
+bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
+{
 	const auto& library = dartCls.Library();
 	if (dartCls.Name().starts_with('_'))
 		return false;
 	if (!library.isInternal)
 		return true;
-	return !library.url.starts_with("dart:_") && (!isObfuscated || vmSymbols.contains(dartCls.Name()));
+	return !library.url.starts_with("dart:_") && hasSourceName(dartCls, isObfuscated);
 }
 
 // Returns what a class extends, mixes in and implements, such as `ScrollPositionWithSingleContext`, nothing and `PageMetrics`
@@ -90,6 +96,27 @@ ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool
 	return hierarchy;
 }
 
+namespace {
+
+// Returns the type parameters of a class with their bounds, such as `<E, T extends Iterable<E>>`, or nothing when it has none.
+DartCode typeParameters(DartClass& dartCls, DartTypeDb& typeDb)
+{
+	DartCode typeParams;
+	const auto& params = dart::TypeParameters::Handle(dart::Class::Handle(dartCls.Ptr()).type_parameters());
+	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
+		auto bound = dartType(params.BoundAt(i), typeDb, DartTypeScope{ &dartCls });
+		typeParams.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(params, i),
+			bound && bound->text != "Object?" ? " extends " + bound->text : "");
+		if (bound)
+			typeParams.namedClasses.merge(bound->namedClasses);
+	}
+	if (!typeParams.text.empty())
+		typeParams.text += ">";
+	return typeParams;
+}
+
+}  // namespace
+
 // Returns the opening lines of a class's Dart source: the class's head as comments,
 // then a header such as `class MainApp {` for the test app's MainApp, `enum FileStatus {` for LocalSend's FileStatus
 // or `abstract interface class Ref {` for the refena package's Ref.
@@ -102,17 +129,7 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
 	const auto keyword = cls.is_enum_class() ? "enum" : isMixin ? std::string(cls.is_base_class() ? "base mixin" : "mixin") : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
 		cls.is_base_class() ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
-	DartCode typeParams;
-	const auto& params = dart::TypeParameters::Handle(cls.type_parameters());
-	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++) {
-		auto bound = dartType(params.BoundAt(i), typeDb, DartTypeScope{ &dartCls });
-		typeParams.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(params, i),
-			bound && bound->text != "Object?" ? " extends " + bound->text : "");
-		if (bound)
-			typeParams.namedClasses.merge(bound->namedClasses);
-	}
-	if (!typeParams.text.empty())
-		typeParams.text += ">";
+	const auto typeParams = typeParameters(dartCls, typeDb);
 	auto header = typeParams;
 	header.text = std::format("{}\n{} {}{}", classHeadComment(dartCls), keyword, dartCls.Name(), typeParams.text);
 	const auto append = [&](std::string_view clause, const DartCode& type) {
@@ -128,6 +145,20 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 		append(&interface == &hierarchy.interfaces.front() ? " implements " : ", ", interface);
 	header.text += " {\n";
 	return header;
+}
+
+// Returns the typedef that other libraries name a private class by, such as `typedef SearchFieldState = _SearchFieldState;` for the test app.
+DartCode dartTypeAlias(DartClass& dartCls, DartTypeDb& typeDb)
+{
+	const auto& params = dart::TypeParameters::Handle(dart::Class::Handle(dartCls.Ptr()).type_parameters());
+	std::string arguments;
+	for (intptr_t i = 0; !params.IsNull() && i < params.Length(); i++)
+		arguments += std::format("{}{}", i == 0 ? "<" : ", ", TypeParameterName(params, i));
+	if (!arguments.empty())
+		arguments += ">";
+	auto alias = typeParameters(dartCls, typeDb);
+	alias.text = std::format("// Added because code outside this library names this private class\ntypedef {}{} = {}{};", dartCls.NameInOtherLibraries(), alias.text, dartCls.Name(), arguments);
+	return alias;
 }
 
 // Returns the opening line of the block that a member of an extension or extension type goes in,

@@ -12,7 +12,9 @@ struct ClassHierarchy {
 };
 
 std::string classHeadComment(DartClass& dartCls);
+bool hasSourceName(const DartClass& dartCls, bool isObfuscated);
 bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
 ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated);
 std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isMixin, bool isObfuscated);
+DartCode dartTypeAlias(DartClass& dartCls, DartTypeDb& typeDb);
 std::optional<std::string> extensionHeader(const DartFunction& dartFn);

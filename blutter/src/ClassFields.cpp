@@ -302,6 +302,23 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, classes.typeDb)))
 				declarations.push_back(*declaration);
 	}
+	for (auto dartField : dartCls.Fields()) {
+		const bool hasGetter = classes.fieldAccessors.contains({ dartField, false });
+		const bool hasSetter = classes.fieldAccessors.contains({ dartField, true });
+		if (!hasGetter && !hasSetter)
+			continue;
+		const auto type = dartFieldType(*dartField, constructorCalls, classes.typeDb);
+		const auto prefix = dartField->IsStatic() && !dartCls.IsTopClass() ? "static " : "";
+		const auto name = dartField->NameInOtherLibraries();
+		if (hasGetter) {
+			declarations.push_back(DartCode{ "// Added because code outside this library reads this private field directly" });
+			declarations.push_back(dartCodeOf(std::format("{}{} get {} => {};", prefix, type.text, name, dartField->Name()), { type }));
+		}
+		if (hasSetter) {
+			declarations.push_back(DartCode{ "// Added because code outside this library sets this private field directly" });
+			declarations.push_back(dartCodeOf(std::format("{}set {}({} value) => {} = value;", prefix, name, type.text, dartField->Name()), { type }));
+		}
+	}
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets())
 		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", fieldsAreFinal ? "final " : "", offset) });

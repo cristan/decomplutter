@@ -16,6 +16,7 @@ struct VarInstance;
 struct ClassesWithFields {
 	// For each class, the fields that each call of its FieldsConstructor passes.
 	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
+	std::set<FieldAccessor> fieldAccessors;
 	std::unordered_set<const DartClass*> declaredClasses;
 	// The superclass of each class whose header has it after `extends`.
 	std::unordered_map<const DartClass*, DartClass*> superclassOfClass;

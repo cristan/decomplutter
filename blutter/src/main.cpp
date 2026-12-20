@@ -13,6 +13,7 @@ int main(int argc, char** argv)
 	args::Group reqGrp(parser, "Required arguments", args::Group::Validators::All);
 	args::ValueFlag<std::string> infile(reqGrp, "infile", "libapp file", { 'i', "in" });
 	args::ValueFlag<std::string> outdir(reqGrp, "outdir", "out path", { 'o', "out"});
+	args::ValueFlag<std::string> sdkFactories(parser, "file", "public factories of the Dart SDK that only call a private constructor, as sdk_factories.py lists them", { "sdk-factories" });
 
 	try {
 		parser.ParseCLI(argc, argv);
@@ -32,6 +33,8 @@ int main(int argc, char** argv)
 
 		app.EnterScope();
 		app.LoadInfo();
+		if (sdkFactories)
+			app.LoadSdkFactories(args::get(sdkFactories));
 		app.ExitScope();
 
 		app.EnterScope();

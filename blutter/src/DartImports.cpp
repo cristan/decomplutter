@@ -38,10 +38,11 @@ std::string uriToImport(const std::string& url)
 // It doesn't import a name that two declarations among namedClasses, namedFunctions and namedTopLevelVariables have, which the code can't tell apart,
 // counting the members of an extension as one, the extension, which their calls name,
 // nor the name of a class the file declares,
-// nor a class that isNameableOutsideItsLibrary says other libraries can't name, nor classes such as void and dynamic,
+// nor a class that isNameableOutsideItsLibrary says other libraries can't name, unless it is one of aliasedClasses, which it imports by its typedef,
+// nor classes such as void and dynamic,
 // which aren't in a library of the snapshot. In an obfuscated app, most of Flutter's libraries got renamed URLs, so dart/ declares their classes.
 std::map<std::string, std::set<std::string>> importedNames(const std::filesystem::path& path, const DartLibrary& library,
-	const std::set<const DartClass*>& namedClasses, const std::set<DartFunction*>& namedFunctions,
+	const std::set<const DartClass*>& namedClasses, const std::set<const DartClass*>& aliasedClasses, const std::set<DartFunction*>& namedFunctions,
 	const std::set<const DartField*>& namedTopLevelVariables, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
 	const std::unordered_set<const DartClass*>& declaredClasses, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
@@ -51,16 +52,17 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		const auto member = dart::Function::Handle(fn.Ptr()).is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
 		return member ? member->extension : fn.Name();
 	};
+	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) && &dartCls.Library() != &library ? dartCls.NameInOtherLibraries() : dartCls.Name(); };
 	std::unordered_map<std::string, int> declarationsWithName;
 	for (const auto dartCls : namedClasses)
-		declarationsWithName[dartCls->Name()]++;
+		declarationsWithName[className(*dartCls)]++;
 	std::set<std::pair<std::string, const DartLibrary*>> functionDeclarations;
 	for (const auto fn : namedFunctions)
 		functionDeclarations.emplace(functionName(*fn), &fn->Class().Library());
 	for (const auto& name : std::views::keys(functionDeclarations))
 		declarationsWithName[name]++;
 	for (const auto variable : namedTopLevelVariables)
-		declarationsWithName[variable->Name()]++;
+		declarationsWithName[&variable->cls.Library() == &library ? variable->Name() : variable->NameInOtherLibraries()]++;
 	for (const auto dartCls : library.classes)
 		if (declaredClasses.contains(dartCls) && !namedClasses.contains(dartCls))
 			declarationsWithName[dartCls->Name()]++;
@@ -68,8 +70,9 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	std::map<std::string, std::set<std::string>> namesOfImport;
 	for (const auto dartCls : namedClasses) {
 		const auto& classLibrary = dartCls->Library();
-		const auto& name = dartCls->Name();
-		if (&classLibrary == &library || declarationsWithName.at(name) > 1 || !isNameableOutsideItsLibrary(*dartCls, isObfuscated))
+		const auto name = className(*dartCls);
+		const bool isAliased = aliasedClasses.contains(dartCls);
+		if (&classLibrary == &library || declarationsWithName.at(name) > 1 || (!isAliased && !isNameableOutsideItsLibrary(*dartCls, isObfuscated)))
 			continue;
 		if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end() && declaredClasses.contains(dartCls))
 			namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
@@ -87,7 +90,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto fn : namedFunctions)
 		importTopLevelName(functionName(*fn), fn->Class().Library(), dartSources.contains(fn));
 	for (const auto variable : namedTopLevelVariables)
-		importTopLevelName(variable->Name(), variable->cls.Library(), true);
+		importTopLevelName(variable->NameInOtherLibraries(), variable->cls.Library(), true);
 	return namesOfImport;
 }
 

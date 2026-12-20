@@ -238,6 +238,22 @@ class Logger {
 @neverInline
 Logger singletonFactory() => Logger();
 
+class PlatformInterface {
+  static PlatformInterface _instance = PlatformInterface();
+
+  static PlatformInterface get instance => _instance;
+
+  static set instance(PlatformInterface instance) => _instance = instance;
+}
+
+class Notifier {
+  late String _state;
+
+  String get state => _state;
+
+  set state(String value) => _state = value;
+}
+
 @neverInline
 String staticMethodCall(int cents) => PriceFormatter.formatCents(cents);
 

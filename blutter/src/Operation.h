@@ -16,6 +16,8 @@ class ILInstr;
 
 // Returns the Dart of a value, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(SsaValue* value, Consumed& consumed)>;
+// Returns the name by which the code names a class, and adds the class to consumed.
+using ClassNameWriter = std::function<std::string(const DartClass& cls, Consumed& consumed)>;
 
 // Returns the Dart of an element of a list or map literal.
 std::optional<std::string> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
@@ -26,7 +28,7 @@ public:
 	virtual ~Operation() = default;
 
 	// Returns its Dart, or nothing when part of it can't be written.
-	virtual std::optional<DartCall> Write(const ValueWriter& writeValue, Consumed& consumed) const = 0;
+	virtual std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const = 0;
 	// Returns the values it reads, in the order in which its Dart evaluates them.
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
 
