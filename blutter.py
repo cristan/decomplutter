@@ -9,7 +9,8 @@ import subprocess
 import sys
 import zipfile
 import tempfile
-from dartvm_fetch_build import DartLibInfo
+from dartvm_fetch_build import DartLibInfo, checkout_sdk_lib
+from sdk_factories import sdk_forwarding_factories
 
 CMAKE_CMD = "cmake"
 NINJA_CMD = "ninja"
@@ -226,8 +227,13 @@ def build_and_run(input: BlutterInput):
             cmake_blutter(input)
             assert os.path.isfile(input.blutter_file), "Build complete but cannot find Blutter binary: " + input.blutter_file
 
+        factories_file = os.path.join(PKG_LIB_DIR, input.dart_info.lib_name + '_sdk_factories.txt')
+        if not os.path.isfile(factories_file):
+            with open(factories_file, 'w', encoding='utf-8') as f:
+                f.writelines('\t'.join(factory) + '\n' for factory in sdk_forwarding_factories(checkout_sdk_lib(input.dart_info)))
+
         # execute blutter    
-        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir], check=True)
+        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file], check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     version, os_name, arch = dart_version.split('_')

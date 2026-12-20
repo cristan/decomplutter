@@ -11,6 +11,8 @@ PRAGMA_WARNING(push, 0)
 PRAGMA_WARNING(pop)
 #include "Util.h"
 #include <format>
+#include <fstream>
+#include <map>
 #include <unordered_set>
 #include <iostream> // for debugging purpose
 
@@ -834,6 +836,32 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 		}
 		if (offsets.size() == 1)
 			selectorOffsets.emplace(dartFn, offsets.front());
+	}
+}
+
+void DartApp::LoadSdkFactories(const std::filesystem::path& path)
+{
+	std::map<std::pair<std::string, std::string>, std::string> publicFactoryOf;
+	std::ifstream file(path);
+	for (std::string library, privateConstructor, publicFactory; std::getline(file, library, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory);)
+		publicFactoryOf.emplace(std::pair{ library, privateConstructor }, publicFactory);
+	for (const auto* dartLib : libs) {
+		if (!dartLib->isInternal)
+			continue;
+		for (auto* dartCls : dartLib->classes)
+			for (auto* dartFn : dartCls->Functions()) {
+				const auto publicFactory = publicFactoryOf.find({ dartLib->url, dartFn->Name() });
+				if (dartFn->Ptr() == dart::Function::null() || publicFactory == publicFactoryOf.end())
+					continue;
+				const auto& func = dart::Function::Handle(dartFn->Ptr());
+				if (!func.IsGenerativeConstructor() && !func.IsFactory())
+					continue;
+				const auto dot = publicFactory->second.find('.');
+				const auto className = publicFactory->second.substr(0, dot);
+				const auto publicCls = std::ranges::find(dartLib->classes, className, &DartClass::Name);
+				if (publicCls != dartLib->classes.end() && (*publicCls)->NumTypeParameters() == dartCls->NumTypeParameters())
+					dartFn->publicFactory = DartFunction::PublicFactory{ *publicCls, dot == std::string::npos ? "" : publicFactory->second.substr(dot + 1) };
+			}
 	}
 }
 

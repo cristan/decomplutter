@@ -323,17 +323,20 @@ public:
 
 	// Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.
 	// typeArguments is the constant with the type arguments of the object, or null when they aren't constant.
+	// A private constructor of the SDK is written as the public factory that only calls it, such as `RegExp(...)` for `_RegExp(...)`.
 	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed) {
-		const auto& cls = fn.Class();
-		const auto constructorName = fn.Name().substr(std::min(cls.Name().size() + 1, fn.Name().size()));
+		const auto& objectCls = fn.Class();
+		const auto& publicFactory = fn.PublicFactoryCallingIt();
+		const auto& cls = publicFactory ? *publicFactory->cls : objectCls;
+		const auto constructorName = publicFactory ? publicFactory->name : fn.Name().substr(std::min(objectCls.Name().size() + 1, fn.Name().size()));
 		const bool isPrivateToOtherLibrary = constructorName.starts_with('_') && &cls.Library() != libraryOfPrivateNames;
 		if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || isPrivateToOtherLibrary)
 			return std::nullopt;
 		std::string typesText;
-		if (cls.NumTypeParameters() != 0) {
-			if (typeArguments == nullptr || cls.NumTypeArguments() != cls.NumTypeParameters())
+		if (objectCls.NumTypeParameters() != 0) {
+			if (typeArguments == nullptr || objectCls.NumTypeArguments() != objectCls.NumTypeParameters())
 				return std::nullopt;
-			const auto text = TypeArgumentsText(*typeArguments, cls.NumTypeParameters(), consumed);
+			const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed);
 			if (!text)
 				return std::nullopt;
 			typesText = *text;
@@ -1762,7 +1765,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			auto* callee = static_cast<DartFunction*>(call->GetFunction());
 			const auto& calleeFunc = dart::Function::Handle(callee->Ptr());
 			const auto name = callee->Name() == "__unknown_function__" ? callResultName(std::format("fn_{:#x}", callee->Address()))
-				: calleeFunc.IsFactory() ? newObjectName(callee->Class().Name())
+				: calleeFunc.IsFactory() ? newObjectName(dart->namedClass->Name())
 				: calleeFunc.is_extension_member() ? callResultName(extensionMember(callee->Name())->name) : callResultName(callee->Name());
 			values.AddNamedResult(result, call->Start(), name, dart->createdType);
 		}
