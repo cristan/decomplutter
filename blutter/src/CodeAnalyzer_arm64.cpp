@@ -1997,6 +1997,11 @@ static const A64::Register allowedParameterRegisters[] = {
 	A64::Register::V4, A64::Register::V5, A64::Register::V6, A64::Register::V7,
 };
 
+static bool isThreadLoad(const AsmIterator& insn, std::string_view threadField)
+{
+	return insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && GetThreadOffsetName(insn.ops(1).mem.disp) == threadField;
+}
+
 static bool isAllowedParameterRegister(A64::Register reg)
 {
 	const auto eptr = std::end(allowedParameterRegisters);
@@ -2261,6 +2266,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 
 	const auto handleInitialization = [&] {
 		while (true) {
+			// Taking in the sentinel's load would move it after SetupParameters, where the SSA sees it as a value the function gets.
+			if (isThreadLoad(insn, "object_sentinel"))
+				break;
 			auto il = processLoadValueInstr(insn);
 			if (!il)
 				break;
@@ -2838,8 +2846,14 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 		++insn;
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
 	}
-	else if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && GetThreadOffsetName(insn.ops(1).mem.disp) == "empty_array") {
+	else if (isThreadLoad(insn, "empty_array")) {
 		auto item = VarItem{ VarStorage::Immediate, new VarArray(dart::Object::empty_array().ptr()) };
+		const auto dstReg = A64::Register{ insn.ops(0).reg };
+		++insn;
+		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
+	}
+	else if (isThreadLoad(insn, "object_sentinel")) {
+		auto item = VarItem{ VarStorage::Immediate, new VarSentinel() };
 		const auto dstReg = A64::Register{ insn.ops(0).reg };
 		++insn;
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));

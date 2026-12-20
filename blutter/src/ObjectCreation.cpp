@@ -69,7 +69,11 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	if (!initialized)
 		return nullptr;
 	std::map<int32_t, ObjectCreation::FieldStore> storeOfField;
-	for (const auto& [offset, store] : initialized->storeOfField)
+	for (const auto& [offset, store] : initialized->storeOfField) {
+		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
+		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid)
+			continue;
 		storeOfField[offset] = { store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
+	}
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, std::move(storeOfField), initialized->instructionAddrs);
 }
