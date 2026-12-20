@@ -85,7 +85,8 @@ public:
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
 	// Returns whether the block makes a call that always runs before the address, and doesn't write the register after the last one.
 	bool IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const;
-	// A Dart function returns a double in v0, and some stubs keep the floating-point registers.
+	// A Dart function can return a double in v0, but a call whose result the code reads from r0 returned it there.
+	// Some stubs keep the floating-point registers.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.

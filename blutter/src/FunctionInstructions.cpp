@@ -219,14 +219,20 @@ bool FunctionInstructions::IsUnwrittenSinceCall(A64::Register reg, uint64_t addr
 }
 
 bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const {
-	const auto callsDartFunction = [&](const MachineInstr& instr) {
+	const auto dartFunctionCall = [&](const MachineInstr& instr) -> const ILInstr* {
 		if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
-			return false;
+			return nullptr;
 		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(instr.addr); });
 		if (il == il_insns.end())
-			return false;
+			return nullptr;
 		auto* callee = (*il)->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il->get())->GetFunction() : nullptr;
-		return (*il)->Kind() == ILInstr::GdtCall || (*il)->Kind() == ILInstr::ClosureCall || (callee != nullptr && !callee->IsStub());
+		const bool callsDartFunction = (*il)->Kind() == ILInstr::GdtCall || (*il)->Kind() == ILInstr::ClosureCall || (callee != nullptr && !callee->IsStub());
+		return callsDartFunction ? il->get() : nullptr;
+	};
+	const auto readsResultFromR0 = [&](const ILInstr* call) {
+		SsaValue* result = ResultOfCallAt(call->Start());
+		const auto usesResult = [&](const auto& use) { return use.second == result; };
+		return std::ranges::any_of(reaching.useOf, usesResult) || std::ranges::any_of(reaching.registerAtCall, usesResult);
 	};
 	std::set<int> visited;
 	const std::function<bool(int, size_t)> mayHoldValue = [&](int block, size_t endIndex) {
@@ -234,8 +240,8 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			const auto& instr = machineInstrs[--index];
 			if (instr.writes[reg])
 				return true;
-			if (callsDartFunction(instr))
-				return reg == A64::Register::V0;
+			if (const auto* call = dartFunctionCall(instr))
+				return reg == A64::Register::V0 && !readsResultFromR0(call);
 		}
 		if (block == 0)
 			return heldAtEntry;
