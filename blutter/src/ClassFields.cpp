@@ -53,6 +53,30 @@ DartCode dartFieldType(const DartField& dartField, const std::vector<std::set<in
 	return dartTypeOrDynamic(dart::Field::Handle(dartField.Ptr()).type(), typeDb, DartTypeScope{ &dartField.cls });
 }
 
+bool extendsOrIs(const DartClass& dartCls, const DartClass& ancestor)
+{
+	for (const auto* cls = &dartCls; cls != nullptr; cls = cls->Parent())
+		if (cls == &ancestor)
+			return true;
+	return false;
+}
+
+DartCode droppedFieldType(const DartClass& dartCls, int32_t offset, const ClassesWithFields& classes)
+{
+	std::vector<const DartClass*> valueClasses;
+	bool isNullable = false;
+	for (const auto& [cls, fieldOffset, valueClass, isComparedWithNull] : classes.fieldValueClasses)
+		if (cls == &dartCls && fieldOffset == offset) {
+			valueClasses.push_back(valueClass);
+			isNullable |= isComparedWithNull;
+		}
+	const auto extendsAll = [&](const DartClass* candidate) {
+		return std::ranges::all_of(valueClasses, [&](const DartClass* other) { return extendsOrIs(*candidate, *other); });
+	};
+	const auto type = std::ranges::find_if(valueClasses, extendsAll);
+	return type != valueClasses.end() ? DartCode{ (*type)->Name() + (isNullable ? "?" : ""), { *type } } : DartCode{ "dynamic" };
+}
+
 // Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
 // An instance field without a Field object is only known from the values the app's constant objects hold in it,
 // so it is final, and named after its offset, like `final bool field_10;`.
@@ -200,8 +224,10 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 	const auto superParameters = superConstructor ? superConstructor->parameters : std::vector<FieldsConstructorDeclaration::Parameter>{};
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
-		const bool isRequired = dartField != nullptr && !isNullableType(dartFieldType(*dartField, constructorCalls, classes.typeDb).text);
-		const bool isOwnField = dartField != nullptr || dartCls.HoldsDroppedField(offset);
+		const bool isDroppedField = dartCls.HoldsDroppedField(offset);
+		const bool isRequired = dartField != nullptr ? !isNullableType(dartFieldType(*dartField, constructorCalls, classes.typeDb).text)
+			: isDroppedField && !isNullableType(droppedFieldType(dartCls, offset, classes).text);
+		const bool isOwnField = dartField != nullptr || isDroppedField;
 		const auto name = dartCls.FieldParameterName(offset).value();
 		const bool isSuperParameter = !isOwnField && std::ranges::find(superParameters, name, &FieldsConstructorDeclaration::Parameter::name) != superParameters.end();
 		if (!isSuperParameter)
@@ -320,8 +346,10 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 		}
 	}
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
-	for (const auto offset : dartCls.DroppedFieldOffsets())
-		declarations.push_back(DartCode{ std::format("{}dynamic field_{:x};", fieldsAreFinal ? "final " : "", offset) });
+	for (const auto offset : dartCls.DroppedFieldOffsets()) {
+		const auto type = droppedFieldType(dartCls, offset, classes);
+		declarations.push_back(dartCodeOf(std::format("{}{} field_{:x};", fieldsAreFinal ? "final " : "", type.text, offset), { type }));
+	}
 	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
 		std::string parameters;
 		for (const auto& [prefix, name, isRequired] : constructor->parameters)

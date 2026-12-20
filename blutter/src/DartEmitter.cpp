@@ -366,14 +366,19 @@ public:
 			return std::nullopt;
 		Consumed receiverConsumed;
 		std::optional<Expression> receiver;
+		SsaValue* receiverValue = described && described->count == described->stackCount ? nullptr : code.ArgumentIn(call, A64::Register::R1);
 		if (described)
 			receiver = describedArgument(call, *described, 0, receiverConsumed);
-		else if (SsaValue* receiverValue = code.ArgumentIn(call, A64::Register::R1))
+		else if (receiverValue != nullptr)
 			receiver = ObjectValue(receiverValue, receiverConsumed);
 		if (!receiver)
 			return std::nullopt;
 		const auto arguments = argumentPart(*fn, call, consumed);
 		consumed.merge(receiverConsumed);
+		const auto field = receiverValue != nullptr ? droppedFieldOfThis(receiverValue) : std::nullopt;
+		const auto& calleeClass = fn->Class();
+		if (field && Util::IsDartIdentifier(calleeClass.Name()) && isNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+			consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(receiverValue) });
 		return DartCall{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(unknownArgumentPart())) };
 	}
 
@@ -927,12 +932,31 @@ private:
 
 	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
 	std::optional<std::string> thisFieldName(uint64_t addr, A64::Register objReg, uint32_t offset) {
-		if (thisClass == nullptr)
-			return std::nullopt;
-		SsaValue* object = code.ValueReadAt(addr, objReg);
-		if (object == nullptr || object->kind != SsaValue::Param || paramText(object) != "this")
+		if (!holdsThis(addr, objReg))
 			return std::nullopt;
 		return thisClass->DeclaredFieldName((int32_t)offset + dart::kHeapObjectTag);
+	}
+
+	bool holdsThis(uint64_t addr, A64::Register reg) {
+		if (thisClass == nullptr)
+			return false;
+		SsaValue* object = code.ValueReadAt(addr, reg);
+		return object != nullptr && object->kind == SsaValue::Param && paramText(object) == "this";
+	}
+
+	bool isComparedWithNull(const SsaValue* value) const {
+		return std::ranges::any_of(il_insns, [&](const auto& il) {
+			auto* compare = il->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(il.get()) : nullptr;
+			return compare != nullptr && compare->op == CompareInstr::Op::Cmp && compare->rhs.IsNull() && code.ValueReadAt(compare->Start(), compare->lhs.reg) == value;
+		});
+	}
+
+	std::optional<int32_t> droppedFieldOfThis(const SsaValue* value) {
+		auto* load = value->kind == SsaValue::Def ? code.InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
+		if (load == nullptr || (int)load->dstReg != value->var.reg || !holdsThis(load->Start(), load->objReg))
+			return std::nullopt;
+		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+		return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
 	}
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
@@ -1945,6 +1969,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	}
 	body.namedClasses.merge(consumed.namedClasses);
 	body.fieldAccessors = consumed.fieldAccessors;
+	body.fieldValueClasses = consumed.fieldValueClasses;
 	body.aliasedClasses = consumed.aliasedClasses;
 	for (const auto* field : consumed.staticFields)
 		if (field->cls.IsTopClass())

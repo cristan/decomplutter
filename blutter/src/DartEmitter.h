@@ -79,6 +79,16 @@ struct FieldAccessor {
 	auto operator<=>(const FieldAccessor&) const = default;
 };
 
+// A direct call shows that the field's value is a valueClass, and comparing that value with null shows the field may hold null.
+struct FieldValueClass {
+	const DartClass* cls;
+	int32_t offset;
+	const DartClass* valueClass;
+	bool isComparedWithNull;
+
+	auto operator<=>(const FieldValueClass&) const = default;
+};
+
 // The Dart statements of a function's body, and the classes, top-level functions and top-level variables they name.
 struct DecompiledBody {
 	std::vector<std::string> statements;
@@ -87,6 +97,7 @@ struct DecompiledBody {
 	std::set<const DartField*> namedTopLevelVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<FieldAccessor> fieldAccessors;
+	std::set<FieldValueClass> fieldValueClasses;
 	std::set<const DartClass*> aliasedClasses;
 };
 
