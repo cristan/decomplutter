@@ -443,6 +443,8 @@ public:
 		return "InitAsync() -> " + retType->ToString();
 	}
 
+	const DartType& ReturnType() const { return *retType; }
+
 protected:
 	DartType* retType;
 };

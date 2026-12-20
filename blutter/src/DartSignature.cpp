@@ -146,14 +146,8 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool is
 
 }  // namespace
 
-// Returns the Dart type a function returns, read from what produces the value at each of its returns.
-// A null among the values makes the type nullable.
-// Returns nothing when a returned value shows no type, or the values show more than one,
-// or only null, or when the function has no return.
-// Also nothing for a function with a jump to another function, whose result it returns without a return of its own.
-// Nor for an async or generator function, whose returns hand values to its suspension instead of its caller:
-// such a function calls one of the Init stubs that set up its suspension.
-// Nor when d0 was written after r0 on the way to a return, which may also just be scratch work after r0 got the value.
+// Returns the type of the values a function returns, nullable when one of them is null,
+// or for an async function, the Future type that its InitAsync sets up.
 std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILInstr>>& il_insns,
 	const std::vector<MachineInstr>& machineInstrs, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb)
 {
@@ -161,11 +155,18 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : il_insns) {
 		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
-		if (il->Kind() == ILInstr::InitAsync || (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name())))
+		if (il->Kind() == ILInstr::InitAsync) {
+			const auto& future = static_cast<InitAsyncInstr*>(il.get())->ReturnType();
+			const auto text = future.ToDartSyntax(DartTypeScope{});
+			return text ? std::optional(DartCode{ *text, future.NamedClasses() }) : std::nullopt;
+		}
+		// An async or generator function's returns hand values to its suspension instead of its caller.
+		if (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name()))
 			return std::nullopt;
 		if (il->Kind() == ILInstr::Call)
 			callAddrs.insert(il->Start());
 	}
+	// A call made by a jump returns the callee's result straight to this function's caller.
 	for (const auto& instr : machineInstrs)
 		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))
 			return std::nullopt;
@@ -175,6 +176,7 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 	for (const auto& il : il_insns) {
 		if (il->Kind() != ILInstr::Return)
 			continue;
+		// A function returning a double returns it in the floating-point register d0, not in r0, where other values come back.
 		if (D0WrittenLast(cfg, machineInstrs, il->Start()))
 			return std::nullopt;
 		const auto returnValue = reaching.returnOf.find(il->Start());
