@@ -1,13 +1,12 @@
 # Decomplutter
 A Flutter Mobile Application Reverse Engineering Tool which is a continuation of B(l)utter.
 
-Compared to the original:
 
-**Better support for obfuscated apps**
+### Better support for obfuscated apps
 
 On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a real life app: ~10× the functions, ~2× the libraries, ~50× the decompiled code, because it stops silently overwriting libraries and stops dropping release-build functions.
 
-**Decompiling to Dart**
+### Dart output
 
 The original source:
 ```dart
@@ -61,6 +60,8 @@ B(l)utter outputs only assembly. A part:
 Decomplutter decompiles this to actually working Dart:
 ```dart
 extension IntFileSize on dynamic {
+
+  // 0x254 bytes at 0x71e3c8
   String get asReadableFileSize {
     if (this < 1000) {
       return "${this} B";
@@ -76,7 +77,9 @@ extension IntFileSize on dynamic {
 }
 ```
 
-Don't get too excited though: a lot of methods are still a lot of commented out assembly code which throws an UnimplementedError at the end. Still: the fact that this is now there within its context (the method this is in), gives way more context what's up. And this is definitely enough for an LLM to figure out what's happening.
+### Dart that doesn't guess
+
+Dart is only written when we're certain it's correct. Otherwise, the method keeps its assembly as comments. Every method has its address above it, so you can follow each call in that assembly to the method it calls. That's all it takes for you (or more likely your LLM), to work out everything the app does from the output alone.
 
 Only Android apps for arm64 are supported.
 
