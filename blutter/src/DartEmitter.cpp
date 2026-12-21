@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartEmitter.h"
+#include "CapturedThis.h"
 #include "ExprDag.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
@@ -156,10 +157,11 @@ public:
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 		const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable)
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable,
+		const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf)
 		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), dispatchTargetsAt(dispatchTargetsAt),
-		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable) {
+		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contextsOf(contextsOf) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& name : std::views::values(nameOfClosure))
@@ -662,6 +664,8 @@ private:
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	const std::function<bool(const DartClass&)>& isNameable;
+	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf;
+	std::optional<FunctionContexts> contexts;
 	std::set<SsaValue*> unboxedInts;
 	Operations operations;
 	std::map<SsaValue*, NamedResult> namedResults;
@@ -761,10 +765,8 @@ private:
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
 	std::optional<Expression> thisField(SsaValue* value, Consumed& consumed) {
-		if (value->kind != SsaValue::Def)
-			return std::nullopt;
-		auto* load = code.InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField);
-		if (load == nullptr || (int)load->dstReg != value->var.reg)
+		auto* load = code.FieldLoadOf(value);
+		if (load == nullptr)
 			return std::nullopt;
 		const auto name = thisFieldName(load->Start(), load->objReg, load->offset);
 		const auto mayChange = [&](ILInstr* il) { return mayChangeFields(il); };
@@ -941,7 +943,11 @@ private:
 		if (thisClass == nullptr)
 			return false;
 		SsaValue* object = code.ValueReadAt(addr, reg);
-		return object != nullptr && object->kind == SsaValue::Param && paramText(object) == "this";
+		if (object == nullptr)
+			return false;
+		if (!contexts)
+			contexts.emplace(contextsOf(code));
+		return contexts->PathsToThis(object).contains(FieldPath{});
 	}
 
 	bool isComparedWithNull(const SsaValue* value) const {
@@ -952,8 +958,8 @@ private:
 	}
 
 	std::optional<int32_t> droppedFieldOfThis(const SsaValue* value) {
-		auto* load = value->kind == SsaValue::Def ? code.InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
-		if (load == nullptr || (int)load->dstReg != value->var.reg || !holdsThis(load->Start(), load->objReg))
+		auto* load = code.FieldLoadOf(value);
+		if (load == nullptr || !holdsThis(load->Start(), load->objReg))
 			return std::nullopt;
 		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 		return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
@@ -1718,7 +1724,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, EmitterStats& stats) {
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
+	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf, EmitterStats& stats) {
 	if (cfg.IsIrreducible()) {
 		++stats.rejectIrreducible;
 		return std::nullopt;
@@ -1734,7 +1741,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			return std::nullopt;
 		}
 
-	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable);
+	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contextsOf);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
