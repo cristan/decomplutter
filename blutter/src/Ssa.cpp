@@ -3,6 +3,7 @@
 #include "CodeAnalyzer.h"
 #include "DartFunction.h"
 #include "FunctionCfg.h"
+#include "FunctionInstructions.h"
 #include "il.h"
 #include <cstdint>
 #include <map>
@@ -551,6 +552,8 @@ private:
 			}
 			if (IsCallTo(il, "AllocateArrayStub"))
 				useRegister(2, block, addr);   // the element count, as a Smi
+			if (allocatesClosure(il))
+				useRegister((int)A64::Register{ dart::AllocateClosureABI::kContextReg }, block, addr);
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee != nullptr && !callee->IsStub()) {
 				auto* fn = callee->AsFunction();
 				if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {

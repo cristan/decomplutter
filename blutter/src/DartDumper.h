@@ -1,11 +1,18 @@
 #pragma once
 #include "DartApp.h"
 #include <filesystem>
+#include <functional>
+#include <set>
+#include <unordered_map>
 #include <unordered_set>
 
 #ifndef NO_CODE_ANALYSIS
 struct FunctionCode;
 struct DecompilationContext;
+struct CapturedThis;
+struct ContextWrites;
+class FunctionContexts;
+class FunctionInstructions;
 #endif
 
 class DartDumper
@@ -29,11 +36,17 @@ private:
 	std::unordered_map<const DartFunction*, int> stackArgumentCounts();
 	std::unordered_map<int64_t, std::string> dispatchGetterAndOperatorNames();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
-	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent();
+	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();
+	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
 #ifndef NO_CODE_ANALYSIS
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context);
+	const CapturedThis& capturedThis(DartFunction* closure, DecompilationContext& context);
+	const std::unordered_multimap<const DartFnBase*, CapturedThis>& capturedThisOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
+	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context);
+	void readContexts(DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read);
+	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
 	std::optional<std::vector<std::string>> dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants);
 

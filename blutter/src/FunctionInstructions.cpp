@@ -39,6 +39,11 @@ ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
 	return il != ilAt.end() ? il->second : nullptr;
 }
 
+LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
+	auto* load = value->kind == SsaValue::Def ? InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
+	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;
+}
+
 SsaValue* FunctionInstructions::ValueReadAt(uint64_t addr, A64::Register reg) const {
 	const auto use = reaching.useOf.find({ addr, (int)reg });
 	return use != reaching.useOf.end() ? use->second : nullptr;

@@ -55,6 +55,9 @@ public:
 		return il != nullptr && il->Kind() == kind ? static_cast<T*>(il) : nullptr;
 	}
 
+	// Returns the instruction that loads the value from a field, or null when the value comes from something else.
+	LoadFieldInstr* FieldLoadOf(const SsaValue* value) const;
+
 	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.
 	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;
 	// Throws when no call that can run is at the address.

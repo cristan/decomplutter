@@ -15,6 +15,8 @@
 #include "Structure.h"
 #include "DartEmitter.h"
 #include "ArrayLiterals.h"
+#include "CapturedThis.h"
+#include "FunctionInstructions.h"
 #include "il.h"
 #include "Util.h"
 #include "VarValue.h"
@@ -334,10 +336,41 @@ struct DecompilationContext {
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
+	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders;
+	std::unordered_map<const DartFunction*, CapturedThis> capturedThisOfClosure;
+	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, CapturedThis>> capturedThisOfCreatedClosures;
+	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	std::vector<std::string> exprContradictions;
 	StructureStats structStats;
 	EmitterStats emitStats;
 };
+
+// The frame offsets of a function's stack parameters by their indexes, and their number when only its callers show it.
+struct StackParams {
+	std::map<int, int> offsetOfParam;
+	std::optional<int> countFromCallers;
+};
+
+static StackParams stackParams(DartFunction* dartFn, const DecompilationContext& context)
+{
+	StackParams result;
+	int count = 0;
+	if (dartFn->NumParam() != 0) {
+		if (dartFn->NumOptionalParam() == 0)
+			count = dartFn->NumParam();
+	}
+	// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
+	// so they are all its parameters only for a function that reads neither.
+	else if (auto& params = dartFn->GetAnalyzedData()->params;
+		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
+		if (const auto callerCount = context.stackArgumentCountOfFunction.find(dartFn); callerCount != context.stackArgumentCountOfFunction.end()) {
+			count = callerCount->second;
+			result.countFromCallers = callerCount->second;
+		}
+	for (int i = 0; i < count; i++)
+		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
+	return result;
+}
 
 void printDecompilationStats(const std::vector<std::string>& exprContradictions, const StructureStats& structStats, const EmitterStats& emitStats)
 {
@@ -373,6 +406,92 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass, emitStats.rejectIrreducible);
 }
 
+// Returns the class of the function's `this`, or null when it has none or isn't known to have one.
+static const DartClass* classOfReceiver(const DartFunction& dartFn)
+{
+	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !dartFn.IsClosure() && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
+}
+
+// Returns where the closure's context holds the `this` of the method around it, or nothing unless that is the same wherever the closure is created.
+const CapturedThis& DartDumper::capturedThis(DartFunction* closure, DecompilationContext& context)
+{
+	const auto [known, isNew] = context.capturedThisOfClosure.try_emplace(closure);
+	auto& captured = known->second;
+	if (!isNew || !isNonImplicitClosure(*closure))
+		return captured;
+	std::optional<CapturedThis> common;
+	bool isEveryCreationKnown = true;
+	if (const auto creators = context.closureLoaders.find(closure); creators != context.closureLoaders.end())
+		for (auto* creator : creators->second) {
+			const auto [first, last] = capturedThisOfCreatedClosures(creator, context).equal_range(closure);
+			isEveryCreationKnown = isEveryCreationKnown && first != last;
+			for (const auto& atCreation : std::ranges::subrange(first, last) | std::views::values) {
+				if (!common)
+					common = atCreation;
+				else
+					std::erase_if(common->paths, [&](const FieldPath& path) { return common->cls != atCreation.cls || !atCreation.paths.contains(path); });
+			}
+		}
+	if (common && isEveryCreationKnown && !common->paths.empty())
+		captured = *common;
+	return captured;
+}
+
+// Returns the `this` that each closure the function creates captures, once per creation, or none when one of those closures isn't known.
+const std::unordered_multimap<const DartFnBase*, CapturedThis>& DartDumper::capturedThisOfCreatedClosures(DartFunction* creator, DecompilationContext& context)
+{
+	if (const auto known = context.capturedThisOfCreatedClosures.find(creator); known != context.capturedThisOfCreatedClosures.end())
+		return known->second;
+	const auto& captured = capturedThis(creator, context);
+	const DartClass* cls = captured.cls != nullptr ? captured.cls : classOfReceiver(*creator);
+	std::unordered_multimap<const DartFnBase*, CapturedThis> created;
+	readContexts(creator, captured, context, [&](const FunctionInstructions& code, FunctionContexts& contexts) {
+		for (const auto& il : code.All()) {
+			if (!allocatesClosure(il.get()))
+				continue;
+			const auto* function = code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
+			if (function == nullptr) {
+				created.clear();
+				return;
+			}
+			CapturedThis atCreation{ cls };
+			if (cls != nullptr && HasContextAtFixedOffset(code, il.get()))
+				atCreation.paths = contexts.PathsToThis(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }));
+			created.emplace(static_cast<const VarFunctionObject*>(function)->fn, std::move(atCreation));
+		}
+	});
+	return context.capturedThisOfCreatedClosures.insert_or_assign(creator, std::move(created)).first->second;
+}
+
+FunctionContexts DartDumper::contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context)
+{
+	return FunctionContexts(code, *dartFn->GetAnalyzedData(), dartFn->Name() == "__unknown_function__", captured.paths,
+		[&](const DartFnBase* closure) { return contextWrites(closure, context); });
+}
+
+void DartDumper::readContexts(DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read)
+{
+	auto* analyzed = dartFn->GetAnalyzedData();
+	const auto cfg = FunctionCfg::Build(*analyzed);
+	const auto ssa = BuildSsaAnnotations(cfg, analyzed->machineInstrs, analyzed->il_insns, analyzed->params, stackParams(dartFn, context).offsetOfParam, dartFn->Name() == "__unknown_function__",
+		context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
+	const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
+	auto contexts = contextsOf(code, dartFn, captured, context);
+	read(code, contexts);
+}
+
+// Returns what the closure and the closures it creates store to contexts, which is unknown for code of the SDK or Flutter.
+ContextWrites DartDumper::contextWrites(const DartFnBase* closure, DecompilationContext& context)
+{
+	const auto [known, isNew] = context.contextWritesOfClosure.emplace(closure, ContextWrites{ .createsUnknownClosure = true });
+	auto& writes = known->second;
+	if (!isNew || closure == nullptr || closure->IsStub())
+		return writes;
+	if (auto* dartFn = const_cast<DartFnBase*>(closure)->AsFunction(); dartFn->GetAnalyzedData() != nullptr)
+		readContexts(dartFn, {}, context, [&](const FunctionInstructions&, FunctionContexts& contexts) { writes = contexts.Writes(); });
+	return writes;
+}
+
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)
 {
 	std::ostringstream asmBody;
@@ -388,23 +507,9 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
-		int numStackParams = 0;
-		if (dartFn->NumParam() != 0) {
-			if (dartFn->NumOptionalParam() == 0)
-				numStackParams = dartFn->NumParam();
-		}
-		// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
-		// so they are all its parameters only for a function that reads neither.
-		else if (auto& params = dartFn->GetAnalyzedData()->params;
-			params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
-			if (const auto count = context.stackArgumentCountOfFunction.find(dartFn); count != context.stackArgumentCountOfFunction.end()) {
-				numStackParams = count->second;
-				numStackParamsFromCallers = count->second;
-			}
-		std::map<int, int> stackParamOffsets;
-		for (int i = 0; i < numStackParams; i++)
-			stackParamOffsets[i] = (numStackParams + 1 - i) * (int)sizeof(void*);
-		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stackParamOffsets, isRecovered, context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
+		const auto stack = stackParams(dartFn, context);
+		numStackParamsFromCallers = stack.countFromCallers;
+		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
 		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
@@ -418,13 +523,14 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
 				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
-		const DartClass* thisClass = !isRecovered && !dartFn->IsStatic() && !dartFn->IsClosure() && !dartFn->IsFfi() ? &dartFn->Class() : nullptr;
+		const auto& captured = capturedThis(dartFn, context);
+		const DartClass* thisClass = captured.cls != nullptr ? captured.cls : classOfReceiver(*dartFn);
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
 			[&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); },
-			context.closureNamesOfFunction[dartFn], context.emitStats);
+			context.closureNamesOfFunction[dartFn], [&](const FunctionInstructions& code) { return contextsOf(code, dartFn, captured, context); }, context.emitStats);
 		if (!context.withUnboxedRecordReturn.contains(dartFn))
 			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
@@ -537,7 +643,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
 	std::unordered_set<std::string> takenPaths;
-	const auto closures = closuresByParent();
+	auto loaders = closureLoaders();
+	const auto closures = closuresByParent(loaders);
 	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
 	std::unordered_map<DartFunction*, std::string> asmOfFunctionWithoutDart;
@@ -567,6 +674,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside));
+	context.closureLoaders = std::move(loaders);
 #endif
 
 	const auto paramCountOfSelector = dispatchParameterCounts();
