@@ -2017,7 +2017,7 @@ static bool writesFirstOperand(const AsmIterator& i);
 
 // Returns the parameter registers that a function reads before writing them,
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
-// A direct call reads the registers its callee is passed arguments in, which analyzing the callee finds.
+// A direct call reads the registers its callee is passed arguments in.
 // Compiled code only depends on such a register's value when the caller passed an argument in it.
 std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIterator& it)
 {
@@ -2026,6 +2026,7 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 		if (isAllowedParameterRegister(reg) && std::ranges::find(written, reg) == written.end() && std::ranges::find(read, reg) == read.end())
 			read.push_back(reg);
 	};
+	bool storedOnStack = false;
 	for (; !it.IsEnd(); ++it) {
 		switch (it.id()) {
 		case ARM64_INS_BL:
@@ -2035,6 +2036,8 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 				if (const auto argumentRegisters = ArgumentRegistersOf(calleeFn))
 					for (const auto reg : *argumentRegisters)
 						recordRead(reg);
+				else if (!storedOnStack && dart::Function::Handle(calleeFn.Ptr()).NumImplicitParameters() > 0)
+					recordRead(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] });
 			}
 			return read;
 		case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
@@ -2047,9 +2050,11 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 		const bool zeroes = it.id() == ARM64_INS_EOR && it.op_count() == 3 && it.ops(1).type == ARM64_OP_REG && it.ops(2).type == ARM64_OP_REG
 			&& it.ops(1).reg == it.ops(0).reg && it.ops(2).reg == it.ops(0).reg;
 		const int writtenOperandCount = !writesFirstOperand(it) ? 0 : isLoadPair ? 2 : 1;
+		const bool isFramePush = it.id() == ARM64_INS_STP && it.ops(0).reg == CSREG_DART_FP && it.ops(1).reg == ARM64_REG_LR;
 		for (int i = 0; i < it.op_count() && !zeroes; ++i) {
 			const auto& op = it.ops(i);
 			if (op.type == ARM64_OP_MEM) {
+				storedOnStack = storedOnStack || (writtenOperandCount == 0 && op.mem.base == CSREG_DART_SP && !isFramePush);
 				recordRead(op.mem.base);
 				recordRead(op.mem.index);
 			}
