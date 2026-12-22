@@ -307,13 +307,13 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
 		}
 		case dart::kFunctionCid:
-			return new VarFunctionObject(app.FunctionStartingAt(dart::Function::Cast(obj).entry_point() - app.base()), obj.ToCString());
+			return new VarFunctionObject(app.FunctionOf(dart::Function::Cast(obj)), obj.ToCString());
 		case dart::kClosureCid: {
 			const auto& closure = dart::Closure::Cast(obj);
 			const auto& function = dart::Function::Handle(closure.function());
 			const auto& target = dart::Function::Handle(function.parent_function());
 			const auto functionOf = [&](const dart::Function& func) -> DartFunction* {
-				auto* fn = !func.IsNull() && func.HasCode() ? app.FunctionStartingAt(func.entry_point() - app.base()) : nullptr;
+				auto* fn = !func.IsNull() && func.HasCode() ? app.FunctionOf(func) : nullptr;
 				return fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() == func.ptr() ? fn->AsFunction() : nullptr;
 			};
 			auto* declaration = functionOf(target);

@@ -88,6 +88,8 @@ void DartDumper::Dump4Ida(std::filesystem::path outDir)
 		for (auto cls : lib->classes) {
 			std::string cls_prefix = cls->Name();
 			for (auto dartFn : cls->Functions()) {
+				if (app.IsAtTakenAddress(*dartFn))
+					continue;
 				const auto ep = dartFn->Address();
 				auto name = getFunctionName4Ida(*dartFn, cls_prefix);
 				const auto fnSize = dartFn->Size();

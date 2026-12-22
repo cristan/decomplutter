@@ -32,7 +32,7 @@ static bool readsR1AfterCall(const std::vector<MachineInstr>& machineInstrs, uin
 std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
 {
 	std::unordered_set<DartFnBase*> functions;
-	for (auto* dartFn : std::views::values(app.functions)) {
+	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
@@ -55,7 +55,7 @@ std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
 std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn()
 {
 	std::unordered_set<int64_t> selectors;
-	for (auto* dartFn : std::views::values(app.functions)) {
+	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
@@ -78,7 +78,7 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 	const auto& pool = app.GetObjectPool();
 	std::unordered_map<int64_t, std::set<int>> countsOfSelector;
 	std::unordered_map<const DartFnBase*, std::set<int>> countsOfCallee;
-	for (auto* dartFn : std::views::values(app.functions)) {
+	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;

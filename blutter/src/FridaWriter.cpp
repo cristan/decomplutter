@@ -167,6 +167,8 @@ void FridaWriter::Create(const char* filename)
 		for (auto cls : lib->classes) {
 			std::string cls_prefix = cls->Name();
 			for (auto dartFn : cls->Functions()) {
+				if (app.IsAtTakenAddress(*dartFn))
+					continue;
 				const auto ep = dartFn->Address();
 				auto name = DartDumper::getFunctionName4Ida(*dartFn, cls_prefix);
 				of << "[" << std::format("{:#x}, \"{}_{}::{}_{:x}\"", ep, lib_prefix, cls_prefix, name.c_str(), ep) << "],\n";

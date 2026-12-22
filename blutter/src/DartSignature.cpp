@@ -211,8 +211,10 @@ bool isAnonymous(const DartFunction& closure)
 	return closure.Name() == "<anonymous closure>";
 }
 
-std::string closureName(const DartFunction& closure)
+std::string closureName(const DartFunction& closure, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure)
 {
+	if (const auto name = numberedNameOfClosure.find(&closure); name != numberedNameOfClosure.end())
+		return name->second;
 	return isAnonymous(closure) ? std::format("closure_{:#x}", closure.Address()) : closure.Name();
 }
 
@@ -246,7 +248,8 @@ ParametersInRegisters explicitParameters(DartFunction& dartFn)
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb, bool isObfuscated)
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector,
+	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
@@ -366,7 +369,6 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			return std::nullopt;
 		return dartCodeOf(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text), { params });
 	case dart::UntaggedFunction::kClosureFunction: {
-		const auto localName = closureName(dartFn);
 		if (!Util::IsDartIdentifier(localName))
 			return std::nullopt;
 		return dartCodeOf(std::format("{} {}{}({})", returnType.text, localName, typeParamList.text, params.text), { returnType, typeParamList, params });

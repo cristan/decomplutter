@@ -311,8 +311,8 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 	}
 	if (target.IsNull() || !target.HasCode())
 		return nullptr;
-	const auto it = app.functions.find(target.entry_point() - app.base());
-	return it != app.functions.end() && it->second->Ptr() == target.ptr() ? it->second : nullptr;
+	auto* function = app.FunctionOf(target);
+	return function != nullptr && !function->IsStub() && function->AsFunction()->Ptr() == target.ptr() ? function->AsFunction() : nullptr;
 }
 
 struct FunctionCode {
@@ -645,6 +645,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_set<std::string> takenPaths;
 	auto loaders = closureLoaders();
 	const auto closures = closuresByParent(loaders);
+	const auto numberedNameOfClosure = numberedClosureNames(closures);
 	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
 	std::unordered_map<DartFunction*, std::string> asmOfFunctionWithoutDart;
@@ -673,7 +674,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
-		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside));
+		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));
 	context.closureLoaders = std::move(loaders);
 #endif
 
@@ -735,7 +736,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				const auto selector = app.SelectorOffset(*dartFn);
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
 					? dartSignature(*dartFn, onlyExistsAsTearOff, code.decompiledBody, code.inferredType, code.numStackParamsFromCallers,
-						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, *app.TypeDb(), isObfuscated) : std::nullopt;
+						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, closureName(*dartFn, numberedNameOfClosure), *app.TypeDb(), isObfuscated) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
@@ -852,7 +853,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			else if (!declarations.empty())
 				file << "\n" << declarations;
 			for (const auto dartFn : dartClass.functions) {
-				auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures);
+				auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
 				file << (dartClass.header ? Util::IndentedByTwo(source.text) : source.text);
 				namedClasses.merge(source.namedClasses);
 				namedFunctions.merge(source.namedFunctions);
@@ -866,7 +867,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (const auto it = closures.find(dartFn); it != closures.end())
 					for (const auto closure : it->second)
 						if (dartSources.contains(closure)) {
-							auto closureSource = sourceWithClosures(closure, dartFn->Class().Library(), dartSources, closures);
+							auto closureSource = sourceWithClosures(closure, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
 							source += closureSource.text;
 							namedClasses.merge(closureSource.namedClasses);
 							namedFunctions.merge(closureSource.namedFunctions);

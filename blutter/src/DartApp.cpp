@@ -123,6 +123,23 @@ DartFnBase* DartApp::FunctionStartingAt(uint64_t addr) const
 	return nullptr;
 }
 
+DartFnBase* DartApp::FunctionOf(const dart::Function& func) const
+{
+	if (const auto dartFn = functionsAtTakenAddresses.find((intptr_t)func.ptr()); dartFn != functionsAtTakenAddresses.end())
+		return dartFn->second;
+	return FunctionStartingAt(func.entry_point() - base());
+}
+
+std::vector<DartFunction*> DartApp::AllFunctions() const
+{
+	std::vector<DartFunction*> all;
+	for (const auto& [_, dartFn] : functions)
+		all.push_back(dartFn);
+	for (const auto& [_, dartFn] : functionsAtTakenAddresses)
+		all.push_back(dartFn);
+	return all;
+}
+
 std::optional<int64_t> DartApp::SelectorOffset(const DartFunction& dartFn) const
 {
 	if (const auto offset = selectorOffsets.find(&dartFn); offset != selectorOffsets.end())
@@ -211,6 +228,16 @@ bool DartApp::isDispatchTableNullError(uint64_t addr) const
 	return stub != nullptr && stub->IsStub() && stub->Name() == "DispatchTableNullError";
 }
 
+void DartApp::addFunctionsOf(const DartClass& dartCls)
+{
+	for (auto* dartFn : dartCls.functions) {
+		auto*& atAddress = functions[dartFn->Address()];
+		if (atAddress != nullptr && !atAddress->Class().Library().isInternal)
+			functionsAtTakenAddresses.emplace((intptr_t)atAddress->Ptr(), atAddress);
+		atAddress = dartFn;
+	}
+}
+
 DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::Class& cls)
 {
 	const auto topCid = library.toplevel_class().untag()->id();
@@ -230,9 +257,7 @@ DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::
 		auto dartCls = dartLib->AddClass(cls);
 
 		classes[dartCls->id] = dartCls;
-		for (const auto dartFn : dartCls->functions) {
-			functions[dartFn->Address()] = dartFn;
-		}
+		addFunctionsOf(*dartCls);
 	}
 	return dartLib;
 }
@@ -248,9 +273,7 @@ DartLibrary* DartApp::addLibrary(const dart::Library& library)
 			topClasses[dart::ClassTable::IndexFromTopLevelCid(dartCls->id)] = dartCls;
 		else
 			classes[dartCls->id] = dartCls;
-		for (const auto dartFn : dartCls->functions) {
-			functions[dartFn->Address()] = dartFn;
-		}
+		addFunctionsOf(*dartCls);
 	}
 
 	return lib;
@@ -487,9 +510,8 @@ void DartApp::loadStubs(dart::ObjectStore* store)
 #endif
 }
 
-DartFunction* DartApp::addFunctionNoCheck(const dart::Function& func)
+DartClass& DartApp::findOrAddClassOf(const dart::Function& func)
 {
-	// find its class or library, then add it
 	const auto cls_ptr = func.Owner();
 	const auto cid = cls_ptr.untag()->id();
 	DartClass* cls;
@@ -510,15 +532,25 @@ DartFunction* DartApp::addFunctionNoCheck(const dart::Function& func)
 			throw std::runtime_error(msg);
 		}
 	}
-	return cls->AddFunction(func.ptr());
+	return *cls;
+}
+
+DartFunction* DartApp::addFunctionNoCheck(const dart::Function& func)
+{
+	// find its class or library, then add it
+	return findOrAddClassOf(func).AddFunction(func.ptr());
 }
 
 void DartApp::addFunction(uintptr_t ep_addr, const dart::Function& func)
 {
-	if (!functions.contains(ep_addr)) {
-		auto dartFn = addFunctionNoCheck(func);
+	auto& dartCls = findOrAddClassOf(func);
+	const auto functionAtAddress = functions.find(ep_addr);
+	if (functionAtAddress == functions.end()) {
+		auto dartFn = dartCls.AddFunction(func.ptr());
 		functions[dartFn->Address()] = dartFn;
 	}
+	else if (functionAtAddress->second->Ptr() != func.ptr() && !functionsAtTakenAddresses.contains((intptr_t)func.ptr()) && !dartCls.Library().isInternal)
+		functionsAtTakenAddresses.emplace((intptr_t)func.ptr(), dartCls.AddFunction(func.ptr()));
 }
 
 class HeapCodeVisitor : public dart::ObjectVisitor {
@@ -665,7 +697,7 @@ void DartApp::findFunctionInHeap()
 		if (!(func.IsImplicitGetterOrSetter() || func.IsFieldInitializer()) || !func.HasCode())
 			continue;
 		const auto ep_offset = func.entry_point() - base();
-		if (functions.contains(ep_offset) || stubs.contains(ep_offset))
+		if (stubs.contains(ep_offset))
 			continue;
 		const auto owner_cid = func.Owner().untag()->id();
 		if (!dart::ClassTable::IsTopLevelCid(owner_cid) &&
@@ -717,7 +749,7 @@ void DartApp::finalizeFunctionsInfo()
 {
 	auto& parentFn = dart::Function::Handle();
 	std::unordered_map<uint64_t, DartFunction*> pending_functions;
-	for (auto& [_, dartFn] : functions) {
+	for (auto* dartFn : AllFunctions()) {
 		// update parent pointer
 		if (dartFn->parent) {
 			parentFn = dart::FunctionPtr((intptr_t)dartFn->parent);
@@ -725,8 +757,8 @@ void DartApp::finalizeFunctionsInfo()
 			if (stubs.contains(ep_addr)) {
 				dartFn->parent = nullptr;
 			}
-			else if (functions.contains(ep_addr)) {
-				dartFn->parent = functions[ep_addr];
+			else if (auto* knownParent = FunctionOf(parentFn)) {
+				dartFn->parent = knownParent->AsFunction();
 			}
 			else if (pending_functions.contains(ep_addr)) {
 				dartFn->parent = pending_functions[ep_addr];
@@ -750,8 +782,8 @@ void DartApp::finalizeFunctionsInfo()
 				if (stubs.contains(ep_addr)) {
 					dartFn->parent = nullptr;
 				}
-				else if (functions.contains(ep_addr)) {
-					dartFn->parent = functions[ep_addr];
+				else if (auto* knownParent = FunctionOf(parentFn)) {
+					dartFn->parent = knownParent->AsFunction();
 				}
 				else if (pending_functions.contains(ep_addr)) {
 					dartFn->parent = pending_functions[ep_addr];
@@ -773,7 +805,7 @@ void DartApp::finalizeFunctionsInfo()
 	}
 
 	// null self parent
-	for (auto& [_, dartFn] : functions) {
+	for (auto* dartFn : AllFunctions()) {
 		// update parent pointer
 		if (dartFn->parent == dartFn) {
 			dartFn->parent = nullptr;
@@ -783,7 +815,7 @@ void DartApp::finalizeFunctionsInfo()
 	// extract function parameters
 	// Note: Signature is dropped in most function
 	auto& func = dart::Function::Handle();
-	for (auto& [_, dartFn] : functions) {
+	for (auto* dartFn : AllFunctions()) {
 		func = dartFn->ptr;
 		const auto sigPtr = func.signature();
 		if (!sigPtr.IsHeapObject())
@@ -847,7 +879,7 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 		}
 	}
 
-	for (auto& [_, dartFn] : functions) {
+	for (auto* dartFn : AllFunctions()) {
 		if (dartFn->Size() > 0)
 			continue;
 		auto it = sizeByEntryPoint.find(dartFn->Address());

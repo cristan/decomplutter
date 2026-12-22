@@ -114,7 +114,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, int d
 		return "SubtypeTestCache";
 	case dart::kFunctionCid: {
 		// stub never be in Object Pool
-		auto fnBase = app.GetFunction(dart::Function::Cast(obj).entry_point() - app.base());
+		auto fnBase = app.FunctionOf(dart::Function::Cast(obj));
 		if (fnBase == nullptr || fnBase->IsStub()) {
 			return std::format("Function: [unknown] ({:#x})", dart::Function::Cast(obj).entry_point() - app.base());
 		}

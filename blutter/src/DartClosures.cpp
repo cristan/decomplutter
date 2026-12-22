@@ -9,6 +9,7 @@
 #include <sstream>
 #include <regex>
 #include <ranges>
+#include <map>
 #include <set>
 #include <unordered_set>
 #include <functional>
@@ -67,14 +68,35 @@ std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const st
 	return inOtherFiles;
 }
 
+// Returns the names of closures that share an address with an earlier closure in the same function, numbered when names clash, such as `closure_0xda3a00_2`.
+std::unordered_map<const DartFunction*, std::string> numberedClosureNames(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
+{
+	const auto inObjectOrder = [](const DartFunction* closure, const DartFunction* other) { return (intptr_t)closure->Ptr() < (intptr_t)other->Ptr(); };
+	std::map<const DartFunction*, std::set<const DartFunction*>, decltype(inObjectOrder)> earlierClosuresAtAddress(inObjectOrder);
+	for (const auto& closuresInside : std::views::values(closures))
+		for (const auto* closure : closuresInside)
+			for (const auto* other : closuresInside)
+				if (inObjectOrder(other, closure) && other->Address() == closure->Address())
+					earlierClosuresAtAddress[closure].insert(other);
+	std::unordered_map<const DartFunction*, std::string> names;
+	for (const auto& [closure, earlierClosures] : earlierClosuresAtAddress) {
+		const auto unnumberedName = closureName(*closure, {});
+		auto name = unnumberedName;
+		for (int number = 2; std::ranges::any_of(earlierClosures, [&](const DartFunction* earlier) { return closureName(*earlier, names) == name; }); ++number)
+			name = std::format("{}_{}", unnumberedName, number);
+		names.emplace(closure, name);
+	}
+	return names;
+}
+
 // Returns the names of the closures written inside one function.
 // Leaves out names that aren't Dart, such as `#ffiClosure9`, and names that several of the closures have.
-std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures)
+std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure)
 {
 	std::unordered_map<const DartFnBase*, std::string> names;
 	for (const auto* closure : closures) {
-		const auto name = closureName(*closure);
-		if (Util::IsDartIdentifier(name) && std::ranges::count(closures, name, [](const DartFunction* other) { return closureName(*other); }) == 1)
+		const auto name = closureName(*closure, numberedNameOfClosure);
+		if (Util::IsDartIdentifier(name) && std::ranges::count(closures, name, [&](const DartFunction* other) { return closureName(*other, numberedNameOfClosure); }) == 1)
 			names.emplace(closure, name);
 	}
 	return names;
@@ -87,7 +109,8 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
 DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surroundingLibrary, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
-	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures, std::vector<DartFunction*> enclosing)
+	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure,
+	std::vector<DartFunction*> enclosing)
 {
 	const auto& source = sources.at(dartFn);
 	const auto& library = dartFn->Class().Library();
@@ -99,8 +122,8 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 	if (const auto it = closures.find(dartFn); it != closures.end())
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
-				auto closureSource = sourceWithClosures(closure, library, sources, closures, enclosing);
-				const auto name = closureName(*closure);
+				auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
+				const auto name = closureName(*closure, numberedNameOfClosure);
 				const auto isUsedOnce = [&] {
 					const std::regex use("\\b" + name + "\\b");
 					return std::distance(std::sregex_iterator(body.begin(), body.end(), use), std::sregex_iterator()) == 1;
@@ -127,7 +150,7 @@ std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLo
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders;
 	const auto& pool = app.GetObjectPool();
 	auto& obj = dart::Object::Handle();
-	for (const auto& [_, dartFn] : app.functions) {
+	for (auto* dartFn : app.AllFunctions()) {
 		const auto analyzed = dartFn->GetAnalyzedData();
 		if (analyzed == nullptr)
 			continue;
@@ -140,9 +163,8 @@ std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLo
 			obj = pool.ObjectAt(idx);
 			if (!obj.IsFunction() || !dart::Function::Cast(obj).IsNonImplicitClosureFunction())
 				continue;
-			const auto entry = app.functions.find(dart::Function::Cast(obj).entry_point() - app.base());
-			if (entry != app.functions.end())
-				loaders[entry->second].insert(dartFn);
+			if (auto* closure = app.FunctionOf(dart::Function::Cast(obj)); closure != nullptr && !closure->IsStub())
+				loaders[closure->AsFunction()].insert(dartFn);
 		}
 	}
 	return loaders;
@@ -153,7 +175,7 @@ std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLo
 std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders)
 {
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closures;
-	for (const auto& [_, dartFn] : app.functions) {
+	for (auto* dartFn : app.AllFunctions()) {
 		if (!isNonImplicitClosure(*dartFn))
 			continue;
 		if (dartFn->ParentFunction() != nullptr)
@@ -164,6 +186,6 @@ std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closur
 					closures[loader].push_back(dartFn);
 	}
 	for (auto& [_, parentClosures] : closures)
-		std::ranges::sort(parentClosures, {}, &DartFunction::Address);
+		std::ranges::sort(parentClosures, {}, [](const DartFunction* closure) { return std::pair{ closure->Address(), (intptr_t)closure->Ptr() }; });
 	return closures;
 }

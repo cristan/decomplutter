@@ -4,6 +4,7 @@
 #include "DartFunction.h"
 #include "DartStub.h"
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -33,6 +34,9 @@ public:
 	DartClass* GetClass(intptr_t cid);
 	DartFnBase* GetFunction(uint64_t addr);
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
+	DartFnBase* FunctionOf(const dart::Function& func) const;
+	std::vector<DartFunction*> AllFunctions() const;
+	bool IsAtTakenAddress(const DartFunction& dartFn) const { return functionsAtTakenAddresses.contains((intptr_t)dartFn.Ptr()); }
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
@@ -53,10 +57,12 @@ public:
 	intptr_t DartFutureCid() const { return dartFutureCid; }
 
 private:
+	void addFunctionsOf(const DartClass& dartCls);
 	DartLibrary* addLibraryClass(const dart::Library& library, const dart::Class& cls);
 	DartLibrary* addLibrary(const dart::Library& library);
 	void loadFromClassTable(dart::IsolateGroup* ig);
 	void loadStubs(dart::ObjectStore* store);
+	DartClass& findOrAddClassOf(const dart::Function& func);
 	DartFunction* addFunctionNoCheck(const dart::Function& func);
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
 	void findFunctionInHeap();
@@ -92,6 +98,8 @@ private:
 	std::vector<DartClass*> classes;
 	std::vector<DartClass*> topClasses;
 	std::unordered_map<uint64_t, DartFunction*> functions;
+	// Functions of libraries that dart/ writes, by their Function object, that `functions` lacks because another function has their address.
+	std::map<intptr_t, DartFunction*> functionsAtTakenAddresses;
 	std::unordered_map<uint64_t, DartStub*> stubs;
 	std::unordered_map<uint64_t, DartField*> staticFields;
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;

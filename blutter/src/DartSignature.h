@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class FunctionCfg;
@@ -22,7 +23,8 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 	const std::vector<MachineInstr>& machineInstrs, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb);
 bool isNamedAfterItsClass(const DartFunction& dartFn);
 bool isAnonymous(const DartFunction& closure);
-std::string closureName(const DartFunction& closure);
+std::string closureName(const DartFunction& closure, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector, DartTypeDb& typeDb, bool isObfuscated);
+	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector,
+	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated);
