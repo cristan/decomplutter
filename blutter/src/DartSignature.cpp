@@ -11,7 +11,6 @@
 #include "Util.h"
 #include "DartTypes.h"
 #include "DartApp.h"
-#include <regex>
 #include <ranges>
 #include <map>
 #include <set>
@@ -105,13 +104,9 @@ std::string dynamicParameters(int count)
 std::string parametersWithoutType(int registerParamCount, const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
 {
 	int paramCount = registerParamCount;
-	static const std::regex argReference(R"(\barg(\d+)\b)");
 	if (decompiledBody)
-		for (const auto& statement : decompiledBody->statements)
-			for (const auto& piece : statement.Pieces())
-				if (const auto* text = std::get_if<std::string>(&piece))
-					for (std::sregex_iterator it(text->begin(), text->end(), argReference), end; it != end; ++it)
-						paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
+		for (const int argNumber : decompiledBody->argNumbers)
+			paramCount = std::max(paramCount, argNumber + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");

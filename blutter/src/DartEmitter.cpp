@@ -216,13 +216,13 @@ public:
 
 	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
 	// or one that it gets unboxed, as the function's boxing or conversion of it to a double shows.
-	std::optional<std::string> IntValue(SsaValue* value) {
+	std::optional<std::string> IntValue(SsaValue* value, Consumed& consumed) {
 		if (value->kind == SsaValue::Def)
 			if (auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(value->defAddr, ILInstr::LoadInt32); unbox != nullptr && (int)unbox->dstReg == value->var.reg) {
 				SsaValue* source = code.ValueReadAt(unbox->Start(), unbox->srcObjReg);
-				return source != nullptr ? paramText(source) : std::nullopt;
+				return source != nullptr ? paramText(source, consumed) : std::nullopt;
 			}
-		return unboxedInts.contains(value) ? paramText(value) : std::nullopt;
+		return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
 	}
 
 	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a closure, a field of `this`,
@@ -238,7 +238,7 @@ public:
 		if (auto object = ConstantObject(LoadedConstant(value), consumed))
 			return object;
 		if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
-			const auto text = IntValue(intInBox);
+			const auto text = IntValue(intInBox, consumed);
 			auto number = text ? Expression{ *text, kPrimaryPrecedence } : thisField(intInBox, consumed);
 			if (number)
 				consumed.instructions.insert(value->defAddr);
@@ -630,7 +630,7 @@ private:
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
 		if (!render.grounded || !std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
 			return std::nullopt;
-		consumed.namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
+		consumed.add(render);
 		auto expression = literal(render.text);
 		expression.equalsOnlyItself = render.equalsOnlyItself;
 		return expression;
@@ -992,9 +992,12 @@ private:
 		return addrs;
 	}
 
-	std::optional<std::string> paramText(SsaValue* value) {
+	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed) {
 		const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
-		return render.kind == ReturnValueKind::Param ? std::optional(render.text) : std::nullopt;
+		if (render.kind != ReturnValueKind::Param)
+			return std::nullopt;
+		consumed.add(render);
+		return render.text;
 	}
 
 	static const dart::FunctionType& signatureOf(DartFunction& fn) {
@@ -1153,7 +1156,7 @@ private:
 	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed) {
 		if (auto argument = ObjectValue(value, consumed))
 			return argument;
-		if (const auto intText = IntValue(value).value_or(oddImmediate(value).value_or("")); !intText.empty())
+		if (const auto intText = IntValue(value, consumed).value_or(oddImmediate(value).value_or("")); !intText.empty())
 			return literal(intText);
 		return std::nullopt;
 	}
@@ -1231,7 +1234,7 @@ private:
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == value && use.first != store->Start() && (use.first < store->Start() || code.BlockOf(use.first) != storeBlock))
 				return std::nullopt;
-		const auto stored = doubleIn(store->valReg, store->Start());
+		const auto stored = doubleIn(store->valReg, store->Start(), consumed);
 		if (!stored)
 			return std::nullopt;
 		consumed.instructions.insert({ allocation->Start(), store->Start() });
@@ -1272,13 +1275,13 @@ private:
 
 	// Returns the Dart of the double in a floating-point register at the address,
 	// computed from double constants and ints converted to doubles with addition, subtraction, multiplication, division and negation.
-	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr) {
+	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed) {
 		const MachineInstr* write = code.LastWriteOfRegister(reg, addr);
 		if (write == nullptr)
 			return std::nullopt;
 		if (auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(write->addr, ILInstr::BinaryDoubleOp)) {
-			const auto lhs = doubleIn(binary->lhsReg, write->addr);
-			const auto rhs = doubleIn(binary->rhsReg, write->addr);
+			const auto lhs = doubleIn(binary->lhsReg, write->addr, consumed);
+			const auto rhs = doubleIn(binary->rhsReg, write->addr, consumed);
 			if (!lhs || !rhs)
 				return std::nullopt;
 			const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
@@ -1286,16 +1289,16 @@ private:
 			return Expression{ lhsText + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
 		}
 		if (auto* negate = code.InstructionOfKindAt<NegateDoubleInstr>(write->addr, ILInstr::NegateDouble)) {
-			const auto operand = doubleIn(negate->srcReg, write->addr);
+			const auto operand = doubleIn(negate->srcReg, write->addr, consumed);
 			if (!operand)
 				return std::nullopt;
 			return Expression{ "-" + operandText(asDouble(*operand), kPrimaryPrecedence), kPrefixPrecedence };
 		}
 		if (auto* move = code.InstructionOfKindAt<MoveRegInstr>(write->addr, ILInstr::MoveReg))
-			return doubleIn(move->srcReg, write->addr);
+			return doubleIn(move->srcReg, write->addr, consumed);
 		if (auto* convert = code.InstructionOfKindAt<Int64ToDoubleInstr>(write->addr, ILInstr::Int64ToDouble)) {
 			SsaValue* source = code.ValueReadAt(convert->Start(), convert->srcReg);
-			const auto intValue = source != nullptr ? IntValue(source) : std::nullopt;
+			const auto intValue = source != nullptr ? IntValue(source, consumed) : std::nullopt;
 			if (!intValue)
 				return std::nullopt;
 			return Expression{ *intValue, kPrimaryPrecedence, true };
@@ -1347,9 +1350,6 @@ public:
 			if (block != 0)
 				immediatelyDominatedBlocks[cfg.Idom()[block]].push_back(block);
 	}
-
-	// The classes the written return values name.
-	std::set<const DartClass*> namedClasses;
 
 	// Writes the conditions of if statements, and returns the blocks whose condition can't be written.
 	// Adds what conditions and join variables use to consumed.
@@ -1626,7 +1626,7 @@ private:
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<std::string> intAt(uint64_t addr, A64::Register reg) {
 		SsaValue* value = code.ValueReadAt(addr, reg);
-		return value != nullptr ? values.IntValue(value) : std::nullopt;
+		return value != nullptr ? values.IntValue(value, consumed) : std::nullopt;
 	}
 
 	void writeReturn(int block, std::vector<DartStatement>& out) {
@@ -1666,7 +1666,6 @@ private:
 				return;
 			}
 			++stats.emittedLiteral;
-			namedClasses.insert(value.namedClasses.begin(), value.namedClasses.end());
 			break;
 		case ReturnValueKind::Param:
 			++stats.emittedParam;
@@ -1689,6 +1688,7 @@ private:
 			allReturnsWritten = false;
 			return;
 		}
+		consumed.add(value);
 		appendReturn(returnStatement(value.text));
 	}
 };
@@ -1970,11 +1970,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	for (SsaValue* result : declaredResults)
 		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
 
-	const auto isObjectWritable = [&](SsaValue* value) {
+	const auto isWritable = [&](SsaValue* value) {
 		Consumed ignored;
-		return values.ObjectValue(value, ignored).has_value();
+		return values.ObjectValue(value, ignored) || values.IntValue(value, ignored);
 	};
-	UnwrittenCode unwrittenCode(code, values.AllOperations(), dispatchTargetsAt, [&](SsaValue* value) { return isObjectWritable(value) || values.IntValue(value); });
+	UnwrittenCode unwrittenCode(code, values.AllOperations(), dispatchTargetsAt, isWritable);
 	bool storesStackArgument = false;
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
@@ -2000,14 +2000,13 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		if (call.fieldsConstructorCall)
 			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);
 	}
-	body.namedClasses.merge(consumed.namedClasses);
 	body.fieldAccessors = consumed.fieldAccessors;
 	body.fieldValueClasses = consumed.fieldValueClasses;
 	body.aliasedClasses = consumed.aliasedClasses;
 	for (const auto* field : consumed.staticFields)
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);
-	if (!std::ranges::all_of(body.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
+	if (!std::ranges::all_of(consumed.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
 		unwrittenKinds.insert("class that dart/ has no name for");
 
 	const auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::nullopt;
@@ -2028,7 +2027,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	body.statements = DartTexts(*statements);
 	if (body.statements.back() == ReturnWithoutValue)
 		body.statements.pop_back();
-	body.namedClasses.insert(emitter.namedClasses.begin(), emitter.namedClasses.end());
+	body.namedClasses = consumed.namedClasses;
+	body.argNumbers = consumed.argNumbers;
 	++stats.emittedReal;
 	if (!callAt.empty())
 		++stats.emittedWithCalls;

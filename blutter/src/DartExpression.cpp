@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartExpression.h"
 #include "DartTypes.h"
+#include "ExprDag.h"
 #include "VarValue.h"
 #include <algorithm>
 #include <cctype>
@@ -12,6 +13,12 @@ DartText operandText(const Expression& operand, int precedence) {
 Expression literal(std::string text) {
 	const int precedence = text.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence;
 	return { std::move(text), precedence };
+}
+
+void Consumed::add(const ReturnValueRender& render) {
+	namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
+	if (render.argNumber)
+		argNumbers.insert(*render.argNumber);
 }
 
 std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed) {

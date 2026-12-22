@@ -57,6 +57,7 @@ struct ReturnValueRender {
 	std::set<const DartClass*> namedClasses;
 	// Whether it is an enum or bool constant, whose own `==` is true only for itself.
 	bool equalsOnlyItself = false;
+	std::optional<int> argNumber;
 };
 
 ReturnValueRender RenderConstant(VarValue* constant);
@@ -109,7 +110,7 @@ std::vector<ReturnedValue> ReturnedValues(
 	FnParams& params, SsaValue* value);
 
 // The string interpolation that value is the result of, or nothing when this does not recognise one.
-// otherElement returns the Dart expression of an element that is neither a string constant nor a parameter, when it has one.
+// otherElement returns the Dart expression of an element that isn't a string constant, when it has one.
 std::optional<StringInterpolation> RenderStringInterpolation(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement);

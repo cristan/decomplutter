@@ -110,11 +110,15 @@ struct FnParams {
 	// index 0 is the implicit parameter, and N is one less than the index, which is the parameter's place among the explicit ones
 	// when the index is its place in the declaration, as it is for stack slots.
 	std::string ArgName(int index) const {
+		const auto number = ArgNumber(index);
+		return number ? "arg" + std::to_string(*number) : *implicitParamName;
+	}
+	std::optional<int> ArgNumber(int index) const {
 		if (index < NumParam() && params[index].position)
-			return *params[index].position < 0 ? *implicitParamName : "arg" + std::to_string(*params[index].position);
+			return *params[index].position < 0 ? std::nullopt : params[index].position;
 		if ((index < NumParam() && params[index].paramReg.IsSet()) || !implicitParamName)
-			return "arg" + std::to_string(index);
-		return index == 0 ? *implicitParamName : "arg" + std::to_string(index - 1);
+			return index;
+		return index == 0 ? std::nullopt : std::optional(index - 1);
 	}
 	bool movValReg(A64::Register dstReg, A64::Register srcReg);
 	std::string ToString() const;

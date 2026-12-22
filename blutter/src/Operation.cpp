@@ -3,7 +3,7 @@
 
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed) {
 	if (element.render.grounded) {
-		consumed.namedClasses.insert(element.render.namedClasses.begin(), element.render.namedClasses.end());
+		consumed.add(element.render);
 		return element.render.text;
 	}
 	const auto value = element.value != nullptr ? writeValue(element.value, consumed) : std::nullopt;

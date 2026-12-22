@@ -203,12 +203,8 @@ public:
 		value = resolve(value);
 		if (!value)
 			return { "", false, ReturnValueKind::Unwritable };
-		if (value->kind == SsaValue::Param) {
-			const auto name = paramName(value->paramIndex);
-			if (!name)
-				return { "", false, ReturnValueKind::Unwritable };
-			return { *name, true, ReturnValueKind::Param };
-		}
+		if (value->kind == SsaValue::Param)
+			return renderParam(value->paramIndex);
 		if (value->kind != SsaValue::Def)
 			return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi
 		const auto it = defInstrOf.find(value);
@@ -437,12 +433,10 @@ private:
 		return ReturnValueRender{ std::to_string(static_cast<VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
 	}
 
-	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
+	// One element of an interpolation's array as Dart: a string constant's text, or ${expression} with what otherElement returns for it.
 	std::optional<DartText> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
 		if (element.render.grounded && element.render.kind == ReturnValueKind::StringLiteral)
 			return element.render.text.substr(1, element.render.text.size() - 2);
-		if (element.render.grounded && element.render.kind == ReturnValueKind::Param)
-			return "${" + element.render.text + "}";
 		if (element.value != nullptr)
 			if (const auto text = otherElement(element.value))
 				return "${" + *text + "}";
@@ -565,7 +559,7 @@ private:
 		switch (value->kind) {
 		case SsaValue::Param:
 			node->kind = ExprNode::Leaf;
-			node->text = paramName(value->paramIndex).value_or(params.ArgName(value->paramIndex));
+			node->text = renderParam(value->paramIndex).text;
 			break;
 		case SsaValue::Clobbered:
 			node->text = std::format("clob@{:#x}", value->defAddr);
@@ -581,16 +575,16 @@ private:
 		return node;
 	}
 
-	// Returns how Dart names the parameter at index, or nothing for a named parameter whose name isn't known.
-	std::optional<std::string> paramName(int index) {
+	// Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
+	ReturnValueRender renderParam(int index) {
 		if (index >= 0 && index < params.NumParam() && !isRecovered) {
 			const auto& name = params[index].name;
 			if (!name.empty() && name != "_")
-				return name;
+				return { name, true, ReturnValueKind::Param };
 			if (params.isNamedParam && index >= params.numFixedParam)
-				return std::nullopt;
+				return { params.ArgName(index), false, ReturnValueKind::Unwritable };
 		}
-		return params.ArgName(index);
+		return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 	}
 
 	ExprNode* nodeForValue(SsaValue* value) {
