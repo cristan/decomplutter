@@ -273,16 +273,18 @@ public:
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.IsFactory())
 			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
-		if (func.kind() != dart::UntaggedFunction::kRegularFunction || !func.is_static())
+		const bool isGetter = func.IsGetterFunction();
+		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
 			return std::nullopt;
 		if (func.is_extension_member())
-			return extensionMemberCall(*fn, call, consumed);
+			return isGetter ? std::nullopt : extensionMemberCall(*fn, call, consumed);
 		const auto& cls = fn->Class();
 		if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 			return std::nullopt;
+		const auto nameAndArguments = isGetter ? DartText(fn->Name()) : fn->Name() + arguments();
 		if (cls.IsTopClass())
-			return DartCall{ fn->Name() + arguments(), nullptr, fn };
-		return DartCall{ ClassName(cls, consumed) + "." + fn->Name() + arguments(), &cls };
+			return DartCall{ nameAndArguments, nullptr, fn };
+		return DartCall{ ClassName(cls, consumed) + "." + nameAndArguments, &cls };
 	}
 
 	// Returns the Dart of a call to a member of an extension as dart/ declares it:
@@ -351,7 +353,7 @@ public:
 			.createdType = className + typesText };
 	}
 
-	// Returns the Dart of a direct call to an instance method, such as `arg0.toJson()` or `(arg0 / 1000.0).toStringAsFixed(1)`.
+	// Returns the Dart of a direct call to an instance method or getter, such as `(arg0 / 1000.0).toStringAsFixed(1)` or `arg0.isFirst`.
 	// The receiver comes in r1.
 	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed) {
 		auto* callee = call->GetFunction();
@@ -359,7 +361,8 @@ public:
 			return std::nullopt;
 		auto* fn = static_cast<DartFunction*>(callee);
 		const auto& func = dart::Function::Handle(fn->Ptr());
-		if (func.kind() != dart::UntaggedFunction::kRegularFunction || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
+		const bool isGetter = func.IsGetterFunction();
+		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
 		const auto described = writableDescribedArguments(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
@@ -375,13 +378,13 @@ public:
 			receiver = ObjectValue(receiverValue, receiverConsumed);
 		if (!receiver)
 			return std::nullopt;
-		const auto arguments = argumentPart(*fn, call, consumed);
+		const auto arguments = isGetter ? DartText() : argumentPart(*fn, call, consumed).value_or(unknownArgumentPart());
 		consumed.merge(receiverConsumed);
 		const auto field = receiverValue != nullptr ? droppedFieldOfThis(receiverValue) : std::nullopt;
 		const auto& calleeClass = fn->Class();
 		if (field && Util::IsDartIdentifier(calleeClass.Name()) && isNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 			consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(receiverValue) });
-		return DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + fn->Name() + arguments.value_or(unknownArgumentPart()) };
+		return DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + fn->Name() + arguments };
 	}
 
 	struct DispatchCallText {

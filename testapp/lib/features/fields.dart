@@ -46,6 +46,9 @@ String staticFieldAssignment(String theme) {
 }
 
 @neverInline
+dynamic staticGetter() => AppConfig.theme;
+
+@neverInline
 Flavor? staticFieldRead() => AppConfig.flavor;
 
 @neverInline
@@ -83,6 +86,7 @@ void exerciseFields() {
   use(topLevelFinalWithCallInInitializer());
   use(topLevelVariableIncrement());
   use(staticFieldAssignment(unknown()));
+  use(staticGetter());
   use(staticFieldRead());
   use(staticFinalSingleton());
   use(staticFieldIncrement());
