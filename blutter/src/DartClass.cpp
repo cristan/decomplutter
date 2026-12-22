@@ -268,6 +268,19 @@ DartClass* DartClass::ExtendedClass() const
 	return superclass;
 }
 
+bool DartClass::isSubclassOf(const DartClass& other) const
+{
+	for (const DartClass* cls = superCls; cls != nullptr; cls = cls->superCls)
+		if (cls == &other)
+			return true;
+	return false;
+}
+
+bool DartClass::Overrides(const DartFunction& method) const
+{
+	return isSubclassOf(method.Class()) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !function->IsClosure() && function->Name() == method.Name(); });
+}
+
 std::string DartClass::FullNameWithPackage() const
 {
 	return "[" + lib.url + "] " + name + typeVectorName;

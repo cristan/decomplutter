@@ -82,6 +82,7 @@ public:
 	std::optional<std::string> FieldParameterName(int32_t offset) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
+	bool Overrides(const DartFunction& method) const;
 
 	void PrintHead(std::ostream& of);
 
@@ -94,6 +95,7 @@ private:
 
 	int32_t firstOwnFieldOffset() const;
 	bool startsUnboxedField(int32_t offset) const;
+	bool isSubclassOf(const DartClass& other) const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;

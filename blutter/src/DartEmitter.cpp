@@ -380,6 +380,8 @@ public:
 			return std::nullopt;
 		const auto arguments = isGetter ? DartText() : argumentPart(*fn, call, consumed).value_or(unknownArgumentPart());
 		consumed.merge(receiverConsumed);
+		if (thisClass != nullptr && receiver->text == DartText("this") && thisClass->Overrides(*fn))
+			receiver->text = "super";
 		const auto field = receiverValue != nullptr ? droppedFieldOfThis(receiverValue) : std::nullopt;
 		const auto& calleeClass = fn->Class();
 		if (field && Util::IsDartIdentifier(calleeClass.Name()) && isNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))

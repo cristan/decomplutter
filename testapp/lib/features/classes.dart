@@ -165,6 +165,37 @@ String fieldStores() {
   return '${description.name}: ${description.sentence}';
 }
 
+class ParentClass {
+  String? value;
+
+  @neverInline
+  void overriddenMethod() {
+    value = 'parent';
+  }
+
+  @neverInline
+  void inheritedMethod() {
+    value = 'inherited';
+  }
+}
+
+class ChildClass extends ParentClass {
+  @override
+  @neverInline
+  void overriddenMethod() {
+    super.overriddenMethod();
+    inheritedMethod();
+  }
+
+  @neverInline
+  Object localFunctionNamedLikeInheritedMethod() {
+    void inheritedMethod() => print('local');
+
+    this.inheritedMethod();
+    return inheritedMethod;
+  }
+}
+
 class Session {
   String status = 'signed out';
   late final String token = _signIn();
@@ -284,6 +315,9 @@ void exerciseClasses() {
   use(superParameters(unknown(), unknown()));
   use(instanceMethodReadingTopLevel(unknown()));
   use(fieldStores());
+  final child = ChildClass()..overriddenMethod();
+  use(child.localFunctionNamedLikeInheritedMethod());
+  use(child.value);
   use(lateFieldWithInitializer());
   use(lateFieldWithoutInitializer(unknown()));
   use(copyWith(unknown(), unknown()));
