@@ -549,10 +549,19 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			const auto it = ssa.asmHint.find(a);
 			return it != ssa.asmHint.end() ? it->second : std::string();
 		};
-		const auto ilBodyOf = [](ILInstr* il) -> std::string {
+		const auto methodNamesOf = [&](ILInstr* il) -> std::string {
+			if (il->Kind() != ILInstr::GdtCall)
+				return {};
+			const auto& names = app.DispatchMethodNamesAt(static_cast<GdtCallInstr*>(il)->Offset());
+			std::string text;
+			for (const auto& name : names)
+				text += (!text.empty() ? ", `" : names.size() > 1 ? "  // calls one of `" : "  // calls `") + name + "`";
+			return text;
+		};
+		const auto ilBodyOf = [&](ILInstr* il) -> std::string {
 			if (const auto target = recoveredCallTarget(il))
 				return std::format("r0 = fn_{:#x}()", *target);
-			return il->ToString();
+			return il->ToString() + methodNamesOf(il);
 		};
 		const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
 			const auto target = recoveredCallTarget(il);

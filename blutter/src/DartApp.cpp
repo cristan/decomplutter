@@ -147,6 +147,14 @@ std::optional<int64_t> DartApp::SelectorOffset(const DartFunction& dartFn) const
 	return std::nullopt;
 }
 
+static bool isSameOrSubclass(const DartClass* cls, int64_t ancestorId)
+{
+	for (; cls != nullptr; cls = cls->Parent())
+		if ((int64_t)cls->Id() == ancestorId)
+			return true;
+	return false;
+}
+
 const std::optional<std::vector<DispatchTarget>>& DartApp::DispatchTargetsAt(int64_t offset) const
 {
 	if (const auto known = dispatchTargetsAtOffset.find(offset); known != dispatchTargetsAtOffset.end())
@@ -174,16 +182,57 @@ const std::optional<std::vector<DispatchTarget>>& DartApp::DispatchTargetsAt(int
 		}
 		for (const auto methodPtr : methods->second) {
 			const auto& method = dart::Function::Handle(methodPtr);
-			const auto ownerId = method.Owner().untag()->id();
-			bool inherits = false;
-			for (const auto* cls = receiverClass; cls != nullptr && !inherits; cls = cls->Parent())
-				inherits = (int64_t)cls->Id() == ownerId;
-			if (!inherits || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
+			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
 			targets.push_back({ methodPtr, method.UserVisibleNameCString(), registeredFunction });
 		}
 	}
 	return dispatchTargetsAtOffset.emplace(offset, std::move(targets)).first->second;
+}
+
+const std::set<std::string>& DartApp::DispatchMethodNamesAt(int64_t offset) const
+{
+	const auto [known, isNew] = dispatchMethodNamesAtOffset.try_emplace(offset);
+	// Unrelated methods share the small offsets, so a call there can reach one without a name. At 0 is `==`, which every class has.
+	const auto largestSmallOffset = dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
+	if (!isNew || (offset != 0 && offset <= largestSmallOffset && !DispatchTargetsAt(offset)))
+		return known->second;
+	std::unordered_set<const dart::UntaggedFunction*> checked;
+	for (const auto* receiverClass : classes) {
+		if (receiverClass == nullptr || dart::Class::Handle(receiverClass->Ptr()).is_abstract())
+			continue;
+		const auto addr = dispatchEntryAddress(offset, receiverClass->Id());
+		const auto methods = addr ? methodsOfCode.find(*addr) : methodsOfCode.end();
+		if (methods == methodsOfCode.end())
+			continue;
+		for (const auto methodPtr : methods->second) {
+			const auto& method = dart::Function::Handle(methodPtr);
+			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second
+				|| !selectorFitsOffset(method, offset) || selectorFitsOtherOffset(method, offset))
+				continue;
+			const bool isGetterOrTearOff = method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor();
+			known->second.insert((isGetterOrTearOff ? "get " : "") + std::string(method.UserVisibleNameCString()));
+		}
+	}
+	return known->second;
+}
+
+// Methods can share code, which can make a selector fit offsets it isn't at.
+bool DartApp::selectorFitsOtherOffset(const dart::Function& method, int64_t offset) const
+{
+	const auto& indexes = dispatchIndexesOfCode.at(method.entry_point() - base());
+	std::unordered_set<int64_t> checked{ offset };
+	std::vector<uint32_t> pending{ (uint32_t)method.Owner().untag()->id() };
+	while (!pending.empty()) {
+		const auto cid = pending.back();
+		pending.pop_back();
+		if (!dart::Class::Handle(classes[cid]->Ptr()).is_abstract()
+			&& std::ranges::any_of(indexes, [&](int64_t index) { return checked.insert(index - cid).second && selectorFitsOffset(method, index - cid); }))
+			return true;
+		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
+			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
+	}
+	return false;
 }
 
 // A selector's offset puts a method of its name at the entry of each concrete class that inherits the method:
@@ -921,6 +970,8 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 {
 	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
 	dispatchEntries = std::span(entries, table.length());
+	for (intptr_t i = 0; i < table.length(); i++)
+		dispatchIndexesOfCode[entries[i] - base()].push_back(i - dart::DispatchTable::kOriginElement);
 	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
 	for (intptr_t i = 0; i < table.length(); i++)
 		if (auto* fn = FunctionStartingAt(entries[i] - base()); fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() != dart::Function::null())
