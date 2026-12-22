@@ -252,8 +252,8 @@ std::string dartFieldComment(const dart::Field& field)
 DartCode typeOfConstantValues(const DartField& dartField)
 {
 	std::map<std::string, DartCode> types;
-	for (const auto* valueType : dartField.ValueTypes()) {
-		auto type = dartTypeOfValue(*valueType);
+	for (auto* valueType : dartField.ValueTypes()) {
+		auto type = dartTypeOfValue(*valueType->AsType());
 		types.emplace(type.text, std::move(type));
 	}
 	// The bits of a small double, such as 0.0, look like those of an int.

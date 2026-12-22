@@ -1,8 +1,9 @@
 #include "pch.h"
 #include "DartCode.h"
 #include "Util.h"
+#include "DartClass.h"
 #include "DartTypes.h"
-#include <regex>
+#include <algorithm>
 #include <optional>
 #include <cstring>
 #include <cctype>
@@ -57,27 +58,25 @@ DartCode dartCodeOf(std::string text, std::initializer_list<DartCode> parts)
 }
 
 // Returns whether any class in a type is private, such as dart:core's `_RegExp`, which can't be named outside its library.
-bool hasPrivateName(const std::string& type)
+bool hasPrivateName(const DartCode& type)
 {
-	static const std::regex privateName(R"((^|[^\w$])_)");
-	return std::regex_search(type, privateName);
+	return std::ranges::any_of(type.namedClasses, [](const DartClass* dartCls) { return dartCls->Name().starts_with('_'); });
 }
 
 // Returns the Dart type of a value's class, such as `int` for `_Mint` or `List<String>` for `_ImmutableList<String>`,
 // or `dynamic` when Dart can't name the class.
-DartCode dartTypeOfValue(const DartAbstractType& type)
+DartCode dartTypeOfValue(const DartType& type)
 {
 	static const std::unordered_map<std::string, std::string> publicTypeOfClass{
 		{ "_Mint", "int" }, { "_Double", "double" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" }, { "_Closure", "Function" },
 		{ "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
 	};
-	auto name = type.ToString();
-	const auto className = name.substr(0, name.find('<'));
-	if (const auto it = publicTypeOfClass.find(className); it != publicTypeOfClass.end())
-		name.replace(0, className.size(), it->second);
-	if (!isDartType(name) || hasPrivateName(name))
+	DartCode valueType{ type.ToString(), type.NamedClasses() };
+	if (const auto it = publicTypeOfClass.find(type.Class().Name()); it != publicTypeOfClass.end())
+		valueType = { it->second + type.Arguments().ToString(), type.Arguments().NamedClasses() };
+	if (!isDartType(valueType.text) || hasPrivateName(valueType))
 		return DartCode{ "dynamic" };
-	return DartCode{ name, type.NamedClasses() };
+	return valueType;
 }
 
 bool isNullableType(const std::string& typeText)

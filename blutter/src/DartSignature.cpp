@@ -48,7 +48,7 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		// A type parameter in the callee's return type stands for a type argument of the object it is called on or of the call,
 		// which the caller's code can't name.
 		const auto type = dartTypeOrDynamic(sig.result_type(), typeDb, DartTypeScope{});
-		return type.text == "dynamic" || hasPrivateName(type.text) ? std::nullopt : std::optional<DartCode>(type);
+		return type.text == "dynamic" || hasPrivateName(type) ? std::nullopt : std::optional<DartCode>(type);
 	}
 	case ReturnedValue::Unknown:
 		break;

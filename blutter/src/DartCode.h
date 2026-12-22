@@ -4,10 +4,10 @@
 #include <set>
 #include <string>
 
-class DartAbstractType;
 class DartClass;
 class DartField;
 class DartFunction;
+class DartType;
 class DartTypeDb;
 struct DartTypeScope;
 
@@ -34,6 +34,6 @@ struct DartFunctionSource {
 std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);
 DartCode dartTypeOrDynamic(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);
 DartCode dartCodeOf(std::string text, std::initializer_list<DartCode> parts);
-bool hasPrivateName(const std::string& type);
-DartCode dartTypeOfValue(const DartAbstractType& type);
+bool hasPrivateName(const DartCode& type);
+DartCode dartTypeOfValue(const DartType& type);
 bool isNullableType(const std::string& typeText);
