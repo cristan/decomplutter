@@ -45,6 +45,8 @@ set(SRCS
     DartStatements.h
     DartStub.cpp
     DartStub.h
+    DartText.cpp
+    DartText.h
     DartThreadInfo.cpp
     DartThreadInfo.h
     DartTypes.cpp

@@ -225,13 +225,13 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const std::optional<DecompiledBody>& decompiledBody, const std::string& asmBody, bool callsInitAsync)
 {
 	const auto commentedAsm = asmComments(asmBody);
-	std::string statements;
+	DartText statements;
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
-			statements += Util::IndentedByTwo(statement);
+			statements += statement.IndentedByTwo();
 	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
-	const auto body = !decompiledBody ? std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address()))
-		: statements.find(UnknownArguments) != std::string::npos ? commentedAsm + statements
+	const auto body = !decompiledBody ? DartText(std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address())))
+		: statements.Contains(UnknownArguments) ? commentedAsm + statements
 		: statements;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
@@ -244,10 +244,10 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 		namedClasses.insert(decompiledBody->aliasedClasses.begin(), decompiledBody->aliasedClasses.end());
 	}
 	const auto sizeAndAddress = std::format("\n// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
-	std::optional<std::string> declarationWithValue;
-	if (isFieldInitializer && decompiledBody && statements.find(UnknownArguments) == std::string::npos
-		&& decompiledBody->statements.size() == 1 && decompiledBody->statements[0].starts_with("return "))
-		declarationWithValue = std::format("{}{} = {} // {}\n", sizeAndAddress, signature.text, decompiledBody->statements[0].substr(std::string_view("return ").size()), fieldComment);
+	std::optional<DartText> declarationWithValue;
+	if (isFieldInitializer && decompiledBody && !statements.Contains(UnknownArguments) && decompiledBody->statements.size() == 1)
+		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
+			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
 	return { std::format("{}{}{} {}\n", sizeAndAddress, signature.text, marker, opening),
 		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),

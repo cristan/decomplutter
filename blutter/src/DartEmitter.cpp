@@ -81,10 +81,10 @@ IlClass classifyIl(ILInstr* il) {
 	}
 }
 
-constexpr std::string_view ReturnWithoutValue = "return;";
+const DartText ReturnWithoutValue = "return;";
 
-std::string returnStatement(const std::string& value) {
-	return std::format("return {};", value);
+DartText returnStatement(const DartText& value) {
+	return "return " + value + ";";
 }
 
 std::string unknownArgumentPart() {
@@ -98,11 +98,11 @@ std::string callResultName(const std::string& calleeName) {
 // The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
 struct NullReplacement {
 	SsaValue* result;
-	std::string ifNullSuffix;
+	DartText ifNullSuffix;
 };
 
 struct LateFieldStatement {
-	std::string text;
+	DartText text;
 	SsaValue* value;
 	std::string suggestedName;
 };
@@ -125,7 +125,7 @@ Expression asDouble(const Expression& value) {
 // A variable for a value that depends on the path by which the code reached its block.
 struct JoinVariable {
 	struct Assignment {
-		std::string text;
+		DartText text;
 		Consumed consumed;
 	};
 	std::string name;
@@ -269,7 +269,7 @@ public:
 		auto* fn = static_cast<DartFunction*>(call->GetFunction());
 		const auto arguments = [&] { return argumentPart(*fn, call, consumed).value_or(unknownArgumentPart()); };
 		if (fn->Name() == "__unknown_function__")
-			return DartCall{ std::format("fn_{:#x}{}", fn->Address(), arguments()), nullptr, fn };
+			return DartCall{ std::format("fn_{:#x}", fn->Address()) + arguments(), nullptr, fn };
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.IsFactory())
 			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
@@ -281,8 +281,8 @@ public:
 		if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 			return std::nullopt;
 		if (cls.IsTopClass())
-			return DartCall{ std::format("{}{}", fn->Name(), arguments()), nullptr, fn };
-		return DartCall{ std::format("{}.{}{}", ClassName(cls, consumed), fn->Name(), arguments()), &cls };
+			return DartCall{ fn->Name() + arguments(), nullptr, fn };
+		return DartCall{ ClassName(cls, consumed) + "." + fn->Name() + arguments(), &cls };
 	}
 
 	// Returns the Dart of a call to a member of an extension as dart/ declares it:
@@ -298,11 +298,11 @@ public:
 		if (isPrivate && &fn.Class().Library() != libraryOfPrivateNames)
 			return std::nullopt;
 		if (!isDeclaredAsExtensionGetter(fn))
-			return DartCall{ .text = std::format("{}.{}{}", member->extension, member->name, argumentPart(fn, call, consumed).value_or(unknownArgumentPart())), .namedFunction = &fn };
+			return DartCall{ .text = member->extension + "." + member->name + argumentPart(fn, call, consumed).value_or(unknownArgumentPart()), .namedFunction = &fn };
 		const auto receiver = extensionGetterReceiver(call, consumed);
 		if (!receiver)
 			return std::nullopt;
-		return DartCall{ .text = std::format("{}({}).{}", member->extension, receiver->text, member->name), .namedFunction = &fn };
+		return DartCall{ .text = member->extension + "(" + receiver->text + ")." + member->name, .namedFunction = &fn };
 	}
 
 	// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
@@ -347,7 +347,7 @@ public:
 		}
 		const auto arguments = argumentPart(fn, call, consumed).value_or(unknownArgumentPart());
 		const auto className = ClassName(cls, consumed);
-		return DartCall{ .text = std::format("{}{}{}{}", className, typesText, constructorName.empty() ? "" : "." + constructorName, arguments), .namedClass = &cls,
+		return DartCall{ .text = className + typesText + (constructorName.empty() ? "" : "." + constructorName) + arguments, .namedClass = &cls,
 			.createdType = className + typesText };
 	}
 
@@ -381,11 +381,11 @@ public:
 		const auto& calleeClass = fn->Class();
 		if (field && Util::IsDartIdentifier(calleeClass.Name()) && isNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 			consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(receiverValue) });
-		return DartCall{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), fn->Name(), arguments.value_or(unknownArgumentPart())) };
+		return DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + fn->Name() + arguments.value_or(unknownArgumentPart()) };
 	}
 
 	struct DispatchCallText {
-		std::string text;
+		DartText text;
 		std::string calleeName;
 	};
 
@@ -408,13 +408,13 @@ public:
 			const auto arguments = target != nullptr && writableDescribedArguments(*target->registeredFunction, call) ? argumentPart(*target->registeredFunction, call, consumed) : std::nullopt;
 			if (!arguments)
 				return std::nullopt;
-			return DispatchCallText{ std::format("{}.{}{}", operandText(*receiver, kPrimaryPrecedence), target->name, *arguments), target->name };
+			return DispatchCallText{ operandText(*receiver, kPrimaryPrecedence) + "." + target->name + *arguments, target->name };
 		}
 		const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
 		if (name == getterOrOperatorNameOfSelector.end())
 			return std::nullopt;
 		if (Util::IsDartIdentifier(name->second))
-			return DispatchCallText{ std::format("{}.{}", operandText(*receiver, kPrimaryPrecedence), name->second), name->second };
+			return DispatchCallText{ operandText(*receiver, kPrimaryPrecedence) + "." + name->second, name->second };
 		const auto binaryOperator = kBinaryOperators.find(name->second);
 		const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (binaryOperator == kBinaryOperators.end() || argumentStore == reaching.stackArgumentAtCall.end())
@@ -426,12 +426,12 @@ public:
 		if (!operand)
 			return std::nullopt;
 		const int operandPrecedence = binaryOperator->second.precedence + 1;
-		return DispatchCallText{ std::format("{} {} {}", operandText(*receiver, operandPrecedence), name->second, operandText(*operand, operandPrecedence)), name->second };
+		return DispatchCallText{ operandText(*receiver, operandPrecedence) + " " + name->second + " " + operandText(*operand, operandPrecedence), name->second };
 	}
 
 	// Returns the Dart of a map literal when the call creates one.
 	// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-	std::optional<std::string> MapLiteral(CallInstr* call, Consumed& consumed) {
+	std::optional<DartText> MapLiteral(CallInstr* call, Consumed& consumed) {
 		if (!IsCallTo(call, kMapFromLiteral))
 			return std::nullopt;
 		const auto* typeArguments = code.StackArgumentConstant(call, 1);
@@ -447,25 +447,25 @@ public:
 	}
 
 	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored can be written.
-	std::optional<std::string> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
+	std::optional<DartText> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
 		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
 		if (!name)
 			return std::nullopt;
 		const auto value = storedValue(store->Start(), store->valReg, consumed);
-		return value ? std::optional(std::format("this.{} = {}", *name, *value)) : std::nullopt;
+		return value ? std::optional("this." + *name + " = " + *value) : std::nullopt;
 	}
 
 	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
-	std::optional<std::string> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
+	std::optional<DartText> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
 		const auto* field = staticFieldAt(store->fieldOffset);
 		const auto name = field != nullptr && !field->IsFinal() ? staticFieldName(*field, true, consumed) : std::nullopt;
 		const auto value = storedValue(store->Start(), store->valReg, consumed);
-		return name && value ? std::optional(std::format("{} = {}", *name, *value)) : std::nullopt;
+		return name && value ? std::optional(*name + " = " + *value) : std::nullopt;
 	}
 
 	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
-	std::optional<std::string> CallResult(SsaValue* value, Consumed& consumed) {
+	std::optional<DartText> CallResult(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Def || value->var.reg != 0)
 			return std::nullopt;
 		auto* call = code.InstructionOfKindAt<CallInstr>(value->defAddr, ILInstr::Call);
@@ -473,7 +473,7 @@ public:
 			return std::nullopt;
 		Consumed callConsumed;
 		const auto instanceCall = InstanceCall(call, callConsumed);
-		if (!instanceCall || instanceCall->text.find(UnknownArguments) != std::string::npos)
+		if (!instanceCall || instanceCall->text.Contains(UnknownArguments))
 			return std::nullopt;
 		consumed.merge(callConsumed);
 		consumed.instructions.insert(call->Start());
@@ -638,7 +638,7 @@ private:
 	}
 
 	// Returns the Dart of the value that the instruction at the address stores from the register.
-	std::optional<std::string> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
+	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
 		if (valReg == A64::NULL_REG)
 			return "null";
 		const auto value = ObjectAt(storeAddr, valReg, consumed);
@@ -746,7 +746,7 @@ private:
 		});
 	}
 
-	// Returns the name of a closure that the function creates and that is written inside it, such as `closure_0xa40520`.
+	// Returns a reference to a closure that the function creates and that is written inside it.
 	// Returns nothing for a closure that captures variables. The code keeps those in an object, the closure's context, which isn't written as Dart yet.
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed) const {
 		ILInstr* allocation = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
@@ -756,11 +756,11 @@ private:
 		const auto* function = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
 		if (context == nullptr || context->RawTypeId() != dart::kNullCid || function == nullptr)
 			return std::nullopt;
-		const auto name = nameOfClosure.find(static_cast<const VarFunctionObject*>(function)->fn);
-		if (name == nameOfClosure.end())
+		const auto* fn = static_cast<const VarFunctionObject*>(function)->fn;
+		if (!nameOfClosure.contains(fn))
 			return std::nullopt;
 		consumed.instructions.insert(allocation->Start());
-		return Expression{ name->second, kPrimaryPrecedence };
+		return Expression{ fn, kPrimaryPrecedence };
 	}
 
 	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
@@ -903,16 +903,16 @@ private:
 	// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
 	// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	// Dart makes a static field or top-level variable late when its initializer isn't a constant.
-	std::optional<std::string> lateFieldText(const LateFieldRead& read, Consumed& consumed) {
+	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed) {
 		const auto& field = fieldOf(read);
 		if (!hasUsableName(field))
 			return std::nullopt;
-		std::string text;
+		DartText text;
 		if (read.load->Kind() == ILInstr::LoadField) {
 			const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, consumed);
 			if (!object)
 				return std::nullopt;
-			text = std::format("{}.{}", operandText(*object, kPrimaryPrecedence), accessedFieldName(field, false, consumed));
+			text = operandText(*object, kPrimaryPrecedence) + "." + accessedFieldName(field, false, consumed);
 		}
 		else {
 			text = *staticFieldName(field, false, consumed);
@@ -1149,7 +1149,7 @@ private:
 		return std::nullopt;
 	}
 
-	std::optional<std::string> argumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) {
+	std::optional<DartText> argumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 		Consumed argumentsConsumed;
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
@@ -1179,14 +1179,14 @@ private:
 				arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
 			}
 		}
-		std::string text;
+		DartText text;
 		for (const auto& argument : arguments) {
 			if (!argument)
 				return std::nullopt;
-			text += (text.empty() ? "" : ", ") + argument->text;
+			text += (text == "" ? "" : ", ") + argument->text;
 		}
 		consumed.merge(argumentsConsumed);
-		return std::format("{}({})", typesText, text);
+		return typesText + "(" + text + ")";
 	}
 
 	// Returns an odd immediate the value was loaded as: a Smi is even, so only an unboxed int can be odd.
@@ -1232,14 +1232,14 @@ private:
 	// Returns the Dart of the entries of the map that the call creates, each on its own line, such as `"vue": Ghl,`.
 	// Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
 	// may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
-	std::optional<std::string> mapEntries(CallInstr* call, Consumed& consumed) {
+	std::optional<DartText> mapEntries(CallInstr* call, Consumed& consumed) {
 		if (const auto* array = code.StackArgumentConstant(call, 0); array != nullptr && array->RawTypeId() == dart::kArrayCid
 			&& static_cast<const VarArray*>(array)->ptr == dart::Object::empty_array().ptr())
 			return "";
 		const auto array = FilledArrayPassedTo(il_insns, reaching, params, isRecovered, call);
 		if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
 			return std::nullopt;
-		std::string text = "\n";
+		DartText text = "\n";
 		Consumed entriesConsumed;
 		std::optional<uint64_t> firstStoreOfReadValue;
 		for (size_t i = 0; i < array->elements.size(); ++i) {
@@ -1274,7 +1274,7 @@ private:
 				return std::nullopt;
 			const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
 			const auto lhsText = binary->op == '/' ? operandText(*lhs, precedence) : operandText(asDouble(*lhs), precedence);
-			return Expression{ std::format("{} {} {}", lhsText, binary->op, operandText(*rhs, precedence + 1)), precedence };
+			return Expression{ lhsText + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
 		}
 		if (auto* negate = code.InstructionOfKindAt<NegateDoubleInstr>(write->addr, ILInstr::NegateDouble)) {
 			const auto operand = doubleIn(negate->srcReg, write->addr);
@@ -1305,21 +1305,21 @@ private:
 
 // A Dart condition and its opposite, such as `arg0 < 0` and `arg0 >= 0`.
 struct Condition {
-	std::string text;
-	std::string opposite;
+	DartText text;
+	DartText opposite;
 
 	Condition Negated() const { return { opposite, text }; }
 };
 
-Condition comparison(const std::string& lhs, const std::string& op, const std::string& rhs) {
+Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
 	static const std::unordered_map<std::string, std::string> opposite{
 		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
-	return { std::format("{} {} {}", lhs, op, rhs), std::format("{} {} {}", lhs, opposite.at(op), rhs) };
+	return { lhs + " " + op + " " + rhs, lhs + " " + opposite.at(op) + " " + rhs };
 }
 
 // The Dart of a value a function returns that it computes, and the tally of EmitterStats that counts it.
 struct ComputedReturn {
-	std::string text;
+	DartText text;
 	int* tally;
 };
 
@@ -1329,7 +1329,7 @@ class BodyEmitter {
 public:
 	BodyEmitter(const FunctionInstructions& code, FnParams& params,
 		bool isRecovered, bool isGenerativeConstructor, const std::function<bool(const DartClass&)>& isNameable,
-		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, std::string>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
+		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, DartText>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
 		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, Consumed& consumed, FunctionValues& values, EmitterStats& stats)
 		: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
 		isGenerativeConstructor(isGenerativeConstructor), isNameable(isNameable), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
@@ -1380,7 +1380,7 @@ private:
 	bool isGenerativeConstructor;
 	const std::function<bool(const DartClass&)>& isNameable;
 	const std::map<uint64_t, DartCall>& callAt;
-	const std::map<uint64_t, std::string>& storeAt;
+	const std::map<uint64_t, DartText>& storeAt;
 	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
 	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock;
 	Consumed& consumed;
@@ -1485,7 +1485,7 @@ private:
 	void writeJump(int from, int to, std::vector<DartStatement>& out) {
 		for (SsaValue* value : joinedValuesWhere([&](int join) { return join == to; })) {
 			const auto& variable = values.VariableOfJoinedValue(value);
-			out.push_back({ .kind = DartStatement::Simple, .text = std::format("{} = {};", variable.name, variable.assignmentAfterBlock.at(from).text) });
+			out.push_back({ .kind = DartStatement::Simple, .text = variable.name + " = " + variable.assignmentAfterBlock.at(from).text + ";" });
 		}
 		if (isJoin(to))
 			out.push_back({ .kind = DartStatement::Break, .block = to });
@@ -1493,15 +1493,15 @@ private:
 			writeFrom(to, out);
 	}
 
-	static std::string callStatement(const DartCall& call) {
-		return call.resultVariable ? std::format("final {} = {}{};", *call.resultVariable, call.text, call.ifNullSuffix) : call.text + ";";
+	static DartText callStatement(const DartCall& call) {
+		return call.resultVariable ? "final " + *call.resultVariable + " = " + call.text + call.ifNullSuffix + ";" : call.text + ";";
 	}
 
 	std::vector<DartStatement> statementsOf(int block) const {
 		const auto inBlock = [&](const auto& statementAt) {
 			return std::ranges::subrange(statementAt.lower_bound(blocks[block].startAddr), statementAt.lower_bound(cfg.BlockEnd(block)));
 		};
-		std::map<uint64_t, std::string> textAt;
+		std::map<uint64_t, DartText> textAt;
 		for (const auto& [addr, call] : inBlock(callAt))
 			textAt.emplace(addr, callStatement(call));
 		for (const auto& [addr, store] : inBlock(storeAt))
@@ -1589,7 +1589,7 @@ private:
 			return std::nullopt;
 		if (lhs->equalsOnlyItself || rhs->equalsOnlyItself)
 			return comparison(operandText(*lhs, kEqualityPrecedence + 1), "==", operandText(*rhs, kEqualityPrecedence + 1));
-		const auto identical = std::format("identical({}, {})", lhs->text, rhs->text);
+		const auto identical = "identical(" + lhs->text + ", " + rhs->text + ")";
 		return Condition{ identical, "!" + identical };
 	}
 
@@ -1600,7 +1600,7 @@ private:
 	}
 
 	void writeReturn(int block, std::vector<DartStatement>& out) {
-		const auto appendReturn = [&](std::string text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
+		const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
 		const auto reject = [&](int& tally) {
 			++tally;
 			allReturnsWritten = false;
@@ -1611,7 +1611,7 @@ private:
 			return;
 		}
 		if (isGenerativeConstructor) {
-			appendReturn(std::string(ReturnWithoutValue));
+			appendReturn(ReturnWithoutValue);
 			return;
 		}
 		SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
@@ -1757,7 +1757,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		if (returnValue == reaching.returnOf.end() || returnValue->second == nullptr)
 			continue;
 		Consumed elementsConsumed;
-		const auto element = [&](SsaValue* value) -> std::optional<std::string> {
+		const auto element = [&](SsaValue* value) -> std::optional<DartText> {
 			if (const auto object = values.ObjectValue(value, elementsConsumed))
 				return object->text;
 			return values.CallResult(value, elementsConsumed);
@@ -1868,7 +1868,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		}
 	}
 
-	std::map<uint64_t, std::string> storeAt;
+	std::map<uint64_t, DartText> storeAt;
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))

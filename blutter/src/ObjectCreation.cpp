@@ -4,7 +4,6 @@
 #include "DartClass.h"
 #include "DartFnBase.h"
 #include "il.h"
-#include <format>
 #include <ranges>
 
 namespace {
@@ -24,7 +23,7 @@ public:
 
 	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
-		std::string arguments;
+		DartText arguments;
 		std::set<int32_t> passedFields;
 		for (const auto& [offset, store] : storeOfField) {
 			if (store.reg == A64::NULL_REG)
@@ -36,11 +35,11 @@ public:
 				: store.value != nullptr ? writeValue(store.value, consumed) : std::nullopt;
 			if (!name || !value)
 				return std::nullopt;
-			arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, value->text);
+			arguments += (arguments == "" ? "" : ", ") + *name + ": " + value->text;
 			passedFields.insert(offset);
 		}
 		const auto className = writeClassName(*constructor.cls, consumed);
-		return DartCall{ .text = std::format("{}{}({})", className, constructor.name.substr(constructor.cls->Name().size()), arguments), .namedClass = constructor.cls,
+		return DartCall{ .text = className + constructor.name.substr(constructor.cls->Name().size()) + "(" + arguments + ")", .namedClass = constructor.cls,
 			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className };
 	}
 

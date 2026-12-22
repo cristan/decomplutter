@@ -298,7 +298,7 @@ public:
 		return out;
 	}
 
-	std::optional<StringInterpolation> renderInterpolation(SsaValue* value, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
+	std::optional<StringInterpolation> renderInterpolation(SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
 		indexDefInstrs();
 		ILInstr* call = defInstrOfValue(value);
 		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
@@ -438,7 +438,7 @@ private:
 	}
 
 	// One element of an interpolation's array as Dart: a string constant's text, ${parameter}, or ${expression} with what otherElement returns for it.
-	std::optional<std::string> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
+	std::optional<DartText> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
 		if (element.render.grounded && element.render.kind == ReturnValueKind::StringLiteral)
 			return element.render.text.substr(1, element.render.text.size() - 2);
 		if (element.render.grounded && element.render.kind == ReturnValueKind::Param)
@@ -1127,7 +1127,7 @@ std::optional<FilledArray> FilledArrayUsedAt(
 
 std::optional<StringInterpolation> RenderStringInterpolation(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<std::string>(SsaValue*)>& otherElement) {
+	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderInterpolation(value, otherElement);
 }

@@ -1,7 +1,7 @@
 #include "pch.h"
 #include "Operation.h"
 
-std::optional<std::string> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed) {
+std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed) {
 	if (element.render.grounded) {
 		consumed.namedClasses.insert(element.render.namedClasses.begin(), element.render.namedClasses.end());
 		return element.render.text;

@@ -108,8 +108,10 @@ std::string parametersWithoutType(int registerParamCount, const std::optional<De
 	static const std::regex argReference(R"(\barg(\d+)\b)");
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
-			for (std::sregex_iterator it(statement.begin(), statement.end(), argReference), end; it != end; ++it)
-				paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
+			for (const auto& piece : statement.Pieces())
+				if (const auto* text = std::get_if<std::string>(&piece))
+					for (std::sregex_iterator it(text->begin(), text->end(), argReference), end; it != end; ++it)
+						paramCount = std::max(paramCount, std::stoi((*it)[1].str()) + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");

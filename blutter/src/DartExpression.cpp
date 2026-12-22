@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cctype>
 
-std::string operandText(const Expression& operand, int precedence) {
+DartText operandText(const Expression& operand, int precedence) {
 	return operand.precedence >= precedence ? operand.text : "(" + operand.text + ")";
 }
 

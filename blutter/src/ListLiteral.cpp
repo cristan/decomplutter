@@ -2,7 +2,6 @@
 #include "FunctionInstructions.h"
 #include "Operation.h"
 #include "il.h"
-#include <format>
 
 namespace {
 
@@ -15,15 +14,15 @@ public:
 		: Operation(instructionAddrs, *instructionAddrs.rbegin(), list, newObjectName("List")), typeArguments(typeArguments), elements(std::move(elements)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
-		std::string text;
+		DartText text;
 		for (const auto& element : elements) {
 			const auto elementText = ElementText(element, writeValue, consumed);
 			if (!elementText)
 				return std::nullopt;
-			text += (text.empty() ? "" : ", ") + *elementText;
+			text += (text == "" ? "" : ", ") + *elementText;
 		}
 		const auto typesText = TypeArgumentsText(typeArguments, 1, consumed);
-		return typesText ? std::optional(DartCall{ std::format("{}[{}]", *typesText, text) }) : std::nullopt;
+		return typesText ? std::optional(DartCall{ *typesText + "[" + text + "]" }) : std::nullopt;
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {

@@ -7,7 +7,6 @@
 #include "Util.h"
 #include "DartApp.h"
 #include <sstream>
-#include <regex>
 #include <ranges>
 #include <map>
 #include <set>
@@ -16,28 +15,20 @@
 
 namespace {
 
-// Returns the Dart with its use of the closure of the name replaced by the closure as a function expression,
+// Returns the source of the closure with the name as a function expression,
 // which starts like `(String arg0, String arg1) {` and has the comments before the closure's signature inside it.
-std::string withClosureWrittenAtItsUse(const std::string& dart, const std::string& name, const std::string& closureSource)
+std::string functionExpression(const std::string& name, const std::string& closureSource)
 {
 	std::istringstream lines(closureSource);
-	std::vector<std::string> comments;
+	std::string comments;
 	std::string firstLine;
 	while (std::getline(lines, firstLine) && (firstLine.empty() || firstLine.starts_with("//")))
 		if (!firstLine.empty())
-			comments.push_back("  " + firstLine);
-	std::vector<std::string> expressionLines{ firstLine.substr(firstLine.find(name) + name.size()) };
-	expressionLines.insert(expressionLines.end(), comments.begin(), comments.end());
+			comments += "\n  " + firstLine;
+	std::string expression = firstLine.substr(firstLine.find(name) + name.size()) + comments;
 	for (std::string line; std::getline(lines, line);)
-		expressionLines.push_back(line);
-	std::smatch use;
-	std::regex_search(dart, use, std::regex("\\b" + name + "\\b"));
-	const auto lineStart = dart.rfind('\n', use.position()) + 1;
-	const auto indentation = dart.substr(lineStart, dart.find_first_not_of(' ', lineStart) - lineStart);
-	std::string expression = expressionLines.front();
-	for (const auto& line : expressionLines | std::views::drop(1))
-		expression += "\n" + (line.empty() ? "" : indentation + line);
-	return use.prefix().str() + expression + use.suffix().str();
+		expression += "\n" + line;
+	return expression;
 }
 
 }  // namespace
@@ -104,7 +95,7 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
 // leaving out a closure that dartFn is itself written inside.
-// An anonymous closure that the Dart of dartFn names once is written where it is named, as a function expression.
+// An anonymous closure that the Dart of dartFn uses once is written where it is used, as a function expression.
 // A field initializer whose closures are all written that way, and that only returns a value, is written as the declaration of its field with that value.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
@@ -115,32 +106,25 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 	const auto& source = sources.at(dartFn);
 	const auto& library = dartFn->Class().Library();
 	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables };
-	auto body = source.body;
-	auto declarationWithValue = source.declarationWithValue;
+	std::unordered_map<const DartFnBase*, std::string> dartOfClosure;
 	std::string closuresText;
 	enclosing.push_back(dartFn);
-	if (const auto it = closures.find(dartFn); it != closures.end())
+	if (const auto it = closures.find(dartFn); it != closures.end()) {
+		dartOfClosure = namesOfClosures(it->second, numberedNameOfClosure);
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
 				auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
-				const auto name = closureName(*closure, numberedNameOfClosure);
-				const auto isUsedOnce = [&] {
-					const std::regex use("\\b" + name + "\\b");
-					return std::distance(std::sregex_iterator(body.begin(), body.end(), use), std::sregex_iterator()) == 1;
-				};
-				if (isAnonymous(*closure) && isUsedOnce()) {
-					body = withClosureWrittenAtItsUse(body, name, closureSource.text);
-					if (declarationWithValue)
-						declarationWithValue = withClosureWrittenAtItsUse(*declarationWithValue, name, closureSource.text);
-				}
+				if (isAnonymous(*closure) && source.body.UseCount(closure) == 1)
+					dartOfClosure[closure] = functionExpression(closureName(*closure, numberedNameOfClosure), closureSource.text);
 				else
 					closuresText += Util::IndentedByTwo(closureSource.text);
 				result.namedClasses.merge(closureSource.namedClasses);
 				result.namedFunctions.merge(closureSource.namedFunctions);
 				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
 			}
+	}
 	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url)
-		+ (declarationWithValue && closuresText.empty() ? *declarationWithValue : source.head + closuresText + body);
+		+ (source.declarationWithValue && closuresText.empty() ? source.declarationWithValue->WithClosures(dartOfClosure) : source.head + closuresText + source.body.WithClosures(dartOfClosure));
 	return result;
 }
 

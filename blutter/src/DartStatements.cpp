@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "DartStatements.h"
-#include "Util.h"
 #include <algorithm>
 #include <format>
 #include <iterator>
@@ -39,10 +38,10 @@ bool canReachEnd(const std::vector<DartStatement>& statements) {
 	return true;
 }
 
-std::string indentedTexts(const std::vector<DartStatement>& statements) {
-	std::string text;
+DartText indentedTexts(const std::vector<DartStatement>& statements) {
+	DartText text;
 	for (const auto& statement : DartTexts(statements))
-		text += Util::IndentedByTwo(statement);
+		text += statement.IndentedByTwo();
 	return text;
 }
 
@@ -55,8 +54,8 @@ std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statemen
 	return { DartStatement{ .kind = DartStatement::Labeled, .block = block, .body = std::move(statements) } };
 }
 
-std::vector<std::string> DartTexts(const std::vector<DartStatement>& statements) {
-	std::vector<std::string> texts;
+std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements) {
+	std::vector<DartText> texts;
 	for (const auto& statement : statements)
 		switch (statement.kind) {
 		case DartStatement::Simple:
@@ -65,21 +64,21 @@ std::vector<std::string> DartTexts(const std::vector<DartStatement>& statements)
 			break;
 		case DartStatement::If: {
 			if (statement.body.empty()) {
-				texts.push_back(std::format("if ({}) {{\n{}}}", statement.oppositeCondition, indentedTexts(statement.elseBody)));
+				texts.push_back("if (" + statement.oppositeCondition + ") {\n" + indentedTexts(statement.elseBody) + "}");
 				break;
 			}
-			const auto ifText = std::format("if ({}) {{\n{}}}", statement.condition, indentedTexts(statement.body));
+			const auto ifText = "if (" + statement.condition + ") {\n" + indentedTexts(statement.body) + "}";
 			if (!canReachEnd(statement.body)) {
 				texts.push_back(ifText);
 				std::ranges::move(DartTexts(statement.elseBody), std::back_inserter(texts));
 			}
 			else {
-				texts.push_back(statement.elseBody.empty() ? ifText : std::format("{} else {{\n{}}}", ifText, indentedTexts(statement.elseBody)));
+				texts.push_back(statement.elseBody.empty() ? ifText : ifText + " else {\n" + indentedTexts(statement.elseBody) + "}");
 			}
 			break;
 		}
 		case DartStatement::Labeled:
-			texts.push_back(std::format("block{}: {{\n{}}}", statement.block, indentedTexts(statement.body)));
+			texts.push_back(std::format("block{}: {{\n", statement.block) + indentedTexts(statement.body) + "}");
 			break;
 		case DartStatement::Break:
 			texts.push_back(std::format("break block{};", statement.block));

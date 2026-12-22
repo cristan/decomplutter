@@ -4,7 +4,6 @@
 #include "DartFunction.h"
 #include "il.h"
 #include <algorithm>
-#include <format>
 
 namespace {
 
@@ -22,7 +21,7 @@ public:
 		const auto keyText = writeValue(key, consumed);
 		if (!mapText || !keyText)
 			return std::nullopt;
-		return DartCall{ std::format("{}[{}]", operandText(*mapText, kPrimaryPrecedence), keyText->text) };
+		return DartCall{ operandText(*mapText, kPrimaryPrecedence) + "[" + keyText->text + "]" };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override { return { map, key }; }

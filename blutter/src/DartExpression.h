@@ -1,5 +1,6 @@
 #pragma once
 #include "DartEmitter.h"
+#include "DartText.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -11,7 +12,7 @@ struct VarValue;
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
 // an operand of an operator that binds tighter needs parentheses.
 struct Expression {
-	std::string text;
+	DartText text;
 	int precedence;
 	// Whether it is an int that a double is computed from: Dart's int / takes it as it is, and the other operators after toDouble().
 	bool isInt = false;
@@ -25,7 +26,7 @@ constexpr int kPrefixPrecedence = 15;
 constexpr int kPrimaryPrecedence = 17;
 
 // Returns the operand, in parentheses when it binds less tightly than the precedence.
-std::string operandText(const Expression& operand, int precedence);
+DartText operandText(const Expression& operand, int precedence);
 
 Expression literal(std::string text);
 
@@ -62,12 +63,12 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 // The Dart text of a call, the class or top-level function it names, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.
 struct DartCall {
-	std::string text;
+	DartText text;
 	const DartClass* namedClass = nullptr;
 	DartFunction* namedFunction = nullptr;
 	std::optional<std::string> resultVariable;
 	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
-	std::string ifNullSuffix;
+	DartText ifNullSuffix;
 	// Set when it calls a FieldsConstructor.
 	std::optional<FieldsConstructorCall> fieldsConstructorCall;
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.

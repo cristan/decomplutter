@@ -1,4 +1,5 @@
 #pragma once
+#include "DartText.h"
 #include <cstdint>
 #include <memory>
 #include <functional>
@@ -93,7 +94,7 @@ struct FieldValueClass {
 
 // The Dart statements of a function's body, and the classes, top-level functions and top-level variables they name.
 struct DecompiledBody {
-	std::vector<std::string> statements;
+	std::vector<DartText> statements;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;

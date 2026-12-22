@@ -20,7 +20,7 @@ using ValueWriter = std::function<std::optional<Expression>(SsaValue* value, Con
 using ClassNameWriter = std::function<std::string(const DartClass& cls, Consumed& consumed)>;
 
 // Returns the Dart of an element of a list or map literal.
-std::optional<std::string> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
+std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
 
 // Something that one or more instructions do, and that Dart writes as one expression, such as a map lookup.
 class Operation {

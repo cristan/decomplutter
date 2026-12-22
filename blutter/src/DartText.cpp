@@ -1,0 +1,88 @@
+#include "pch.h"
+#include "DartText.h"
+#include <algorithm>
+
+DartText::DartText(std::string text)
+{
+	if (!text.empty())
+		pieces.push_back(std::move(text));
+}
+
+DartText& DartText::operator+=(const DartText& other)
+{
+	for (const auto& piece : other.pieces) {
+		const auto* text = std::get_if<std::string>(&piece);
+		auto* lastText = pieces.empty() ? nullptr : std::get_if<std::string>(&pieces.back());
+		if (text != nullptr && lastText != nullptr)
+			*lastText += *text;
+		else
+			pieces.push_back(piece);
+	}
+	return *this;
+}
+
+bool DartText::Contains(std::string_view text) const
+{
+	return std::ranges::any_of(pieces, [&](const Piece& piece) {
+		const auto* pieceText = std::get_if<std::string>(&piece);
+		return pieceText != nullptr && pieceText->find(text) != std::string::npos;
+	});
+}
+
+std::optional<DartText> DartText::WithoutPrefix(std::string_view prefix) const
+{
+	const auto* start = pieces.empty() ? nullptr : std::get_if<std::string>(&pieces.front());
+	if (start == nullptr || !start->starts_with(prefix))
+		return std::nullopt;
+	DartText rest = start->substr(prefix.size());
+	rest.pieces.insert(rest.pieces.end(), pieces.begin() + 1, pieces.end());
+	return rest;
+}
+
+int DartText::UseCount(const DartFnBase* closure) const
+{
+	return (int)std::ranges::count(pieces, Piece{ closure });
+}
+
+DartText DartText::IndentedByTwo() const
+{
+	DartText indented;
+	bool atLineStart = true;
+	for (const auto& piece : pieces) {
+		if (const auto* text = std::get_if<std::string>(&piece)) {
+			std::string indentedText;
+			for (const char ch : *text) {
+				if (atLineStart && ch != '\n')
+					indentedText += "  ";
+				indentedText += ch;
+				atLineStart = ch == '\n';
+			}
+			indented += indentedText;
+		}
+		else {
+			indented += (atLineStart ? "  " : "") + DartText(std::get<const DartFnBase*>(piece));
+			atLineStart = false;
+		}
+	}
+	return atLineStart ? indented : indented + "\n";
+}
+
+std::string DartText::WithClosures(const std::unordered_map<const DartFnBase*, std::string>& dartOfClosure) const
+{
+	std::string result;
+	for (const auto& piece : pieces) {
+		if (const auto* text = std::get_if<std::string>(&piece)) {
+			result += *text;
+			continue;
+		}
+		const auto lineStart = result.rfind('\n') + 1;
+		const std::string indentation(std::min(result.find_first_not_of(' ', lineStart), result.size()) - lineStart, ' ');
+		const auto& closure = dartOfClosure.at(std::get<const DartFnBase*>(piece));
+		for (size_t i = 0; i < closure.size(); ++i) {
+			result += closure[i];
+			if (closure[i] == '\n' && closure[i + 1] != '\n')
+				result += indentation;
+		}
+	}
+	return result;
+}
