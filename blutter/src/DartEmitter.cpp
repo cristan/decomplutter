@@ -43,6 +43,7 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
+	case ILInstr::BoxInt64:
 	case ILInstr::LoadStackSlot:
 	case ILInstr::LoadFrameSlot:
 	case ILInstr::StoreFrameSlot:
@@ -75,7 +76,7 @@ IlClass classifyIl(ILInstr* il) {
 		return id == ARM64_INS_B || id == ARM64_INS_DMB ? IlClass::Allowed : IlClass::Unmodeled;
 	}
 	default:
-		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations, boxes,
+		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations,
 		// branches and any kind not modelled above: a side effect or value the emitter would drop.
 		return IlClass::Effectful;
 	}
@@ -216,7 +217,7 @@ public:
 
 	const Operation* OperationWrittenAt(uint64_t addr) const { return operations.WrittenAt(addr); }
 
-	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(value).statementAddr; }
+	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntBox(value)).statementAddr; }
 
 	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
 	// or one that it gets unboxed, as the function's boxing or conversion of it to a double shows.
@@ -241,15 +242,13 @@ public:
 			return expression;
 		if (auto object = ConstantObject(LoadedConstant(value), consumed))
 			return object;
-		if (value->kind == SsaValue::Def)
-			if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64); box != nullptr && (int)box->objReg == value->var.reg) {
-				SsaValue* source = code.ValueReadAt(box->Start(), box->srcReg);
-				const auto text = source != nullptr ? IntValue(source) : std::nullopt;
-				if (!text)
-					return std::nullopt;
-				consumed.instructions.insert(box->Start());
-				return Expression{ *text, kPrimaryPrecedence };
-			}
+		if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
+			const auto text = IntValue(intInBox);
+			auto number = text ? Expression{ *text, kPrimaryPrecedence } : thisField(intInBox, consumed);
+			if (number)
+				consumed.instructions.insert(value->defAddr);
+			return number;
+		}
 		if (auto closure = createdClosure(value, consumed))
 			return closure;
 		if (auto field = lateField(value, consumed))
@@ -574,7 +573,7 @@ public:
 
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value) {
-		const auto result = namedResults.find(value);
+		const auto result = namedResults.find(withoutIntBox(value));
 		if (result == namedResults.end())
 			return std::nullopt;
 		auto& variable = result->second.variable;
@@ -968,12 +967,22 @@ private:
 		return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
 	}
 
+	SsaValue* withoutIntBox(SsaValue* value) const {
+		auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
+		SsaValue* intInBox = box != nullptr && (int)box->objReg == value->var.reg ? code.ValueReadAt(box->Start(), box->srcReg) : nullptr;
+		return intInBox != nullptr ? intInBox : value;
+	}
+
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
 	std::vector<uint64_t> useAddrs(const SsaValue* value) const {
 		std::vector<uint64_t> addrs;
 		for (const auto& [use, usedValue] : reaching.useOf)
 			if (usedValue == value) {
+				if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(use.first, ILInstr::BoxInt64)) {
+					std::ranges::copy(useAddrs(reaching.defOf.at({ box->Start(), (int)box->objReg })), std::back_inserter(addrs));
+					continue;
+				}
 				const auto* operation = operations.Containing(use.first);
 				addrs.push_back(operation != nullptr ? operation->StatementAddr() : use.first);
 			}

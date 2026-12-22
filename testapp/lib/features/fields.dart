@@ -62,6 +62,17 @@ class Countdown {
   Object? label;
 
   @neverInline
+  void restart() => seconds = 10;
+
+  @neverInline
+  void intFieldUsedAfterChange() {
+    final secondsBefore = seconds;
+    use(secondsBefore);
+    restart();
+    use(secondsBefore);
+  }
+
+  @neverInline
   double doubleReturnedAfterFieldAssignment(Object newLabel) {
     final minutes = seconds / 60;
     label = newLabel;
@@ -91,6 +102,7 @@ void exerciseFields() {
   use(staticFinalSingleton());
   use(staticFieldIncrement());
   final countdown = Countdown();
+  countdown.intFieldUsedAfterChange();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
   use(countdown.label);
   use(topLevelFinalsReadInARow());
