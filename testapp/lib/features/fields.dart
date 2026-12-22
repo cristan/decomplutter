@@ -60,6 +60,7 @@ int staticFieldIncrement() => AppConfig.launches += 1;
 class Countdown {
   int seconds = unknown();
   Object? label;
+  int? limit;
 
   @neverInline
   void restart() => seconds = 10;
@@ -76,6 +77,13 @@ class Countdown {
   double doubleReturnedAfterFieldAssignment(Object newLabel) {
     final minutes = seconds / 60;
     label = newLabel;
+    return minutes;
+  }
+
+  @neverInline
+  double doubleReturnedAfterIntAssignment(int newLimit) {
+    final minutes = seconds / 60;
+    limit = newLimit;
     return minutes;
   }
 }
@@ -105,6 +113,8 @@ void exerciseFields() {
   countdown.intFieldUsedAfterChange();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
   use(countdown.label);
+  use(countdown.doubleReturnedAfterIntAssignment(unknown()));
+  use(countdown.limit);
   use(topLevelFinalsReadInARow());
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
   privateStaticFieldOfOtherLibraryAssignment(unknown());

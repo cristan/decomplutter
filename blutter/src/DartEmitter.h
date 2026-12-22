@@ -117,9 +117,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
 	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf, EmitterStats& stats);
 
-// Returns whether d0 rather than r0 was written last on some path to the return at retAddr.
-// A function that returns an unboxed double returns it in d0, so r0 then holds something else.
-bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);
+// Returns whether the function may return an unboxed double at retAddr, which it does in d0 instead of r0.
+bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);
 
 std::string UnimplementedStatement(uint64_t fnAddr);
 

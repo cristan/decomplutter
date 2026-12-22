@@ -179,7 +179,7 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 		if (il->Kind() != ILInstr::Return)
 			continue;
 		// A function returning a double returns it in the floating-point register d0, not in r0, where other values come back.
-		if (D0WrittenLast(cfg, machineInstrs, il->Start()))
+		if (ReturnsInD0(cfg, machineInstrs, il->Start()))
 			return std::nullopt;
 		const auto returnValue = reaching.returnOf.find(il->Start());
 		if (returnValue == reaching.returnOf.end())

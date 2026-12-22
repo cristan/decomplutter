@@ -18,6 +18,7 @@
 #include <ranges>
 #include <regex>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1712,23 +1713,51 @@ bool isDeclaredAsExtensionGetter(DartFunction& fn) {
 	return sig.IsNull() || sig.NumTypeParameters() == 0;
 }
 
-bool D0WrittenLast(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
+// Converting a double to an int can save and restore d0, even when nothing uses it afterwards.
+static bool restoresD0FromStack(const MachineInstr& instr) { return instr.writes[A64::Register::V0] && instr.writes[A64::Register::R15]; }
+
+static bool isUnskippableCall(const FunctionCfg& cfg, const MachineInstr& instr) {
+	return (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr);
+}
+
+static std::span<const MachineInstr> instructionsBetween(const std::vector<MachineInstr>& machineInstrs, uint64_t start, uint64_t end) {
+	return { std::ranges::lower_bound(machineInstrs, start, {}, &MachineInstr::addr), std::ranges::lower_bound(machineInstrs, end, {}, &MachineInstr::addr) };
+}
+
+// A call counts as a read, as it may take d0 as an argument.
+static bool mayReadD0From(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t addr) {
 	const auto& blocks = cfg.Blocks();
 	std::set<int> visited;
-	const std::function<bool(int, uint64_t)> lastWriteIsD0 = [&](int block, uint64_t before) {
-		for (auto it = std::ranges::lower_bound(machineInstrs, before, {}, &MachineInstr::addr);
-			it != machineInstrs.begin() && std::prev(it)->addr >= blocks[block].startAddr; --it) {
-			const auto& instr = *std::prev(it);
-			if (instr.writes[A64::Register::V0])
+	const std::function<bool(int, uint64_t)> mayRead = [&](int block, uint64_t from) {
+		for (const auto& instr : instructionsBetween(machineInstrs, from, cfg.BlockEnd(block))) {
+			if (instr.reads[A64::Register::V0] || isUnskippableCall(cfg, instr))
 				return true;
-			if (instr.writes[A64::Register::R0] || ((instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr)))
+			if (instr.writes[A64::Register::V0])
 				return false;
 		}
-		if (!visited.insert(block).second)
-			return false;
-		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return lastWriteIsD0(pred, cfg.BlockEnd(pred)); });
+		return std::ranges::any_of(blocks[block].succs, [&](int succ) {
+			return visited.insert(succ).second && mayRead(succ, blocks[succ].startAddr);
+		});
 	};
-	return lastWriteIsD0(cfg.BlockOf(retAddr), retAddr);
+	return mayRead(cfg.BlockOf(addr), addr);
+}
+
+bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr) {
+	const auto& blocks = cfg.Blocks();
+	std::set<std::pair<int, bool>> visited;
+	const std::function<bool(int, uint64_t, bool)> returnsInD0 = [&](int block, uint64_t before, bool writesR0Later) {
+		for (const auto& instr : instructionsBetween(machineInstrs, blocks[block].startAddr, before) | std::views::reverse) {
+			if (instr.writes[A64::Register::V0])
+				return !writesR0Later || (!restoresD0FromStack(instr) && !mayReadD0From(cfg, machineInstrs, instr.addr + 4));
+			if (isUnskippableCall(cfg, instr))
+				return false;
+			writesR0Later |= instr.writes[A64::Register::R0];
+		}
+		if (!visited.insert({ block, writesR0Later }).second)
+			return false;
+		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return returnsInD0(pred, cfg.BlockEnd(pred), writesR0Later); });
+	};
+	return returnsInD0(cfg.BlockOf(retAddr), retAddr, false);
 }
 
 std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
@@ -1969,7 +1998,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	}
 
 	for (const auto& retAddr : std::views::keys(reaching.returnOf))
-		if (!isGenerativeConstructor && D0WrittenLast(cfg, machineInstrs, retAddr)) {
+		if (!isGenerativeConstructor && ReturnsInD0(cfg, machineInstrs, retAddr)) {
 			++stats.rejectReturnUnexpressible;
 			return std::nullopt;
 		}
