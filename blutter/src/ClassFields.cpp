@@ -314,7 +314,7 @@ ReturnValueRender constantObjectRender(const VarInstance& constant, DartApp& app
 	const auto creation = constant.instance != dart::Instance::null() && constant.enumValueName.empty()
 		? constantObjectCreation(dart::Instance::Handle(constant.instance), false, app, fieldsConstructorOfClassId) : std::nullopt;
 	return creation ? ReturnValueRender{ creation->text, true, ReturnValueKind::Literal, creation->namedClasses }
-		: ReturnValueRender{ "", false, ReturnValueKind::ConstObject };
+		: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
 }
 
 // Returns the declarations of a class's fields, and of its FieldsConstructor when it needs one, such as `AnyhowException({this.field_8});`.

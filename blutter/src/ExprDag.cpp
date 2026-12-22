@@ -202,22 +202,22 @@ public:
 		indexDefInstrs();
 		value = resolve(value);
 		if (!value)
-			return { "", false, ReturnValueKind::Unrecovered };
+			return { "", false, ReturnValueKind::Unwritable };
 		if (value->kind == SsaValue::Param) {
 			const auto name = paramName(value->paramIndex);
 			if (!name)
-				return { "", false, ReturnValueKind::Unrecovered };
+				return { "", false, ReturnValueKind::Unwritable };
 			return { *name, true, ReturnValueKind::Param };
 		}
 		if (value->kind != SsaValue::Def)
-			return { "", false, ReturnValueKind::Unrecovered };   // Clobbered, LiveIn or an unresolved Phi
+			return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi
 		const auto it = defInstrOf.find(value);
 		if (it == defInstrOf.end())
-			return { "", false, ReturnValueKind::Unrecovered };
+			return { "", false, ReturnValueKind::Unwritable };
 		ILInstr* il = it->second;
 		if (il->Kind() == ILInstr::LoadValue)
 			return renderLiteral(static_cast<LoadValueInstr*>(il)->GetValue().Value());
-		return { "", false, ReturnValueKind::Computed };   // a field read, cast, array load or arithmetic value
+		return { "", false, ReturnValueKind::Unwritable };   // a field read, cast, array load or arithmetic value
 	}
 
 	void collectReturnedValues(SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out) {
@@ -452,7 +452,7 @@ private:
 public:
 	static ReturnValueRender renderLiteral(VarValue* value) {
 		if (!value || !value->HasValue())
-			return { "", false, ReturnValueKind::Unrecovered };
+			return { "", false, ReturnValueKind::Unwritable };
 		switch (value->RawTypeId()) {
 		case dart::kNullCid:
 			return { "null", true, ReturnValueKind::Literal };   // VarNull renders "Null"
@@ -462,7 +462,7 @@ public:
 			// A NativeInt is an immediate the code loads. A function returning an unboxed int loads the int itself,
 			// and one returning a boxed int loads its tagged form, twice its value, so the immediate alone doesn't give the int.
 			if (static_cast<VarInteger*>(value)->intTypeId == VarValue::NativeInt)
-				return { "", false, ReturnValueKind::Unrecovered };
+				return { "", false, ReturnValueKind::Unwritable };
 			return { value->ToString(), true, ReturnValueKind::Literal };
 		case dart::kDoubleCid: {
 			bool grounded;
@@ -474,7 +474,7 @@ public:
 			const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
 				&& Util::IsDartIdentifier(instance->enumValueName);
 			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls }, true }
-				: ReturnValueRender{ "", false, ReturnValueKind::ConstObject };
+				: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
 		}
 		case VarValue::DartConstant: {
 			auto* constant = static_cast<VarConstant*>(value);
@@ -487,7 +487,7 @@ public:
 			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::StringLiteral };
 		}
 		default:
-			return { "", false, ReturnValueKind::ConstObject };
+			return { "", false, ReturnValueKind::Unwritable };
 		}
 	}
 

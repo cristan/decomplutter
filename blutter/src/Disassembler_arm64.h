@@ -93,6 +93,7 @@ constexpr arm64_reg CSREG_DART_TMP2 = ToCapstoneReg(dart::TMP2);
 //constexpr arm64_reg CSREG_ALLOCATE_CLOSURE_SCRATCH = ToCapstoneReg(dart::AllocateClosureABI::kScratchReg);
 
 const char* GetCsRegisterName(arm64_reg reg);
+const char* GetCsInstructionName(arm64_insn instruction);
 
 inline constexpr uint32_t GetCsRegSize(arm64_reg reg){
 	if (reg >= ARM64_REG_Q0 && reg <= ARM64_REG_Q31)

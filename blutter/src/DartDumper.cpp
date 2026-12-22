@@ -392,18 +392,13 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
 		structStats.bracedRegions, structStats.braceBalanceViolations);
 
-	const int gatePass = emitStats.emittedReal + emitStats.rejectReturnUnrecovered
-		+ emitStats.rejectReturnUnexpressible + emitStats.rejectDoubleNonRoundtrip + emitStats.rejectStringUnencodable
-		+ emitStats.rejectUnnameableClass;
-	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches), {} gate-pass\n",
-		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches, gatePass);
+	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
+		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={} closure={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
 		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure);
-	std::cerr << std::format("  rejects: branch={} call={} loop={} effectful={} unmodeled={} return-unrecovered={} return-unexpressible={} double-nonroundtrip={} string-unencodable={} unreachable-code={} unnameable-class={} irreducible={}\n",
-		emitStats.rejectBranch, emitStats.rejectCall, emitStats.rejectLoop, emitStats.rejectEffectful, emitStats.rejectUnmodeled,
-		emitStats.rejectReturnUnrecovered, emitStats.rejectReturnUnexpressible, emitStats.rejectDoubleNonRoundtrip, emitStats.rejectStringUnencodable,
-		emitStats.rejectUnreachableCode, emitStats.rejectUnnameableClass, emitStats.rejectIrreducible);
+	std::cerr << std::format("  rejects: unreachable-code={} irreducible={}\n", emitStats.rejectUnreachableCode, emitStats.rejectIrreducible);
+	std::cerr << unwrittenCodeText(emitStats.unwrittenCode);
 }
 
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.

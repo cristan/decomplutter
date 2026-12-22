@@ -75,6 +75,8 @@ set(SRCS
     Structure.h
     Ssa.cpp
     Ssa.h
+    UnwrittenCode.cpp
+    UnwrittenCode.h
     Util.cpp
     Util.h
     VarValue.cpp

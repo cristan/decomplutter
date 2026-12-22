@@ -1,5 +1,6 @@
 #pragma once
 #include "DartText.h"
+#include "UnwrittenCode.h"
 #include <cstdint>
 #include <memory>
 #include <functional>
@@ -29,8 +30,7 @@ struct FnParams;
 struct ReturnValueRender;
 struct VarInstance;
 
-// Per-dump tallies of the `// dart:` emitter's outcome, reported once at the end. gate-pass (the
-// functions that cleared the structural gate) is emitted-real plus the four reject-return counts and the unnameable-class count.
+// Per-dump tallies of the `// dart:` emitter's outcome, reported once at the end.
 // The emitted kinds count return statements, of which a function with branches has several.
 struct EmitterStats {
 	int emittedReal = 0;
@@ -47,18 +47,10 @@ struct EmitterStats {
 	int emittedClosure = 0;
 	int emittedWithCalls = 0;
 	int emittedWithStores = 0;
-	int rejectBranch = 0;
-	int rejectCall = 0;
-	int rejectLoop = 0;
-	int rejectEffectful = 0;
-	int rejectUnmodeled = 0;
-	int rejectReturnUnrecovered = 0;
-	int rejectReturnUnexpressible = 0;
-	int rejectDoubleNonRoundtrip = 0;
-	int rejectStringUnencodable = 0;
 	int rejectUnreachableCode = 0;
-	int rejectUnnameableClass = 0;
 	int rejectIrreducible = 0;
+	// Without the functions that the two rejects above count.
+	UnwrittenCodeCounts unwrittenCode;
 };
 
 // The constructor that takes the fields of a class's objects as named parameters, such as `AnyhowException` or `FR.fromFields`.

@@ -44,14 +44,14 @@ int main(int argc, char** argv)
 		analyzer.AnalyzeAll();
 #endif
 
+		std::cout << "Generating Frida script\n";
+		FridaWriter fwriter{ app };
+		fwriter.Create((outDir / "blutter_frida.js").string().c_str());
+
 		DartDumper dumper{ app };
 		std::cout << "Generating Dart files\n";
 		dumper.DumpCode(outDir / "dart");
 		dumper.Dump4Ida(outDir / "ida_script");
-
-		std::cout << "Generating Frida script\n";
-		FridaWriter fwriter{ app };
-		fwriter.Create((outDir / "blutter_frida.js").string().c_str());
 
 		app.ExitScope();
 	}

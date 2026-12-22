@@ -14,13 +14,20 @@ const char* Register::RegisterNames[] = {
 };
 }
 
-// singleton of capstone handle. use for global resolve register name  of aarch64
+// singleton of capstone handle. use for global resolve register and instruction names of aarch64
 static csh g_cshandle;
 const char* GetCsRegisterName(arm64_reg reg)
 {
 	if (g_cshandle == 0)
 		cs_open(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN, &g_cshandle);
 	return cs_reg_name(g_cshandle, reg);
+}
+
+const char* GetCsInstructionName(arm64_insn instruction)
+{
+	if (g_cshandle == 0)
+		cs_open(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN, &g_cshandle);
+	return cs_insn_name(g_cshandle, instruction);
 }
 
 Disassembler::Disassembler(bool hasDetail)

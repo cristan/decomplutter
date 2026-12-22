@@ -25,9 +25,7 @@
 
 namespace {
 
-enum class IlClass { Allowed, Call, SpStore, Unmodeled, Effectful };
-
-IlClass classifyIl(ILInstr* il) {
+bool needsNoStatement(ILInstr* il) {
 	switch (il->Kind()) {
 	// Frame scaffolding that produces no statement, and pure value defs that fold into an expression.
 	case ILInstr::EnterFrame:
@@ -59,27 +57,21 @@ IlClass classifyIl(ILInstr* il) {
 	case ILInstr::UnaryOp:
 	// A branch becomes an if statement, is part of an expression or makes no difference, or the function isn't written as Dart.
 	case ILInstr::ConditionalBranch:
-		return IlClass::Allowed;
+		return true;
 	case ILInstr::LoadValue:
 		// A real LoadValueInstr defines a register; StoreObjectPoolInstr shares this kind but writes
 		// into the pool, so it defines no register and its write would be dropped.
-		return il->GetRegisterLoad().reg.IsSet() ? IlClass::Allowed : IlClass::Effectful;
-	case ILInstr::Call:
-	case ILInstr::GdtCall:
-	case ILInstr::ClosureCall:
-		return IlClass::Call;
-	case ILInstr::MoveArgument:
-		return IlClass::SpStore;
+		return il->GetRegisterLoad().reg.IsSet();
 	case ILInstr::Unknown: {
 		// A jump only moves along the control flow the statements write,
 		// and a store barrier (dmb ishst) only orders the stores to an allocated object.
 		const auto id = static_cast<UnknownInstr*>(il)->machineInstr.id;
-		return id == ARM64_INS_B || id == ARM64_INS_DMB ? IlClass::Allowed : IlClass::Unmodeled;
+		return id == ARM64_INS_B || id == ARM64_INS_DMB;
 	}
 	default:
-		// Stores, barriers, static-field reads and writes, runtime calls, casts, allocations,
+		// Calls, stores, barriers, static-field reads and writes, casts, allocations,
 		// branches and any kind not modelled above: a side effect or value the emitter would drop.
-		return IlClass::Effectful;
+		return false;
 	}
 }
 
@@ -215,6 +207,8 @@ public:
 		consumed.aliasedClasses.insert(&cls);
 		return cls.NameInOtherLibraries();
 	}
+
+	const Operations& AllOperations() const { return operations; }
 
 	const Operation* OperationWrittenAt(uint64_t addr) const { return operations.WrittenAt(addr); }
 
@@ -686,7 +680,7 @@ private:
 
 	// Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
 	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed) {
-		if (value->kind != SsaValue::Phi)
+		if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block))
 			return std::nullopt;
 		if (!joinVariables.contains(value)) {
 			JoinVariable variable;
@@ -1357,9 +1351,10 @@ public:
 	// The classes the written return values name.
 	std::set<const DartClass*> namedClasses;
 
-	// Writes the conditions of the branches that need an if statement, or returns false when one of them can't be written as Dart.
-	// Adds to consumed what the conditions and the assignments to join variables use.
-	bool writeConditions() {
+	// Writes the conditions of if statements, and returns the blocks whose condition can't be written.
+	// Adds what conditions and join variables use to consumed.
+	std::set<int> writeConditions() {
+		std::set<int> unwritten;
 		// A condition can read a joined value, which makes the branches that choose that value need an if statement too.
 		for (size_t written = SIZE_MAX; written != conditionOfBlock.size(); ) {
 			written = conditionOfBlock.size();
@@ -1367,13 +1362,28 @@ public:
 			for (const int block : cfg.PostOrder()) {
 				if (blocks[block].succs.size() != 2 || conditionOfBlock.contains(block) || !needsIfStatement(block))
 					continue;
-				const auto condition = blocks[block].branch ? takenCondition(block) : std::nullopt;
-				if (!condition)
-					return false;
-				conditionOfBlock.emplace(block, *condition);
+				if (const auto condition = blocks[block].branch ? takenCondition(block) : std::nullopt)
+					conditionOfBlock.emplace(block, *condition);
+				else
+					unwritten.insert(block);
 			}
 		}
-		return true;
+		return unwritten;
+	}
+
+	// Returns the instruction that sets the flags the block's branch tests, or the branch itself when that instruction isn't known.
+	ILInstr* ConditionInstruction(int block) const {
+		ILInstr* branch = nullptr;
+		ILInstr* beforeBranch = nullptr;
+		for (const auto& il : il_insns)
+			if (il->Start() >= blocks[block].startAddr && il->Start() < cfg.BlockEnd(block))
+				beforeBranch = std::exchange(branch, il.get());
+		if (branch->Kind() != ILInstr::ConditionalBranch || static_cast<ConditionalBranchInstr*>(branch)->form != ConditionalBranchInstr::Form::Flags)
+			return branch;
+		if (blocks[block].branch->resolved)
+			return lastCompareIn(block);
+		const bool isUnmodeledCompare = beforeBranch != nullptr && beforeBranch->Kind() == ILInstr::Unknown;
+		return isUnmodeledCompare ? beforeBranch : branch;
 	}
 
 	std::optional<std::vector<DartStatement>> Statements() {
@@ -1566,13 +1576,18 @@ private:
 		return std::nullopt;
 	}
 
-	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc) {
-		static const std::unordered_map<arm64_cc, std::string> signedOperators{
-			{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
+	CompareInstr* lastCompareIn(int block) const {
 		CompareInstr* compare = nullptr;
 		for (const auto& il : il_insns)
 			if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < cfg.BlockEnd(block))
 				compare = static_cast<CompareInstr*>(il.get());
+		return compare;
+	}
+
+	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc) {
+		static const std::unordered_map<arm64_cc, std::string> signedOperators{
+			{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
+		CompareInstr* compare = lastCompareIn(block);
 		const auto op = signedOperators.find(cc);
 		if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
 			return std::nullopt;
@@ -1616,13 +1631,9 @@ private:
 
 	void writeReturn(int block, std::vector<DartStatement>& out) {
 		const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
-		const auto reject = [&](int& tally) {
-			++tally;
-			allReturnsWritten = false;
-		};
 		const auto retAddr = retAddrOfBlock.find(block);
 		if (retAddr == retAddrOfBlock.end()) {
-			reject(stats.rejectReturnUnrecovered);   // trap or indirect tail, not a ReturnInstr
+			allReturnsWritten = false;   // trap or indirect tail, not a ReturnInstr
 			return;
 		}
 		if (isGenerativeConstructor) {
@@ -1651,7 +1662,7 @@ private:
 		switch (value.kind) {
 		case ReturnValueKind::Literal:
 			if (!std::ranges::all_of(value.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
-				reject(stats.rejectUnnameableClass);
+				allReturnsWritten = false;
 				return;
 			}
 			++stats.emittedLiteral;
@@ -1662,24 +1673,20 @@ private:
 			break;
 		case ReturnValueKind::Double:
 			if (!value.grounded) {
-				reject(stats.rejectDoubleNonRoundtrip);
+				allReturnsWritten = false;
 				return;
 			}
 			++stats.emittedDouble;
 			break;
 		case ReturnValueKind::StringLiteral:
 			if (!value.grounded) {
-				reject(stats.rejectStringUnencodable);
+				allReturnsWritten = false;
 				return;
 			}
 			++stats.emittedString;
 			break;
-		case ReturnValueKind::Computed:
-		case ReturnValueKind::ConstObject:
-			reject(stats.rejectReturnUnexpressible);
-			return;
-		case ReturnValueKind::Unrecovered:
-			reject(stats.rejectReturnUnrecovered);
+		case ReturnValueKind::Unwritable:
+			allReturnsWritten = false;
 			return;
 		}
 		appendReturn(returnStatement(value.text));
@@ -1773,16 +1780,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		++stats.rejectIrreducible;
 		return std::nullopt;
 	}
-	if (cfg.LoopCount() != 0) {
-		++stats.rejectLoop;
-		return std::nullopt;
-	}
-	const FunctionInstructions code(cfg, il_insns, machineInstrs, reaching);
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
 			++stats.rejectUnreachableCode;
 			return std::nullopt;
 		}
+	std::set<std::string> unwrittenKinds;
+	if (cfg.LoopCount() != 0)
+		unwrittenKinds.insert("loop");
+	const FunctionInstructions code(cfg, il_insns, machineInstrs, reaching);
 
 	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contextsOf);
 	Consumed consumed;
@@ -1955,7 +1961,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 
 	BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, isNameable, callAt, storeAt, retAddrOfBlock,
 		computedReturnOfBlock, consumed, values, stats);
-	const bool conditionsAreWritable = emitter.writeConditions();
+	const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 
 	std::set<SsaValue*> declaredResults = consumed.results;
 	for (const auto& [retAddr, returnValue] : reaching.returnOf)
@@ -1964,51 +1970,28 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	for (SsaValue* result : declaredResults)
 		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
 
-	bool hasCall = false, hasSpStore = false, hasUnmodeled = false, hasEffect = false;
+	const auto isObjectWritable = [&](SsaValue* value) {
+		Consumed ignored;
+		return values.ObjectValue(value, ignored).has_value();
+	};
+	UnwrittenCode unwrittenCode(code, values.AllOperations(), dispatchTargetsAt, [&](SsaValue* value) { return isObjectWritable(value) || values.IntValue(value); });
+	bool storesStackArgument = false;
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
 			continue;
-		switch (classifyIl(il.get())) {
-		case IlClass::Call:
-			hasCall = true;
-			break;
-		case IlClass::SpStore:
-			hasSpStore = true;
-			break;
-		case IlClass::Unmodeled:
-			hasUnmodeled = true;
-			break;
-		case IlClass::Effectful:
-			hasEffect = true;
-			break;
-		default:
-			break;
-		}
+		if (il->Kind() == ILInstr::MoveArgument)
+			storesStackArgument = true;
+		else if (!needsNoStatement(il.get()))
+			unwrittenKinds.merge(unwrittenCode.KindsOf(il.get()));
 	}
-	if (hasCall) {
-		++stats.rejectCall;
-		return std::nullopt;
-	}
-	if (hasUnmodeled || (hasSpStore && callAt.empty())) {
-		++stats.rejectUnmodeled;
-		return std::nullopt;
-	}
-	if (hasEffect) {
-		++stats.rejectEffectful;
-		return std::nullopt;
-	}
-
+	if (storesStackArgument && callAt.empty() && unwrittenKinds.empty())
+		unwrittenKinds.insert("stack argument");
+	for (const int block : blocksWithUnwrittenCondition)
+		unwrittenKinds.merge(unwrittenCode.KindsOf(emitter.ConditionInstruction(block)));
 	for (const auto& retAddr : std::views::keys(reaching.returnOf))
-		if (!isGenerativeConstructor && ReturnsInD0(cfg, machineInstrs, retAddr)) {
-			++stats.rejectReturnUnexpressible;
-			return std::nullopt;
-		}
-
-	if (!conditionsAreWritable) {
-		++stats.rejectBranch;
-		return std::nullopt;
-	}
+		if (!isGenerativeConstructor && ReturnsInD0(cfg, machineInstrs, retAddr))
+			unwrittenKinds.insert("return of a double");
 
 	DecompiledBody body;
 	for (const auto& [addr, call] : callAt) {
@@ -2024,12 +2007,22 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	for (const auto* field : consumed.staticFields)
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);
-	if (!std::ranges::all_of(body.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); })) {
-		++stats.rejectUnnameableClass;
-		return std::nullopt;
-	}
+	if (!std::ranges::all_of(body.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
+		unwrittenKinds.insert("class that dart/ has no name for");
 
-	const auto statements = emitter.Statements();
+	const auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::nullopt;
+	if (!statements) {
+		for (const auto& [retAddr, returnValue] : reaching.returnOf)
+			if (!isGenerativeConstructor && !computedReturnOfBlock.contains(code.BlockOf(retAddr)) && !ReturnsInD0(cfg, machineInstrs, retAddr)) {
+				const auto& kinds = unwrittenCode.KindsOf(returnValue);
+				unwrittenKinds.insert(kinds.begin(), kinds.end());
+			}
+		if (unwrittenKinds.empty())
+			unwrittenKinds.insert("return value");
+	}
+	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return call.text.Contains(UnknownArguments); }))
+		unwrittenKinds.insert("unknown arguments of a call");
+	countUnwrittenCode(unwrittenKinds, cfg.Blocks()[0].startAddr, stats.unwrittenCode);
 	if (!statements)
 		return std::nullopt;
 	body.statements = DartTexts(*statements);

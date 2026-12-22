@@ -42,9 +42,7 @@ enum class ReturnValueKind {
 	Double,         // double literal
 	StringLiteral,  // String literal
 	Param,          // a function parameter
-	Computed,       // a field read, cast, array load or arithmetic value
-	ConstObject,    // a canonicalised const instance, closure, collection or type
-	Unrecovered,    // no reaching def, or a value the SSA graph cannot ground
+	Unwritable,
 };
 
 // text is the Dart source for value when grounded. grounded is false for a value the emitter must
