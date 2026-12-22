@@ -1,5 +1,7 @@
 # Code style
-Fix the root cause, no workarounds if at all possible.
+Fix the root cause, no workarounds if at all possible. Exception: a workaround that takes little code and solves nearly as many cases in real apps as the real fix would. Count those cases first.
+- Don't write code for just one method or class when others need it too. For example, compiled apps have lost many return types: work them out from what each method returns, instead of only filling in `String` for `toString`.
+- Don't let decomplutter search the Dart it just wrote, for example with a regex to find a function's closures. It knew where they were while writing them, so let it remember that.
 
 # Git
 - When a fix belongs in an earlier commit, fold it in and rewrite history, even far back and behind merges.

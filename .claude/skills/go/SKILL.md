@@ -1,0 +1,14 @@
+---
+name: go
+description: Improve decomplutter unattended until I say stop.
+disable-model-invocation: true
+---
+In this run, commit on main yourself and don't ask me anything. Don't push, and don't rewrite commits that are already pushed.
+
+Keep this session small: a new agent does each step below and reports back in a few lines. It also reports code it came across that should be cleaned up, such as a file that's too long or two pieces that do the same. Save those reports in memory.
+
+1. Build what turns the most assembly into Dart. A reported cleanup goes first when it makes that easier or removes a lot of code. Tell the agent what was reported, and what this run already threw away and why.
+2. Judge the change. Throw it away if what gets better isn't worth the extra code and whatever gets worse, or if it's a workaround that AGENTS.md doesn't allow.
+3. Run `/code-review high` on this change only. Fix only bugs that happen in a real app, or that take no extra code to fix.
+
+Then commit, and start again at 1 until I say stop.
