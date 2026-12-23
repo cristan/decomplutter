@@ -13,6 +13,6 @@ Tell each agent not to wait with `sleep`: put the next step in the same command,
 
 1. Build what turns the most assembly into Dart. A reported cleanup goes first when it makes that easier or removes a lot of code. Tell the agent what was reported, and what this run already threw away and why.
 2. Judge the change. If it changes the Dart, try to find cases where it writes wrong Dart, also with functions you write yourself. Throw it away if what gets better isn't worth the extra code and whatever gets worse, or if it's a workaround that AGENTS.md doesn't allow.
-3. Run `/code-review high` on this change only. Fix only bugs that happen in a real app, or that take no extra code to fix.
+3. Run `/code-review high only the uncommitted change, not the unpushed commits before it`. Fix only bugs that happen in a real app, or that take no extra code to fix.
 
 Then commit, and start again at 1 until I say stop.
