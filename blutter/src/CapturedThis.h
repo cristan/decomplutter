@@ -41,7 +41,7 @@ struct ContextWrites {
 	std::set<int32_t> offsetsInUnknownContexts;
 };
 
-// The contexts that a function reads and writes: its own context, if it is a closure, the contexts it allocates, and their parents.
+// The contexts that a function reads and writes: its own context, if it is a closure but not a tear-off, the contexts it allocates, and their parents.
 class FunctionContexts {
 public:
 	FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const Captures& captures,
@@ -89,7 +89,8 @@ private:
 
 	std::optional<ContextRef> contextOf(SsaValue* value);
 	std::optional<ContextRef> parentOf(SsaValue* allocation);
-	bool isOwnContext(SsaValue* value) const;
+	bool isTearOff() const;
+	bool isInClosureContextField(SsaValue* value) const;
 	bool isParam(const std::string& name, SsaValue* value) const;
 	void addClosureWrite(std::optional<ContextRef> context, const FieldPath& path);
 	std::set<FieldPath> pathsToThisFrom(ContextRef context);

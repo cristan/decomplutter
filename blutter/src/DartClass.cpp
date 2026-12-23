@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartClass.h"
+#include "DartClosures.h"
 #include "DartLibrary.h"
 #include "DartFunction.h"
 #include "Util.h"
@@ -243,7 +244,7 @@ bool DartClass::isSubclassOf(const DartClass& other) const
 
 bool DartClass::Overrides(const DartFunction& method) const
 {
-	return isSubclassOf(method.Class()) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !function->IsClosure() && function->Name() == method.Name(); });
+	return isSubclassOf(method.Class()) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
 }
 
 std::string DartClass::FullNameWithPackage() const

@@ -92,7 +92,7 @@ std::set<FieldPath> FunctionContexts::PathsToThis(SsaValue* value) {
 		return known->second;
 	pathsOfValue.emplace(value, std::set<FieldPath>{});
 	std::set<FieldPath> paths;
-	if (isParam("this", value))
+	if (isParam("this", value) || (isTearOff() && isInClosureContextField(value)))
 		paths.insert(FieldPath{});
 	else if (const auto context = contextOf(value))
 		paths = pathsToThisFrom(*context);
@@ -112,7 +112,7 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::contextOf(SsaValue
 	contextOfValue.emplace(value, std::nullopt);
 	std::optional<ContextRef> context;
 	ILInstr* def = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
-	if (isOwnContext(value))
+	if (!isTearOff() && isInClosureContextField(value))
 		context = ContextRef{ nullptr, 0 };
 	else if (def != nullptr && IsCallTo(def, "AllocateContextStub") && value == code.ResultOfCallAt(def->Start()))
 		context = ContextRef{ value, 0 };
@@ -140,7 +140,11 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::parentOf(SsaValue*
 	return parent;
 }
 
-bool FunctionContexts::isOwnContext(SsaValue* value) const {
+bool FunctionContexts::isTearOff() const {
+	return analyzed.dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(analyzed.dartFn.Ptr()).IsImplicitClosureFunction();
+}
+
+bool FunctionContexts::isInClosureContextField(SsaValue* value) const {
 	if (value->kind == SsaValue::LiveIn)
 		return value->var.slot ? analyzed.closureContextLocalOffset != 0 && value->var.offset == analyzed.closureContextLocalOffset
 			: analyzed.closureContextReg.IsSet() && value->var.reg == (int)analyzed.closureContextReg;

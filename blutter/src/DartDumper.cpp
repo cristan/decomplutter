@@ -393,7 +393,7 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
 static const DartClass* classOfReceiver(const DartFunction& dartFn)
 {
-	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !dartFn.IsClosure() && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
+	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
 }
 
 // Returns what the closure captures, as far as the functions that create it agree on the paths and names.
