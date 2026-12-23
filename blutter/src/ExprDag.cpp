@@ -297,7 +297,7 @@ public:
 	std::optional<StringInterpolation> renderInterpolation(SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
 		indexDefInstrs();
 		ILInstr* call = defInstrOfValue(value);
-		if (call == nullptr || !IsCallTo(call, "[dart:core] _StringBase::_interpolate"))
+		if (call == nullptr || !IsCallTo(call, kInterpolate))
 			return std::nullopt;
 
 		const auto array = filledArrayPassedTo(call);

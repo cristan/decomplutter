@@ -12,9 +12,9 @@
 #include "Ssa.h"
 #include "ExprDag.h"
 #include "DartEmitter.h"
-#include "ArrayLiterals.h"
 #include "CapturedThis.h"
 #include "FunctionInstructions.h"
+#include "Operation.h"
 #include "il.h"
 #include "Util.h"
 #include "VarValue.h"
@@ -506,6 +506,30 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	return writes;
 }
 
+static std::optional<std::string> createdLiteral(const FunctionInstructions& code, const SsaAnnotations& ssa, FnParams& params, bool isRecovered, ILInstr* il)
+{
+	if (il->Kind() == ILInstr::Call && ssa.reaching.defOf.contains({ il->Start(), (int)A64::Register{ dart::CallingConventions::kReturnReg } }))
+		if (const auto list = FindListLiteral(code, params, isRecovered, static_cast<CallInstr*>(il))) {
+			Consumed consumed;
+			const auto written = list->Write([&](SsaValue* value, Consumed&) { return literal(ssa.nameOfReadValue.at(value)); }, {}, consumed);
+			return written ? std::optional(written->text.WithClosures({})) : std::nullopt;
+		}
+	const bool isMap = IsCallTo(il, kMapFromLiteral);
+	const auto array = isMap || IsCallTo(il, kInterpolate) ? FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, il) : std::nullopt;
+	if (!array)
+		return std::nullopt;
+	std::string text;
+	for (size_t i = 0; i < array->elements.size(); ++i) {
+		const auto& [storeAddr, value, render] = array->elements[i];
+		const auto element = render.grounded ? render.text : value != nullptr ? ssa.nameOfReadValue.at(value) : "?";
+		if (isMap)
+			text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + element;
+		else
+			text += render.grounded && render.kind == ReturnValueKind::StringLiteral ? element.substr(1, element.size() - 2) : "${" + element + "}";
+	}
+	return isMap ? "{" + text + "}" : "\"" + text + "\"";
+}
+
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)
 {
 	std::ostringstream asmBody;
@@ -528,7 +552,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.unboxedRecordReturns, dartFn);
-		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
@@ -555,9 +578,9 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
 		inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
-		const auto literalOf = [&](uint64_t a) -> std::string {
-			const auto it = literals.find(a);
-			return it != literals.end() ? "  // => " + it->second : std::string();
+		const auto literalOf = [&](ILInstr* il) -> std::string {
+			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);
+			return created ? "  // => " + *created : std::string();
 		};
 		const auto condOf = [&](uint64_t a) -> std::string {
 			const auto it = branchConds.find(a);
@@ -642,7 +665,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				while ((*il_itr)->Start() < asmText.addr) {
 					const auto hint = TrackAndHint((*il_itr).get(), regConst);
 					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr)->Start()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr).get()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
 						asmBody << "    // ";
 					}
 					++il_itr;
@@ -650,7 +673,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				if ((*il_itr)->Start() == asmText.addr) {
 					const auto hint = TrackAndHint((*il_itr).get(), regConst);
 					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf(asmText.addr), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf((*il_itr).get()), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
 						asmBody << "    //     ";
 						range = (*il_itr)->Range();
 					}

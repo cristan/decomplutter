@@ -718,7 +718,8 @@ private:
 	SsaAnnotations render() {
 		SsaAnnotations out;
 		for (const auto& use : useRecords) {
-			const std::string piece = use.label + "=" + nameOf(use.value);
+			const auto& name = out.nameOfReadValue.try_emplace(resolve(use.value), nameOf(use.value)).first->second;
+			const std::string piece = use.label + "=" + name;
 			auto& hints = addrsOfIlLines.contains(use.addr) ? out.ilHint : out.asmHint;
 			std::string& line = hints[use.addr];
 			line += line.empty() ? "  ; ssa " + piece : ", " + piece;

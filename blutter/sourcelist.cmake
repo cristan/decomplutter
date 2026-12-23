@@ -1,6 +1,4 @@
 set(SRCS 
-    ArrayLiterals.cpp
-    ArrayLiterals.h
     CapturedThis.cpp
     CapturedThis.h
     ClassFields.cpp

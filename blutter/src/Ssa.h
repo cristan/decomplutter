@@ -63,6 +63,7 @@ struct SsaAnnotations {
 	std::unordered_map<uint64_t, std::string> asmHint;
 	// Printed as its own comment line before the first line of the block that starts here.
 	std::unordered_map<uint64_t, std::string> phiHeader;
+	std::unordered_map<const SsaValue*, std::string> nameOfReadValue;
 	SsaReachingDefs reaching;
 };
 
