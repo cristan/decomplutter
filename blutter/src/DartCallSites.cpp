@@ -188,7 +188,7 @@ void DartDumper::findRegisterParametersFromCalls()
 				changed |= lowerMaxArguments(held.callee, held.maxArguments, held.index);
 	}
 	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->GetAnalyzedData() != nullptr && signatureOf(*dartFn).IsNull())
+		if (dartFn->GetAnalyzedData() != nullptr)
 			addRegisterParameters(*dartFn);
 }
 
