@@ -625,8 +625,6 @@ private:
 			defineRegister((int)allocate->dstReg, block, addr);
 			break;
 		}
-		case ILInstr::SetupParameters:
-			break;   // parameters are seeded into the entry block before the walk
 		case ILInstr::Return:
 			break;
 		case ILInstr::CallLeafRuntime:
@@ -795,6 +793,10 @@ SsaAnnotations SsaBuilder::Build() {
 	for (const auto& il : il_insns) {
 		if (il->Start() < rangeEnd)
 			continue;   // absorbed into a preceding instruction's range
+		// Parameters are seeded into the entry block before the walk.
+		// Absorbing the setup's range would lose the constants loaded in it.
+		if (il->Kind() == ILInstr::SetupParameters)
+			continue;
 		const int block = blockContaining(il->Start());
 		if (block >= 0 && (*idom)[block] != -1)
 			bucket[block].push_back(il.get());
