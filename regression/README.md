@@ -13,11 +13,16 @@ For each app it prints:
 - how many lines of Dart changed, and the file that has the differences
 - how many errors the Dart analyzer finds in the output, before and after, and which kinds changed
 - for the test app, the features whose status changed, such as from assembly to Dart
+- for the test app, the features that behave differently from their source when both run with the same inputs
 
-To list the status of every feature:
+Different behavior means that the decompiled Dart is wrong, or that the app has lost something it needs, such as the name of a field.
+A feature that returns the current time differs too.
+
+To list the status of every feature, and what running each one gave:
 
 ```
 regression/feature-report.py testapp/lib/features <output folder of the test app>/dart
+regression/run-features.py testapp/lib/features <output folder of the test app>/dart --all
 ```
 
 ## Apps

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
 # with those of its working tree (after), for the apps below that the apps folder has.
-# For the test app, it also lists the features whose status in dart/ changed.
+# For the test app, it also lists the features whose status in dart/ changed, and those that behave differently from their source.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
 # It keeps the output of HEAD and of the working tree until their source changes or the app's APK is rebuilt.
 # Committing exactly what it last ran on makes that "after" the next "before".
@@ -91,6 +91,10 @@ compare() {
 		local features
 		features=$(python3 "$(dirname "$0")/feature-report.py" "$checkout/testapp/lib/features" "$after/dart" --compare "$before/dart")
 		[ -n "$features" ] && printf 'features whose status changed:\n%s\n' "$features"
+	fi
+	if [ "$name" = testapp ]; then
+		echo "features that behave differently from their source:"
+		python3 "$(dirname "$0")/run-features.py" "$checkout/testapp/lib/features" "$after/dart" 2>&1
 	fi
 }
 names=()
