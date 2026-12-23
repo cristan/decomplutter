@@ -352,6 +352,16 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		// so there `Object?` can stand for any type.
 		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
 		const auto names = explicitParameterNames(sig);
+		const auto defaultValueSuffixAt = [&](int position) -> DartCode {
+			for (size_t i = 0; i < defaultValueSuffixes.size(); ++i) {
+				const auto& param = dartFn.GetAnalyzedData()->params.params[i];
+				// As an optional parameter, `String? city` already means `String? city = null`.
+				if (param.val && param.val->RawTypeId() != dart::kNullCid
+					&& (sig.HasOptionalNamedParameters() ? param.name == names[position] : param.position == position))
+					return defaultValueSuffixes[i];
+			}
+			return {};
+		};
 		std::string required, optional;
 		std::set<const DartClass*> paramClasses;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
@@ -365,6 +375,11 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 				optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type.text, names[i - numImplicit]);
 			}
 			paramClasses.merge(type.namedClasses);
+			if (i >= numFixed) {
+				auto suffix = defaultValueSuffixAt((int)(i - numImplicit));
+				optional += suffix.text;
+				paramClasses.merge(suffix.namedClasses);
+			}
 		}
 		params = DartCode{ required, paramClasses };
 		if (!optional.empty()) {
