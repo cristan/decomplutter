@@ -41,9 +41,6 @@ struct ContextWrites {
 	std::set<int32_t> offsetsInUnknownContexts;
 };
 
-// Type arguments that a closure stores move its context to a later offset.
-bool HasContextAtFixedOffset(const FunctionInstructions& code, const ILInstr* allocation);
-
 // The contexts that a function reads and writes: its own context, if it is a closure, the contexts it allocates, and their parents.
 class FunctionContexts {
 public:

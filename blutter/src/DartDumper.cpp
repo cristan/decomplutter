@@ -468,10 +468,9 @@ const std::unordered_multimap<const DartFnBase*, Captures>& DartDumper::captures
 			}
 			Captures atCreation{ cls };
 			SsaValue* closureContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
-			if (cls != nullptr && HasContextAtFixedOffset(code, il.get()))
+			if (cls != nullptr)
 				atCreation.pathsToThis = contexts.PathsToThis(closureContext);
-			if (HasContextAtFixedOffset(code, il.get()))
-				atCreation.variables = contexts.VariablesIn(closureContext);
+			atCreation.variables = contexts.VariablesIn(closureContext);
 			created.emplace(static_cast<const VarFunctionObject*>(function)->fn, std::move(atCreation));
 		}
 	});

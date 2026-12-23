@@ -2,6 +2,7 @@
 #include "CapturedThis.h"
 #include "CodeAnalyzer.h"
 #include "DartExpression.h"
+#include "DartFunction.h"
 #include "VarValue.h"
 #include "Util.h"
 #include "il.h"
@@ -41,20 +42,16 @@ int32_t fieldOffset(uint32_t untaggedOffset) {
 	return (int32_t)untaggedOffset + dart::kHeapObjectTag;
 }
 
-}  // namespace
-
-bool HasContextAtFixedOffset(const FunctionInstructions& code, const ILInstr* allocation) {
+int32_t contextOffset(const dart::Function& closure) {
 #ifdef BLUTTER_DART_SINGLE_SNAPSHOT
-	const auto* lengthAndFlags = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kLengthAndFlagsReg });
-	if (lengthAndFlags == nullptr)
-		return false;
-	const auto flags = static_cast<const VarInteger*>(lengthAndFlags)->val >> dart::kSmiTagSize;
-	return !dart::UntaggedClosure::HasDelayedTypeArgumentsBit::decode(flags) && !dart::UntaggedClosure::HasInstantiatorTypeArgumentsBit::decode(flags)
-		&& !dart::UntaggedClosure::HasFunctionTypeArgumentsBit::decode(flags);
+	return (int32_t)dart::Closure::element_offset(dart::UntaggedClosure::ContextIndex(dart::Closure::HasDelayedTypeArgumentsField(closure),
+		dart::Closure::HasInstantiatorTypeArgumentsField(closure), dart::Closure::HasFunctionTypeArgumentsField(closure)));
 #else
-	return true;
+	return AOT_Closure_context_offset;
 #endif
 }
+
+}  // namespace
 
 FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const Captures& captures,
 	const std::set<std::string>& namesInClosures, const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure)
@@ -148,7 +145,8 @@ bool FunctionContexts::isOwnContext(SsaValue* value) const {
 		return value->var.slot ? analyzed.closureContextLocalOffset != 0 && value->var.offset == analyzed.closureContextLocalOffset
 			: analyzed.closureContextReg.IsSet() && value->var.reg == (int)analyzed.closureContextReg;
 	auto* load = code.FieldLoadOf(value);
-	return load != nullptr && fieldOffset(load->offset) == ClosureContextOffset && isParam("closure", code.ValueReadAt(load->Start(), load->objReg));
+	return load != nullptr && isParam("closure", code.ValueReadAt(load->Start(), load->objReg))
+		&& fieldOffset(load->offset) == contextOffset(dart::Function::Handle(analyzed.dartFn.Ptr()));
 }
 
 bool FunctionContexts::isParam(const std::string& name, SsaValue* value) const {

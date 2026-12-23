@@ -102,6 +102,9 @@ Future<int> Function(int) asyncClosure() => (int value) async => value * 2;
 T Function(T) genericClosure<T>() => (T value) => value;
 
 @neverInline
+T Function(T?) genericClosureCapturingParameter<T>(T fallback) => (T? value) => value ?? fallback;
+
+@neverInline
 int Function(int, int) staticTearOff() => _add;
 
 int _add(int a, int b) => a + b;
@@ -129,6 +132,7 @@ void exerciseClosures() {
   use(closureReturningClosure());
   use(asyncClosure());
   use(genericClosure());
+  use(genericClosureCapturingParameter<String>(unknown()));
   use(staticTearOff());
   use(instanceTearOff());
   use(constructorTearOff());

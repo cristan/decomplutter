@@ -820,7 +820,7 @@ private:
 				return created != nullptr && static_cast<const VarFunctionObject*>(created)->fn == fn;
 			};
 			if (const_cast<DartFnBase*>(fn)->AsFunction()->Class().Library().isInternal || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
-				|| !HasContextAtFixedOffset(code, allocation) || std::ranges::count_if(il_insns, createsClosure) != 1)
+				|| std::ranges::count_if(il_insns, createsClosure) != 1)
 				return std::nullopt;
 			consumed.capturingClosures.insert(fn);
 		}
