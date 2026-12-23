@@ -19,8 +19,8 @@
 // GP register and frame slot so each use's def can be shown, and folds stack spills and register
 // moves to their source value. Nothing in the IL is mutated; the result is address-keyed
 // annotation text the render loop appends. A value is named by the address of the instruction
-// that defines it (v@<addr>); a phi by the address of the join block that carries it (phi@<addr>),
-// disambiguated at a use by the register the use reads.
+// that defines it (v@<addr>); a phi by the address of the join block that carries it
+// and its register or frame slot (phi@<addr> r4 or phi@<addr> [fp,-0x8]).
 
 bool Var::operator<(const Var& other) const {
 	if (slot != other.slot)
@@ -701,7 +701,7 @@ private:
 		case SsaValue::Param:
 			return paramName(value->paramIndex);
 		case SsaValue::Phi:
-			return std::format("phi@{:#x}", value->defAddr);
+			return std::format("phi@{:#x} {}", value->defAddr, value->var.slot ? slotName(value->var.offset) : regName(value->var.reg));
 		case SsaValue::Clobbered:
 			return std::format("clob@{:#x}", value->defAddr);
 		case SsaValue::LiveIn:
@@ -744,11 +744,10 @@ private:
 				[](SsaValue* a, SsaValue* b) { return a->var < b->var; });
 			std::string header;
 			for (SsaValue* phi : survivors) {
-				const std::string varName = phi->var.slot ? slotName(phi->var.offset) : regName(phi->var.reg);
 				std::string operands;
 				for (size_t i = 0; i < phi->operands.size(); ++i)
 					operands += (i ? ", " : "") + nameOf(phi->operands[i]);
-				header += std::format("    // phi@{:#x} {} = phi({})\n", (*blocks)[block].startAddr, varName, operands);
+				header += std::format("    // {} = phi({})\n", nameOf(phi), operands);
 			}
 			if (!header.empty())
 				out.phiHeader[(*blocks)[block].startAddr] = header;
