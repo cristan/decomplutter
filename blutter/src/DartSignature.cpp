@@ -118,20 +118,23 @@ std::string parametersWithoutType(int registerParamCount, const std::set<int>& n
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
-std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool isObfuscated)
+std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, bool isObfuscated)
 {
-	const auto fixedCount = DeclaredFixedParameterCount(dartFn);
-	if (!fixedCount)
+	const auto* analyzed = dartFn.GetAnalyzedData();
+	if (analyzed == nullptr)
 		return std::nullopt;
-	const auto& params = dartFn.GetAnalyzedData()->params;
+	const auto& params = analyzed->params;
+	const auto declaredFixedCount = DeclaredFixedParameterCount(dartFn);
+	if (!declaredFixedCount && !params.isNamedParam)
+		return std::nullopt;
 	const auto isNameable = [&](const DartClass* dartCls) { return &dartCls->Library() == &dartFn.Class().Library() || isNameableOutsideItsLibrary(*dartCls, isObfuscated); };
-	std::string fixed;
-	for (int i = 0; i < *fixedCount; ++i)
-		fixed += std::format("{}dynamic arg{}", fixed.empty() ? "" : ", ", i);
+	auto fixedArgNumbers = namedArgNumbers;
 	DartCode optional;
 	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
 		const auto& param = params.params[i];
-		optional.text += std::format("{}{}dynamic {}", optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "", params.isNamedParam ? param.name : params.ArgName(i));
+		if (param.name.empty())
+			fixedArgNumbers.erase(*params.ArgNumber(i));
+		optional.text += std::format("{}{}dynamic {}", optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "", param.name.empty() ? params.ArgName(i) : param.name);
 		if (!param.val)
 			continue;
 		const auto defaultValue = RenderConstant(param.val.get());
@@ -142,9 +145,12 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, bool is
 		else
 			optional.text += std::format(" /* = {} */", param.val->ToString());
 	}
+	const int fixedCountUpToLastUsed = fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1;
+	const auto fixed = dynamicParameters(declaredFixedCount.value_or(fixedCountUpToLastUsed));
+	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
-		return dartCodeOf(std::format("[{}{}{}]", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
-	return dartCodeOf(std::format("{}{}{{{}}}", fixed, fixed.empty() ? "" : ", ", optional.text), { optional });
+		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : " /* other parameters unknown */"), { optional });
 }
 
 }  // namespace
@@ -267,7 +273,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
 		const int paramCount = argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
-		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
+		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, isObfuscated).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
 		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
@@ -324,7 +330,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		typeParamList.text = namelessTypeParameters(argumentCountsFromCallers.typeArguments);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
-	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, isObfuscated) : std::nullopt;
+	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, namedArgNumbers, isObfuscated) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters())
 		: parametersWithoutType(inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
