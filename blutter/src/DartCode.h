@@ -6,6 +6,7 @@
 
 class DartClass;
 class DartField;
+class DartFnBase;
 class DartFunction;
 class DartType;
 class DartTypeDb;
@@ -26,6 +27,7 @@ struct DartFunctionSource {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	std::set<const DartFnBase*> capturingClosures;
 	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
 	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.
 	std::optional<DartText> declarationWithValue;

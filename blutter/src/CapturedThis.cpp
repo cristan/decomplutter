@@ -1,10 +1,13 @@
 #include "pch.h"
 #include "CapturedThis.h"
 #include "CodeAnalyzer.h"
-#include "ExprDag.h"
+#include "DartClass.h"
+#include "DartExpression.h"
 #include "VarValue.h"
+#include "Util.h"
 #include "il.h"
 #include <algorithm>
+#include <ranges>
 
 namespace {
 
@@ -22,6 +25,17 @@ FieldPath variablePath(int parents, int32_t offset) {
 	FieldPath path(parents, ContextParentOffset);
 	path.push_back(offset);
 	return path;
+}
+
+FieldPath fromParent(FieldPath path) {
+	path.insert(path.begin(), ContextParentOffset);
+	return path;
+}
+
+std::optional<FieldPath> pathFromAncestor(const FieldPath& path, int parents) {
+	if ((int)path.size() < parents || !std::all_of(path.begin(), path.begin() + parents, [](int32_t offset) { return offset == ContextParentOffset; }))
+		return std::nullopt;
+	return FieldPath(path.begin() + parents, path.end());
 }
 
 int32_t fieldOffset(uint32_t untaggedOffset) {
@@ -43,9 +57,9 @@ bool HasContextAtFixedOffset(const FunctionInstructions& code, const ILInstr* al
 #endif
 }
 
-FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const std::set<FieldPath>& pathsToCapturedThis,
-	const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure)
-	: code(code), analyzed(analyzed), isRecovered(isRecovered), pathsToCapturedThis(pathsToCapturedThis) {
+FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const Captures& captures,
+	const std::set<std::string>& namesInClosures, const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure)
+	: code(code), analyzed(analyzed), isRecovered(isRecovered), captures(captures) {
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::StoreField) {
 			auto* store = static_cast<StoreFieldInstr*>(il.get());
@@ -55,13 +69,13 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnD
 				storesOfAllocation[context->allocation][offset].push_back(store);
 			else if (context)
 				writes.ofOwnContext.insert(variablePath(context->parents, offset));
-			else if (mayBeContext(object))
+			else if (MayBeContext(object))
 				writes.offsetsInUnknownContexts.insert(offset);
 		}
 		else if (allocatesClosure(il.get())) {
 			SsaValue* passedContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
 			// A closure without captures gets null, and a method's tear-off gets the method's receiver.
-			if (!mayBeContext(passedContext))
+			if (!MayBeContext(passedContext))
 				continue;
 			const auto* function = code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
 			const auto closureWrites = function != nullptr ? writesOfClosure(static_cast<const VarFunctionObject*>(function)->fn) : ContextWrites{ .createsUnknownClosure = true };
@@ -72,6 +86,7 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnD
 				addClosureWrite(context, path);
 		}
 	}
+	nameVariables(namesInClosures);
 }
 
 std::set<FieldPath> FunctionContexts::PathsToThis(SsaValue* value) {
@@ -144,8 +159,7 @@ bool FunctionContexts::isParam(const std::string& name, SsaValue* value) const {
 	return render.kind == ReturnValueKind::Param && render.text == name;
 }
 
-// Code gets a context from a closure, from another context's parent field, or by allocating or cloning one.
-bool FunctionContexts::mayBeContext(SsaValue* value) {
+bool FunctionContexts::MayBeContext(SsaValue* value) const {
 	std::set<SsaValue*> visited;
 	const std::function<bool(SsaValue*)> mayBe = [&](SsaValue* candidate) {
 		if (candidate == nullptr)
@@ -182,10 +196,9 @@ void FunctionContexts::addClosureWrite(std::optional<ContextRef> context, const 
 std::set<FieldPath> FunctionContexts::pathsToThisFrom(ContextRef context) {
 	std::set<FieldPath> paths;
 	if (context.allocation == nullptr) {
-		const FieldPath parents(context.parents, ContextParentOffset);
-		for (const auto& path : pathsToCapturedThis)
-			if (path.size() >= parents.size() && std::equal(parents.begin(), parents.end(), path.begin()))
-				paths.emplace(std::next(path.begin(), context.parents), path.end());
+		for (const auto& path : captures.pathsToThis)
+			if (auto shorterPath = pathFromAncestor(path, context.parents))
+				paths.insert(std::move(*shorterPath));
 		return paths;
 	}
 	if (writes.createsUnknownClosure)
@@ -193,19 +206,199 @@ std::set<FieldPath> FunctionContexts::pathsToThisFrom(ContextRef context) {
 	const auto& closureWrites = closureWritesOfAllocation[context.allocation];
 	const auto runsCode = [](ILInstr* il) { return callsOrStoresField(il) && il->Kind() != ILInstr::StoreField; };
 	// The field is null until its first store, and a closure that runs before that reads null.
-	const auto isSetFromTheStart = [&](const StoreFieldInstr* store) {
-		const uint64_t allocationAddr = context.allocation->defAddr;
-		return code.BlockOf(store->Start()) == code.BlockOf(allocationAddr) && !code.AnyInstructionBetween(allocationAddr, store->Start(), runsCode);
-	};
+	const auto isSetFromTheStart = [&](const StoreFieldInstr* store) { return !runsBetween(context.allocation, store, runsCode); };
 	for (const auto& [offset, stores] : storesOfAllocation[context.allocation])
 		if (!closureWrites.contains(offset) && !writes.offsetsInUnknownContexts.contains(offset) && isSetFromTheStart(stores.front()) && std::ranges::all_of(stores, [&](StoreFieldInstr* store) {
 				return PathsToThis(code.ValueReadAt(store->Start(), store->valReg)).contains(FieldPath{});
 			}))
 			paths.insert(FieldPath{ offset });
 	if (const auto parent = parentOf(context.allocation))
-		for (auto path : pathsToThisFrom(*parent)) {
-			path.insert(path.begin(), ContextParentOffset);
-			paths.insert(std::move(path));
-		}
+		for (const auto& path : pathsToThisFrom(*parent))
+			paths.insert(fromParent(path));
 	return paths;
+}
+
+std::map<FieldPath, CapturedVariable> FunctionContexts::VariablesIn(SsaValue* context) {
+	const auto ref = contextOf(context);
+	return ref ? variablesFrom(*ref) : std::map<FieldPath, CapturedVariable>{};
+}
+
+std::map<FieldPath, CapturedVariable> FunctionContexts::variablesFrom(ContextRef context) {
+	std::map<FieldPath, CapturedVariable> variables;
+	if (context.allocation == nullptr) {
+		for (const auto& [path, variable] : captures.variables)
+			if (auto shorterPath = pathFromAncestor(path, context.parents))
+				variables.emplace(std::move(*shorterPath), variable);
+		return variables;
+	}
+	for (const auto& [offset, variable] : newVariables[context.allocation])
+		variables.emplace(FieldPath{ offset }, variable);
+	if (const auto parent = parentOf(context.allocation))
+		for (const auto& [path, variable] : variablesFrom(*parent))
+			variables.emplace(fromParent(path), variable);
+	return variables;
+}
+
+std::optional<CapturedVariable> FunctionContexts::VariableAt(ILInstr* il) {
+	SsaValue* object = nullptr;
+	int32_t offset = 0;
+	if (il->Kind() == ILInstr::LoadField) {
+		object = code.ValueReadAt(il->Start(), static_cast<LoadFieldInstr*>(il)->objReg);
+		offset = fieldOffset(static_cast<LoadFieldInstr*>(il)->offset);
+	}
+	else if (il->Kind() == ILInstr::StoreField) {
+		object = code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg);
+		offset = fieldOffset(static_cast<StoreFieldInstr*>(il)->offset);
+	}
+	const auto variables = VariablesIn(object);
+	const auto variable = variables.find(FieldPath{ offset });
+	return variable != variables.end() ? std::optional(variable->second) : std::nullopt;
+}
+
+bool FunctionContexts::StoresParentOrThis(StoreFieldInstr* store) {
+	const auto context = contextOf(code.ValueReadAt(store->Start(), store->objReg));
+	if (!context || context->allocation == nullptr)
+		return false;
+	const int32_t offset = fieldOffset(store->offset);
+	return offset == ContextParentOffset ? parentOf(context->allocation).has_value() : pathsToThisFrom(*context).contains(FieldPath{ offset });
+}
+
+bool FunctionContexts::IsDeclaration(const StoreFieldInstr* store) const {
+	return std::ranges::any_of(newVariables | std::views::values | std::views::join | std::views::values, [&](const NewVariable& variable) { return variable.declaration == store; });
+}
+
+std::vector<std::string> FunctionContexts::UndeclaredVariables(SsaValue* allocation) const {
+	std::vector<std::string> names;
+	if (const auto variables = newVariables.find(allocation); variables != newVariables.end())
+		for (const auto& variable : std::views::values(variables->second))
+			if (variable.declaration == nullptr)
+				names.push_back(variable.name);
+	return names;
+}
+
+std::set<std::string> FunctionContexts::VariablesOfNewContexts() const {
+	std::set<std::string> names;
+	for (const auto& variable : newVariables | std::views::values | std::views::join | std::views::values)
+		if (!variable.isParameter)
+			names.insert(variable.name);
+	return names;
+}
+
+std::set<int> FunctionContexts::CapturedArgNumbers() const {
+	std::set<int> argNumbers;
+	for (const auto& variable : newVariables | std::views::values | std::views::join | std::views::values)
+		if (variable.argNumber)
+			argNumbers.insert(*variable.argNumber);
+	return argNumbers;
+}
+
+std::set<std::string> FunctionContexts::VariableNames() const {
+	auto names = VariablesOfNewContexts();
+	for (const auto& variable : std::views::values(captures.variables))
+		names.insert(variable.name);
+	return names;
+}
+
+bool FunctionContexts::runsBetween(const SsaValue* allocation, const StoreFieldInstr* store, const std::function<bool(ILInstr*)>& predicate) const {
+	return code.BlockOf(store->Start()) != code.BlockOf(allocation->defAddr) || code.AnyInstructionBetween(allocation->defAddr, store->Start(), predicate);
+}
+
+bool FunctionContexts::isFinal(SsaValue* allocation, int32_t offset, const std::vector<StoreFieldInstr*>& stores) {
+	if (stores.size() != 1 || writes.createsUnknownClosure || closureWritesOfAllocation[allocation].contains(offset) || writes.offsetsInUnknownContexts.contains(offset))
+		return false;
+	const uint64_t storeAddr = stores.front()->Start();
+	const int storeBlock = code.BlockOf(storeAddr);
+	const auto isAfterStore = [&](uint64_t addr) {
+		const int block = code.BlockOf(addr);
+		return block == storeBlock ? addr > storeAddr : code.Cfg().Idom()[block] != -1 && code.Cfg().Dominates(storeBlock, block);
+	};
+	return std::ranges::all_of(code.All(), [&](const auto& il) {
+		if (il->Kind() == ILInstr::LoadField) {
+			auto* load = static_cast<LoadFieldInstr*>(il.get());
+			const auto context = contextOf(code.ValueReadAt(load->Start(), load->objReg));
+			return !context || context->allocation != allocation || fieldOffset(load->offset) != offset || isAfterStore(load->Start());
+		}
+		if (!allocatesClosure(il.get()) || !mayLeadTo(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }), allocation))
+			return true;
+		return isAfterStore(il->Start()) && !code.AnyInstructionBetween(allocation->defAddr, storeAddr, [&](ILInstr* between) { return between == il.get(); });
+	});
+}
+
+bool FunctionContexts::mayLeadTo(SsaValue* context, SsaValue* allocation) {
+	if (!MayBeContext(context))
+		return false;
+	for (auto ref = contextOf(context); ref; ref = parentOf(ref->allocation))
+		if (ref->allocation == nullptr || ref->allocation == allocation || !storesOfAllocation[ref->allocation].contains(ContextParentOffset))
+			return ref->allocation == allocation;
+	return true;
+}
+
+void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosures) {
+	auto takenNames = namesInClosures;
+	for (const auto& param : analyzed.params.params)
+		takenNames.insert(param.name);
+	for (const auto& variable : std::views::values(captures.variables))
+		takenNames.insert(variable.name);
+	for (const auto& il : code.All()) {
+		if (!IsCallTo(il.get(), "AllocateContextStub") || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
+			continue;
+		SsaValue* allocation = code.ResultOfCallAt(il->Start());
+		auto storesOfVariable = storesOfAllocation[allocation];
+		storesOfVariable.erase(ContextParentOffset);
+		for (const int32_t offset : closureWritesOfAllocation[allocation])
+			storesOfVariable.try_emplace(offset);
+		const auto pathsToThis = pathsToThisFrom({ allocation, 0 });
+		for (const auto& [offset, stores] : storesOfVariable) {
+			if (pathsToThis.contains(FieldPath{ offset }))
+				continue;
+			const bool hasOneValue = isFinal(allocation, offset, stores);
+			const auto isDeclaration = [&](const StoreFieldInstr* store) {
+				return hasOneValue || !runsBetween(allocation, store, [](ILInstr* between) { return between->Kind() != ILInstr::StoreField && (callsOrStoresField(between) || allocatesClosure(between)); });
+			};
+			NewVariable variable{ { "", hasOneValue }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
+			if (!stores.empty())
+				if (const auto param = parameter(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg))) {
+					if (!param->argNumber && param->text == analyzed.params.implicitParamName)
+						continue;
+					variable.isParameter = hasOneValue && !namesInClosures.contains(param->text);
+					if (variable.isParameter)
+						variable.argNumber = param->argNumber;
+					variable.name = variable.isParameter ? param->text : "captured" + capitalized(param->text);
+				}
+			for (const auto* store : stores)
+				if (variable.name.empty())
+					variable.name = nameOfValue(code.ValueReadAt(store->Start(), store->valReg));
+			if (variable.name.empty())
+				variable.name = "capturedValue";
+			if (!variable.isParameter)
+				variable.name = takeName(variable.name, takenNames);
+			newVariables[allocation].emplace(offset, std::move(variable));
+		}
+	}
+}
+
+std::optional<ReturnValueRender> FunctionContexts::parameter(SsaValue* value) const {
+	if (value == nullptr)
+		return std::nullopt;
+	auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
+	if (box != nullptr)
+		return parameter(code.ValueReadAt(box->Start(), box->srcReg));
+	auto render = RenderReturnValue(code.All(), code.Reaching(), analyzed.params, isRecovered, value);
+	return render.kind == ReturnValueKind::Param ? std::optional(std::move(render)) : std::nullopt;
+}
+
+std::string FunctionContexts::nameOfValue(SsaValue* value) const {
+	ILInstr* def = value != nullptr && value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	if (def == nullptr || def->Kind() != ILInstr::Call)
+		return "";
+	if (IsAwait(def))
+		return nameOfValue(code.ValueReadAt(def->Start(), A64::Register::R0));
+	auto* callee = static_cast<CallInstr*>(def)->GetFunction();
+	if (allocatesObject(def))
+		return newObjectName(callee->Name());
+	if (IsCallTo(def, "AllocateGrowableArrayStub"))
+		return newObjectName("List");
+	const bool hasName = !callee->IsStub() && !fromFirstLetter(callee->Name()).empty();
+	const auto name = hasName ? callResultName(*callee->AsFunction()) : "";
+	return Util::IsDartIdentifier(name) ? name : "";
 }

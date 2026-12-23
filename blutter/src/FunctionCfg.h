@@ -80,10 +80,10 @@ public:
 	uint64_t BlockEnd(int block) const;
 
 	bool IsLoopHeader(int block) const; // block has a back edge into it
+	bool Dominates(int dominator, int block) const;
 
 private:
 	FunctionCfg() = default;
-	bool Dominates(int dominator, int block) const;
 	void ComputeIpdom();
 
 	std::vector<CfgBlock> blocks;

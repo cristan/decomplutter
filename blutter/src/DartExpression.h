@@ -44,6 +44,7 @@ struct Consumed {
 	std::set<FieldValueClass> fieldValueClasses;
 	// The private classes of other libraries that the expressions name by their typedef.
 	std::set<const DartClass*> aliasedClasses;
+	std::set<const DartFnBase*> capturingClosures;
 
 	void add(const ReturnValueRender& render);
 	void merge(Consumed& other) {
@@ -56,6 +57,7 @@ struct Consumed {
 		fieldAccessors.merge(other.fieldAccessors);
 		fieldValueClasses.merge(other.fieldValueClasses);
 		aliasedClasses.merge(other.aliasedClasses);
+		capturingClosures.merge(other.capturingClosures);
 	}
 };
 
@@ -81,4 +83,11 @@ struct DartCall {
 // Returns the name without the characters before its first letter, such as `startTimer` for `_startTimer`.
 std::string fromFirstLetter(const std::string& name);
 
+std::string capitalized(std::string name);
+
 std::string newObjectName(const std::string& className);
+
+std::string callResultName(const std::string& calleeName);
+std::string callResultName(DartFunction& callee);
+
+std::string takeName(const std::string& name, std::set<std::string>& takenNames);

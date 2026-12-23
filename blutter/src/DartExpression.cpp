@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "DartExpression.h"
+#include "DartClass.h"
+#include "DartFunction.h"
 #include "DartTypes.h"
 #include "ExprDag.h"
 #include "VarValue.h"
@@ -39,8 +41,33 @@ std::string fromFirstLetter(const std::string& name) {
 	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
 }
 
-std::string newObjectName(const std::string& className) {
-	auto name = fromFirstLetter(className);
+std::string capitalized(std::string name) {
 	name[0] = (char)std::toupper((unsigned char)name[0]);
-	return "new" + name;
+	return name;
+}
+
+std::string newObjectName(const std::string& className) {
+	return "new" + capitalized(fromFirstLetter(className));
+}
+
+std::string callResultName(const std::string& calleeName) {
+	return fromFirstLetter(calleeName) + "Result";
+}
+
+std::string callResultName(DartFunction& callee) {
+	if (callee.Name() == "__unknown_function__")
+		return callResultName(std::format("fn_{:#x}", callee.Address()));
+	const auto& func = dart::Function::Handle(callee.Ptr());
+	if (func.IsFactory())
+		return newObjectName((callee.PublicFactoryCallingIt() ? *callee.PublicFactoryCallingIt()->cls : callee.Class()).Name());
+	const auto member = func.is_extension_member() ? extensionMember(callee.Name()) : std::nullopt;
+	return callResultName(member ? member->name : callee.Name());
+}
+
+std::string takeName(const std::string& name, std::set<std::string>& takenNames) {
+	const auto separator = std::isdigit((unsigned char)name.back()) ? "_" : "";
+	auto taken = name;
+	for (int number = 2; !takenNames.insert(taken).second; ++number)
+		taken = name + separator + std::to_string(number);
+	return taken;
 }

@@ -26,6 +26,41 @@ int Function() closureCapturingLocal(int start) {
 }
 
 @neverInline
+String capturedIntReadBeforeChange() {
+  var count = unknown<int>();
+  use(() => count);
+  final oldCount = count;
+  use(_countText(oldCount));
+  count = unknown<int>();
+  return _countText(oldCount);
+}
+
+@neverInline
+String _countText(int count) => 'Count: $count';
+
+@neverInline
+String capturedTextReadBeforeChange(bool isRenamed) {
+  var name = unknown<String>();
+  use(() => name);
+  var oldName = 'unchanged';
+  if (isRenamed) {
+    oldName = name;
+    name = 'renamed';
+  }
+  use(oldName);
+  return oldName;
+}
+
+@neverInline
+String capturedTextInterpolatedBeforeChange(String newName) {
+  var name = unknown<String>();
+  use(() => name);
+  final message = 'Renamed $name to $newName';
+  name = newName;
+  return message;
+}
+
+@neverInline
 List<int Function()> closuresCapturingLoopVariable(int count) {
   final closures = <int Function()>[];
   for (var index = 0; index < count; index++) {
@@ -48,6 +83,13 @@ void Function() closureCapturingThis() => Counter().incrementer();
 List<int Function(int)> localFunctionTornOffTwice() {
   int negate(int value) => -value;
   return [negate, negate];
+}
+
+@neverInline
+List<String Function()> capturingLocalFunctionTornOffTwice() {
+  final name = unknown<String>();
+  String greet() => 'Hello $name';
+  return [greet, greet];
 }
 
 @neverInline
@@ -77,9 +119,13 @@ void exerciseClosures() {
   use(closureWithoutCaptures());
   use(closureCapturingParameter(unknown()));
   use(closureCapturingLocal(unknown()));
+  use(capturedIntReadBeforeChange());
+  use(capturedTextReadBeforeChange(unknown()));
+  use(capturedTextInterpolatedBeforeChange(unknown()));
   use(closuresCapturingLoopVariable(unknown()));
   use(closureCapturingThis());
   use(localFunctionTornOffTwice());
+  use(capturingLocalFunctionTornOffTwice());
   use(closureReturningClosure());
   use(asyncClosure());
   use(genericClosure());

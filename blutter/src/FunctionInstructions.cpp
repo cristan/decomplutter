@@ -20,7 +20,7 @@ bool allocatesClosure(ILInstr* il) {
 }
 
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
+	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
 }

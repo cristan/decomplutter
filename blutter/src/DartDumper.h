@@ -9,7 +9,7 @@ struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct FunctionCode;
 struct DecompilationContext;
-struct CapturedThis;
+struct Captures;
 struct ContextWrites;
 class FunctionContexts;
 class FunctionInstructions;
@@ -41,10 +41,10 @@ private:
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
 #ifndef NO_CODE_ANALYSIS
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context);
-	const CapturedThis& capturedThis(DartFunction* closure, DecompilationContext& context);
-	const std::unordered_multimap<const DartFnBase*, CapturedThis>& capturedThisOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
-	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context);
-	void readContexts(DartFunction* dartFn, const CapturedThis& captured, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read);
+	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
+	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
+	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
+	void readContexts(DartFunction* dartFn, const Captures& captures, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
 	std::optional<std::vector<std::string>> dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants);

@@ -96,6 +96,8 @@ struct DecompiledBody {
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;
 	std::set<const DartClass*> aliasedClasses;
+	// The closures that have to be written where they are used, as they use variables that are declared before that.
+	std::set<const DartFnBase*> capturingClosures;
 };
 
 // Returns the Dart statements of one function's body,
@@ -103,13 +105,12 @@ struct DecompiledBody {
 // libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
 // where the private names of its own library don't work.
 // nameOfClosure has the names by which the function can refer to the closures written inside it.
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs,
 	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
-	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf, EmitterStats& stats);
+	FunctionContexts& contexts, EmitterStats& stats);
 
 // Returns whether the function may return an unboxed double at retAddr, which it does in d0 instead of r0.
 bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);

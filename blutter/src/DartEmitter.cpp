@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartEmitter.h"
 #include "CapturedThis.h"
+#include "DartSignature.h"
 #include "ExprDag.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
@@ -10,6 +11,7 @@
 #include "DartFunction.h"
 #include "DartClass.h"
 #include "DartField.h"
+#include "DartLibrary.h"
 #include "DartStatements.h"
 #include "Util.h"
 #include <format>
@@ -85,10 +87,6 @@ std::string unknownArgumentPart() {
 	return std::format("({})", UnknownArguments);
 }
 
-std::string callResultName(const std::string& calleeName) {
-	return fromFirstLetter(calleeName) + "Result";
-}
-
 // The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
 struct NullReplacement {
 	SsaValue* result;
@@ -152,10 +150,10 @@ public:
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 		const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable,
-		const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf)
+		FunctionContexts& contexts)
 		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), dispatchTargetsAt(dispatchTargetsAt),
-		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contextsOf(contextsOf) {
+		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contexts(contexts), takenNames(contexts.VariableNames()) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& name : std::views::values(nameOfClosure))
@@ -220,7 +218,10 @@ public:
 		if (value->kind == SsaValue::Def)
 			if (auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(value->defAddr, ILInstr::LoadInt32); unbox != nullptr && (int)unbox->dstReg == value->var.reg) {
 				SsaValue* source = code.ValueReadAt(unbox->Start(), unbox->srcObjReg);
-				return source != nullptr ? paramText(source, consumed) : std::nullopt;
+				if (source == nullptr)
+					return std::nullopt;
+				const auto variable = capturedVariableRead(source, consumed);
+				return variable ? variable : paramText(source, consumed);
 			}
 		return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
 	}
@@ -457,6 +458,30 @@ public:
 		return value ? std::optional("this." + *name + " = " + *value) : std::nullopt;
 	}
 
+	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
+		const auto variable = contexts.VariableAt(store);
+		const auto value = variable ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+		if (!value)
+			return std::nullopt;
+		if (*value == DartText(variable->name))
+			return DartText();
+		const std::string declaration = !contexts.IsDeclaration(store) ? "" : variable->isFinal ? "final " : "dynamic ";
+		return declaration + variable->name + " = " + *value;
+	}
+
+	std::optional<DartText> VariableDeclarations(ILInstr* il) const {
+		if (!IsCallTo(il, "AllocateContextStub"))
+			return std::nullopt;
+		DartText names;
+		for (const auto& name : contexts.UndeclaredVariables(code.ResultOfCallAt(il->Start())))
+			names += (names == "" ? "dynamic " : ", ") + name;
+		return names;
+	}
+
+	bool NeedsVariable(SsaValue* closure, const DartFunction& fn) const {
+		return !isAnonymous(fn) || useAddrs(closure).size() + std::ranges::count(closure->users, nullptr, &SsaValue::replacedBy) != 1;
+	}
+
 	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
 	std::optional<DartText> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
@@ -519,6 +544,11 @@ public:
 		namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::move(createdType), std::nullopt });
 	}
 
+	void AddNamedClosure(SsaValue* closure, uint64_t statementAddr, const std::string& name) {
+		AddNamedResult(closure, statementAddr, name);
+		takenNames.erase(name);
+	}
+
 	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
 	// nothing else uses the result, and no other call or field store runs in between.
 	SsaValue* CallResultOnlyAwaited(const ILInstr* await) const {
@@ -578,7 +608,7 @@ public:
 			return std::nullopt;
 		auto& variable = result->second.variable;
 		if (!variable)
-			variable = takeName(result->second.suggestedName);
+			variable = takeName(result->second.suggestedName, takenNames);
 		return variable;
 	}
 
@@ -652,6 +682,19 @@ private:
 		return callsOrStoresField(il) && !(il->Kind() == ILInstr::StoreField && operations.Containing(il->Start()) != nullptr);
 	}
 
+	// Stores to contexts only change captured variables.
+	bool mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
+		const auto variable = contexts.VariableAt(load);
+		if (variable && variable->isFinal)
+			return false;
+		return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
+			if (il->Kind() != ILInstr::StoreField)
+				return callsOrStoresField(il);
+			SsaValue* object = code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg);
+			return variable ? contexts.MayBeContext(object) : mayChangeFields(il) && !contexts.IsContext(object);
+		});
+	}
+
 	const FunctionInstructions& code;
 	const FunctionCfg& cfg;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
@@ -667,20 +710,12 @@ private:
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	const std::function<bool(const DartClass&)>& isNameable;
-	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf;
-	std::optional<FunctionContexts> contexts;
+	FunctionContexts& contexts;
+	std::set<std::string> takenNames;
 	std::set<SsaValue*> unboxedInts;
 	Operations operations;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
-	std::set<std::string> takenNames;
-
-	std::string takeName(const std::string& name) {
-		auto taken = name;
-		for (int number = 2; !takenNames.insert(taken).second; ++number)
-			taken = name + std::to_string(number);
-		return taken;
-	}
 
 	// Returns the Dart of a record the function creates, such as `(age: arg1, name: arg0)`, when all its fields can be written.
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed) {
@@ -714,7 +749,7 @@ private:
 				variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
 				assignedTypes.push_back(createdOrLiteralType(operand));
 			}
-			variable.name = takeName("value");
+			variable.name = takeName("value", takenNames);
 			variable.type = commonType(assignedTypes);
 			joinVariables.emplace(value, std::move(variable));
 		}
@@ -759,25 +794,44 @@ private:
 			ILInstr* instruction = code.InstructionAt(addr);
 			const auto kind = instruction->Kind();
 			return kind == ILInstr::BoxInt64 || allocatesClosure(instruction)
-				|| (kind == ILInstr::LoadField && !code.AnyInstructionBetween(addr, lastAddr, [&](ILInstr* il) { return mayChangeFields(il); }));
+				|| (kind == ILInstr::LoadField && !mayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 		});
 	}
 
 	// Returns a reference to a closure that the function creates and that is written inside it.
-	// Returns nothing for a closure that captures variables. The code keeps those in an object, the closure's context, which isn't written as Dart yet.
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed) const {
 		ILInstr* allocation = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
 		if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
 			return std::nullopt;
 		const auto* context = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
 		const auto* function = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
-		if (context == nullptr || context->RawTypeId() != dart::kNullCid || function == nullptr)
+		const bool hasContext = context == nullptr || context->RawTypeId() != dart::kNullCid;
+		if (function == nullptr)
 			return std::nullopt;
 		const auto* fn = static_cast<const VarFunctionObject*>(function)->fn;
 		if (!nameOfClosure.contains(fn))
 			return std::nullopt;
+		if (hasContext) {
+			const auto createsClosure = [&](const auto& il) {
+				const auto* created = allocatesClosure(il.get()) ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
+				return created != nullptr && static_cast<const VarFunctionObject*>(created)->fn == fn;
+			};
+			if (const_cast<DartFnBase*>(fn)->AsFunction()->Class().Library().isInternal || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
+				|| !HasContextAtFixedOffset(code, allocation) || std::ranges::count_if(il_insns, createsClosure) != 1)
+				return std::nullopt;
+			consumed.capturingClosures.insert(fn);
+		}
 		consumed.instructions.insert(allocation->Start());
 		return Expression{ fn, kPrimaryPrecedence };
+	}
+
+	std::optional<std::string> capturedVariableRead(SsaValue* value, Consumed& consumed) const {
+		auto* load = code.FieldLoadOf(value);
+		const auto variable = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
+		if (!variable || std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
+			return std::nullopt;
+		consumed.instructions.insert(load->Start());
+		return variable->name;
 	}
 
 	// Returns the Dart of the field that the value was read from, such as `this._offset` or `arg0.field_10`.
@@ -785,8 +839,13 @@ private:
 		auto* load = code.FieldLoadOf(value);
 		if (load == nullptr)
 			return std::nullopt;
-		const auto mayChange = [&](ILInstr* il) { return mayChangeFields(il); };
-		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return code.AnyInstructionBetween(load->Start(), use, mayChange); }))
+		if (isThis(value)) {
+			consumed.instructions.insert(load->Start());
+			return literal("this");
+		}
+		if (const auto variable = capturedVariableRead(value, consumed))
+			return literal(*variable);
+		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
 			return std::nullopt;
 		const bool isOfThis = holdsThis(load->Start(), load->objReg);
 		const auto object = isOfThis ? literal("this") : parameterWithDartFields(code.ValueReadAt(load->Start(), load->objReg));
@@ -982,16 +1041,9 @@ private:
 		return thisClass->DeclaredFieldName((int32_t)offset + dart::kHeapObjectTag);
 	}
 
-	bool holdsThis(uint64_t addr, A64::Register reg) {
-		if (thisClass == nullptr)
-			return false;
-		SsaValue* object = code.ValueReadAt(addr, reg);
-		if (object == nullptr)
-			return false;
-		if (!contexts)
-			contexts.emplace(contextsOf(code));
-		return contexts->PathsToThis(object).contains(FieldPath{});
-	}
+	bool holdsThis(uint64_t addr, A64::Register reg) { return isThis(code.ValueReadAt(addr, reg)); }
+
+	bool isThis(SsaValue* value) { return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{}); }
 
 	bool isComparedWithNull(const SsaValue* value) const {
 		return std::ranges::any_of(il_insns, [&](const auto& il) {
@@ -1022,6 +1074,12 @@ private:
 			if (usedValue == value) {
 				if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(use.first, ILInstr::BoxInt64)) {
 					std::ranges::copy(useAddrs(reaching.defOf.at({ box->Start(), (int)box->objReg })), std::back_inserter(addrs));
+					continue;
+				}
+				auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(use.first, ILInstr::LoadInt32);
+				const auto unboxed = unbox != nullptr ? reaching.defOf.find({ unbox->Start(), (int)unbox->dstReg }) : reaching.defOf.end();
+				if (unboxed != reaching.defOf.end()) {
+					std::ranges::copy(useAddrs(unboxed->second), std::back_inserter(addrs));
 					continue;
 				}
 				const auto* operation = operations.Containing(use.first);
@@ -1813,13 +1871,15 @@ bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machin
 	return returnsInD0(cfg.BlockOf(retAddr), retAddr, false);
 }
 
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs,
 	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
-	const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf, EmitterStats& stats) {
+	FunctionContexts& contexts, EmitterStats& stats) {
+	const auto& cfg = code.Cfg();
+	const auto& il_insns = code.All();
+	const auto& reaching = code.Reaching();
 	if (cfg.IsIrreducible()) {
 		++stats.rejectIrreducible;
 		return std::nullopt;
@@ -1832,9 +1892,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	std::set<std::string> unwrittenKinds;
 	if (cfg.LoopCount() != 0)
 		unwrittenKinds.insert("loop");
-	const FunctionInstructions code(cfg, il_insns, machineInstrs, reaching);
-
-	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contextsOf);
+	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contexts);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -1906,6 +1964,18 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			continue;
 		auto* call = static_cast<CallInstr*>(il.get());
 		Consumed callConsumed;
+		if (allocatesClosure(call)) {
+			SsaValue* closure = code.ResultOfCallAt(call->Start());
+			if (const auto created = values.ObjectValue(closure, callConsumed); created && !callConsumed.capturingClosures.empty()) {
+				auto* fn = const_cast<DartFnBase*>(*callConsumed.capturingClosures.begin())->AsFunction();
+				if (values.NeedsVariable(closure, *fn)) {
+					callAt.emplace(il->Start(), DartCall{ created->text });
+					consumed.capturingClosures.merge(callConsumed.capturingClosures);
+					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(fn));
+				}
+			}
+			continue;
+		}
 		if (IsAwait(call)) {
 			SsaValue* result = code.ResultOfCallAt(call->Start());
 			if (SsaValue* awaited = values.CallResultOnlyAwaited(call)) {
@@ -1952,12 +2022,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			}
 			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
-			auto* callee = static_cast<DartFunction*>(call->GetFunction());
-			const auto& calleeFunc = dart::Function::Handle(callee->Ptr());
-			const auto name = callee->Name() == "__unknown_function__" ? callResultName(std::format("fn_{:#x}", callee->Address()))
-				: calleeFunc.IsFactory() ? newObjectName(dart->namedClass->Name())
-				: calleeFunc.is_extension_member() ? callResultName(extensionMember(callee->Name())->name) : callResultName(callee->Name());
-			values.AddNamedResult(result, call->Start(), name, dart->createdType);
+			values.AddNamedResult(result, call->Start(), callResultName(*call->GetFunction()->AsFunction()), dart->createdType);
 		}
 	}
 
@@ -1967,13 +2032,20 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
 			continue;
 		Consumed storeConsumed;
-		const auto store = il->Kind() == ILInstr::StoreField ? values.ThisFieldStore(static_cast<StoreFieldInstr*>(il.get()), storeConsumed)
+		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
+		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(code.ValueReadAt(fieldStore->Start(), fieldStore->objReg));
+		const auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
+			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
+			: fieldStore != nullptr ? values.ThisFieldStore(fieldStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
-			: std::nullopt;
-		if (store) {
+			: values.VariableDeclarations(il.get());
+		if (!store)
+			continue;
+		consumed.merge(storeConsumed);
+		if (*store == DartText())
+			consumed.instructions.insert(il->Start());
+		else
 			storeAt.emplace(il->Start(), *store);
-			consumed.merge(storeConsumed);
-		}
 	}
 
 	for (const auto& [block, retAddr] : retAddrOfBlock) {
@@ -2048,6 +2120,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	body.fieldAccessors = consumed.fieldAccessors;
 	body.fieldValueClasses = consumed.fieldValueClasses;
 	body.aliasedClasses = consumed.aliasedClasses;
+	body.capturingClosures = consumed.capturingClosures;
 	for (const auto* field : consumed.staticFields)
 		if (field->cls.IsTopClass())
 			body.namedTopLevelVariables.insert(field);

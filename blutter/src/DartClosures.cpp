@@ -25,7 +25,7 @@ std::string functionExpression(const std::string& name, const std::string& closu
 	while (std::getline(lines, firstLine) && (firstLine.empty() || firstLine.starts_with("//")))
 		if (!firstLine.empty())
 			comments += "\n  " + firstLine;
-	std::string expression = firstLine.substr(firstLine.find(name) + name.size()) + comments;
+	std::string expression = firstLine.substr(firstLine.find(" " + name) + 1 + name.size()) + comments;
 	for (std::string line; std::getline(lines, line);)
 		expression += "\n" + line;
 	return expression;
@@ -95,7 +95,7 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 
 // Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
 // leaving out a closure that dartFn is itself written inside.
-// An anonymous closure that the Dart of dartFn uses once is written where it is used, as a function expression.
+// An anonymous or capturing closure that the Dart of dartFn uses once is written where it is used, as a function expression.
 // A field initializer whose closures are all written that way, and that only returns a value, is written as the declaration of its field with that value.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
@@ -114,7 +114,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
 				auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
-				if (isAnonymous(*closure) && source.body.UseCount(closure) == 1)
+				if ((isAnonymous(*closure) || source.capturingClosures.contains(closure)) && source.body.UseCount(closure) == 1)
 					dartOfClosure[closure] = functionExpression(closureName(*closure, numberedNameOfClosure), closureSource.text);
 				else
 					closuresText += Util::IndentedByTwo(closureSource.text);

@@ -100,13 +100,12 @@ std::string dynamicParameters(int count)
 	return params;
 }
 
-// Returns the parameters of a function whose type the app lost: those it reads from registers, and those that its decompiled body names.
-std::string parametersWithoutType(int registerParamCount, const std::optional<DecompiledBody>& decompiledBody, bool mayHaveMoreParameters)
+// Returns the parameters of a function whose type the app lost: those it reads from registers, and those that its Dart or its closures name.
+std::string parametersWithoutType(int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
 {
 	int paramCount = registerParamCount;
-	if (decompiledBody)
-		for (const int argNumber : decompiledBody->argNumbers)
-			paramCount = std::max(paramCount, argNumber + 1);
+	if (!namedArgNumbers.empty())
+		paramCount = std::max(paramCount, *namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
@@ -221,6 +220,16 @@ ParametersInRegisters explicitParameters(DartFunction& dartFn)
 	return registers ? ParametersInRegisters{ (int)registers->size(), !PossibleFurtherArgumentRegisters(dartFn).empty() } : ParametersInRegisters{ 0, true };
 }
 
+std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig)
+{
+	std::vector<std::string> names;
+	for (intptr_t i = sig.num_implicit_parameters(); i < sig.NumParameters(); i++) {
+		const bool isNamed = i >= sig.num_fixed_parameters() && !sig.HasOptionalPositionalParameters();
+		names.push_back(isNamed ? dart::String::Handle(sig.ParameterNameAt(i)).ToCString() : std::format("arg{}", names.size()));
+	}
+	return names;
+}
+
 // Returns the first line of a function's Dart source,
 // such as `int area(int arg0, int arg1)` for the test app's area function.
 // A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
@@ -244,13 +253,13 @@ ParametersInRegisters explicitParameters(DartFunction& dartFn)
 // which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::optional<DecompiledBody>& decompiledBody,
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
 	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector,
 	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
-		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(explicitParameters(dartFn).count, decompiledBody, true) });
+		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(explicitParameters(dartFn).count, namedArgNumbers, true) });
 		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
@@ -308,7 +317,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, isObfuscated) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
-		: parametersWithoutType(inRegisters.count, decompiledBody, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+		: parametersWithoutType(inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();
@@ -317,6 +326,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		// like for the `Map<K, V>?` parameters of package:collection's `MapEquality<K, V>.equals`,
 		// so there `Object?` can stand for any type.
 		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
+		const auto names = explicitParameterNames(sig);
 		std::string required, optional;
 		std::set<const DartClass*> paramClasses;
 		for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
@@ -324,11 +334,10 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? DartCode{ "dynamic" } : dartTypeOrDynamic(paramType.ptr(), typeDb, scope);
 			if (i < numFixed || sig.HasOptionalPositionalParameters()) {
 				auto& part = i < numFixed ? required : optional;
-				part += std::format("{}{} arg{}", part.empty() ? "" : ", ", type.text, i - numImplicit);
+				part += std::format("{}{} {}", part.empty() ? "" : ", ", type.text, names[i - numImplicit]);
 			}
 			else {
-				const auto& paramName = dart::String::Handle(zone, sig.ParameterNameAt(i));
-				optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type.text, paramName.ToCString());
+				optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type.text, names[i - numImplicit]);
 			}
 			paramClasses.merge(type.namedClasses);
 		}
