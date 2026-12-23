@@ -8,25 +8,21 @@ class DartApp;
 struct VarItem;
 
 struct FnParam {
-	DartAbstractType* type{ nullptr };
 	std::string name;
 	bool isRequired{ false };
 
-	explicit FnParam(DartAbstractType* type, std::string name, bool isRequired)
-		: type(type), name(std::move(name)), isRequired(isRequired) {}
+	explicit FnParam(std::string name, bool isRequired)
+		: name(std::move(name)), isRequired(isRequired) {}
 };
 
 struct DartFunctionSignature
 {
-	DartAbstractType* ReturnType() const { return returnType; }
-
 	int NumParam() const { return params.size(); }
 	int NumOptionalParam() const { return numOptionalParam; }
 	bool HasNamedParam() const { return hasNamedParam; }
 	std::vector<FnParam>& Params() { return params; }
 	FnParam& Param(int i) { return params[i]; }
 
-	DartAbstractType* returnType;
 	//typeParams;
 	std::vector<FnParam> params;
 	int numOptionalParam{ 0 };

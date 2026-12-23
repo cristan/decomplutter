@@ -871,8 +871,6 @@ void DartApp::finalizeFunctionsInfo()
 			continue;
 		const auto& sig = dart::FunctionType::Handle(sigPtr);
 		if (!sig.IsNull()) {
-			dartFn->Signature().returnType = TypeDb()->FindOrAdd(sig.result_type());
-
 			// function type paramaters
 			const auto& type_params = dart::TypeParameters::Handle(sig.type_parameters());
 			if (!type_params.IsNull()) {
@@ -889,7 +887,6 @@ void DartApp::finalizeFunctionsInfo()
 
 			auto& dname = dart::String::Handle();
 			for (intptr_t i = 0; i < num_params; i++) {
-				auto dtype = TypeDb()->FindOrAdd(sig.ParameterTypeAt(i));
 				auto isRequired = false;
 				std::string name;
 
@@ -900,7 +897,7 @@ void DartApp::finalizeFunctionsInfo()
 					name = dname.ToCString();
 				}
 
-				dartFn->Signature().params.push_back(FnParam{ dtype, std::move(name), isRequired });
+				dartFn->Signature().params.push_back(FnParam{ std::move(name), isRequired });
 			}
 		}
 	}
