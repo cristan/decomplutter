@@ -119,7 +119,9 @@ struct FnParams {
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
-	// Unlike numFixedParam, it counts the fixed parameters that the function doesn't read.
+	int maxArgumentsInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
+	int maxArgumentsInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
+	// Unlike numFixedParam, it counts the fixed parameters that neither the function nor its callers show.
 	int numSubtractedFixedParam{ 0 };
 	// The name of the implicit parameter, when the function has one.
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.

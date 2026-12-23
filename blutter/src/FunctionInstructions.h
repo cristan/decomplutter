@@ -86,10 +86,9 @@ public:
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
-	// Returns whether the block makes a call that always runs before the address, and doesn't write the register after the last one.
-	bool IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const;
-	// A Dart function can return a double in v0, but a call whose result the code reads from r0 returned it there.
-	// Some stubs keep the floating-point registers.
+	// Loads from the stack don't count, as they can bring back a value that the call doesn't take.
+	bool IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const;
+	// A Dart call can return a double in v0, unless it returns its result in r0.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.

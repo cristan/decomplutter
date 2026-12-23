@@ -695,6 +695,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			context.anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
 	context.unboxedRecordReturns = unboxedRecordReturns();
+	findRegisterParametersFromCalls();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);

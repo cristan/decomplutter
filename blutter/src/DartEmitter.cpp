@@ -1104,17 +1104,16 @@ private:
 
 	// Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
 	// when it has optional or type parameters, when a parameter may hold a double and the function doesn't show which register it comes in,
-	// or when the app lost the function's type and the call may pass more arguments than the function is known to read from registers.
+	// or when the app lost the function's type and the function may take more arguments than it is known to.
 	// The registers of a function that wasn't analyzed are those Dart passes arguments in, in order.
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const {
 		const auto* analyzed = fn.GetAnalyzedData();
 		const auto& sig = signatureOf(fn);
 		if (sig.IsNull()) {
 			const auto registers = ExplicitParameterRegisters(fn);
-			if (!registers || analyzed->params.empty() || code.HasStackArguments(call))
+			if (!registers || analyzed->params.empty() || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
 				return std::nullopt;
-			const bool mayPassMore = std::ranges::any_of(PossibleFurtherArgumentRegisters(fn), [&](A64::Register reg) { return !code.IsUnwrittenSinceCall(reg, call->Start()); });
-			return mayPassMore ? std::nullopt : registers;
+			return registers;
 		}
 		if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 			return std::nullopt;

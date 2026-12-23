@@ -1,6 +1,9 @@
 #include "pch.h"
 #include "DartDumper.h"
+#include "DartEmitter.h"
 #include "DartSignature.h"
+#include "FunctionCfg.h"
+#include "FunctionInstructions.h"
 #include "Disassembler.h"
 #include "CodeAnalyzer.h"
 #include "il.h"
@@ -90,6 +93,105 @@ UnboxedRecordReturns DartDumper::unboxedRecordReturns()
 		}
 	}
 	return records;
+}
+
+// See Function::MaxNumberOfParametersInRegisters of the Dart SDK.
+static bool takesArgumentsOnStack(const DartFunction& dartFn)
+{
+	switch (dart::Function::Handle(dartFn.Ptr()).kind()) {
+	case dart::UntaggedFunction::kClosureFunction:
+	case dart::UntaggedFunction::kImplicitClosureFunction:
+	case dart::UntaggedFunction::kNoSuchMethodDispatcher:
+	case dart::UntaggedFunction::kInvokeFieldDispatcher:
+	case dart::UntaggedFunction::kDynamicInvocationForwarder:
+	case dart::UntaggedFunction::kMethodExtractor:
+	case dart::UntaggedFunction::kFfiTrampoline:
+	case dart::UntaggedFunction::kFieldInitializer:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static void addRegisterParameters(DartFunction& dartFn, const std::set<int>& indexes)
+{
+	if (!ExplicitParameterRegisters(dartFn))
+		return;
+	auto& params = dartFn.GetAnalyzedData()->params;
+	const bool hasFunctionObject = dartFn.Ptr() != dart::Function::null();
+	const int numImplicit = params.implicitParamName ? 1 : 0;
+	auto next = params.params.begin();
+	for (int index = 0; next != params.params.end() || (index < params.maxArgumentsInCpuRegisters && indexes.contains(index)); ++index) {
+		FnParamInfo param{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }, A64::Register{}, 0 };
+		if (next != params.params.end() && next->paramReg == param.paramReg) {
+			++next;
+			continue;
+		}
+		if (hasFunctionObject)
+			param.position = index - numImplicit;
+		if (index < numImplicit)
+			param.name = *params.implicitParamName;
+		next = params.params.insert(next, std::move(param)) + 1;
+		++params.numFixedParam;
+	}
+}
+
+// A direct call sets the register of each parameter that comes in one, even if the function doesn't read it.
+void DartDumper::findRegisterParametersFromCalls()
+{
+	struct HeldArgument {
+		DartFunction* caller;
+		DartFunction* callee;
+		int index;
+		int FnParams::* maxArguments;
+	};
+	const auto lowerMaxArguments = [](DartFunction* dartFn, int FnParams::* maxArguments, int count) {
+		int& max = dartFn->GetAnalyzedData()->params.*maxArguments;
+		return std::exchange(max, std::min(max, count)) > count;
+	};
+	std::vector<HeldArgument> heldSinceEntry;
+	std::map<DartFunction*, std::set<int>> writtenArguments;
+	for (auto* dartFn : app.AllFunctions()) {
+		auto* data = dartFn->GetAnalyzedData();
+		if (data == nullptr)
+			continue;
+		if (dartFn->Ptr() != dart::Function::null() && takesArgumentsOnStack(*dartFn)) {
+			lowerMaxArguments(dartFn, &FnParams::maxArgumentsInCpuRegisters, 0);
+			lowerMaxArguments(dartFn, &FnParams::maxArgumentsInFpuRegisters, 0);
+		}
+		const auto cfg = FunctionCfg::Build(*data);
+		const SsaReachingDefs noReachingDefs;
+		const FunctionInstructions code(cfg, data->il_insns, data->machineInstrs, noReachingDefs);
+		for (const auto& il : data->il_insns) {
+			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
+			if (callee == nullptr || callee->IsStub() || callee->AsFunction()->GetAnalyzedData() == nullptr || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
+				continue;
+			const auto recordArguments = [&](const auto& order, int firstRegister, int FnParams::* maxArguments) {
+				for (int index = 0; index < (int)std::size(order); ++index) {
+					const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)order[index]) };
+					if (code.IsWrittenOnlyFor(il.get(), reg)) {
+						if (!reg.IsDecimal())
+							writtenArguments[callee->AsFunction()].insert(index);
+					}
+					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))
+						lowerMaxArguments(callee->AsFunction(), maxArguments, index);
+					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), false))
+						heldSinceEntry.push_back({ dartFn, callee->AsFunction(), index, maxArguments });
+				}
+			};
+			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &FnParams::maxArgumentsInCpuRegisters);
+			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &FnParams::maxArgumentsInFpuRegisters);
+		}
+	}
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const auto& held : heldSinceEntry)
+			if (held.caller->GetAnalyzedData()->params.*held.maxArguments <= held.index)
+				changed |= lowerMaxArguments(held.callee, held.maxArguments, held.index);
+	}
+	for (auto* dartFn : app.AllFunctions())
+		if (dartFn->GetAnalyzedData() != nullptr && signatureOf(*dartFn).IsNull())
+			addRegisterParameters(*dartFn, writtenArguments[dartFn]);
 }
 
 // Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls

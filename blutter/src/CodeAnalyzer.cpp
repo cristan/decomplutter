@@ -130,14 +130,8 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 	if (fn.GetAnalyzedData() == nullptr)
 		return std::nullopt;
 	const auto& params = fn.GetAnalyzedData()->params;
-	std::vector<A64::Register> readRegisters;
-	for (const auto& param : params.params)
-		readRegisters.push_back(param.paramReg);
-	if (!std::ranges::all_of(readRegisters, [](A64::Register reg) { return reg.IsSet() && !reg.IsDecimal(); }))
+	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet() && !param.paramReg.IsDecimal(); }))
 		return std::nullopt;
-	// Without a Function object, parameters that the function doesn't read aren't counted, so a parameter's name follows from its place among those it reads.
-	if (fn.Ptr() == dart::Function::null())
-		return readRegisters;
 	auto registers = params.ArgumentRegisters();
 	if (params.implicitParamName && !registers.empty())
 		registers.erase(registers.begin());
@@ -173,7 +167,7 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 			if (instr.id == ARM64_INS_BL) {
 				auto* callee = data.app.GetFunction(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
-					isKept = isKept && (callee->Name().find("WriteBarrier") != std::string::npos || callee->Name().find("Shared") != std::string::npos);
+					isKept = isKept && callee->AsStub()->KeepsRegisters();
 					continue;
 				}
 				auto* calleeFn = callee != nullptr ? callee->AsFunction() : nullptr;
@@ -208,10 +202,10 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 			known.push_back(param.paramReg);
 	}
 	std::vector<A64::Register> possible;
-	const auto addPossible = [&](const auto& order, int firstRegister) {
+	const auto addPossible = [&](const auto& order, int firstRegister, int maxCount) {
 		// Arguments come in the registers in order, so a register can only be passed on when those before it hold arguments too.
 		bool mayBePassedOn = true;
-		for (const auto argumentReg : order) {
+		for (const auto argumentReg : order | std::views::take(maxCount)) {
 			const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)argumentReg) };
 			if (std::ranges::find(known, reg) != known.end())
 				continue;
@@ -220,8 +214,9 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 			mayBePassedOn = false;
 		}
 	};
-	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0);
-	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0);
+	const auto& params = fn.GetAnalyzedData()->params;
+	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, params.maxArgumentsInCpuRegisters);
+	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, params.maxArgumentsInFpuRegisters);
 	return possible;
 }
 

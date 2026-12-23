@@ -48,6 +48,15 @@ class DescriberUsingTwo implements Describer {
   String describe(String first, String second, String third) => '$first+$second';
 }
 
+class DescriberUsingLast implements Describer {
+  @override
+  @neverInline
+  String describe(String first, String second, String third) => '...$third';
+}
+
+@neverInline
+String argumentOfUnusedParameter(DescriberUsingLast describer, String second) => describer.describe('first', second, 'third');
+
 /// Called from the app's build method, so that the compiler sees every call of these functions and drops their unused parameters.
 String exerciseUnusedParameters(String seed) {
   final first = '$seed.1';
@@ -113,6 +122,7 @@ void exerciseFunctions() {
   use(nestedCall(unknown()));
   use(callWithOptionalPositional(unknown(), unknown()));
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
+  use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));
   use(largest<String>(unknown(), unknown()));

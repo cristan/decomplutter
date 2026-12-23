@@ -99,7 +99,7 @@ std::string dynamicParameters(int count)
 	return params;
 }
 
-// Returns the parameters of a function whose type the app lost: those it reads from registers, and those that its Dart or its closures name.
+// Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
 std::string parametersWithoutType(int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
 {
 	int paramCount = registerParamCount;

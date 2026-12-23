@@ -37,6 +37,9 @@ public:
 
 	virtual std::string FullName() const { return name + "Stub"; }
 	virtual bool IsStub() const { return true; }
+	bool KeepsRegisters() const {
+		return name.find("WriteBarrier") != std::string::npos || name.find("SharedWith") != std::string::npos;
+	}
 
 	// some stub might contain multiple of duplicated stubs
 	// this functionality is needed only for DartStub (no subclasses)

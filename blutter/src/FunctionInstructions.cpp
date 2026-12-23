@@ -212,32 +212,55 @@ const MachineInstr* FunctionInstructions::lastWriteOfRegister(A64::Register reg,
 	return found;
 }
 
-bool FunctionInstructions::IsUnwrittenSinceCall(A64::Register reg, uint64_t addr) const {
-	for (size_t index = indexOf(addr); index > firstIndexOfBlock[BlockOf(addr)]; ) {
+bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const {
+	const size_t blockStart = firstIndexOfBlock[BlockOf(call->Start())];
+	for (size_t index = indexOf(call->Start()); index > blockStart; ) {
 		const auto& instr = machineInstrs[--index];
 		if (instr.writes[reg])
+			return !instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG];
+		if (instr.reads[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
 			return false;
-		if ((instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr))
-			return true;
 	}
 	return false;
 }
 
+// Compiled code doesn't set r0 for nothing, so a value that it leaves there without reading it is the result.
+static bool returnsInR0(DartFunction& dartFn) {
+	const auto* data = dartFn.GetAnalyzedData();
+	if (data == nullptr)
+		return false;
+	bool maySetV0 = false;
+	bool isR0Unread = false;
+	for (const auto& instr : data->machineInstrs) {
+		if (instr.id == ARM64_INS_RET && isR0Unread)
+			return true;
+		const bool mayJumpOrCall = instr.branchTarget != 0 || instr.id == ARM64_INS_BR || instr.id == ARM64_INS_BLR;
+		maySetV0 |= instr.writes[A64::Register::V0] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR;
+		if (instr.writes[A64::Register::R0])
+			isR0Unread = true;
+		else if (instr.reads[A64::Register::R0] || mayJumpOrCall)
+			isR0Unread = false;
+	}
+	return !maySetV0;
+}
+
 bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const {
-	const auto dartFunctionCall = [&](const MachineInstr& instr) -> const ILInstr* {
+	const auto callAt = [&](const MachineInstr& instr) -> ILInstr* {
 		if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
 			return nullptr;
 		const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(instr.addr); });
-		if (il == il_insns.end())
-			return nullptr;
-		auto* callee = (*il)->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il->get())->GetFunction() : nullptr;
-		const bool callsDartFunction = (*il)->Kind() == ILInstr::GdtCall || (*il)->Kind() == ILInstr::ClosureCall || (callee != nullptr && !callee->IsStub());
-		return callsDartFunction ? il->get() : nullptr;
+		return il != il_insns.end() && (isCall(il->get()) || (*il)->Kind() == ILInstr::InitAsync) ? il->get() : nullptr;
 	};
-	const auto readsResultFromR0 = [&](const ILInstr* call) {
-		SsaValue* result = ResultOfCallAt(call->Start());
-		const auto usesResult = [&](const auto& use) { return use.second == result; };
-		return std::ranges::any_of(reaching.useOf, usesResult) || std::ranges::any_of(reaching.registerAtCall, usesResult);
+	const auto readsR0After = [&](size_t callIndex) {
+		const size_t blockEnd = firstIndexOfBlock[BlockOf(machineInstrs[callIndex].addr) + 1];
+		for (size_t index = callIndex + 1; index < blockEnd; ++index) {
+			const auto& instr = machineInstrs[index];
+			if (instr.reads[A64::Register::R0])
+				return true;
+			if (instr.writes[A64::Register::R0] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+				return false;
+		}
+		return false;
 	};
 	std::set<int> visited;
 	const std::function<bool(int, size_t)> mayHoldValue = [&](int block, size_t endIndex) {
@@ -245,8 +268,13 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			const auto& instr = machineInstrs[--index];
 			if (instr.writes[reg])
 				return true;
-			if (const auto* call = dartFunctionCall(instr))
-				return reg == A64::Register::V0 && !readsResultFromR0(call);
+			auto* call = callAt(instr);
+			if (call == nullptr || cfg.IsSkippable(instr.addr))
+				continue;
+			auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
+			if (callee != nullptr && callee->IsStub() && callee->AsStub()->KeepsRegisters())
+				continue;
+			return reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || returnsInR0(*callee->AsFunction()))) && !readsR0After(index);
 		}
 		if (block == 0)
 			return heldAtEntry;
