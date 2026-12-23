@@ -1273,6 +1273,8 @@ private:
 		bool anyParameterMayHoldDouble = false;
 		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
 			anyParameterMayHoldDouble = anyParameterMayHoldDouble || mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)));
+		const int implicitCount = dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
+		const int argumentCount = sig.NumParameters() - sig.num_implicit_parameters() + implicitCount;
 		std::vector<A64::Register> registers;
 		if (analyzed != nullptr && !anyParameterMayHoldDouble)
 			registers = analyzed->params.ArgumentRegisters();
@@ -1280,11 +1282,11 @@ private:
 			for (const auto& param : analyzed->params.params)
 				registers.push_back(param.paramReg);
 		else if (!anyParameterMayHoldDouble && !code.HasStackArguments(call))
-			for (int i = 0; i < sig.NumParameters() && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+			for (int i = 0; i < argumentCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 				registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
-		if ((int)registers.size() != sig.NumParameters() || !std::ranges::all_of(registers, &A64::Register::IsSet))
+		if ((int)registers.size() != argumentCount || !std::ranges::all_of(registers, &A64::Register::IsSet))
 			return std::nullopt;
-		registers.erase(registers.begin(), registers.begin() + sig.num_implicit_parameters());
+		registers.erase(registers.begin(), registers.begin() + implicitCount);
 		return registers;
 	}
 

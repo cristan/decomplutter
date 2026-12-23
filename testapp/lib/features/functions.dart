@@ -37,6 +37,15 @@ String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = cons
 Function tearOffWithNamedDefaults() => namedDefaults;
 
 @neverInline
+String exclaim(String text) => '$text!';
+
+@neverInline
+String callOfTornOffFunction(String text) => exclaim(text);
+
+@neverInline
+String Function(String) tearOffOfCalledFunction() => exclaim;
+
+@neverInline
 String unusedPositional(String first, String second, String unused) => '$first-$second';
 
 @neverInline
@@ -139,6 +148,8 @@ void exerciseFunctions() {
   use(tearOffWithPositionalDefaults());
   use(namedDefaults());
   use(tearOffWithNamedDefaults());
+  use(callOfTornOffFunction(unknown()));
+  use(tearOffOfCalledFunction());
   use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));
