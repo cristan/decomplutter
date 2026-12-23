@@ -4,6 +4,7 @@
 #include "DartStub.h"
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 
 static bool isCall(ILInstr* il) {
 	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall;
@@ -146,25 +147,21 @@ bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, con
 	});
 }
 
-bool FunctionInstructions::StoresArgumentOnPathTo(uint64_t addr) const {
-	const int addrBlock = BlockOf(addr);
-	const auto isBeforeAddr = reachedBlocks(addrBlock, false);
-	return std::ranges::any_of(il_insns, [&](const auto& il) {
-		if (il->Kind() != ILInstr::MoveArgument)
-			return false;
-		const int block = BlockOf(il->Start());
-		return isBeforeAddr[block] && (block != addrBlock || il->Start() < addr);
-	});
-}
-
 bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
-	const auto store = reaching.stackArgumentAtCall.lower_bound({ call->Start(), 0 });
-	if (store != reaching.stackArgumentAtCall.end() && store->first.first == call->Start())
-		return true;
-	// The stack arguments of a call can be stored in the blocks before its own, when a value among the arguments depends on a condition.
-	const uint64_t blockStart = blocks[BlockOf(call->Start())].startAddr;
-	const bool followsCallInBlock = std::ranges::any_of(il_insns, [&](const auto& il) { return il->Start() >= blockStart && il->Start() < call->Start() && isCall(il.get()); });
-	return !followsCallInBlock && StoresArgumentOnPathTo(call->Start());
+	const auto firstFrom = [&](uint64_t addr) { return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); }); };
+	std::set<int> visited;
+	const std::function<bool(int, uint64_t)> storesArgumentBefore = [&](int block, uint64_t addr) {
+		for (const auto& il : std::ranges::subrange(firstFrom(blocks[block].startAddr), firstFrom(addr)) | std::views::reverse) {
+			if (il->Kind() == ILInstr::MoveArgument)
+				return true;
+			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
+			if (isCall(il.get()) && !(callee != nullptr && callee->IsStub()))
+				return false;
+		}
+		// The stack arguments of a call can be stored in the blocks before its own, when a value among the arguments depends on a condition.
+		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return visited.insert(pred).second && storesArgumentBefore(pred, cfg.BlockEnd(pred)); });
+	};
+	return storesArgumentBefore(BlockOf(call->Start()), call->Start());
 }
 
 size_t FunctionInstructions::indexOf(uint64_t addr) const {

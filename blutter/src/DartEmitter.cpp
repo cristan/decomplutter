@@ -390,7 +390,7 @@ public:
 		const auto described = writableDescribedArguments(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
 		// Nor is it known where a call to one that stores arguments on the stack passes the receiver, unless an arguments descriptor counts them.
-		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!described && code.StoresArgumentOnPathTo(call->Start()))))
+		if (fn->GetAnalyzedData() == nullptr && (fn->Name().starts_with('_') || (!described && code.HasStackArguments(call))))
 			return std::nullopt;
 		Consumed receiverConsumed;
 		std::optional<Expression> receiver;
@@ -1276,7 +1276,7 @@ private:
 		else if (analyzed != nullptr)
 			for (const auto& param : analyzed->params.params)
 				registers.push_back(param.paramReg);
-		else if (!anyParameterMayHoldDouble && !code.StoresArgumentOnPathTo(call->Start()))
+		else if (!anyParameterMayHoldDouble && !code.HasStackArguments(call))
 			for (int i = 0; i < sig.NumParameters() && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 				registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
 		if ((int)registers.size() != sig.NumParameters() || !std::ranges::all_of(registers, &A64::Register::IsSet))

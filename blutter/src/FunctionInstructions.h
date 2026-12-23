@@ -84,8 +84,6 @@ public:
 
 	// Returns whether an instruction for which the predicate holds can run between the two addresses.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
-	// Returns whether an instruction on a path from the function's entry to the address passes an argument on the stack.
-	bool StoresArgumentOnPathTo(uint64_t addr) const;
 	bool HasStackArguments(const ILInstr* call) const;
 
 	// Returns the instruction that last wrote the register before the address, on every path to it,
