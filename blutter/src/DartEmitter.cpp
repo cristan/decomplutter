@@ -851,7 +851,11 @@ private:
 		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
 			return std::nullopt;
 		const bool isOfThis = holdsThis(load->Start(), load->objReg);
-		const auto object = isOfThis ? literal("this") : parameterWithDartFields(code.ValueReadAt(load->Start(), load->objReg));
+		SsaValue* objectValue = code.ValueReadAt(load->Start(), load->objReg);
+		// A `String` or list keeps its length where objects of other classes keep their fields.
+		if (objectValue == nullptr || (!isOfThis && (load->isKnownSmi || isImplicitClosureParameter(objectValue) || isRecordParameter(objectValue))))
+			return std::nullopt;
+		const auto object = isOfThis ? literal("this") : ObjectValue(objectValue, consumed);
 		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 		if (!object || (isOfThis && offset == thisClass->TypeArgumentsOffset()))
 			return std::nullopt;
@@ -867,18 +871,18 @@ private:
 		return std::nullopt;
 	}
 
-	// A `String`, list or record keeps its length or elements where objects of other classes keep their fields.
-	std::optional<Expression> parameterWithDartFields(SsaValue* value) const {
-		if (value == nullptr || signature.IsNull())
-			return std::nullopt;
-		const auto parameter = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
-		if (!parameter.argNumber || *parameter.argNumber + signature.num_implicit_parameters() >= signature.num_fixed_parameters())
-			return std::nullopt;
-		const auto& type = dart::AbstractType::Handle(signature.ParameterTypeAt(*parameter.argNumber + signature.num_implicit_parameters()));
-		const auto& library = dart::Library::Handle(type.HasTypeClass() ? dart::Class::Handle(type.type_class()).library() : dart::Library::null());
-		if (library.IsNull() || library.is_dart_scheme())
-			return std::nullopt;
-		return Expression{ parameter.text, kPrimaryPrecedence };
+	bool isImplicitClosureParameter(SsaValue* value) const {
+		return value->kind == SsaValue::Param && params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
+	}
+
+	bool isRecordParameter(SsaValue* value) const {
+#ifdef HAS_RECORD_TYPE
+		const auto argNumber = RenderReturnValue(il_insns, reaching, params, isRecovered, value).argNumber;
+		return argNumber && !signature.IsNull() && *argNumber + signature.num_implicit_parameters() < signature.num_fixed_parameters()
+			&& dart::AbstractType::Handle(signature.ParameterTypeAt(*argNumber + signature.num_implicit_parameters())).IsRecordType();
+#else
+		return false;
+#endif
 	}
 
 	// A read of a late field: the load of the field, the call to a stub for when the field isn't set,

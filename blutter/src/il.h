@@ -706,8 +706,8 @@ public:
 
 class LoadFieldInstr : public ILInstr {
 public:
-	LoadFieldInstr(AddrRange addrRange, A64::Register dstReg, A64::Register objReg, uint32_t offset)
-		: ILInstr(LoadField, addrRange), dstReg(dstReg), objReg(objReg), offset(offset) {}
+	LoadFieldInstr(AddrRange addrRange, A64::Register dstReg, A64::Register objReg, uint32_t offset, bool isKnownSmi)
+		: ILInstr(LoadField, addrRange), dstReg(dstReg), objReg(objReg), offset(offset), isKnownSmi(isKnownSmi) {}
 	LoadFieldInstr() = delete;
 	LoadFieldInstr(LoadFieldInstr&&) = delete;
 	LoadFieldInstr& operator=(const LoadFieldInstr&) = delete;
@@ -721,6 +721,8 @@ public:
 	A64::Register dstReg;
 	A64::Register objReg;
 	uint32_t offset;
+	// Whether the compiler knew that the field holds a Smi, as it does for the length of a string or list.
+	bool isKnownSmi;
 };
 
 class StoreFieldInstr : public ILInstr {
