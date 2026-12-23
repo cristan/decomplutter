@@ -2,7 +2,7 @@
 #include "FunctionInstructions.h"
 #include "Operation.h"
 #include "DartClass.h"
-#include "DartFnBase.h"
+#include "DartFunction.h"
 #include "il.h"
 #include <ranges>
 
@@ -75,4 +75,17 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		storeOfField[offset] = { store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
 	}
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, std::move(storeOfField), initialized->instructionAddrs);
+}
+
+SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
+	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
+		return nullptr;
+	auto* fn = static_cast<DartFunction*>(call->GetFunction());
+	if (fn->Ptr() == dart::Function::null() || !dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor())
+		return nullptr;
+	SsaValue* object = code.ArgumentIn(call, A64::Register::R1);
+	ILInstr* allocation = object != nullptr && object->kind == SsaValue::Def ? code.InstructionAt(object->defAddr) : nullptr;
+	if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != fn->Class().Id())
+		return nullptr;
+	return object;
 }

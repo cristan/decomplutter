@@ -1,0 +1,149 @@
+#pragma once
+#include "ExprDag.h"
+#include "Operation.h"
+#include "Ssa.h"
+#include "il.h"
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+class DartNames;
+class EvaluationOrder;
+class FunctionCfg;
+class FunctionContexts;
+class FunctionInstructions;
+struct LateFieldRead;
+class NullChecks;
+
+// The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
+struct NullReplacement {
+	SsaValue* result;
+	DartText ifNullSuffix;
+};
+
+struct CheckedReadStatement {
+	DartText text;
+	SsaValue* value;
+	std::optional<std::string> suggestedName;
+};
+
+// A variable for a value that depends on the path by which the code reached its block.
+struct JoinVariable {
+	struct Assignment {
+		DartText text;
+		Consumed consumed;
+	};
+	std::string name;
+	// The type it is declared with, such as `MarkdownStyleSheet` or `dynamic`.
+	std::string type;
+	std::map<int, Assignment> assignmentAfterBlock;
+};
+
+// A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
+struct NamedResult {
+	std::string suggestedName;
+	uint64_t statementAddr;
+	// The type of the object, when the statement creates it.
+	std::optional<std::string> createdType;
+	// The variable's name, once something reads it.
+	std::optional<std::string> variable;
+};
+
+// Writes values a function computes as Dart expressions,
+// collecting the addresses of the instructions that an expression stands for in its place.
+class FunctionValues {
+public:
+	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, NullChecks& nullChecks);
+
+	ValueWriter ObjectValueWriter() {
+		return [this](SsaValue* value, Consumed& consumed) { return ObjectValue(value, consumed); };
+	}
+
+	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
+	// Returns the Dart of the object the register holds where the instruction at the address reads it.
+	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
+	// or one that it gets unboxed, as the function's boxing or conversion of it to a double shows.
+	std::optional<std::string> IntValue(SsaValue* value, Consumed& consumed);
+	const VarValue* LoadedConstant(const SsaValue* value) const;
+	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
+	bool HoldsThis(uint64_t addr, A64::Register reg);
+
+	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
+	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed);
+	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
+	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
+	std::optional<DartText> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed);
+	std::optional<DartText> VariableDeclarations(ILInstr* il) const;
+	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
+	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
+
+	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
+	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType = std::nullopt);
+	void AddNamedClosure(SsaValue* closure, uint64_t statementAddr, const std::string& name);
+	bool NeedsVariable(SsaValue* closure, const DartFunction& fn) const;
+	// Returns the name of the variable that holds a value that a statement written as Dart computes.
+	std::optional<std::string> ResultVariable(SsaValue* value);
+	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntBox(value)).statementAddr; }
+	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
+	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
+
+	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
+	// nothing else uses the result, and no other call or field store runs in between.
+	SsaValue* CallResultOnlyAwaited(const ILInstr* await) const;
+	// Returns the replacement when the code only uses the value as `value ?? fallback`, and the fallback can be written as Dart.
+	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value, Consumed& consumed) const;
+
+private:
+	const FunctionInstructions& code;
+	const FunctionCfg& cfg;
+	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
+	const SsaReachingDefs& reaching;
+	FnParams& params;
+	const dart::FunctionType& signature;
+	bool isRecovered;
+	const DartClass* thisClass;
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
+	FunctionContexts& contexts;
+	const DartNames& names;
+	const EvaluationOrder& order;
+	NullChecks& nullChecks;
+	std::set<std::string> takenNames;
+	std::set<SsaValue*> unboxedInts;
+	std::map<SsaValue*, NamedResult> namedResults;
+	std::map<SsaValue*, JoinVariable> joinVariables;
+
+	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
+	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
+	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;
+	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed);
+	bool isInPromotableVariable(SsaValue* value);
+	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
+	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed);
+	std::optional<std::string> createdOrLiteralType(SsaValue* value) const;
+	bool canBeReadAtEndOf(int block, const Consumed& expression) const;
+	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed) const;
+	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
+	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
+	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed);
+	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
+	bool isKnownClosure(SsaValue* value) const;
+	bool isRecordParameter(SsaValue* value) const;
+	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
+	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
+	bool isThis(SsaValue* value);
+	SsaValue* withoutIntBox(SsaValue* value) const;
+	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
+	std::optional<Expression> boxedDouble(SsaValue* value, Consumed& consumed);
+	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed);
+};

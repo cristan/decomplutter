@@ -1,4 +1,10 @@
 set(SRCS 
+    BodyEmitter.cpp
+    BodyEmitter.h
+    CallArguments.cpp
+    CallArguments.h
+    CallWriter.cpp
+    CallWriter.h
     Calls_arm64.cpp
     CapturedThis.cpp
     CapturedThis.h
@@ -38,6 +44,8 @@ set(SRCS
     DartLibrary.h
     DartLoader.cpp
     DartLoader.h
+    DartNames.cpp
+    DartNames.h
     DartObjectText.cpp
     DartSignature.cpp
     DartSignature.h
@@ -57,6 +65,8 @@ set(SRCS
     Disassembler_arm64.h
     ElfHelper.cpp
     ElfHelper.h
+    EvaluationOrder.cpp
+    EvaluationOrder.h
     ExprDag.cpp
     ExprDag.h
     FridaWriter.cpp
@@ -66,9 +76,16 @@ set(SRCS
     FunctionCfg.h
     FunctionInstructions.cpp
     FunctionInstructions.h
+    FunctionValues.cpp
+    FunctionValues.h
+    LateFieldRead.cpp
+    LateFieldRead.h
     ListLiteral.cpp
     LoadsAndStores_arm64.cpp
+    MapLiteral.cpp
     MapLookup.cpp
+    NullChecks.cpp
+    NullChecks.h
     ObjectCreation.cpp
     Operation.cpp
     Operation.h

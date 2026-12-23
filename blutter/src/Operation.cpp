@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Operation.h"
+#include "FunctionInstructions.h"
 
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed) {
 	if (element.render.grounded) {
@@ -24,4 +25,24 @@ const Operation* Operations::WrittenAt(uint64_t addr) const {
 const Operation* Operations::Containing(uint64_t addr) const {
 	const auto operation = operationOfInstruction.find(addr);
 	return operation != operationOfInstruction.end() ? operation->second.get() : nullptr;
+}
+
+Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+	Operations operations;
+	std::set<uint64_t> constructedAllocations;
+	for (const auto& il : code.All())
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
+			if (SsaValue* object = ConstructedObject(code, call))
+				constructedAllocations.insert(object->defAddr);
+	for (const auto& il : code.All())
+		if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
+			operations.Add(std::move(creation));
+	for (const auto& il : code.All())
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
+			if (auto lookup = FindMapLookup(code, call))
+				operations.Add(std::move(lookup));
+			if (auto list = FindListLiteral(code, params, isRecovered, call))
+				operations.Add(std::move(list));
+		}
+	return operations;
 }

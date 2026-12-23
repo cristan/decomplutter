@@ -1,0 +1,75 @@
+#include "pch.h"
+#include "DartNames.h"
+#include "CodeAnalyzer.h"
+#include "DartClass.h"
+#include "DartField.h"
+#include "DartFunction.h"
+#include "DartLibrary.h"
+#include "Util.h"
+#include "VarValue.h"
+#include <algorithm>
+#include <format>
+
+bool DartNames::AreNameable(const std::set<const DartClass*>& classes) const {
+	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
+}
+
+bool DartNames::IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const {
+	return name.starts_with('_') && &library != libraryOfPrivateNames;
+}
+
+std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
+	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
+		consumed.namedClasses.insert(&cls);
+		return cls.Name();
+	}
+	consumed.aliasedClasses.insert(&cls);
+	return cls.NameInOtherLibraries();
+}
+
+std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
+	for (; cls != nullptr; cls = cls->Parent())
+		if (const auto* field = cls->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
+			return FieldName(*field, isSetter, consumed);
+	return std::nullopt;
+}
+
+bool DartNames::HasUsableName(const DartField& field) const {
+	const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == writtenFieldName(field); });
+	return !isHidden && Util::IsDartIdentifier(field.Name());
+}
+
+std::string DartNames::FieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
+	const auto name = writtenFieldName(field);
+	if (name != field.Name())
+		consumed.fieldAccessors.insert({ &field, isSetter });
+	return name;
+}
+
+std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
+	if (!HasUsableName(field))
+		return std::nullopt;
+	consumed.staticFields.insert(&field);
+	const auto name = FieldName(field, isSetter, consumed);
+	return field.cls.IsTopClass() ? name : std::format("{}.{}", ClassName(field.cls, consumed), name);
+}
+
+std::optional<Expression> DartNames::ConstructorTearOff(const VarValue* constant, Consumed& consumed) const {
+	if (constant == nullptr || constant->RawTypeId() != dart::kClosureCid)
+		return std::nullopt;
+	const auto* closure = static_cast<const VarClosure*>(constant);
+	const auto& target = dart::Function::Handle(dart::Function::Handle(dart::Closure::Handle(closure->ptr).function()).parent_function());
+	if (closure->declaration == nullptr || !(target.IsGenerativeConstructor() || target.IsFactory()))
+		return std::nullopt;
+	const auto& cls = closure->declaration->Class();
+	const std::string name = target.UserVisibleNameCString();
+	const auto constructorName = name.substr(std::min(cls.Name().size() + 1, name.size()));
+	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || IsPrivateToOtherLibrary(constructorName, cls.Library()))
+		return std::nullopt;
+	return Expression{ std::format("{}.{}", ClassName(cls, consumed), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
+}
+
+// Returns the name by which the code reads or sets the field, which is that of an accessor for a private field of another library.
+std::string DartNames::writtenFieldName(const DartField& field) const {
+	return &field.cls.Library() == libraryOfPrivateNames ? field.Name() : field.NameInOtherLibraries();
+}

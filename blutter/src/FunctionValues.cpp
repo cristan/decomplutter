@@ -1,0 +1,590 @@
+#include "pch.h"
+#include "FunctionValues.h"
+#include "CapturedThis.h"
+#include "DartNames.h"
+#include "DartSignature.h"
+#include "EvaluationOrder.h"
+#include "FunctionInstructions.h"
+#include "LateFieldRead.h"
+#include "NullChecks.h"
+#include "DartClass.h"
+#include "DartField.h"
+#include "DartFunction.h"
+#include "DartLibrary.h"
+#include "il.h"
+#include <algorithm>
+#include <format>
+#include <ranges>
+
+namespace {
+
+std::string fieldNameFromOffset(int32_t offset) {
+	return std::format("field_{:x}", offset);
+}
+
+Expression asDouble(const Expression& value) {
+	if (!value.isInt)
+		return value;
+	return { operandText(value, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
+}
+
+// Returns the type a variable needs to hold values of these types:
+// their one type, nullable when some are `Null`, or `dynamic` otherwise.
+std::string commonType(const std::vector<std::optional<std::string>>& types) {
+	std::set<std::string> nonNullTypes;
+	bool hasNull = false;
+	for (const auto& type : types) {
+		if (!type)
+			return "dynamic";
+		if (*type == "Null")
+			hasNull = true;
+		else
+			nonNullTypes.insert(*type);
+	}
+	if (nonNullTypes.size() != 1)
+		return "dynamic";
+	return *nonNullTypes.begin() + (hasNull ? "?" : "");
+}
+
+}  // namespace
+
+FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, NullChecks& nullChecks)
+	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
+	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), order(order), nullChecks(nullChecks), takenNames(contexts.VariableNames()) {
+	for (const auto& param : params.params)
+		takenNames.insert(param.name);
+	for (const auto& name : std::views::values(nameOfClosure))
+		takenNames.insert(name);
+	for (const auto& il : il_insns)
+		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
+			field != nullptr && field->cls.IsTopClass())
+			takenNames.insert(field->Name());
+	// The code of a late field read loads the field's Field object.
+	for (const auto& il : il_insns)
+		if (const auto load = il->GetRegisterLoad(); load.value != nullptr && load.value->RawTypeId() == dart::kFieldCid)
+			if (const auto& field = static_cast<VarField*>(load.value)->field; field.cls.IsTopClass())
+				takenNames.insert(field.Name());
+	for (const auto& il : il_insns)
+		if (il->Kind() == ILInstr::Int64ToDouble)
+			if (SsaValue* value = code.ValueReadAt(il->Start(), static_cast<Int64ToDoubleInstr*>(il.get())->srcReg))
+				unboxedInts.insert(value);
+	for (const auto& il : il_insns)
+		if (il->Kind() == ILInstr::BoxInt64)
+			if (SsaValue* value = code.ValueReadAt(il->Start(), static_cast<BoxInt64Instr*>(il.get())->srcReg))
+				unboxedInts.insert(value);
+}
+
+std::optional<std::string> FunctionValues::IntValue(SsaValue* value, Consumed& consumed) {
+	if (value->kind == SsaValue::Def)
+		if (auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(value->defAddr, ILInstr::LoadInt32); unbox != nullptr && (int)unbox->dstReg == value->var.reg) {
+			SsaValue* source = code.ValueReadAt(unbox->Start(), unbox->srcObjReg);
+			if (source == nullptr)
+				return std::nullopt;
+			const auto variable = capturedVariableRead(source, std::nullopt, consumed);
+			return variable ? variable : paramText(source, consumed);
+		}
+	return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
+}
+
+std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
+	const bool isNullChecked = nullChecks.IsChecked(value);
+	const bool isCheckedWhereRead = isNullChecked && nullChecks.IsCheckedWhereRead(value);
+	if (isNullChecked && !isCheckedWhereRead && !isInPromotableVariable(value))
+		return std::nullopt;
+	auto object = valueBeforeNullCheck(value, std::nullopt, consumed);
+	if (object && isCheckedWhereRead) {
+		nullChecks.Consume(value, consumed);
+		return Expression{ operandText(*object, kPrimaryPrecedence) + "!", kPrimaryPrecedence };
+	}
+	return object;
+}
+
+std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
+	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, true, consumed) : std::nullopt;
+	const auto value = field ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+	return value ? std::optional(*field + " = " + *value) : std::nullopt;
+}
+
+std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
+	const auto variable = contexts.VariableAt(store);
+	const auto value = variable ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+	if (!value)
+		return std::nullopt;
+	if (*value == DartText(variable->name))
+		return DartText();
+	const std::string declaration = !contexts.IsDeclaration(store) ? "" : variable->isFinal ? "final " : "dynamic ";
+	return declaration + variable->name + " = " + *value;
+}
+
+std::optional<DartText> FunctionValues::VariableDeclarations(ILInstr* il) const {
+	if (!IsCallTo(il, "AllocateContextStub"))
+		return std::nullopt;
+	DartText declarations;
+	for (const auto& name : contexts.UndeclaredVariables(code.ResultOfCallAt(il->Start())))
+		declarations += (declarations == "" ? "dynamic " : ", ") + name;
+	return declarations;
+}
+
+bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) const {
+	return !isAnonymous(fn) || order.UseAddrs(closure).size() + std::ranges::count(closure->users, nullptr, &SsaValue::replacedBy) != 1;
+}
+
+std::optional<DartText> FunctionValues::StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
+	const auto* field = staticFieldAt(store->fieldOffset);
+	const auto name = field != nullptr && !field->IsFinal() ? names.StaticFieldName(*field, true, consumed) : std::nullopt;
+	const auto value = storedValue(store->Start(), store->valReg, consumed);
+	return name && value ? std::optional(*name + " = " + *value) : std::nullopt;
+}
+
+std::optional<CheckedReadStatement> FunctionValues::NullCheckStatement(ILInstr* compare, Consumed& consumed) {
+	const auto check = code.NullCheckAtEndOf(code.BlockOf(compare->Start()));
+	if (!check || check->compareAddr != compare->Start() || nullChecks.IsCheckedWhereRead(check->value))
+		return std::nullopt;
+	const auto object = valueBeforeNullCheck(check->value, compare->Start(), consumed);
+	if (!object)
+		return std::nullopt;
+	consumed.instructions.insert(check->instructionAddrs.begin(), check->instructionAddrs.end());
+	CheckedReadStatement statement{ operandText(*object, kPrimaryPrecedence) + "!", check->value };
+	if (isInPromotableVariable(check->value))
+		return statement;
+	statement.suggestedName = variableNameForFieldValue(check->value);
+	if (!statement.suggestedName || !nullChecks.HasOneCheckBeforeAllReads(check->value))
+		return std::nullopt;
+	nullChecks.Remove(check->value);
+	return statement;
+}
+
+void FunctionValues::AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType) {
+	namedResults.insert_or_assign(value, NamedResult{ name, statementAddr, std::move(createdType), std::nullopt });
+}
+
+void FunctionValues::AddNamedClosure(SsaValue* closure, uint64_t statementAddr, const std::string& name) {
+	AddNamedResult(closure, statementAddr, name);
+	takenNames.erase(name);
+}
+
+SsaValue* FunctionValues::CallResultOnlyAwaited(const ILInstr* await) const {
+	SsaValue* value = code.ValueReadAt(await->Start(), A64::Register::R0);
+	const auto result = namedResults.find(value);
+	if (result == namedResults.end() || order.UseAddrs(value).size() != 1 || std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0
+		|| code.BlockOf(result->second.statementAddr) != code.BlockOf(await->Start())
+		|| code.AnyInstructionBetween(result->second.statementAddr, await->Start(), callsOrStoresField))
+		return nullptr;
+	return value;
+}
+
+std::optional<NullReplacement> FunctionValues::ReplacementOfNull(const SsaValue* value, Consumed& consumed) const {
+	const auto& blocks = cfg.Blocks();
+	const int block = code.BlockOf(value->defAddr);
+	const auto branch = code.EqualityBranchAtEndOf(block);
+	if (!branch || !branch->compare->rhs.IsNull() || order.UseAddrs(value) != std::vector{ branch->compare->Start() }
+		|| std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 1)
+		return std::nullopt;
+	const int nullBlock = code.BlockOf(branch->targetWhereEqual);
+	if (blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
+		return std::nullopt;
+	const int joinBlock = blocks[nullBlock].succs[0];
+	const auto& preds = blocks[joinBlock].preds;
+	if (preds.size() != 2)
+		return std::nullopt;
+	// A phi has its operands in the order of the predecessors of its block.
+	const int nullIndex = preds[0] == nullBlock ? 0 : 1;
+	SsaValue* result = *std::ranges::find(value->users, nullptr, &SsaValue::replacedBy);
+	if (result->block != joinBlock || finalReplacement(result->operands[1 - nullIndex]) != value)
+		return std::nullopt;
+	const auto fallback = constantOrParameter(finalReplacement(result->operands[nullIndex]), consumed);
+	return fallback ? std::optional(NullReplacement{ result, " ?? " + fallback->text }) : std::nullopt;
+}
+
+std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILInstr* load, Consumed& consumed) {
+	const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
+	if (def == reaching.defOf.end())
+		return std::nullopt;
+	SsaValue* loaded = def->second;
+	const auto readWithInitializer = std::ranges::find_if(loaded->users, [&](SsaValue* user) { return FindLateFieldRead(code, user).has_value(); });
+	SsaValue* value = readWithInitializer != loaded->users.end() ? *readWithInitializer : loaded;
+	const auto read = FindLateFieldRead(code, value);
+	if (!read || order.KeepsOrderWhereUsed(*read, value))
+		return std::nullopt;
+	auto text = lateFieldText(*read, consumed);
+	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).Name()) }) : std::nullopt;
+}
+
+std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {
+	const auto result = namedResults.find(withoutIntBox(value));
+	if (result == namedResults.end())
+		return std::nullopt;
+	auto& variable = result->second.variable;
+	if (!variable)
+		variable = takeName(result->second.suggestedName, takenNames);
+	return variable;
+}
+
+std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
+	if (reg == A64::NULL_REG)
+		return literal("null");
+	if (SsaValue* value = code.ValueReadAt(addr, reg))
+		return ObjectValue(value, consumed);
+	// The code often loads a constant into a scratch register, which the SSA doesn't track.
+	VarValue* constant = code.ConstantReadAt(addr, reg);
+	if (auto tearOff = names.ConstructorTearOff(constant, consumed))
+		return tearOff;
+	if (auto object = ConstantObject(constant, consumed))
+		return object;
+	return expressionOf(RenderConstant(constant), consumed);
+}
+
+const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
+	ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+}
+
+std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
+	if (constant == nullptr || constant->RawTypeId() != dart::kInstanceCid)
+		return std::nullopt;
+	return expressionOf(constantObject(*static_cast<const VarInstance*>(constant)), consumed);
+}
+
+std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
+	if (const auto variable = ResultVariable(value)) {
+		consumed.results.insert(value);
+		return Expression{ *variable, kPrimaryPrecedence };
+	}
+	if (value->kind == SsaValue::RecordField) {
+		const auto record = ObjectValue(value->operands[0], consumed);
+		return record ? std::optional(Expression{ record->text + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;
+	}
+	if (value->kind == SsaValue::Record)
+		return recordLiteral(*value, consumed);
+	if (auto expression = constantOrParameter(value, consumed))
+		return expression;
+	if (auto object = ConstantObject(LoadedConstant(value), consumed))
+		return object;
+	if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
+		const auto text = IntValue(intInBox, consumed);
+		auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, readAddr, consumed);
+		if (number)
+			consumed.instructions.insert(value->defAddr);
+		return number;
+	}
+	if (auto closure = createdClosure(value, consumed))
+		return closure;
+	if (auto field = lateField(value, consumed))
+		return field;
+	if (auto field = fieldRead(value, readAddr, consumed))
+		return field;
+	if (auto number = boxedDouble(value, consumed))
+		return number;
+	return joinedValue(value, consumed);
+}
+
+std::optional<Expression> FunctionValues::constantOrParameter(SsaValue* value, Consumed& consumed) const {
+	return expressionOf(RenderReturnValue(il_insns, reaching, params, isRecovered, value), consumed);
+}
+
+std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
+	if (!render.grounded || !names.AreNameable(render.namedClasses))
+		return std::nullopt;
+	consumed.add(render);
+	auto expression = literal(render.text);
+	expression.equalsOnlyItself = render.equalsOnlyItself;
+	return expression;
+}
+
+// Returns the Dart of the value that the instruction at the address stores from the register.
+std::optional<DartText> FunctionValues::storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
+	const auto value = ObjectAt(storeAddr, valReg, consumed);
+	return value ? std::optional(value->text) : std::nullopt;
+}
+
+bool FunctionValues::isInPromotableVariable(SsaValue* value) {
+	auto* load = code.FieldLoadOf(value);
+	const auto captured = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
+	Consumed ignored;
+	return namedResults.contains(value) || joinVariables.contains(value) || (captured && captured->isFinal) || paramText(value, ignored);
+}
+
+// Returns the Dart of a record the function creates, such as `(age: arg1, name: arg0)`, when all its fields can be written.
+std::optional<Expression> FunctionValues::recordLiteral(const SsaValue& record, Consumed& consumed) {
+	DartText fields;
+	for (size_t i = 0; i < record.operands.size(); ++i) {
+		const auto field = ObjectValue(record.operands[i], consumed);
+		if (!field)
+			return std::nullopt;
+		const auto& name = record.fieldNames[i];
+		const bool isPositional = name == std::format("${}", i + 1);
+		fields += (i > 0 ? ", " : "") + (isPositional ? "" : name + ": ") + field->text;
+	}
+	return Expression{ "(" + fields + ")", kPrimaryPrecedence };
+}
+
+// Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
+std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed& consumed) {
+	if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block))
+		return std::nullopt;
+	if (!joinVariables.contains(value)) {
+		JoinVariable variable;
+		std::vector<std::optional<std::string>> assignedTypes;
+		const auto preds = cfg.ReachablePreds(value->block);
+		for (size_t i = 0; i < preds.size(); ++i) {
+			JoinVariable::Assignment assignment;
+			SsaValue* operand = finalReplacement(value->operands[i]);
+			const auto assigned = ObjectValue(operand, assignment.consumed);
+			if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
+				return std::nullopt;
+			assignment.text = assigned->text;
+			variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
+			assignedTypes.push_back(createdOrLiteralType(operand));
+		}
+		variable.name = takeName("value", takenNames);
+		variable.type = commonType(assignedTypes);
+		joinVariables.emplace(value, std::move(variable));
+	}
+	consumed.joinedValues.insert(value);
+	return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
+}
+
+// Returns the type of a value that a constructor or factory creates or that the function loads as a literal, such as `String` or `Null`.
+std::optional<std::string> FunctionValues::createdOrLiteralType(SsaValue* value) const {
+	if (const auto result = namedResults.find(value); result != namedResults.end())
+		return result->second.createdType;
+	ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	const VarValue* constant = load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+	static const std::unordered_map<int32_t, std::string> literalTypes{
+		{ dart::kNullCid, "Null" }, { dart::kBoolCid, "bool" }, { dart::kIntegerCid, "int" }, { dart::kDoubleCid, "double" }, { dart::kStringCid, "String" } };
+	const auto type = constant != nullptr ? literalTypes.find(constant->RawTypeId()) : literalTypes.end();
+	return type != literalTypes.end() ? std::optional(type->second) : std::nullopt;
+}
+
+bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) const {
+	const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
+	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
+		ILInstr* instruction = code.InstructionAt(addr);
+		const auto kind = instruction->Kind();
+		return kind == ILInstr::BoxInt64 || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
+	});
+}
+
+// Returns a reference to a closure that the function creates and that is written inside it.
+std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, Consumed& consumed) const {
+	ILInstr* allocation = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
+		return std::nullopt;
+	const auto* context = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
+	const auto* function = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
+	const bool hasContext = context == nullptr || context->RawTypeId() != dart::kNullCid;
+	if (function == nullptr)
+		return std::nullopt;
+	const auto* fn = static_cast<const VarFunctionObject*>(function)->fn;
+	if (!nameOfClosure.contains(fn))
+		return std::nullopt;
+	if (hasContext) {
+		const auto createsClosure = [&](const auto& il) {
+			const auto* created = allocatesClosure(il.get()) ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
+			return created != nullptr && static_cast<const VarFunctionObject*>(created)->fn == fn;
+		};
+		if (const_cast<DartFnBase*>(fn)->AsFunction()->Class().Library().isInternal || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
+			|| std::ranges::count_if(il_insns, createsClosure) != 1)
+			return std::nullopt;
+		consumed.capturingClosures.insert(fn);
+	}
+	consumed.instructions.insert(allocation->Start());
+	return Expression{ fn, kPrimaryPrecedence };
+}
+
+std::optional<std::string> FunctionValues::capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const {
+	auto* load = code.FieldLoadOf(value);
+	const auto variable = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
+	if (!variable || order.MayChangeBeforeRead(value, load, readAddr))
+		return std::nullopt;
+	consumed.instructions.insert(load->Start());
+	return variable->name;
+}
+
+// Returns the Dart of the field that the value was read from, such as `this._offset` or `arg0.field_10`.
+std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
+	auto* load = code.FieldLoadOf(value);
+	if (load == nullptr)
+		return std::nullopt;
+	if (isThis(value)) {
+		consumed.instructions.insert(load->Start());
+		return literal("this");
+	}
+	if (const auto variable = capturedVariableRead(value, readAddr, consumed))
+		return literal(*variable);
+	if (order.MayChangeBeforeRead(value, load, readAddr))
+		return std::nullopt;
+	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+	// A `String` or list keeps its length where objects of other classes keep their fields.
+	if (object == nullptr || (!isThis(object) && (load->isKnownSmi || isRecordParameter(object))))
+		return std::nullopt;
+	auto field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
+	if (!field)
+		return std::nullopt;
+	consumed.instructions.insert(load->Start());
+	return Expression{ std::move(*field), kPrimaryPrecedence };
+}
+
+std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
+	const bool isOfThis = isThis(object);
+	if (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object))
+		return std::nullopt;
+	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
+	if (!objectText)
+		return std::nullopt;
+	const auto name = isOfThis ? names.InstanceFieldName(thisClass, offset, isSetter, consumed) : std::nullopt;
+	return objectText->text + "." + name.value_or(fieldNameFromOffset(offset));
+}
+
+std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {
+	auto* load = code.FieldLoadOf(value);
+	if (load == nullptr)
+		return std::nullopt;
+	if (const auto variable = contexts.VariableAt(load))
+		return variable->name;
+	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+	Consumed ignored;
+	const auto name = HoldsThis(load->Start(), load->objReg) ? names.InstanceFieldName(thisClass, offset, false, ignored) : std::nullopt;
+	return name ? fromFirstLetter(*name) : fieldNameFromOffset(offset);
+}
+
+bool FunctionValues::isKnownClosure(SsaValue* value) const {
+	if (value->kind == SsaValue::Param)
+		return params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
+	ILInstr* definition = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	return definition != nullptr && allocatesClosure(definition);
+}
+
+bool FunctionValues::isRecordParameter(SsaValue* value) const {
+#ifdef HAS_RECORD_TYPE
+	const auto argNumber = RenderReturnValue(il_insns, reaching, params, isRecovered, value).argNumber;
+	return argNumber && !signature.IsNull() && *argNumber + signature.num_implicit_parameters() < signature.num_fixed_parameters()
+		&& dart::AbstractType::Handle(signature.ParameterTypeAt(*argNumber + signature.num_implicit_parameters())).IsRecordType();
+#else
+	return false;
+#endif
+}
+
+// Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,
+// a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
+// Dart makes a static field or top-level variable late when its initializer isn't a constant.
+std::optional<DartText> FunctionValues::lateFieldText(const LateFieldRead& read, Consumed& consumed) {
+	const auto& field = FieldReadBy(code, read);
+	if (!names.HasUsableName(field))
+		return std::nullopt;
+	DartText text;
+	if (read.load->Kind() == ILInstr::LoadField) {
+		const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, consumed);
+		if (!object)
+			return std::nullopt;
+		text = operandText(*object, kPrimaryPrecedence) + "." + names.FieldName(field, false, consumed);
+	}
+	else {
+		text = *names.StaticFieldName(field, false, consumed);
+	}
+	for (const auto& il : il_insns)
+		if (il->Start() >= read.load->Start() && il->Start() < read.end)
+			consumed.instructions.insert(il->Start());
+	consumed.instructions.insert(read.stubCall->Start());
+	return text;
+}
+
+std::optional<Expression> FunctionValues::lateField(SsaValue* value, Consumed& consumed) {
+	const auto read = FindLateFieldRead(code, value);
+	if (!read || !order.KeepsOrderWhereUsed(*read, value))
+		return std::nullopt;
+	auto text = lateFieldText(*read, consumed);
+	return text ? std::optional(Expression{ std::move(*text), kPrimaryPrecedence }) : std::nullopt;
+}
+
+bool FunctionValues::HoldsThis(uint64_t addr, A64::Register reg) {
+	return isThis(code.ValueReadAt(addr, reg));
+}
+
+bool FunctionValues::isThis(SsaValue* value) {
+	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
+}
+
+SsaValue* FunctionValues::withoutIntBox(SsaValue* value) const {
+	auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
+	SsaValue* intInBox = box != nullptr && (int)box->objReg == value->var.reg ? code.ValueReadAt(box->Start(), box->srcReg) : nullptr;
+	return intInBox != nullptr ? intInBox : value;
+}
+
+std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& consumed) {
+	const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
+	if (render.kind != ReturnValueKind::Param)
+		return std::nullopt;
+	consumed.add(render);
+	return render.text;
+}
+
+// Returns the Dart of a double the function boxes: it allocates the object inline,
+// and the one store to the new object sets its value before anything else reads it.
+std::optional<Expression> FunctionValues::boxedDouble(SsaValue* value, Consumed& consumed) {
+	if (value->kind != SsaValue::Def)
+		return std::nullopt;
+	auto* allocation = code.InstructionOfKindAt<AllocateObjectInstr>(value->defAddr, ILInstr::AllocateObject);
+	if (allocation == nullptr || allocation->dartCls.Id() != dart::kDoubleCid || (int)allocation->dstReg != value->var.reg)
+		return std::nullopt;
+	std::vector<StoreFieldInstr*> stores;
+	for (const auto& il : il_insns)
+		if (il->Kind() == ILInstr::StoreField && code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il.get())->objReg) == value)
+			stores.push_back(static_cast<StoreFieldInstr*>(il.get()));
+	if (stores.size() != 1 || stores[0]->offset != dart::Double::value_offset() - dart::kHeapObjectTag || !stores[0]->valReg.IsDecimal())
+		return std::nullopt;
+	auto* store = stores[0];
+	const int storeBlock = code.BlockOf(store->Start());
+	for (const auto& [use, usedValue] : reaching.useOf)
+		if (usedValue == value && use.first != store->Start() && (use.first < store->Start() || code.BlockOf(use.first) != storeBlock))
+			return std::nullopt;
+	const auto stored = doubleIn(store->valReg, store->Start(), consumed);
+	if (!stored)
+		return std::nullopt;
+	consumed.instructions.insert({ allocation->Start(), store->Start() });
+	return asDouble(*stored);
+}
+
+// Returns the Dart of the double in a floating-point register at the address,
+// computed from double constants and ints converted to doubles with addition, subtraction, multiplication, division and negation.
+std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed) {
+	const MachineInstr* write = code.LastWriteOfRegister(reg, addr);
+	if (write == nullptr)
+		return std::nullopt;
+	if (auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(write->addr, ILInstr::BinaryDoubleOp)) {
+		const auto lhs = doubleIn(binary->lhsReg, write->addr, consumed);
+		const auto rhs = doubleIn(binary->rhsReg, write->addr, consumed);
+		if (!lhs || !rhs)
+			return std::nullopt;
+		const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
+		const auto lhsText = binary->op == '/' ? operandText(*lhs, precedence) : operandText(asDouble(*lhs), precedence);
+		return Expression{ lhsText + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
+	}
+	if (auto* negate = code.InstructionOfKindAt<NegateDoubleInstr>(write->addr, ILInstr::NegateDouble)) {
+		const auto operand = doubleIn(negate->srcReg, write->addr, consumed);
+		if (!operand)
+			return std::nullopt;
+		return Expression{ "-" + operandText(asDouble(*operand), kPrimaryPrecedence), kPrefixPrecedence };
+	}
+	if (auto* move = code.InstructionOfKindAt<MoveRegInstr>(write->addr, ILInstr::MoveReg))
+		return doubleIn(move->srcReg, write->addr, consumed);
+	if (auto* convert = code.InstructionOfKindAt<Int64ToDoubleInstr>(write->addr, ILInstr::Int64ToDouble)) {
+		SsaValue* source = code.ValueReadAt(convert->Start(), convert->srcReg);
+		const auto intValue = source != nullptr ? IntValue(source, consumed) : std::nullopt;
+		if (!intValue)
+			return std::nullopt;
+		return Expression{ *intValue, kPrimaryPrecedence, true };
+	}
+	const VarValue* constant = code.ConstantReadAt(addr, reg);
+	if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)
+		return std::nullopt;
+	bool grounded;
+	auto text = renderDartDouble(static_cast<const VarDouble*>(constant)->val, grounded);
+	if (!grounded)
+		return std::nullopt;
+	return literal(std::move(text));
+}

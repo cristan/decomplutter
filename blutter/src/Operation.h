@@ -74,3 +74,13 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
+
+Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+
+// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
+// The classes differ when the compiler inlined the constructor of a subclass, which leaves the call of the superclass's constructor.
+SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
+
+// Returns the Dart of a map literal when the call creates one.
+// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed);
