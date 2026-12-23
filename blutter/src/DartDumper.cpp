@@ -502,7 +502,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto& captured = capturedThis(dartFn, context);
 		const DartClass* thisClass = captured.cls != nullptr ? captured.cls : classOfReceiver(*dartFn);
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
-		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered,
+		decompiledBody = EmitFunctionDart(cfg, il_insns, machineInstrs, ssa.reaching, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
 			[&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); },

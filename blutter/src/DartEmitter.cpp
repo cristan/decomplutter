@@ -147,13 +147,13 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
+	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 		const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable,
 		const std::function<FunctionContexts(const FunctionInstructions&)>& contextsOf)
-		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
+		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), dispatchTargetsAt(dispatchTargetsAt),
 		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contextsOf(contextsOf) {
 		for (const auto& param : params.params)
@@ -242,7 +242,7 @@ public:
 			return object;
 		if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
 			const auto text = IntValue(intInBox, consumed);
-			auto number = text ? Expression{ *text, kPrimaryPrecedence } : thisField(intInBox, consumed);
+			auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, consumed);
 			if (number)
 				consumed.instructions.insert(value->defAddr);
 			return number;
@@ -251,7 +251,7 @@ public:
 			return closure;
 		if (auto field = lateField(value, consumed))
 			return field;
-		if (auto field = thisField(value, consumed))
+		if (auto field = fieldRead(value, consumed))
 			return field;
 		if (auto number = boxedDouble(value, consumed))
 			return number;
@@ -657,6 +657,7 @@ private:
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
 	FnParams& params;
+	const dart::FunctionType& signature;
 	bool isRecovered;
 	const DartLibrary* libraryOfPrivateNames;
 	const DartClass* thisClass;
@@ -779,17 +780,43 @@ private:
 		return Expression{ fn, kPrimaryPrecedence };
 	}
 
-	// Returns the Dart of a field of `this` that the value was read from, such as `this._offset`, named as dart/ declares it.
-	std::optional<Expression> thisField(SsaValue* value, Consumed& consumed) {
+	// Returns the Dart of the field that the value was read from, such as `this._offset` or `arg0.field_10`.
+	std::optional<Expression> fieldRead(SsaValue* value, Consumed& consumed) {
 		auto* load = code.FieldLoadOf(value);
 		if (load == nullptr)
 			return std::nullopt;
-		const auto name = thisFieldName(load->Start(), load->objReg, load->offset);
 		const auto mayChange = [&](ILInstr* il) { return mayChangeFields(il); };
-		if (!name || std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return code.AnyInstructionBetween(load->Start(), use, mayChange); }))
+		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return code.AnyInstructionBetween(load->Start(), use, mayChange); }))
+			return std::nullopt;
+		const bool isOfThis = holdsThis(load->Start(), load->objReg);
+		const auto object = isOfThis ? literal("this") : parameterWithDartFields(code.ValueReadAt(load->Start(), load->objReg));
+		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+		if (!object || (isOfThis && offset == thisClass->TypeArgumentsOffset()))
 			return std::nullopt;
 		consumed.instructions.insert(load->Start());
-		return Expression{ "this." + *name, kPrimaryPrecedence };
+		const auto name = isOfThis ? nameOfFieldOfThis(offset, consumed) : std::nullopt;
+		return Expression{ object->text + "." + name.value_or(std::format("field_{:x}", offset)), kPrimaryPrecedence };
+	}
+
+	std::optional<std::string> nameOfFieldOfThis(int32_t offset, Consumed& consumed) const {
+		for (const auto* cls = thisClass; cls != nullptr; cls = cls->Parent())
+			if (const auto* field = cls->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && hasUsableName(*field))
+				return accessedFieldName(*field, false, consumed);
+		return std::nullopt;
+	}
+
+	// A `String`, list or record keeps its length or elements where objects of other classes keep their fields.
+	std::optional<Expression> parameterWithDartFields(SsaValue* value) const {
+		if (value == nullptr || signature.IsNull())
+			return std::nullopt;
+		const auto parameter = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
+		if (!parameter.argNumber || *parameter.argNumber + signature.num_implicit_parameters() >= signature.num_fixed_parameters())
+			return std::nullopt;
+		const auto& type = dart::AbstractType::Handle(signature.ParameterTypeAt(*parameter.argNumber + signature.num_implicit_parameters()));
+		const auto& library = dart::Library::Handle(type.HasTypeClass() ? dart::Class::Handle(type.type_class()).library() : dart::Library::null());
+		if (library.IsNull() || library.is_dart_scheme())
+			return std::nullopt;
+		return Expression{ parameter.text, kPrimaryPrecedence };
 	}
 
 	// A read of a late field: the load of the field, the call to a stub for when the field isn't set,
@@ -1015,11 +1042,6 @@ private:
 			return std::nullopt;
 		consumed.add(render);
 		return render.text;
-	}
-
-	static const dart::FunctionType& signatureOf(DartFunction& fn) {
-		const auto& func = dart::Function::Handle(fn.Ptr());
-		return dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
 	}
 
 	// Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
@@ -1720,6 +1742,11 @@ dart::FunctionPtr functionWithType(const dart::Function& func) {
 	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
 }
 
+const dart::FunctionType& signatureOf(const DartFunction& fn) {
+	const auto& func = dart::Function::Handle(fn.Ptr());
+	return dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
+}
+
 std::optional<ExtensionMember> extensionMember(const std::string& name) {
 	const auto dot = name.find('.');
 	if (dot == std::string::npos)
@@ -1788,7 +1815,7 @@ bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machin
 
 std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
+	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
@@ -1807,7 +1834,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 		unwrittenKinds.insert("loop");
 	const FunctionInstructions code(cfg, il_insns, machineInstrs, reaching);
 
-	FunctionValues values(code, params, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contextsOf);
+	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contextsOf);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
