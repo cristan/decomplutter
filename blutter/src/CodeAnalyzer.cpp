@@ -121,14 +121,25 @@ std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn)
 		return std::vector<A64::Register>{};
 	if (IsGetValueOrData(fn.FullName()))
 		return std::vector{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[1] } };
-	const auto* analyzed = fn.GetAnalyzedData();
-	return analyzed != nullptr ? std::optional(analyzed->params.ArgumentRegisters()) : std::nullopt;
+	if (const auto* analyzed = fn.GetAnalyzedData())
+		return analyzed->params.ArgumentRegisters();
+	const auto& arguments = fn.ArgumentsFromCallers();
+	if (!std::ranges::equal(arguments.writtenCpuRegisterIndexes, std::views::iota(0, arguments.maxInCpuRegisters)) || arguments.maxInFpuRegisters != 0)
+		return std::nullopt;
+	std::vector<A64::Register> registers;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(arguments.maxInCpuRegisters))
+		registers.push_back(A64::Register{ reg });
+	return registers;
 }
 
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn)
 {
-	if (fn.GetAnalyzedData() == nullptr)
-		return std::nullopt;
+	if (fn.GetAnalyzedData() == nullptr) {
+		auto known = ArgumentRegistersOf(fn);
+		if (known && !known->empty())
+			known->erase(known->begin(), known->begin() + dart::Function::Handle(fn.Ptr()).NumImplicitParameters());
+		return known;
+	}
 	const auto& params = fn.GetAnalyzedData()->params;
 	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet() && !param.paramReg.IsDecimal(); }))
 		return std::nullopt;
@@ -171,12 +182,12 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 					continue;
 				}
 				auto* calleeFn = callee != nullptr ? callee->AsFunction() : nullptr;
-				if (calleeFn == nullptr || calleeFn->GetAnalyzedData() == nullptr) {
+				if (calleeFn == nullptr || !ArgumentRegistersOf(*calleeFn)) {
 					if (mayBePassedOn && isKept)
 						return true;
 				}
 				else if (isKept && (takesArgumentIn(*calleeFn, reg)
-					|| (!callers.contains(calleeFn) && usesRegisterOfCaller(*calleeFn, reg, mayBePassedOn, callers))))
+					|| (calleeFn->GetAnalyzedData() != nullptr && !callers.contains(calleeFn) && usesRegisterOfCaller(*calleeFn, reg, mayBePassedOn, callers))))
 					return true;
 				break;
 			}
@@ -195,6 +206,8 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 {
+	if (fn.GetAnalyzedData() == nullptr)
+		return {};
 	std::vector<A64::Register> known = *ArgumentRegistersOf(fn);
 	if (fn.Ptr() == dart::Function::null()) {
 		known.clear();
@@ -214,9 +227,8 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 			mayBePassedOn = false;
 		}
 	};
-	const auto& params = fn.GetAnalyzedData()->params;
-	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, params.maxArgumentsInCpuRegisters);
-	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, params.maxArgumentsInFpuRegisters);
+	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, fn.ArgumentsFromCallers().maxInCpuRegisters);
+	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, fn.ArgumentsFromCallers().maxInFpuRegisters);
 	return possible;
 }
 

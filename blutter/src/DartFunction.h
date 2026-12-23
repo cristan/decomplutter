@@ -77,6 +77,7 @@ public:
 
 	void SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data);
 	AnalyzedFnData* GetAnalyzedData() { return analyzedData.get(); }
+	ArgumentsInRegisters& ArgumentsFromCallers() { return argumentsFromCallers; }
 
 	// A public factory of the SDK that is the same as this private constructor, as it only passes it its own parameters, such as `RegExp` for `_RegExp`.
 	struct PublicFactory {
@@ -108,6 +109,7 @@ private:
 
 	DartFunctionSignature signature;
 	std::unique_ptr<AnalyzedFnData> analyzedData;
+	ArgumentsInRegisters argumentsFromCallers;
 
 	friend class DartApp;
 };

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <set>
 
 // forward declaration
 class DartApp;
@@ -88,6 +89,12 @@ struct FnParamInfo {
 	std::string ToString() const;
 };
 
+struct ArgumentsInRegisters {
+	std::set<int> writtenCpuRegisterIndexes;
+	int maxInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
+	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
+};
+
 struct FnParams {
 	int NumParam() const { return params.size(); }
 	int NumOptionalParam() const { return params.size() - numFixedParam; }
@@ -119,8 +126,6 @@ struct FnParams {
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
-	int maxArgumentsInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
-	int maxArgumentsInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
 	// Unlike numFixedParam, it counts the fixed parameters that neither the function nor its callers show.
 	int numSubtractedFixedParam{ 0 };
 	// The name of the implicit parameter, when the function has one.
@@ -138,11 +143,11 @@ dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value);
 // Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 
-// Returns the register of each explicit parameter that dart/ declares for a function whose type the app lost: arg0, arg1 and so on.
-// Returns nothing when the function wasn't analyzed, or when a parameter it is known to read comes in a floating-point register or on the stack.
+// Returns the register of each explicit parameter: arg0, arg1 and so on.
+// Returns nothing when the registers aren't known, or when a parameter it is known to read comes in a floating-point register or on the stack.
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn);
 
-// Returns the registers in which an analyzed function may take more arguments than its known parameters:
+// Returns the registers in which a function whose argument registers are known may take more arguments than those:
 // it can read them, or still hold them when it calls a function whose parameters aren't known,
 // like the key in `String? valueAt(Map map, String key) => map[key]`.
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);

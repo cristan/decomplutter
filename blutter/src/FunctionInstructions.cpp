@@ -55,7 +55,7 @@ SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
 }
 
 SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
-	const bool recordsArgumentUses = call->Kind() == ILInstr::GdtCall || static_cast<CallInstr*>(call)->GetFunction()->AsFunction()->GetAnalyzedData() != nullptr;
+	const bool recordsArgumentUses = call->Kind() == ILInstr::GdtCall || ArgumentRegistersOf(*static_cast<CallInstr*>(call)->GetFunction()->AsFunction()).has_value();
 	const auto& values = recordsArgumentUses ? reaching.useOf : reaching.registerAtCall;
 	const auto it = values.find({ call->Start(), (int)reg });
 	return it != values.end() ? it->second : nullptr;

@@ -113,14 +113,15 @@ static bool takesArgumentsOnStack(const DartFunction& dartFn)
 	}
 }
 
-static void addRegisterParameters(DartFunction& dartFn, const std::set<int>& indexes)
+static void addRegisterParameters(DartFunction& dartFn)
 {
 	if (!ExplicitParameterRegisters(dartFn))
 		return;
+	const auto& arguments = dartFn.ArgumentsFromCallers();
 	auto& params = dartFn.GetAnalyzedData()->params;
 	const int numImplicit = params.implicitParamName ? 1 : 0;
 	auto next = params.params.begin();
-	for (int index = 0; next != params.params.end() || (index < params.maxArgumentsInCpuRegisters && indexes.contains(index)); ++index) {
+	for (int index = 0; next != params.params.end() || (index < arguments.maxInCpuRegisters && arguments.writtenCpuRegisterIndexes.contains(index)); ++index) {
 		FnParamInfo param{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }, A64::Register{}, 0 };
 		if (next != params.params.end() && next->paramReg == param.paramReg) {
 			++next;
@@ -141,35 +142,34 @@ void DartDumper::findRegisterParametersFromCalls()
 		DartFunction* caller;
 		DartFunction* callee;
 		int index;
-		int FnParams::* maxArguments;
+		int ArgumentsInRegisters::* maxArguments;
 	};
-	const auto lowerMaxArguments = [](DartFunction* dartFn, int FnParams::* maxArguments, int count) {
-		int& max = dartFn->GetAnalyzedData()->params.*maxArguments;
+	const auto lowerMaxArguments = [](DartFunction* dartFn, int ArgumentsInRegisters::* maxArguments, int count) {
+		int& max = dartFn->ArgumentsFromCallers().*maxArguments;
 		return std::exchange(max, std::min(max, count)) > count;
 	};
 	std::vector<HeldArgument> heldSinceEntry;
-	std::map<DartFunction*, std::set<int>> writtenArguments;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
 		if (dartFn->Ptr() != dart::Function::null() && takesArgumentsOnStack(*dartFn)) {
-			lowerMaxArguments(dartFn, &FnParams::maxArgumentsInCpuRegisters, 0);
-			lowerMaxArguments(dartFn, &FnParams::maxArgumentsInFpuRegisters, 0);
+			lowerMaxArguments(dartFn, &ArgumentsInRegisters::maxInCpuRegisters, 0);
+			lowerMaxArguments(dartFn, &ArgumentsInRegisters::maxInFpuRegisters, 0);
 		}
 		const auto cfg = FunctionCfg::Build(*data);
 		const SsaReachingDefs noReachingDefs;
 		const FunctionInstructions code(cfg, data->il_insns, data->machineInstrs, noReachingDefs);
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
-			if (callee == nullptr || callee->IsStub() || callee->AsFunction()->GetAnalyzedData() == nullptr || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
+			if (callee == nullptr || callee->IsStub() || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
 				continue;
-			const auto recordArguments = [&](const auto& order, int firstRegister, int FnParams::* maxArguments) {
+			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments) {
 				for (int index = 0; index < (int)std::size(order); ++index) {
 					const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)order[index]) };
 					if (code.IsWrittenOnlyFor(il.get(), reg)) {
 						if (!reg.IsDecimal())
-							writtenArguments[callee->AsFunction()].insert(index);
+							callee->AsFunction()->ArgumentsFromCallers().writtenCpuRegisterIndexes.insert(index);
 					}
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))
 						lowerMaxArguments(callee->AsFunction(), maxArguments, index);
@@ -177,19 +177,19 @@ void DartDumper::findRegisterParametersFromCalls()
 						heldSinceEntry.push_back({ dartFn, callee->AsFunction(), index, maxArguments });
 				}
 			};
-			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &FnParams::maxArgumentsInCpuRegisters);
-			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &FnParams::maxArgumentsInFpuRegisters);
+			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters);
+			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters);
 		}
 	}
 	for (bool changed = true; changed; ) {
 		changed = false;
 		for (const auto& held : heldSinceEntry)
-			if (held.caller->GetAnalyzedData()->params.*held.maxArguments <= held.index)
+			if (held.caller->ArgumentsFromCallers().*held.maxArguments <= held.index)
 				changed |= lowerMaxArguments(held.callee, held.maxArguments, held.index);
 	}
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr && signatureOf(*dartFn).IsNull())
-			addRegisterParameters(*dartFn, writtenArguments[dartFn]);
+			addRegisterParameters(*dartFn);
 }
 
 // Type arguments, which a call passes in the stack slot above its other arguments, don't count as arguments on the stack.

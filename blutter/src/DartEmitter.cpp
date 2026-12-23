@@ -1259,11 +1259,11 @@ private:
 		const auto* analyzed = fn.GetAnalyzedData();
 		const auto& sig = signatureOf(fn);
 		if (sig.IsNull()) {
+			const auto& fromCallers = fn.ArgumentsFromCallers();
 			const auto registers = ExplicitParameterRegisters(fn);
 			if (!registers || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
 				return std::nullopt;
-			const auto& known = analyzed->params;
-			const bool mayTakeUnreadArguments = known.params.empty() && (known.maxArgumentsInCpuRegisters != 0 || known.maxArgumentsInFpuRegisters != 0);
+			const bool mayTakeUnreadArguments = ArgumentRegistersOf(fn)->empty() && (fromCallers.maxInCpuRegisters != 0 || fromCallers.maxInFpuRegisters != 0);
 			return mayTakeUnreadArguments ? std::nullopt : registers;
 		}
 		if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
