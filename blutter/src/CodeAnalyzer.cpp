@@ -250,27 +250,6 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	return explicitFixedCount;
 }
 
-FnParamInfo* FnParams::findValReg(A64::Register reg)
-{
-	for (auto& param : params) {
-		if (param.valReg == reg) {
-			return &param;
-		}
-	}
-	return nullptr;
-}
-
-bool FnParams::movValReg(A64::Register dstReg, A64::Register srcReg)
-{
-	for (auto& param : params) {
-		if (param.valReg == srcReg) {
-			param.valReg = dstReg;
-			return true;
-		}
-	}
-	return false;
-}
-
 std::string FnParams::ToString() const
 {
 	std::string txt;

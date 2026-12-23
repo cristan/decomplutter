@@ -14,15 +14,8 @@ const char* Register::RegisterNames[] = {
 };
 }
 
-// singleton of capstone handle. use for global resolve register and instruction names of aarch64
+// singleton of capstone handle. use for global resolve instruction names of aarch64
 static csh g_cshandle;
-const char* GetCsRegisterName(arm64_reg reg)
-{
-	if (g_cshandle == 0)
-		cs_open(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN, &g_cshandle);
-	return cs_reg_name(g_cshandle, reg);
-}
-
 const char* GetCsInstructionName(arm64_insn instruction)
 {
 	if (g_cshandle == 0)
@@ -30,13 +23,12 @@ const char* GetCsInstructionName(arm64_insn instruction)
 	return cs_insn_name(g_cshandle, instruction);
 }
 
-Disassembler::Disassembler(bool hasDetail)
+Disassembler::Disassembler()
 {
 	if (cs_open(CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN, &cshandle) != CS_ERR_OK)
 		throw std::runtime_error("Cannot open capstone engine");
 
-	if (hasDetail)
-		cs_option(cshandle, CS_OPT_DETAIL, CS_OPT_ON);
+	cs_option(cshandle, CS_OPT_DETAIL, CS_OPT_ON);
 }
 
 MachineInstr Disassembler::Decode(const cs_insn& insn) const

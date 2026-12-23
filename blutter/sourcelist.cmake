@@ -65,7 +65,6 @@ set(SRCS
     FunctionCfg.h
     FunctionInstructions.cpp
     FunctionInstructions.h
-    HtArrayIterator.h
     ListLiteral.cpp
     MapLookup.cpp
     ObjectCreation.cpp

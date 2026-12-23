@@ -63,7 +63,6 @@ private:
 
 struct FnParamInfo {
 	A64::Register paramReg; // when parameter is passed with register
-	int32_t paramOffset{ 0 }; // offset from FP (first param offset is 0x10. if it is optional param, value is 0)
 	A64::Register valReg;
 	int32_t localOffset{ 0 }; // offset from FP (local variable)
 	DartType* type{ nullptr };
@@ -83,8 +82,6 @@ struct FnParamInfo {
 	explicit FnParamInfo(A64::Register valReg) : valReg(valReg) {}
 	explicit FnParamInfo(A64::Register valReg, int32_t localOffset) : valReg(valReg), localOffset(localOffset) {}
 	explicit FnParamInfo(A64::Register valReg, std::unique_ptr<VarValue> val) : valReg(valReg), val(std::move(val)) {}
-	explicit FnParamInfo(A64::Register valReg, int32_t localOffset, DartType* type, std::string name, std::unique_ptr<VarValue> val)
-		: valReg(valReg), localOffset(localOffset), type(type), name(std::move(name)), val(std::move(val)) {}
 	explicit FnParamInfo(A64::Register valReg, std::string name) : valReg(valReg), name(std::move(name)) {}
 	explicit FnParamInfo(std::string name) : name(std::move(name)) {}
 
@@ -100,7 +97,6 @@ struct FnParams {
 	FnParamInfo& back() { return params.back(); }
 	FnParamInfo& operator[](int i) { return params[i]; }
 
-	FnParamInfo* findValReg(A64::Register reg);
 	// The registers a caller passes arguments in: those the function reads its parameters from,
 	// and those before them in kCpuRegistersForArgs or kFpuRegistersForArgs, as Dart gives the arguments the registers of each in order.
 	std::vector<A64::Register> ArgumentRegisters() const;
@@ -120,7 +116,6 @@ struct FnParams {
 			return index;
 		return index == 0 ? std::nullopt : std::optional(index - 1);
 	}
-	bool movValReg(A64::Register dstReg, A64::Register srcReg);
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
@@ -179,7 +174,6 @@ public:
 	// variable storage. only reference here.
 	std::array<VarValue*, A64::Register::kNumberOfRegisters> regs;
 	std::vector<VarValue*> local_vars;
-	std::vector<VarValue*> callee_args;
 };
 
 class AnalyzingVars {
@@ -232,13 +226,11 @@ public:
 	DartFunction& dartFn;
 	AsmTexts asmTexts;
 	std::vector<MachineInstr> machineInstrs;
-	cs_insn* last_ret{ nullptr };
 	uint32_t stackSize{ 0 }; // for local variables (this includes space for call arguments)
 	bool useFramePointer{ false };
 	uint64_t firstCheckStackOverflowAddr{ 0 };
 	FnParams params;
 	std::vector<std::unique_ptr<ILInstr>> il_insns;
-	DartType* returnType{ nullptr };
 
 	//int firstParamOffset{ 0 };
 	// TODO: initialization list in prologue, type argument (from ArgumentsDescriptor or Closure)
@@ -246,7 +238,6 @@ public:
 	int32_t closureContextLocalOffset{ 0 }; // offset from FP (local variable)
 	// type argument from ArgumentsDescriptor
 	A64::Register typeArgumentReg;
-	int32_t typeArgumentLocalOffset{ 0 };
 
 	void InitState() { state = std::make_unique<AnalyzingState>(stackSize); }
 	void DestroyState() { state.release(); }
@@ -258,8 +249,6 @@ public:
 private:
 	std::unique_ptr<AnalyzingVars> vars;
 	std::unique_ptr<AnalyzingState> state;
-
-	friend class CodeAnalyzer;
 };
 
 class CodeAnalyzer

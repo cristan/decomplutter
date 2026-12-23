@@ -45,31 +45,6 @@ constexpr arm64_reg ToCapstoneReg(arm64_reg r)
 #undef REG_CASE
 }
 
-constexpr dart::Register ToDartReg(arm64_reg r)
-{
-#define REG_CASE(n) case ARM64_REG_X##n: \
-	case ARM64_REG_W##n: \
-		return dart::Register::R##n
-
-	switch (r) {
-		REG_CASE(0); REG_CASE(1); REG_CASE(2); REG_CASE(3); REG_CASE(4);
-		REG_CASE(5); REG_CASE(6); REG_CASE(7); REG_CASE(8); REG_CASE(9);
-		REG_CASE(10); REG_CASE(11); REG_CASE(12); REG_CASE(13); REG_CASE(14);
-		REG_CASE(15); REG_CASE(16); REG_CASE(17); REG_CASE(18); REG_CASE(19);
-		REG_CASE(20); REG_CASE(21); REG_CASE(22); REG_CASE(23); REG_CASE(24);
-		REG_CASE(25); REG_CASE(26); REG_CASE(27); REG_CASE(28); REG_CASE(29);
-		REG_CASE(30);
-	case ARM64_REG_XZR:
-	case ARM64_REG_WZR:
-		return dart::Register::ZR;
-	case ARM64_REG_SP:
-		return dart::Register::CSP;
-	default:
-		return dart::Register::kNoRegister;
-	}
-#undef REG_CASE
-}
-
 constexpr arm64_reg CSREG_ARGS_DESC = ToCapstoneReg(dart::ARGS_DESC_REG);
 constexpr arm64_reg CSREG_DART_SP = ToCapstoneReg(dart::SPREG);
 constexpr arm64_reg CSREG_DART_FP = ToCapstoneReg(dart::FPREG);
@@ -77,7 +52,6 @@ constexpr arm64_reg CSREG_DART_LR = ToCapstoneReg(dart::Register::R30); // LR is
 constexpr arm64_reg CSREG_DART_DISPATCH_TABLE = ToCapstoneReg(dart::DISPATCH_TABLE_REG);
 constexpr arm64_reg CSREG_DART_NULL = ToCapstoneReg(dart::NULL_REG);
 constexpr arm64_reg CSREG_DART_WB_OBJECT = ToCapstoneReg(dart::kWriteBarrierObjectReg);
-constexpr arm64_reg CSREG_DART_WB_VALUE = ToCapstoneReg(dart::kWriteBarrierValueReg);
 constexpr arm64_reg CSREG_DART_WB_SLOT = ToCapstoneReg(dart::kWriteBarrierSlotReg);
 constexpr arm64_reg CSREG_DART_THR = ToCapstoneReg(dart::THR);
 constexpr arm64_reg CSREG_DART_PP = ToCapstoneReg(dart::PP);
@@ -92,7 +66,6 @@ constexpr arm64_reg CSREG_DART_TMP2 = ToCapstoneReg(dart::TMP2);
 //constexpr arm64_reg CSREG_ALLOCATE_CLOSURE_CONTEXT = ToCapstoneReg(dart::AllocateClosureABI::kContextReg);
 //constexpr arm64_reg CSREG_ALLOCATE_CLOSURE_SCRATCH = ToCapstoneReg(dart::AllocateClosureABI::kScratchReg);
 
-const char* GetCsRegisterName(arm64_reg reg);
 const char* GetCsInstructionName(arm64_insn instruction);
 
 inline constexpr uint32_t GetCsRegSize(arm64_reg reg){
@@ -277,10 +250,6 @@ public:
 	constexpr bool operator==(Value v) const { return reg == v; }
 	constexpr bool operator!=(Value v) const { return reg != v; }
 
-	inline bool Clear() {
-		return reg = kNoRegister;
-	}
-
 	inline bool IsSet() const {
 		return reg != kNoRegister;
 	}
@@ -305,32 +274,11 @@ private:
 	Value reg;
 };
 
-constexpr auto ARGS_DESC_REG = Register{ dart::ARGS_DESC_REG };
 constexpr auto SP_REG = Register{ dart::SPREG };
 constexpr auto TMP_REG = Register{ dart::TMP };
 constexpr auto TMP2_REG = Register{ dart::TMP2 };
 constexpr auto NULL_REG = Register{ dart::NULL_REG };
 }; // namespace ARM64
-
-constexpr arm64_reg ToCapstoneReg(A64::Register r)
-{
-#define REG_CASE(n) case A64::Register::R##n: \
-		return ARM64_REG_X##n
-
-	switch (r.value()) {
-		REG_CASE(0); REG_CASE(1); REG_CASE(2); REG_CASE(3); REG_CASE(4);
-		REG_CASE(5); REG_CASE(6); REG_CASE(7); REG_CASE(8); REG_CASE(9);
-		REG_CASE(10); REG_CASE(11); REG_CASE(12); REG_CASE(13); REG_CASE(14);
-		REG_CASE(15); REG_CASE(16); REG_CASE(17); REG_CASE(18); REG_CASE(19);
-		REG_CASE(20); REG_CASE(21); REG_CASE(22); REG_CASE(23); REG_CASE(24);
-		REG_CASE(25); REG_CASE(26); REG_CASE(27); REG_CASE(28); REG_CASE(29);
-		REG_CASE(30);
-	default:
-		return ARM64_REG_INVALID;
-	}
-#undef REG_CASE
-}
-
 
 class AsmInstruction {
 private:
@@ -346,86 +294,8 @@ public:
 	} ops;
 
 	AsmInstruction(cs_insn* insn) : insn((insn->id == ARM64_INS_NOP) ? ++insn : insn), ops(insn->detail->arm64.operands) {}
-	AsmInstruction& operator=(const AsmInstruction&) = default;
-	// prefix increment
-	AsmInstruction& operator++() {
-		++insn;
-		if (insn->id == ARM64_INS_NOP)
-			++insn;
-		ops = insn->detail->arm64.operands;
-		return *this;
-	}
-	AsmInstruction& operator--() {
-		--insn;
-		ops = insn->detail->arm64.operands;
-		return *this;
-	}
-	AsmInstruction& operator+=(int cnt) {
-		insn += cnt;
-		if (insn->id == ARM64_INS_NOP)
-			++insn;
-		ops = insn->detail->arm64.operands;
-		return *this;
-	}
-	AsmInstruction Next() { return AsmInstruction(insn + 1); }
-	AsmInstruction Prev() { return AsmInstruction(insn - 1); }
-
-	AsmInstruction MoveTo(uint64_t addr) {
-		const auto offset = (addr - insn->address) / 4;
-		return AsmInstruction(insn + offset);
-	}
-
-	friend inline bool operator==(const AsmInstruction& lhs, const AsmInstruction& rhs) {
-		return lhs.insn->size == rhs.insn->size && memcmp(lhs.insn->bytes, rhs.insn->bytes, lhs.insn->size) == 0;
-	}
-
-	// libcapstone5 use MOV instead of MOVZ. so, we need this special function.
-	bool IsMovz() {
-		return insn->id == ARM64_INS_MOVZ || (insn->id == ARM64_INS_MOV && op_count() == 2 && ops[1].type == ARM64_OP_IMM);
-	}
-	bool IsBranch(arm64_cc cond = ARM64_CC_INVALID) { return insn->id == ARM64_INS_B && cc() == cond; }
-	bool IsDartArrayLoad() const {
-		if (writeback())
-			return false;
-		switch (insn->id) {
-		case ARM64_INS_LDUR:
-		case ARM64_INS_LDRB:
-			return true;
-		}
-		return false;
-	}
-	int GetLoadSize() {
-		if (insn->id == ARM64_INS_LDRB || insn->id == ARM64_INS_LDURB)
-			return 1;
-		return GetCsRegSize(ops[0].reg);
-	}
-	bool IsDartArrayStore() const {
-		if (writeback())
-			return false;
-		switch (insn->id) {
-		case ARM64_INS_STUR:
-		case ARM64_INS_STRB:
-			return true;
-		}
-		return false;
-	}
-	int GetStoreSize() {
-		if (insn->id == ARM64_INS_STRB || insn->id == ARM64_INS_STURB)
-			return 1;
-		return GetCsRegSize(ops[0].reg);
-	}
-
-	cs_insn* ptr() { return insn; }
 	uint64_t address() const { return insn->address; }
-	uint16_t size() const { return insn->size; }
-	uint64_t NextAddress() const { return insn->address + insn->size; }
-	unsigned int id() const { return insn->id; }
-	arm64_cc cc() const { return insn->detail->arm64.cc; }
-	bool writeback() const { return insn->detail->arm64.writeback; }
 	uint8_t op_count() const { return insn->detail->arm64.op_count; }
-
-	const char* mnemonic() const { return insn->mnemonic; }
-	const char* op_str() const { return insn->op_str; }
 };
 
 struct AddrRange {
@@ -494,39 +364,8 @@ public:
 		return insn->id == ARM64_INS_MOVZ || (insn->id == ARM64_INS_MOV && op_count() == 2 && ops(1).type == ARM64_OP_IMM);
 	}
 	bool IsBranch(arm64_cc cond = ARM64_CC_INVALID) const { return insn->id == ARM64_INS_B && cc() == cond; }
-	bool IsDartArrayLoad() const {
-		if (writeback())
-			return false;
-		switch (insn->id) {
-		case ARM64_INS_LDUR:
-		case ARM64_INS_LDRB:
-			return true;
-		}
-		return false;
-	}
-	int GetLoadSize() const {
-		if (insn->id == ARM64_INS_LDRB || insn->id == ARM64_INS_LDURB)
-			return 1;
-		return GetCsRegSize(ops(0).reg);
-	}
-	bool IsDartArrayStore() const {
-		if (writeback())
-			return false;
-		switch (insn->id) {
-		case ARM64_INS_STUR:
-		case ARM64_INS_STRB:
-			return true;
-		}
-		return false;
-	}
-	int GetStoreSize() const {
-		if (insn->id == ARM64_INS_STRB || insn->id == ARM64_INS_STURB)
-			return 1;
-		return GetCsRegSize(ops(0).reg);
-	}
 
 	uint64_t address() const { return insn->address; }
-	uint16_t size() const { return insn->size; }
 	uint64_t NextAddress() const { return insn->address + insn->size; }
 	unsigned int id() const { return insn->id; }
 	arm64_cc cc() const { return insn->detail->arm64.cc; }

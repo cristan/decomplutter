@@ -29,7 +29,6 @@ public:
 	void LoadSdkFactories(const std::filesystem::path& path);
 
 	intptr_t base() const { return (intptr_t)lib_base; }
-	uint32_t offset(intptr_t addr) const { return (uint32_t)(addr - base()); }
 	uintptr_t heap_base() const { return heap_base_; }
 
 	DartClass* GetClass(intptr_t cid);
@@ -85,10 +84,6 @@ private:
 	void walkObject(dart::Object& obj); // to check field types from existed object
 
 	const void* lib_base;
-	const uint8_t* vm_snapshot_data;
-	const uint8_t* vm_snapshot_instructions;
-	const uint8_t* isolate_snapshot_data;
-	const uint8_t* isolate_snapshot_instructions;
 
 	dart::Isolate* isolate;
 	uintptr_t heap_base_;
@@ -118,20 +113,9 @@ private:
 
 	// the dart Bulit-in type class id
 	intptr_t dartIntCid;
-	intptr_t dartDoubleCid;
-	intptr_t dartStringCid;
-	intptr_t dartBoolCid;
-	intptr_t dartRecordCid; // dart verion >= 3.0
-	intptr_t dartListCid;
-	intptr_t dartSetCid;
-	intptr_t dartMapCid;
-	intptr_t dartRunesCid;
 	intptr_t dartFutureCid;
 
-	intptr_t throwStubAddr;
-
 	friend class CodeAnalyzer;
-	friend class DartAnalyzer;
 	friend class DartDumper;
 	friend class FridaWriter;
 };

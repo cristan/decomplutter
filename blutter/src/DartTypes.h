@@ -9,10 +9,6 @@ class DartType;
 #ifdef HAS_RECORD_TYPE
 class DartRecordType;
 #endif
-// TypeRef is removed in Dart 3.1
-#ifdef HAS_TYPE_REF
-class DartTypeRef;
-#endif
 class DartTypeParameter;
 class DartFunctionType;
 class DartTypeDb;
@@ -61,7 +57,6 @@ public:
 	virtual std::set<const DartClass*> NamedClasses() const = 0;
 
 	bool IsType() const { return kind == Kind::Type; }
-	bool IsTypeParameter() const { return kind == Kind::TypeParam; }
 
 	DartType* AsType() {
 		ASSERT(kind == Type);
@@ -71,12 +66,6 @@ public:
 	DartRecordType* AsRecordType() {
 		ASSERT(kind == RecordType);
 		return reinterpret_cast<DartRecordType*>(this);
-	}
-#endif
-#ifdef HAS_TYPE_REF
-	DartTypeRef* AsTypeRef() {
-		ASSERT(kind == TypeRef);
-		return reinterpret_cast<DartTypeRef*>(this);
 	}
 #endif
 	DartTypeParameter* AsTypeParameter() {
@@ -98,10 +87,9 @@ public:
 	explicit DartTypeArguments(std::vector<DartAbstractType*> args) : args(std::move(args)) {}
 	explicit DartTypeArguments() {}
 
-	std::string SubvectorName(int from_index, int len) const;
-	std::string ToString() const { return args.empty() ? std::string() : SubvectorName(0, (int)args.size()); }
+	std::string SubvectorName(int len) const;
+	std::string ToString() const { return args.empty() ? std::string() : SubvectorName((int)args.size()); }
 	size_t Length() const { return args.size(); }
-	const DartAbstractType& At(size_t i) const { return *args[i]; }
 	// Returns the type arguments in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
 	std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
 	std::set<const DartClass*> NamedClasses() const;
@@ -135,7 +123,6 @@ protected:
 	const DartTypeArguments* args;
 
 	friend class DartTypeDb;
-	friend class DartApp;
 };
 
 #ifdef HAS_RECORD_TYPE
@@ -159,6 +146,7 @@ protected:
 };
 #endif
 
+// TypeRef is removed in Dart 3.1
 #ifdef HAS_TYPE_REF
 class DartTypeRef : public DartAbstractType
 {
@@ -218,11 +206,9 @@ public:
 		DartAbstractType* type;
 	};
 	struct OptionalParameter : public Parameter {
-		OptionalParameter(std::string name, DartAbstractType* type, void* defaultValue, bool isRequired)
-			: Parameter(std::move(name), type), defaultValue(defaultValue), isRequired(isRequired) {}
+		OptionalParameter(std::string name, DartAbstractType* type, bool isRequired)
+			: Parameter(std::move(name), type), isRequired(isRequired) {}
 
-		// Note: parameter default value is compiled into ObjectPool and code
-		void* defaultValue;
 		// Whether it is a named parameter marked `required`.
 		bool isRequired;
 	};

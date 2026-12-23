@@ -2,11 +2,7 @@
 #include "DartFunction.h"
 #include "DartClass.h"
 #include "DartLibrary.h"
-#include "DartApp.h"
-#include "VarValue.h"
 #include "CodeAnalyzer.h"
-#include <numeric>
-#include <array>
 
 // place static member because no DartFnBase source file
 intptr_t DartFnBase::lib_base;
@@ -20,7 +16,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	// might need internal name for complete getter and setter name
 	name = func.UserVisibleNameCString();
 
-	is_native = func.is_native();
 	//is_closure = name == "<anonymous closure>";
 	is_closure = func.IsClosureFunction(); //func.IsNonImplicitClosureFunction();
 	//ASSERT(is_closure == (name == "<anonymous closure>"));
@@ -34,7 +29,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_abstract = func.is_abstract();
 		is_async = func.IsAsyncFunction();
 		is_extension_instance_getter = func.is_extension_member() && std::string(dart::String::Handle(zone, func.name()).ToCString()).find("|get#") != std::string::npos;
-		func.IsGetterFunction();
 
 		// function attributes
 		switch (func.kind()) {
@@ -119,7 +113,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 // kind should be raw code
 DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
 	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), kind(NORMAL),
-	is_native(true), is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
+	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
 {
 	payload_addr = code.PayloadStart();
 	if (payload_addr > 0)
@@ -134,7 +128,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
 
 DartFunction::DartFunction(DartClass& cls, uint64_t epOffset, uint64_t sz)
 	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), kind(NORMAL),
-	is_native(true), is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
+	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
 {
 	payload_addr = epOffset;
 	morphic_addr = epOffset;
@@ -169,46 +163,6 @@ void DartFunction::SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data)
 	ASSERT(!analyzedData);
 	
 	analyzedData = std::move(data);
-}
-
-static const auto BinaryOpNames = std::to_array<std::string>({ "+", "-", "*", "/", "~/", "%", "&", "|" });
-static bool isBinaryOpName(const std::string& name)
-{
-	return std::find(BinaryOpNames.begin(), BinaryOpNames.end(), name) != BinaryOpNames.end();
-}
-
-std::string DartFunction::ToCallStatement(const std::vector<std::shared_ptr<VarItem>>& args) const
-{
-	std::string callArgs = "";
-	std::string callFn = "";
-	if (IsStatic() || kind == CONSTRUCTOR) {
-		if (!args.empty()) {
-			callArgs = std::accumulate(args.begin() + 1, args.end(), args[0]->CallArgName(),
-				[](std::string x, const std::shared_ptr<VarItem> y) {
-					return x + ", " + y->CallArgName();
-				}
-			);
-		}
-		callFn = Name();
-	}
-	else {
-		ASSERT(!args.empty());
-		if (isBinaryOpName(name)) {
-			ASSERT(args.size() == 2);
-			return args[0]->CallArgName() + " " + name + " " + args[1]->CallArgName();
-		}
-		else {
-			if (args.size() > 1) {
-				callArgs = std::accumulate(args.begin() + 2, args.end(), args[1]->CallArgName(),
-					[](std::string x, const std::shared_ptr<VarItem>& y) {
-						return x + ", " + y->CallArgName();
-					}
-				);
-			}
-			callFn = args[0]->CallArgName() + "." + Name();
-		}
-	}
-	return std::format("{}({})", callFn.c_str(), callArgs.c_str());
 }
 
 void DartFunction::PrintHead(std::ostream& of) const

@@ -26,8 +26,8 @@ DartField::DartField(const DartClass& cls_, dart::FieldPtr ptr_) : cls(cls_), ty
 	typeName = buffer.buffer();
 }
 
-DartField::DartField(const DartClass& cls, uint32_t offset, DartAbstractType* type, std::string name) :
-	cls(cls), type(type), name(std::move(name)), offset(offset), is_static(false), is_late(false), is_final(false), is_const(false)
+DartField::DartField(const DartClass& cls, uint32_t offset, DartAbstractType* type) :
+	cls(cls), type(type), offset(offset), is_static(false), is_late(false), is_final(false), is_const(false)
 {
 }
 

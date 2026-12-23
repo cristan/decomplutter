@@ -2,7 +2,6 @@
 #include "DartClass.h"
 #include "DartLibrary.h"
 #include "DartFunction.h"
-#include "HtArrayIterator.h"
 #include "Util.h"
 #include <numeric>
 
@@ -95,40 +94,6 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 			AddFunction(funcPtr);
 		}
 	}
-
-	//{
-	//	// Canonicalized const instances of this class (UntaggedClass)
-	//	// constants is HashTable. constants.Length() is array length (number of slots), not number of const instances
-	//	const auto& constants = dart::Array::Handle(zone, cls.constants());
-	//	if (constants.ptr() != dart::Object::null_array().ptr()) {
-	//		// TODO:
-	//		auto& obj = dart::Object::Handle(zone);
-	//		HtArrayIterator it(constants);
-	//		while (it.MoveNext()) {
-	//			const auto obj_ptr = it.Current();
-	//			ASSERT(obj_ptr.GetClassId() == id);
-	//			obj = obj_ptr;
-	//			if (id == dart::kImmutableArrayCid) {
-	//			}
-	//			else if (id == dart::kDoubleCid) {
-	//				auto val = dart::Double::Cast(obj).value();
-	//				//std::cout << std::format("  const double: {}\n", val);
-	//			}
-	//			else if (id == dart::kMintCid) {
-	//				auto val = dart::Mint::Cast(obj).value();
-	//				//std::cout << std::format("  const Mint: {:#x}\n", val);
-	//			}
-	//			else if (id == dart::kConstMapCid) {
-	//				auto& map = dart::Map::Cast(obj);
-	//			}
-	//			else if (id == dart::kInstanceCid) {
-	//				// just one const Object
-	//			}
-	//			else
-	//				id = id;
-	//		}
-	//	}
-	//}
 }
 
 DartClass::DartClass(const DartLibrary& lib)

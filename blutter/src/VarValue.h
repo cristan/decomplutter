@@ -7,62 +7,40 @@
 
 struct VarStorage {
 	enum Kind : int32_t {
-		Expression = 0,
-		Register,
-		Local,
-		Argument, // caller argument
-		Static, // static variable
+		Register = 0,
 		Pool, // object in pool
-		Thread,
-		InInstruction, // temporary storage when one assembly instruction is splitted to multiple intermediate instruction
 		Immediate,
 		SmallImm, // array/object offset
-		Call, // return value
-		Field, // access field
 		Uninit,
 	};
 	VarStorage(A64::Register reg) : kind{ Register }, reg{ reg } {}
 	VarStorage(Kind kind) : kind{ kind }, offset{ 0 } {}
 	VarStorage(Kind kind, int val) : kind{ kind }, offset{ val } {}
 
-	static VarStorage NewExpression() { return VarStorage(Expression); }
-	static VarStorage NewRegister(A64::Register reg) { return VarStorage(reg); }
-	static VarStorage NewLocal(int offset) { return VarStorage(Local, offset); }
-	static VarStorage NewArgument(int idx) { return VarStorage(Argument, idx); }
-	static VarStorage NewStatic(int offset) { return VarStorage(Static, offset); }
 	static VarStorage NewPool(int offset) { return VarStorage(Pool, offset); }
-	static VarStorage NewThread(int offset) { return VarStorage(Thread, offset); }
 	static VarStorage NewImmediate() { return VarStorage(Immediate); }
 	static VarStorage NewSmallImm(int val) { return VarStorage(SmallImm, val); }
-	static VarStorage NewCall() { return VarStorage(Call); }
-	static VarStorage NewUninit() { return VarStorage(Uninit); }
 
-	bool operator==(A64::Register reg) const { return kind == Register && reg == this->reg; }
 	bool IsImmediate() const { return kind == Immediate; }
-	bool IsPredefinedValue() const { return kind == Immediate || kind == Pool; }
 
 	std::string Name();
 
 	Kind kind;
 	union {
 		A64::Register reg;
-		int offset; // offset of Local, Pool, Thread, Offset
-		int idx; // index of Argument
+		int offset; // offset of Pool, Offset
 	};
 };
 
 using ValueType = int32_t;
 
-struct VarInteger;
 struct VarParam;
 struct VarValue {
 	// use Dart class id to determine what the variable type is
 	// custom type use negative value
 	enum CustomTypeId : int32_t {
 		Expression = -1000,
-		TaggedCid,
 		NativeInt,
-		NativeDouble,
 		Parameter, // call parameter (argument)
 		ArgsDesc,
 		// it will a number of passing named parameter. no use after loading all named parameters but some function stores it into stack without use.
@@ -77,15 +55,8 @@ struct VarValue {
 	//virtual std::string ToString() = 0;
 	virtual std::string ToString() { return "unknown"; }
 	bool HasValue() const { return hasValue; }
-	virtual ValueType TypeId() { return typeId; }
 	ValueType RawTypeId() const { return typeId; }
 
-	void SetIntType(ValueType tid);
-	void SetSmiIfInt();
-	VarInteger* AsInteger() {
-		ASSERT(RawTypeId() == dart::kIntegerCid);
-		return reinterpret_cast<VarInteger*>(this);
-	}
 	VarParam* AsParam() {
 		ASSERT(typeId == Parameter);
 		return reinterpret_cast<VarParam*>(this);
@@ -108,7 +79,6 @@ struct VarNull : public VarValue {
 
 struct VarBoolean : public VarValue {
 	explicit VarBoolean(bool val) : VarValue(dart::kBoolCid, true), val(val) {}
-	explicit VarBoolean() : VarValue(dart::kBoolCid, false), val(false) {}
 	virtual std::string ToString() { return val ? "true" : "false"; }
 
 	bool val;
@@ -117,8 +87,7 @@ struct VarBoolean : public VarValue {
 struct VarInteger : public VarValue {
 	// int type is same as type in VarValue
 	// Note: VarInteger = unknown integer type (maybe native, smi, mint)
-	explicit VarInteger(int64_t val, ValueType intTypeId = dart::kIntegerCid) : VarValue(dart::kIntegerCid, true), intTypeId(intTypeId), val(val) {}
-	explicit VarInteger(ValueType intTypeId = dart::kIntegerCid) : VarValue(dart::kIntegerCid, false), intTypeId(intTypeId), val(0) {}
+	explicit VarInteger(int64_t val, ValueType intTypeId) : VarValue(dart::kIntegerCid, true), intTypeId(intTypeId), val(val) {}
 	virtual std::string ToString() { return std::to_string(Value()); }
 	int64_t Value() const { return (intTypeId == dart::kSmiCid) ? val >> dart::kSmiTagSize : val; }
 
@@ -127,21 +96,18 @@ struct VarInteger : public VarValue {
 };
 
 struct VarDouble : public VarValue {
-	explicit VarDouble(double val, ValueType doubleTypeId = dart::kDoubleCid) : VarValue(dart::kDoubleCid, true), doubleTypeId(doubleTypeId), val(val) {}
-	explicit VarDouble(ValueType doubleTypeId = dart::kDoubleCid) : VarValue(dart::kDoubleCid, false), doubleTypeId(doubleTypeId), val(0.0) {}
+	explicit VarDouble(double val) : VarValue(dart::kDoubleCid, true), val(val) {}
 	virtual std::string ToString() { return std::to_string(val); }
 
-	ValueType doubleTypeId;
 	double val;
 };
 
 struct VarString : public VarValue {
-	explicit VarString(std::string str, bool truncated = false) : VarValue(dart::kStringCid, true), str(std::move(str)), truncated(truncated) {}
-	explicit VarString() : VarValue(dart::kStringCid, false) {}
+	explicit VarString(std::string str, bool truncated) : VarValue(dart::kStringCid, true), str(std::move(str)), truncated(truncated) {}
 	virtual std::string ToString() { return Util::UnescapeWithQuote(str.c_str()); }
 
 	std::string str;
-	bool truncated = false;   // the source String held a U+0000; str, built from its C string, ends there
+	bool truncated;   // the source String held a U+0000; str, built from its C string, ends there
 };
 
 struct VarFunctionCode : public VarValue {
@@ -183,66 +149,17 @@ struct VarField : public VarValue {
 };
 
 struct VarExpression : public VarValue {
-	explicit VarExpression(std::string txt) : VarValue(Expression, false), txt(std::move(txt)), cid(dart::kIllegalCid) {}
-	explicit VarExpression(std::string txt, ValueType cid) : VarValue(Expression, false), txt(std::move(txt)), cid(cid) {}
+	explicit VarExpression(std::string txt) : VarValue(Expression, false), txt(std::move(txt)) {}
 	virtual std::string ToString() { return txt; }
-	void SetText(std::string txt) { this->txt = std::move(txt); }
-	virtual ValueType TypeId() { return cid; }
-	void SetType(ValueType cid) { this->cid = cid; }
 
 	std::string txt;
-	ValueType cid;
 };
 
 struct VarArray : public VarValue {
-	explicit VarArray(dart::ArrayPtr ptr) : VarValue(dart::kArrayCid, true), ptr(ptr), eleType(nullptr), length(-1) {}
-	explicit VarArray(DartAbstractType* eleType, int length = -1) : VarValue(dart::kArrayCid, false), ptr(dart::Object::null()), eleType(eleType), length(length) {}
-	explicit VarArray() : VarValue(dart::kArrayCid, false), ptr(dart::Object::null()), eleType(nullptr), length(-1) {}
+	explicit VarArray(dart::ArrayPtr ptr) : VarValue(dart::kArrayCid, true), ptr(ptr) {}
 	virtual std::string ToString();
-	int64_t DataOffset() {
-		// TODO: typedArray has no type argument. so, offset is not the same
-		return dart::Array::data_offset();
-	}
-	int ElementSize() {
-		// TODO: typedArray has fixed size
-		return dart::kCompressedWordSize;
-	}
-	bool IsElementTypeInt() {
-		//return eleType && eleType->Class().Name() == "int";
-		return eleType && eleType->AsType()->Class().Name() == "int";
-	}
 
 	dart::ArrayPtr ptr;
-	DartAbstractType* eleType;
-	int length; // -1 for unknown or growable array
-};
-
-// should growable array be treated as instance?
-// growable array is not Array
-// its data is a Fixed size Array (length of fixed size array is capacity)
-struct VarGrowableArray : public VarValue {
-	explicit VarGrowableArray(DartAbstractType* eleType) : VarValue(dart::kGrowableObjectArrayCid, false), eleType(eleType) {}
-	explicit VarGrowableArray() : VarValue(dart::kGrowableObjectArrayCid, false), eleType(nullptr) {}
-	virtual std::string ToString() { return "GrowableArray"; }
-
-	int ElementSize() {
-		// TODO: typedArray has fixed size
-		return dart::kCompressedWordSize;
-	}
-	bool IsElementTypeInt() {
-		//return eleType && eleType->Class().Name() == "int";
-		return eleType && eleType->AsType()->Class().Name() == "int";
-	}
-
-	int64_t LengthOffset() {
-		return dart::GrowableObjectArray::length_offset();
-	}
-
-	int64_t DataOffset() {
-		return dart::GrowableObjectArray::data_offset();
-	}
-
-	DartAbstractType* eleType;
 };
 
 struct VarUnlinkedCall : public VarValue {
@@ -267,8 +184,6 @@ struct VarConstant : public VarValue {
 struct VarInstance : public VarValue {
 	explicit VarInstance(DartClass* cls, std::string enumValueName = {}, std::string constantText = {}, dart::InstancePtr instance = dart::Instance::null())
 		: VarValue(dart::kInstanceCid, true), cls(cls), enumValueName(std::move(enumValueName)), constantText(std::move(constantText)), instance(instance) {}
-	explicit VarInstance() : VarValue(dart::kInstanceCid, false), cls(nullptr) {}
-	virtual ValueType TypeId() { return cls->Id(); }
 	// An enum value is written as Dart, such as `ThemeMode.dark`, and another constant object as its constantText.
 	virtual std::string ToString() {
 		if (!enumValueName.empty())
@@ -281,7 +196,7 @@ struct VarInstance : public VarValue {
 	std::string enumValueName;
 	// A constant object that isn't an enum value as its class and field values, or empty when this isn't one.
 	std::string constantText;
-	dart::InstancePtr instance = dart::Instance::null();
+	dart::InstancePtr instance;
 	//TODO: TypeArguments;
 };
 
@@ -333,17 +248,6 @@ struct VarSubtypeTestCache : public VarValue {
 	virtual std::string ToString() { return "SubtypeTestCache"; }
 };
 
-// A special integer type to represent class id
-// cid might be used tagged cid (SMI)
-struct VarCid : public VarValue {
-	explicit VarCid(int cid, bool isSmi) : VarValue(dart::kClassCid, cid != 0), isSmi(isSmi), cid(cid) {}
-	explicit VarCid() : VarValue(dart::kClassCid, false), isSmi(false), cid(0) {}
-	virtual std::string ToString() { return isSmi ? std::format("TaggedCid_{}", cid >> dart::kSmiTagSize) : std::format("cid_{}", cid); }
-
-	bool isSmi;
-	int cid;
-};
-
 struct VarParam : public VarValue {
 	explicit VarParam(int idx) : VarValue(Parameter, false), idx(idx) {}
 	int idx;
@@ -351,28 +255,18 @@ struct VarParam : public VarValue {
 
 struct VarItem {
 	explicit VarItem() : storage(VarStorage::Uninit) {}
-	explicit VarItem(VarStorage storage) : storage(storage) {}
-	explicit VarItem(VarStorage storage, std::unique_ptr<VarValue> val) : storage(storage), val(std::move(val)) {}
 	explicit VarItem(VarStorage storage, VarValue* val) : storage(storage), val(std::unique_ptr<VarValue>(val)) {}
-	// register storage is common and also special type
-	explicit VarItem(A64::Register reg, std::unique_ptr<VarValue> val) : storage(VarStorage(reg)), val(std::move(val)) {}
-	explicit VarItem(A64::Register reg, VarValue* val) : storage(VarStorage(reg)), val(std::unique_ptr<VarValue>(val)) {}
 
 	VarStorage Storage() const { return storage; }
-	std::string StorageName() { return storage.Name(); }
 
 	template <typename T, typename = std::enable_if<std::is_base_of<VarValue, T>::value>>
 	T* Get() const { return reinterpret_cast<T*>(val.get()); }
 	VarValue* Value() const { return val.get(); }
 	std::unique_ptr<VarValue> TakeValue() { return std::move(val); }
-	std::string ValueString() const { return val ? val->ToString() : "BUG_NO_ASSIGN_VALUE"; }
 	ValueType ValueTypeId() const { return val->RawTypeId(); }
-	VarItem* MoveTo(VarStorage storage) { return new VarItem(storage, std::move(val)); }
-	VarItem* MoveTo(A64::Register reg) { return new VarItem(VarStorage::NewRegister(reg), std::move(val)); }
 
 	// TODO: more clever name or value when it is known type
 	std::string Name();
-	std::string CallArgName();
 
 	VarStorage storage;
 	//VarType type;

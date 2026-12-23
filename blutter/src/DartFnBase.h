@@ -14,7 +14,6 @@ public:
 	// so we can set a code address to be as if the library is loaded at 0 (to be same for every run)
 	static void SetLibBase(intptr_t addr) { lib_base = addr; }
 
-	DartFnBase(const DartFnBase&) = default;
 	DartFnBase(DartFnBase&&) = delete;
 	DartFnBase& operator=(const DartFnBase&) = delete;
 	virtual ~DartFnBase() {}
@@ -23,7 +22,6 @@ public:
 	uint64_t MemAddress() const { return ep_addr + lib_base; }
 	virtual int64_t Size() const { return size; }
 	virtual uint64_t AddressEnd() const { return ep_addr + Size(); }
-	bool ContainsAddress(uint64_t addr) { return addr >= Address() && addr < AddressEnd(); }
 
 	virtual std::string FullName() const { return name; }
 	virtual std::string Name() const { return name; }

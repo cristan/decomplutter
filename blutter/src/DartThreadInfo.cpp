@@ -94,13 +94,6 @@ intptr_t GetThreadMaxOffset()
 	return it->first;
 }
 
-const std::unordered_map<intptr_t, std::string>& GetThreadOffsetsMap()
-{
-	if (threadOffsetNames.empty())
-		initThreadOffsetNames();
-	return threadOffsetNames;
-}
-
 const LeafFunctionInfo* GetThreadLeafFunction(intptr_t offset)
 {
 	if (threadOffsetNames.empty())

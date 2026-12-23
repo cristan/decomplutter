@@ -3,7 +3,6 @@
 #include "DartClass.h"
 #include <numeric>
 #include <set>
-#include <sstream>
 
 const DartTypeArguments DartTypeArguments::Null;
 
@@ -24,7 +23,7 @@ std::string TypeParameterName(const dart::TypeParameters& typeParams, intptr_t i
 	return reservedWords.contains(name) ? name + "_" : name;
 }
 
-std::string DartTypeArguments::SubvectorName(int from_index, int len) const
+std::string DartTypeArguments::SubvectorName(int len) const
 {
 	ASSERT(len > 0);
 	std::string txt;
@@ -34,9 +33,8 @@ std::string DartTypeArguments::SubvectorName(int from_index, int len) const
 		if (i > 0) {
 			txt += ", ";
 		}
-		const size_t pos = from_index + i;
-		if (pos < args.size()) {
-			txt += args[pos]->ToString();
+		if (i < args.size()) {
+			txt += args[i]->ToString();
 		}
 		else {
 			txt += "dynamic";
@@ -341,7 +339,6 @@ DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)
 	}
 
 	const auto& type = dart::Type::Handle(typePtr);
-	auto cid = type.type_class_id();
 	auto dartCls = classes[type.type_class_id()];
 	ASSERT(dartCls);
 	// Add it to DB first. the type arguments might be many recursive calls
@@ -477,7 +474,7 @@ DartFunctionType* DartTypeDb::FindOrAdd(dart::FunctionTypePtr fnTypePtr)
 				name = fnType.ParameterNameAt(i);
 				tmp = name.ToCString();
 			}
-			dartFnType->optionalParams.emplace_back(tmp, FindOrAdd(fnType.ParameterTypeAt(i)), nullptr, fnType.IsRequiredAt(i));
+			dartFnType->optionalParams.emplace_back(tmp, FindOrAdd(fnType.ParameterTypeAt(i)), fnType.IsRequiredAt(i));
 		}
 	}
 

@@ -31,7 +31,6 @@ public:
 	DartField* AddField(intptr_t offset, DartAbstractType* type);
 	DartField* FindField(intptr_t offset);
 
-	//bool IsNative() { return lib.ptr == nullptr; }
 	bool IsTopClass() const;
 	bool HasConstConstructor() const { return is_const_constructor; }
 	uint32_t Id() const { return id; }
@@ -55,7 +54,6 @@ public:
 
 	uint32_t NumTypeArguments() const { return num_type_arguments; }
 	uint32_t NumTypeParameters() const { return num_type_parameters; }
-	bool HasTypeArguments() const { return type_argument_offset != dart::Class::kNoTypeArguments; }
 	int32_t TypeArgumentsOffset() const { return type_argument_offset; }
 
 	int32_t Size() const { return size; }

@@ -2,7 +2,6 @@
 #include "DartText.h"
 #include "UnwrittenCode.h"
 #include <cstdint>
-#include <memory>
 #include <functional>
 #include <optional>
 #include <set>
@@ -23,9 +22,7 @@ class DartLibrary;
 class FunctionCfg;
 class FunctionContexts;
 class FunctionInstructions;
-class ILInstr;
 struct MachineInstr;
-struct SsaReachingDefs;
 struct FnParams;
 struct ReturnValueRender;
 struct VarInstance;

@@ -13,18 +13,13 @@ PRAGMA_WARNING(pop)
 #include <format>
 #include <fstream>
 #include <map>
-#include <ranges>
 #include <unordered_set>
 #include <iostream> // for debugging purpose
 
-DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead), throwStubAddr(0)
+DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead)
 {
 	auto libInfo = ElfHelper::MapLibAppSo(path);
 	lib_base = libInfo.lib;
-	vm_snapshot_data = libInfo.vm_snapshot_data;
-	vm_snapshot_instructions = libInfo.vm_snapshot_instructions;
-	isolate_snapshot_data = libInfo.isolate_snapshot_data;
-	isolate_snapshot_instructions = libInfo.isolate_snapshot_instructions;
 
 	isolate = reinterpret_cast<dart::Isolate*>(DartLoader::Load(libInfo));
 
@@ -34,14 +29,6 @@ DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead), throwStu
 	DartFnBase::SetLibBase(base());
 
 	dartIntCid = 0;
-	dartDoubleCid = 0;
-	dartStringCid = 0;
-	dartBoolCid = 0;
-	dartRecordCid = 0;
-	dartListCid = 0;
-	dartSetCid = 0;
-	dartMapCid = 0;
-	dartRunesCid = 0;
 	dartFutureCid = 0;
 }
 
@@ -432,14 +419,6 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 
 		// Dart create a new class for int, double, ... (do not know why built-in is not used)
 		if (dartCls->name == "int") dartIntCid = dartCls->id;
-		else if (dartCls->name == "double") dartDoubleCid = dartCls->id;
-		else if (dartCls->name == "String") dartStringCid = dartCls->id;
-		else if (dartCls->name == "bool") dartBoolCid = dartCls->id;
-		else if (dartCls->name == "Record") dartRecordCid = dartCls->id;
-		else if (dartCls->name == "List") dartListCid = dartCls->id;
-		else if (dartCls->name == "Set") dartSetCid = dartCls->id;
-		else if (dartCls->name == "Map") dartMapCid = dartCls->id;
-		else if (dartCls->name == "Runes") dartRunesCid = dartCls->id;
 		else if (dartCls->name == "Future") dartFutureCid = dartCls->id;
 	}
 
@@ -459,10 +438,10 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 		ASSERT(dartType->AsType()->Class().Id() == dartCls->Id());
 		// Note: below subvector type might be wrong for complicated generic type
 		if (dartCls->num_type_parameters > 0) {
-			dartCls->typeVectorName = dartType->Arguments().SubvectorName(0, dartCls->num_type_parameters);
+			dartCls->typeVectorName = dartType->Arguments().SubvectorName(dartCls->num_type_parameters);
 		}
 		if (dartCls->superCls->num_type_parameters > 0) {
-			dartCls->parentTypeVectorName = dartType->Arguments().SubvectorName(0, dartCls->superCls->num_type_parameters);
+			dartCls->parentTypeVectorName = dartType->Arguments().SubvectorName(dartCls->superCls->num_type_parameters);
 		}
 
 		// if there is a mixin, the last one is mixin
@@ -490,8 +469,6 @@ void DartApp::loadStubs(dart::ObjectStore* store)
 	(void)store;
 	uint64_t ep_addr;
 	DartStub* stub;
-
-	throwStubAddr = dart::StubCode::Throw().EntryPoint();
 
 #define DO(name) { \
 		const auto& code = dart::StubCode::name(); \
@@ -530,9 +507,6 @@ void DartApp::loadStubs(dart::ObjectStore* store)
 	DO(build_generic_method_extractor_code, BuildGenericMethodExtractor);
 #endif
 #undef DO
-
-	code = store->throw_stub();
-	throwStubAddr = code.EntryPoint();
 
 	// load VM stub code
 	// the dart entry point "static void main()" is a LazyCompileVMStub which call "main" stub (a real main)
@@ -709,7 +683,7 @@ void DartApp::findFunctionInHeap()
 			if (stubs.contains(ep_offset))
 				throw std::runtime_error("duplitcate stub entry point");
 			auto dartType = typeDb->FindOrAdd(dart::AbstractType::Cast(obj).ptr());
-			auto tstub = new DartTypeStub(code_ptr, ep_offset, code.Size(), *dartType, dartType->ToString());
+			auto tstub = new DartTypeStub(code_ptr, ep_offset, code.Size(), dartType->ToString());
 			stubs[ep_offset] = tstub;
 		}
 		else if (obj.IsFunction()) {
@@ -871,13 +845,6 @@ void DartApp::finalizeFunctionsInfo()
 			continue;
 		const auto& sig = dart::FunctionType::Handle(sigPtr);
 		if (!sig.IsNull()) {
-			// function type paramaters
-			const auto& type_params = dart::TypeParameters::Handle(sig.type_parameters());
-			if (!type_params.IsNull()) {
-				// TODO: function type parameters
-				//type_params.Print(dart::Thread::Current(), zone, false, 0, dart::Object::kScrubbedName, &buffer);
-			}
-
 			const intptr_t num_params = sig.NumParameters();
 			const intptr_t num_fixed_params = sig.num_fixed_parameters();
 			const intptr_t num_opt_pos_params = sig.NumOptionalPositionalParameters();
@@ -887,17 +854,14 @@ void DartApp::finalizeFunctionsInfo()
 
 			auto& dname = dart::String::Handle();
 			for (intptr_t i = 0; i < num_params; i++) {
-				auto isRequired = false;
 				std::string name;
 
 				if (num_opt_named_params > 0 && i >= num_fixed_params) {
-					if (sig.IsRequiredAt(i))
-						isRequired = true;
 					dname = sig.ParameterNameAt(i);
 					name = dname.ToCString();
 				}
 
-				dartFn->Signature().params.push_back(FnParam{ std::move(name), isRequired });
+				dartFn->Signature().params.push_back(FnParam{ std::move(name) });
 			}
 		}
 	}

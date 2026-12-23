@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "CapturedThis.h"
 #include "CodeAnalyzer.h"
-#include "DartClass.h"
 #include "DartExpression.h"
 #include "VarValue.h"
 #include "Util.h"

@@ -651,7 +651,7 @@ private:
 		return nodeForValue(it->second);
 	}
 
-	ExprNode* operandFrom(uint64_t addr, const CompareInstr::Operand& op, bool folding) {
+	ExprNode* operandFrom(uint64_t addr, const CompareInstr::Operand& op) {
 		if (op.kind == CompareInstr::Operand::Reg) {
 			if (op.IsNull()) {
 				ExprNode* node = alloc(ExprNode::Leaf);
@@ -659,7 +659,7 @@ private:
 				node->repr = Repr::Object;
 				return node;
 			}
-			return operandReg(addr, (int)op.reg, folding);
+			return operandReg(addr, (int)op.reg, true);
 		}
 		ExprNode* node = alloc(ExprNode::Leaf);
 		node->text = fmtImm(op.imm);
@@ -705,10 +705,10 @@ private:
 
 	ExprNode* buildBinary(BinaryOpInstr* binop) {
 		const uint64_t addr = binop->Start();
-		ExprNode* lhsNode = operandFrom(addr, binop->lhs, true);
+		ExprNode* lhsNode = operandFrom(addr, binop->lhs);
 		const bool rhsImm = binop->rhs.kind == CompareInstr::Operand::Imm;
 		const int64_t imm = binop->rhs.imm;
-		ExprNode* rhsNode = rhsImm ? nullptr : operandFrom(addr, binop->rhs, true);
+		ExprNode* rhsNode = rhsImm ? nullptr : operandFrom(addr, binop->rhs);
 		// asr and lsr claim their Dart operator only over a full 64-bit op; a w-form could overclaim
 		// the top 32 bits.
 		const bool is64Bit = binop->width == 8;
@@ -786,8 +786,8 @@ private:
 			node->imm = "-1 : 0";
 			break;
 		default:
-			node->a = operandFrom(sel->Start(), sel->trueVal, true);
-			node->b = operandFrom(sel->Start(), sel->falseVal, true);
+			node->a = operandFrom(sel->Start(), sel->trueVal);
+			node->b = operandFrom(sel->Start(), sel->falseVal);
 			break;
 		}
 		return node;

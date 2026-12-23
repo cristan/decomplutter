@@ -6,7 +6,6 @@
 #include "DartCode.h"
 #include "DartImports.h"
 #include "DartSignature.h"
-#include "Disassembler.h"
 #include "DartThreadInfo.h"
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"

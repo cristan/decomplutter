@@ -5,28 +5,22 @@
 
 class DartClass;
 class DartApp;
-struct VarItem;
 
 struct FnParam {
 	std::string name;
-	bool isRequired{ false };
 
-	explicit FnParam(std::string name, bool isRequired)
-		: name(std::move(name)), isRequired(isRequired) {}
+	explicit FnParam(std::string name) : name(std::move(name)) {}
 };
 
 struct DartFunctionSignature
 {
 	int NumParam() const { return params.size(); }
 	int NumOptionalParam() const { return numOptionalParam; }
-	bool HasNamedParam() const { return hasNamedParam; }
 	std::vector<FnParam>& Params() { return params; }
-	FnParam& Param(int i) { return params[i]; }
 
 	//typeParams;
 	std::vector<FnParam> params;
 	int numOptionalParam{ 0 };
-	bool hasNamedParam;
 };
 
 class DartFunction : public DartFnBase
@@ -66,24 +60,18 @@ public:
 	DartFunction* ParentFunction() const { return parent; }
 	DartFunction* GetOutermostFunction() const;
 
-	bool IsNative() const   { return is_native; }
 	bool IsClosure() const  { return is_closure; }
 	bool IsFfi() const      { return is_ffi; }
 	bool IsStatic() const   { return is_static; }
 	// Whether it is an instance getter of an extension, which the compiler makes a static function named like `IterableDoubleExtension|get#sum`
 	// that takes the receiver as its parameter.
 	bool IsExtensionInstanceGetter() const { return is_extension_instance_getter; }
-	bool IsConst() const    { return is_const; }
-	bool IsAbstract() const { return is_abstract; }
 	bool IsAsync() const    { return is_async; }
 
 	DartFunctionSignature& Signature() { return signature; }
 	int NumParam() const { return signature.NumParam(); }
 	int FirstParamOffset() const { return NumParam() * sizeof(void*) + sizeof(void*); }
 	int NumOptionalParam() const { return signature.NumOptionalParam(); }
-	bool HasNamedParam() const { return signature.HasNamedParam(); }
-	std::vector<FnParam>& Params() { return signature.Params(); }
-	FnParam& Param(int i) { return signature.Param(i); }
 
 	void SetPayload(uint64_t payloadAddr, int64_t payloadSize) { payload_addr = payloadAddr; size = payloadSize; }
 
@@ -98,7 +86,6 @@ public:
 	};
 	const std::optional<PublicFactory>& PublicFactoryCallingIt() const { return publicFactory; }
 
-	std::string ToCallStatement(const std::vector<std::shared_ptr<VarItem>>& args) const;
 	void PrintHead(std::ostream& of) const;
 
 private:
@@ -106,7 +93,6 @@ private:
 	DartFunction* parent; // this value is nullptr for function. parent function/closure for a closure
 	dart::FunctionPtr ptr;
 	FunctionKind kind;
-	bool is_native;
 	bool is_closure;
 	bool is_ffi; // if a function is FFI, no use of is_static, is_const, is_abstract
 	bool is_static;

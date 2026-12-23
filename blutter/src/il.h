@@ -175,7 +175,6 @@ public:
 	virtual std::string ToString() {
 		return std::format("AllocStack({:#x})", allocSize);
 	}
-	uint32_t AllocSize() { return allocSize; }
 
 protected:
 	uint32_t allocSize;
@@ -184,7 +183,7 @@ protected:
 class CheckStackOverflowInstr : public ILInstr {
 public:
 	// 3 assembly instructions (ldr tmp, [THR, stack_limit_offset]; cmp sp, tmp; b.ls #overflow_branch)
-	CheckStackOverflowInstr(AddrRange addrRange, uint64_t overflowBranch) : ILInstr(CheckStackOverflow, addrRange), overflowBranch(overflowBranch) {}
+	CheckStackOverflowInstr(AddrRange addrRange) : ILInstr(CheckStackOverflow, addrRange) {}
 	CheckStackOverflowInstr() = delete;
 	CheckStackOverflowInstr(CheckStackOverflowInstr&&) = delete;
 	CheckStackOverflowInstr& operator=(const CheckStackOverflowInstr&) = delete;
@@ -194,9 +193,6 @@ public:
 	virtual std::string ToString() {
 		return "CheckStackOverflow";
 	}
-
-protected:
-	uint64_t overflowBranch;
 };
 
 class MoveRegInstr : public ILInstr {
@@ -217,8 +213,6 @@ public:
 class CallLeafRuntimeInstr : public ILInstr {
 public:
 	CallLeafRuntimeInstr(AddrRange addrRange, uint64_t thrOffset) : ILInstr(CallLeafRuntime, addrRange), thrOffset(thrOffset) {}
-	CallLeafRuntimeInstr(AddrRange addrRange, uint64_t thrOffset, std::vector<std::unique_ptr<MoveRegInstr>> ils) 
-		: ILInstr(CallLeafRuntime, addrRange), thrOffset(thrOffset), movILs(std::move(ils)) {}
 	CallLeafRuntimeInstr() = delete;
 	CallLeafRuntimeInstr(CallLeafRuntimeInstr&&) = delete;
 	CallLeafRuntimeInstr& operator=(const CallLeafRuntimeInstr&) = delete;
@@ -226,7 +220,6 @@ public:
 	virtual std::string ToString();
 
 	int32_t thrOffset;
-	std::vector<std::unique_ptr<MoveRegInstr>> movILs;
 };
 
 class LoadValueInstr : public ILInstr {
@@ -269,7 +262,7 @@ public:
 
 class ClosureCallInstr : public ILInstr {
 public:
-	ClosureCallInstr(AddrRange addrRange, int32_t numArg, int32_t numTypeArg) : ILInstr(ClosureCall, addrRange), numArg(numArg), numTypeArg(numTypeArg) {}
+	ClosureCallInstr(AddrRange addrRange) : ILInstr(ClosureCall, addrRange) {}
 	ClosureCallInstr() = delete;
 	ClosureCallInstr(ClosureCallInstr&&) = delete;
 	ClosureCallInstr& operator=(const ClosureCallInstr&) = delete;
@@ -277,9 +270,6 @@ public:
 	virtual std::string ToString() {
 		return "ClosureCall";
 	}
-
-	int32_t numArg;
-	int32_t numTypeArg;
 };
 
 class DecompressPointerInstr : public ILInstr {
@@ -564,10 +554,8 @@ public:
 
 class LoadTaggedClassIdMayBeSmiInstr : public ILInstr {
 public:
-	LoadTaggedClassIdMayBeSmiInstr(AddrRange addrRange, std::unique_ptr<LoadValueInstr> il_loadImm,
-		std::unique_ptr<BranchIfSmiInstr> il_branchIfSmi, std::unique_ptr<LoadClassIdInstr> il_loadClassId) 
-		: ILInstr(LoadTaggedClassIdMayBeSmi, addrRange), taggedCidReg(il_loadClassId->cidReg), objReg(il_loadClassId->objReg),
-		il_loadImm(std::move(il_loadImm)), il_branchIfSmi(std::move(il_branchIfSmi)), il_loadClassId(std::move(il_loadClassId)) {}
+	LoadTaggedClassIdMayBeSmiInstr(AddrRange addrRange, A64::Register taggedCidReg, A64::Register objReg)
+		: ILInstr(LoadTaggedClassIdMayBeSmi, addrRange), taggedCidReg(taggedCidReg), objReg(objReg) {}
 	LoadTaggedClassIdMayBeSmiInstr() = delete;
 	LoadTaggedClassIdMayBeSmiInstr(LoadTaggedClassIdMayBeSmiInstr&&) = delete;
 	LoadTaggedClassIdMayBeSmiInstr& operator=(const LoadTaggedClassIdMayBeSmiInstr&) = delete;
@@ -580,9 +568,6 @@ public:
 
 	A64::Register taggedCidReg;
 	A64::Register objReg;
-	std::unique_ptr<LoadValueInstr> il_loadImm;
-	std::unique_ptr<BranchIfSmiInstr> il_branchIfSmi;
-	std::unique_ptr<LoadClassIdInstr> il_loadClassId;
 };
 
 class BoxInt64Instr : public ILInstr {
@@ -740,8 +725,6 @@ class StoreFieldInstr : public ILInstr {
 public:
 	StoreFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register objReg, uint32_t offset)
 		: ILInstr(StoreField, addrRange), valReg(valReg), objReg(objReg), offset(offset) {}
-	StoreFieldInstr(cs_insn* insn, A64::Register valReg, A64::Register objReg, uint32_t offset)
-		: ILInstr(StoreField, insn), valReg(valReg), objReg(objReg), offset(offset) {}
 	StoreFieldInstr() = delete;
 	StoreFieldInstr(StoreFieldInstr&&) = delete;
 	StoreFieldInstr& operator=(const StoreFieldInstr&) = delete;

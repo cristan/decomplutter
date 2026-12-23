@@ -15,7 +15,6 @@ public:
 	DartLibrary& operator=(const DartLibrary&) = delete;
 	~DartLibrary();
 
-	const std::string& Url() { return url; }
 	std::string GetName();
 	DartClass* AddClass(const dart::Class& cls);
 

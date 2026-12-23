@@ -88,7 +88,6 @@ private:
 
 	std::vector<CfgBlock> blocks;
 	uint64_t end = 0;
-	// Immediate dominator per block; the entry maps to itself, an unreachable block to -1.
 	std::vector<int> idom;
 	std::vector<int> ipdom;
 	std::vector<int> postorder;

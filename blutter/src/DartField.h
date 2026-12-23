@@ -9,7 +9,7 @@ class DartField
 {
 public:
 	DartField(const DartClass& cls, dart::FieldPtr ptr);
-	DartField(const DartClass& cls, uint32_t offset, DartAbstractType* type, std::string name="");
+	DartField(const DartClass& cls, uint32_t offset, DartAbstractType* type);
 	// A static field that the app kept no Field object of, only its place in the static field table and its initial value.
 	DartField(const DartClass& cls, uint32_t offset, std::string name, std::string initialValue);
 	DartField() = delete;
@@ -27,7 +27,6 @@ public:
 	bool IsStatic() const { return is_static; }
 	bool IsLate() const { return is_late; }
 	bool IsFinal() const { return is_final; }
-	bool IsConst() const { return is_const; }
 
 	// The Dart of the value that a static field without a Field object starts with.
 	const std::string& InitialValue() const { return initialValue; }

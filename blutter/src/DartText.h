@@ -22,7 +22,6 @@ public:
 	friend DartText operator+(DartText text, const DartText& other) { return std::move(text += other); }
 	bool operator==(const DartText&) const = default;
 
-	const std::vector<Piece>& Pieces() const { return pieces; }
 	bool Contains(std::string_view text) const;
 	std::optional<DartText> WithoutPrefix(std::string_view prefix) const;
 	int UseCount(const DartFnBase* closure) const;

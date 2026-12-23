@@ -27,26 +27,6 @@ static void unescape_char(std::string& s, char c)
 }
 
 
-std::string Util::Unescape(const std::string& s)
-{
-	std::string res;
-	res.reserve(s.length() * 2);
-    for (char c : s) {
-        unescape_char(res, c);
-    }
-	return res;
-}
-
-std::string Util::Unescape(const char* s)
-{
-    std::string res;
-    res.reserve(strlen(s) * 2);
-    while (char c = *s++) {
-        unescape_char(res, c);
-    }
-    return res;
-}
-
 std::string Util::UnescapeWithQuote(const char* s)
 {
     std::string res;
@@ -84,14 +64,6 @@ std::string Util::EscapePython(std::string_view s)
 		}
 	}
 	return res;
-}
-
-std::string Util::Unquote(const std::string& s)
-{
-	std::string result;
-	std::istringstream ss(s);
-	ss >> std::quoted(result);
-	return result;
 }
 
 bool Util::IsDartIdentifier(const std::string& name)

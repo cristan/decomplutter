@@ -266,7 +266,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		if (obj.IsTypedData()) {
 			//dart::kTypedDataInt32ArrayCid;
 			//auto& data = dart::TypedData::Cast(obj);
-			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
+			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
 
 		switch (obj.GetClassId()) {
@@ -301,10 +301,10 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 			if (const auto text = dartConstant(app, obj, false, false, namedClasses))
 				return new VarConstant(*text, std::move(namedClasses));
 			if (const auto comment = dartConstant(app, obj, false, true, namedClasses))
-				return new VarExpression(*comment, (int32_t)obj.GetClassId());
+				return new VarExpression(*comment);
 			if (obj.GetClassId() == dart::kArrayCid || obj.GetClassId() == dart::kImmutableArrayCid)
 				return new VarArray(dart::Array::Cast(obj).ptr());
-			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
+			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
 		case dart::kFunctionCid:
 			return new VarFunctionObject(app.FunctionOf(dart::Function::Cast(obj)), obj.ToCString());
@@ -323,7 +323,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		case dart::kRecordCid: {
 			// temporary expression for Record object (need full object for analysis)
 			//const auto& rec = dart::Record::Cast(obj);
-			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId());
+			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
 #endif
 		case dart::kTypeParametersCid:
@@ -355,7 +355,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		case dart::kInt32x4Cid:
 		case dart::kFloat32x4Cid:
 		case dart::kFloat64x2Cid:
-			return new VarExpression(std::format("{}", obj.ToCString()), (int32_t)obj.GetClassId()); 
+			return new VarExpression(std::format("{}", obj.ToCString())); 
 		case dart::kLibraryPrefixCid:
 			// TODO: handle LibraryPrefix object
 		case dart::kInstanceCid:
@@ -379,7 +379,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 	else if (objType == dart::ObjectPool::EntryType::kImmediate) {
 		auto imm = pool.RawValueAt(idx);
 		if (dstReg.IsDecimal())
-			return new VarDouble(*((double*)&imm), VarType::NativeDouble);
+			return new VarDouble(*((double*)&imm));
 		if (auto dartFn = app.FunctionStartingAt(imm - app.base())) {
 			// A dynamic call loads the stub it calls first and the slot after it, an UnlinkedCall that names what it calls, as one pair.
 			if (idx + 1 < pool.Length() && pool.TypeAt(idx + 1) == dart::ObjectPool::EntryType::kTaggedObject) {
@@ -463,14 +463,6 @@ static bool tryConsumeLeaveFrameRestore(AsmIterator& insn)
 	return false;
 }
 
-struct ILResult {
-	cs_insn* lastIns{ nullptr };
-	std::unique_ptr<ILInstr> il;
-	uint64_t NextAddress() const { return lastIns->address + lastIns->size; }
-	// TODO: ASSERT(il->Kind())
-	template <typename T, typename = std::enable_if<std::is_base_of<ILInstr, T>::value>>
-	T* get() { return reinterpret_cast<T*>(il.get()); }
-};
 struct StoreLocalResult {
 	arm64_reg srcReg{ ARM64_REG_INVALID };
 	int fpOffset{ 0 };
@@ -487,7 +479,7 @@ public:
 	// returns an instruction after the prologue
 	void handlePrologue(AsmIterator& insItr, uint64_t endPrologueAddr);
 	std::tuple<A64::Register, A64::Register> unboxParam(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
-	void handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt = 0);
+	void handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt);
 	void handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg);
 	void handleOptionalNamedParameters(AsmIterator& insn, arm64_reg paramCntReg);
 	void nameRequiredNamedParameters();
@@ -567,7 +559,6 @@ public:
 private:
 	void setAsmTextDataPool(uint64_t addr, uint64_t offset) {
 		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
-		// TODO: NativeDouble and NativeInt
 		asm_text.dataType = AsmText::PoolOffset;
 		asm_text.poolOffset = offset;
 	}
@@ -874,7 +865,7 @@ if (target != 0) {
 	INSN_ASSERT(target < dartFn->AddressEnd() && target >= insn.address());
 	if (fnInfo->firstCheckStackOverflowAddr == 0)
 		fnInfo->firstCheckStackOverflowAddr = ins0_addr;
-	return std::make_unique<CheckStackOverflowInstr>(insn.Wrap(ins0_addr), target);
+	return std::make_unique<CheckStackOverflowInstr>(insn.Wrap(ins0_addr));
 }
 	}
 
@@ -968,7 +959,6 @@ std::unique_ptr<CallLeafRuntimeInstr> FunctionAnalyzer::processCallLeafRuntime(A
 
 		INSN_ASSERT(GetThreadLeafFunction(thr_offset));
 
-		std::vector<std::unique_ptr<MoveRegInstr>> movILs;
 		while (true) {
 			auto il = processMoveRegInstr(insn);
 			if (!il) {
@@ -990,10 +980,6 @@ std::unique_ptr<CallLeafRuntimeInstr> FunctionAnalyzer::processCallLeafRuntime(A
 			else if (il->srcReg == tmp_target_reg) {
 				INSN_ASSERT(il->dstReg == A64::Register::R9);
 				//const auto call_target_reg = insn.ops(0).reg;
-			}
-			else {
-				// moving for setting up call paramaeters
-				movILs.push_back(std::move(il));
 			}
 		}
 		const auto call_target_reg = ARM64_REG_X9;
@@ -1065,7 +1051,7 @@ std::unique_ptr<CallLeafRuntimeInstr> FunctionAnalyzer::processCallLeafRuntime(A
 		INSN_ASSERT(insn.ops(1).mem.base == CSREG_DART_SP && insn.ops(2).imm == 8);
 		++insn;
 
-		return std::make_unique<CallLeafRuntimeInstr>(insn.Wrap(marker.Take()), thr_offset, std::move(movILs));
+		return std::make_unique<CallLeafRuntimeInstr>(insn.Wrap(marker.Take()), thr_offset);
 	}
 
 	return nullptr;
@@ -1180,7 +1166,6 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 enum FunctionVarTypeId : int32_t {
 	// for copying named parameters
 	VtNameBegin = -100,
-	VtNameParamCnt,
 	VtNameParamName,
 	//VtNameCurrParamPos,
 	VtNameCurrParamPosSmi,
@@ -1206,7 +1191,6 @@ std::tuple<A64::Register, A64::Register> FunctionAnalyzer::unboxParam(AsmIterato
 		++insn;
 	}
 	else {
-		auto* saved_ins = insn.Current();
 		auto il = processLoadInt32FromBoxOrSmiInstrFromSrcReg(insn, expectedSrcReg);
 		if (!il)
 			return { A64::Register{}, A64::Register{} };
@@ -1356,8 +1340,6 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
 			INSN_ASSERT(insn.ops(0).type == ARM64_OP_REG && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL);
 			const auto srcReg = A64::Register{ insn.ops(1).reg };
-			//auto found = fnInfo->params.movValReg(A64::Register{ insn.ops(0).reg }, srcReg);
-			//INSN_ASSERT(found);
 			auto valParam = fnInfo->State()->MoveRegister(insn.ops(0).reg, srcReg);
 			INSN_ASSERT(valParam);
 			++insn;
@@ -1366,7 +1348,6 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 		++insn;
 
 		// skip branches that only for missing some parameters to missing all parameters
-		const auto num_optional_param = missingBranchTargets.size();
 		while (insn.address() != missingBranchTargets.front()) {
 			++insn;
 		}
@@ -1426,7 +1407,6 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).reg) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp >= AOT_ArgumentsDescriptor_first_named_entry_offset - dart::kHeapObjectTag))
 		return;
 
-	VarValue valNameParamCnt(VtNameParamCnt);
 	VarValue valNameParamName(VtNameParamName);
 	//VarValue valNameCurrParamPos(VtNameCurrParamPos);
 	VarValue valNameCurrParamPosSmi(VtNameCurrParamPosSmi);
@@ -2749,10 +2729,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 				progressed = true;
 
 				const auto srcReg = A64::Register{ storeRes.srcReg };
-				if (fnInfo->typeArgumentReg == srcReg) {
-					fnInfo->typeArgumentLocalOffset = storeRes.fpOffset;
-				}
-				else if (fnInfo->closureContextReg == srcReg) {
+				if (fnInfo->typeArgumentReg == srcReg)
+					continue;
+				if (fnInfo->closureContextReg == srcReg) {
 					fnInfo->closureContextLocalOffset = storeRes.fpOffset;
 				}
 				else {
@@ -2880,12 +2859,12 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 		dstReg = insn.ops(0).reg;
 		++insn;
 		if (dstReg.IsDecimal()) {
-			auto item = VarItem{ VarStorage::Immediate, new VarDouble{0, VarValue::NativeDouble} };
+			auto item = VarItem{ VarStorage::Immediate, new VarDouble{0} };
 			return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
 		}
 	}
 	else if (insn.id() == ARM64_INS_FMOV && insn.ops(1).type == ARM64_OP_FP) {
-		auto item = VarItem{ VarStorage::Immediate, new VarDouble{insn.ops(1).fp, VarValue::NativeDouble} };
+		auto item = VarItem{ VarStorage::Immediate, new VarDouble{insn.ops(1).fp} };
 		const auto dstReg = A64::Register{ insn.ops(0).reg };
 		++insn;
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), dstReg, std::move(item));
@@ -2927,7 +2906,6 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 				auto arrPtr = dart::Array::DataOf(arr.ptr());
 
 				INSN_ASSERT(!arrPtr->IsHeapObject());
-				const auto typeArgLen = dart::RawSmiValue(dart::Smi::RawCast(arrPtr->DecompressSmi()));
 				arrPtr++;
 				INSN_ASSERT(!arrPtr->IsHeapObject());
 				const auto argCnt = dart::RawSmiValue(dart::Smi::RawCast(arrPtr->DecompressSmi()));
@@ -2955,7 +2933,7 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 				fnInfo->RemoveLastIL();
 
 				// TODO: still don't know what information is needed for full analysis
-				return std::make_unique<ClosureCallInstr>(insn.Wrap(ins0_addr), (int32_t)argCnt, (int32_t)typeArgLen);
+				return std::make_unique<ClosureCallInstr>(insn.Wrap(ins0_addr));
 			}
 		}
 	}
@@ -3148,7 +3126,6 @@ std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmItera
 					auto typeArg = &(item.Get<VarTypeArgument>()->typeArgs);
 					returnType = app.TypeDb()->FindOrAdd(app.DartFutureCid(), typeArg);
 				}
-				fnInfo->returnType = returnType;
 				const auto start = il->Start();
 				fnInfo->RemoveLastIL();
 				setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
@@ -3503,14 +3480,8 @@ std::unique_ptr<LoadTaggedClassIdMayBeSmiInstr> FunctionAnalyzer::processLoadTag
 				if (il_loadImm->val.Get<VarInteger>()->Value() != dart::Smi::RawValue(dart::kSmiCid))
 					return nullptr;
 
-				// everything is OK, release all IL to cast to specific IL. Then, put them into a new IL
-				il.release();
-				il2.release();
-				il3.release();
 				++insn;
-				auto il_new = std::make_unique<LoadTaggedClassIdMayBeSmiInstr>(insn.Wrap(il_loadImm->Start()),
-					std::unique_ptr<LoadValueInstr>(il_loadImm), std::unique_ptr<BranchIfSmiInstr>(il_branchIfSmi),
-					std::unique_ptr<LoadClassIdInstr>(il_loadClassId));
+				auto il_new = std::make_unique<LoadTaggedClassIdMayBeSmiInstr>(insn.Wrap(il_loadImm->Start()), il_loadClassId->cidReg, il_loadClassId->objReg);
 				fnInfo->il_insns.resize(fnInfo->il_insns.size() - 3);
 				return std::move(il_new);
 			}
@@ -3878,7 +3849,6 @@ std::unique_ptr<WriteBarrierInstr> FunctionAnalyzer::processWriteBarrierInstr(As
 			INSN_ASSERT(existed);
 			isArray = false;
 		}
-		const auto epReg = insn.ops(0).reg;
 		++insn;
 
 		INSN_ASSERT(insn.id() == ARM64_INS_BLR);
@@ -3902,7 +3872,6 @@ std::unique_ptr<WriteBarrierInstr> FunctionAnalyzer::processWriteBarrierInstr(As
 
 static ArrayOp getArrayOp(AsmIterator& insn, int32_t arr_data_offset)
 {
-	ArrayOp op;
 	if (insn.writeback())
 		return ArrayOp();
 	// Array::data_offset() is 0x18 uncompressed but 0x10 compressed, because the
@@ -4299,7 +4268,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const auto shift = insn.ops(2).shift;
 			if (shift.type != ARM64_SFT_INVALID && shift.type != ARM64_SFT_LSL)
 				return nullptr;
-			const auto ext = insn.ops(2).ext;
 			++insn;
 
 			// array offset for index as register always be start of payload

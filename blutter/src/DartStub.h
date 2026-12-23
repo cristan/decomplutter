@@ -3,9 +3,6 @@
 #include "DartFnBase.h"
 #include <vm/stub_code_list.h>
 
-// forward declaration
-class DartAbstractType;
-
 class DartStub : public DartFnBase
 {
 public:
@@ -29,13 +26,11 @@ public:
 		SharedStub,
 		AllocateUserObjectStub,
 		TypeCheckStub,
-		UnknownStub,
 	};
 
 	DartStub(const dart::CodePtr ptr, Kind kind, uint64_t addr, int64_t size, std::string name) :
 		DartFnBase(addr, size, std::move(name)), ptr(ptr), kind(kind) {}
 	DartStub() = delete;
-	DartStub(const DartStub&) = default;
 	DartStub(DartStub&&) = delete;
 	DartStub& operator=(const DartStub&) = delete;
 	virtual ~DartStub() {}
@@ -79,8 +74,8 @@ private:
 // TypeTestStub
 class DartTypeStub : public DartStub {
 public:
-	DartTypeStub(const dart::CodePtr ptr, const uint64_t addr, int64_t size, const DartAbstractType& abType, std::string name) :
-		DartStub(ptr, TypeCheckStub, addr, size, std::move(name)), abType(abType) {}
+	DartTypeStub(const dart::CodePtr ptr, const uint64_t addr, int64_t size, std::string name) :
+		DartStub(ptr, TypeCheckStub, addr, size, std::move(name)) {}
 	DartTypeStub() = delete;
 	DartTypeStub(const DartTypeStub&) = delete;
 	DartTypeStub(DartTypeStub&&) = delete;
@@ -88,19 +83,4 @@ public:
 
 	//virtual std::string Name() const { return "IsType_" + name + "_Stub"; }
 	virtual std::string FullName() const { return "IsType_" + name + "_Stub"; }
-
-	// With the Record type in Dart 3.0, Test stub can be Type or RecordType
-	// So, we have to use AbstractType
-	const DartAbstractType& abType;
-};
-
-class DartNativeFn : public DartFnBase
-{
-public:
-	DartNativeFn(uint64_t addr, int64_t size, std::string name) :
-		DartFnBase(addr, size, std::move(name)) {}
-	DartNativeFn() = delete;
-	DartNativeFn(const DartNativeFn&) = delete;
-	DartNativeFn(DartNativeFn&&) = delete;
-	DartNativeFn& operator=(const DartNativeFn&) = delete;
 };
