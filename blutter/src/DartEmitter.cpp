@@ -1939,6 +1939,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	}
 
 	std::map<uint64_t, DartCall> callAt;
+	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName) {
+		values.AddNamedResult(result, addr, suggestedName, call.createdType);
+		callAt.emplace(addr, std::move(call));
+	};
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
@@ -1949,10 +1953,9 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
 				if (replacement)
 					written->ifNullSuffix = replacement->ifNullSuffix;
-				callAt.emplace(il->Start(), *written);
 				consumed.merge(operationConsumed);
 				consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
-				values.AddNamedResult(replacement ? replacement->result : operation->Result(), il->Start(), operation->SuggestedName(), written->createdType);
+				addStatementWithResult(il->Start(), std::move(*written), replacement ? replacement->result : operation->Result(), operation->SuggestedName());
 			}
 			continue;
 		}
@@ -1960,10 +1963,9 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			auto* call = static_cast<GdtCallInstr*>(il.get());
 			Consumed callConsumed;
 			if (const auto dispatchCall = values.DispatchCall(call, callConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ dispatchCall->text });
 				consumed.merge(callConsumed);
 				const auto binaryOperator = kBinaryOperators.find(dispatchCall->calleeName);
-				values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(),
+				addStatementWithResult(il->Start(), DartCall{ dispatchCall->text }, code.ResultOfCallAt(call->Start()),
 					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName));
 			}
 			continue;
@@ -1971,9 +1973,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
 			Consumed readConsumed;
 			if (const auto read = values.LateFieldReadStatement(il.get(), readConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ read->text });
 				consumed.merge(readConsumed);
-				values.AddNamedResult(read->value, il->Start(), read->suggestedName);
+				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, read->suggestedName);
 			}
 			continue;
 		}
@@ -1999,29 +2000,26 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 				auto awaitedCall = callAt.extract(values.StatementAddr(awaited)).mapped();
 				consumed.instructions.insert(values.StatementAddr(awaited));
 				awaitedCall.text = "await " + awaitedCall.text;
-				callAt.emplace(il->Start(), std::move(awaitedCall));
-				values.AddNamedResult(result, il->Start(), values.SuggestedName(awaited));
+				awaitedCall.createdType.reset();
+				addStatementWithResult(il->Start(), std::move(awaitedCall), result, values.SuggestedName(awaited));
 			}
 			else if (const auto future = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
-				callAt.emplace(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) });
 				consumed.merge(callConsumed);
-				values.AddNamedResult(result, il->Start(), "awaitedValue");
+				addStatementWithResult(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) }, result, "awaitedValue");
 			}
 			continue;
 		}
 		if (SsaValue* object = values.constructedObject(call)) {
 			if (const auto constructed = values.GenerativeConstructorCall(call, object, callConsumed)) {
-				callAt.emplace(il->Start(), *constructed);
 				consumed.merge(callConsumed);
 				consumed.instructions.insert(object->defAddr);
-				values.AddNamedResult(object, il->Start(), newObjectName(constructed->namedClass->Name()), constructed->createdType);
+				addStatementWithResult(il->Start(), *constructed, object, newObjectName(constructed->namedClass->Name()));
 			}
 			continue;
 		}
 		if (const auto map = values.MapLiteral(call, callConsumed)) {
-			callAt.emplace(il->Start(), DartCall{ *map });
 			consumed.merge(callConsumed);
-			values.AddNamedResult(code.ResultOfCallAt(call->Start()), call->Start(), newObjectName("Map"));
+			addStatementWithResult(il->Start(), DartCall{ *map }, code.ResultOfCallAt(call->Start()), newObjectName("Map"));
 			continue;
 		}
 		auto dart = values.StaticCall(call, callConsumed);
@@ -2037,9 +2035,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 				dart->ifNullSuffix = replacement->ifNullSuffix;
 				result = replacement->result;
 			}
-			callAt.emplace(il->Start(), *dart);
 			consumed.merge(callConsumed);
-			values.AddNamedResult(result, call->Start(), callResultName(*call->GetFunction()->AsFunction()), dart->createdType);
+			addStatementWithResult(il->Start(), std::move(*dart), result, callResultName(*call->GetFunction()->AsFunction()));
 		}
 	}
 
