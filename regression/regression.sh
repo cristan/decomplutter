@@ -1,0 +1,100 @@
+#!/bin/bash
+# Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
+# with those of its working tree (after), for the apps below that the apps folder has.
+# For the test app, it also lists the features whose status in dart/ changed.
+# It works on a copy of the decompiler's source, so that can be edited while it runs.
+# It keeps the output of HEAD and of the working tree until their source changes or the app's APK is rebuilt.
+# Committing exactly what it last ran on makes that "after" the next "before".
+set -u
+: "${2:?usage: regression.sh <checkout> <apps folder>}"
+dart --version > /dev/null || exit 1
+checkout=$(cd "$1" && pwd)
+export appsDir=$(cd "$2" && pwd)
+export workDir=$appsDir/.regression/$(basename "$checkout")
+mkdir -p "$workDir/outputs" "$workDir/comparison" "$workDir/after-checkout"
+[ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$workDir/lock" "$0" "$checkout" "$appsDir"
+mainCheckout=$(dirname "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
+head=$(git -C "$checkout" rev-parse HEAD)
+
+# Apps on one line run one after another: they need the same blutter executable, which the first one builds.
+appLines=(
+	"aves/aves-1.15.14-obfuscated-arm64v8.apk"
+	"localsend/LocalSend-1.18.1-android-arm64v8.apk localsend/LocalSend-1.18.1-obfuscated-arm64v8.apk"
+	"testapp/testapp.apk testapp/testapp-obfuscated.apk testapp/testapp-split-debug-info.apk"
+)
+presentAppLines=()
+for appLine in "${appLines[@]}"; do
+	presentApks=
+	for apk in $appLine; do
+		if [ -f "$appsDir/$apk" ]; then presentApks+=" $apk"; else echo "skipped: $appsDir/$apk doesn't exist"; fi
+	done
+	[ -n "$presentApks" ] && presentAppLines+=("$presentApks")
+done
+[ ${#presentAppLines[@]} -gt 0 ] || exit 1
+
+source_hash() { (cd "$1" && find blutter scripts ./*.py -type f | sort | xargs shasum | shasum | cut -c1-12); }
+
+run_apps() {
+	local side=$1 apk name output
+	shift
+	for apk in "$@"; do
+		name=$(basename "$apk" .apk)
+		output=$workDir/$side/$name
+		[ "$output.errors" -nt "$appsDir/$apk" ] && continue
+		rm -rf "$output" "$output.errors"
+		if ! python3 "$workDir/$side-checkout/blutter.py" "$appsDir/$apk" "$output" > "$output.log" 2>&1; then
+			echo "FAIL blutter on $name, see $output.log"
+		elif [ "$workDir/before/$name.errors" -nt "$appsDir/$apk" ] && git diff --no-index --quiet "$workDir/before/$name/dart" "$output/dart"; then
+			cp "$workDir/before/$name.errors" "$output.errors"
+		else
+			(cd "$output/dart" && dart analyze . 2>&1 | grep '^  error' | sed -E 's/^  error - [^ ]+:[0-9]+:[0-9]+ - //' | sort > "$output.errors.partial")
+			mv "$output.errors.partial" "$output.errors"
+		fi
+	done
+}
+export -f run_apps
+
+if [ ! -d "$workDir/before-checkout" ]; then
+	git -C "$mainCheckout" worktree add --force --detach "$workDir/before-checkout" "$head" > /dev/null
+	ln -s "$mainCheckout/packages" "$workDir/before-checkout/packages"
+	ln -s "$mainCheckout/packages" "$workDir/after-checkout/packages"
+fi
+git -C "$workDir/before-checkout" checkout -q --detach "$head"
+rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ "$checkout"/{blutter,scripts,*.py} "$workDir/after-checkout"
+
+for side in before after; do
+	hash=$(source_hash "$workDir/$side-checkout")
+	mkdir -p "$workDir/outputs/$hash"
+	ln -sfn "outputs/$hash" "$workDir/$side"
+done
+find "$workDir/outputs" -mindepth 1 -maxdepth 1 ! -name "$(basename "$(readlink "$workDir/before")")" ! -name "$(basename "$(readlink "$workDir/after")")" -exec rm -rf {} +
+
+sides=before
+[ "$(readlink "$workDir/before")" = "$(readlink "$workDir/after")" ] || sides="before after"
+for side in $sides; do printf "$side %s\n" "${presentAppLines[@]}"; done | xargs -P 3 -L 1 bash -c 'run_apps "$@"' _
+
+compare() {
+	local name=$1
+	local before=$workDir/before/$name after=$workDir/after/$name comparison=$workDir/comparison/$name
+	echo "== $name"
+	if [ ! -f "$before.errors" ] || [ ! -f "$after.errors" ]; then echo "not compared: blutter failed"; return; fi
+	git diff --no-index "$before/dart" "$after/dart" > "$comparison.dart.diff"
+	git diff --no-index --numstat "$before/dart" "$after/dart" | awk -v diffFile="$comparison.dart.diff" \
+		'{added += $1; removed += $2} END {print "dart/: +" added+0 " -" removed+0 " lines in " NR " files" (NR ? ", see " diffFile : "")}'
+	diff <(uniq -c "$before.errors") <(uniq -c "$after.errors") > "$comparison.errors.diff"
+	echo "analyzer errors: $(wc -l < "$before.errors" | tr -d ' ') -> $(wc -l < "$after.errors" | tr -d ' ')"
+	if [ -s "$comparison.errors.diff" ]; then
+		echo "error counts by message that changed (< before, > after), see $comparison.errors.diff:"
+		grep '^[<>]' "$comparison.errors.diff" | head -20
+	fi
+	if [[ $name == testapp* ]]; then
+		local features
+		features=$(python3 "$(dirname "$0")/feature-report.py" "$checkout/testapp/lib/features" "$after/dart" --compare "$before/dart")
+		[ -n "$features" ] && printf 'features whose status changed:\n%s\n' "$features"
+	fi
+}
+names=()
+for apk in ${presentAppLines[*]}; do names+=("$(basename "$apk" .apk)"); done
+for name in "${names[@]}"; do compare "$name" > "$workDir/comparison/$name.summary" & done
+wait
+for name in "${names[@]}"; do cat "$workDir/comparison/$name.summary"; done
