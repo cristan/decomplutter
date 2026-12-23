@@ -88,6 +88,20 @@ class Countdown {
   }
 }
 
+@neverInline
+void fieldOfParameterAssignment(Countdown countdown, Object newLabel) {
+  countdown.label = newLabel;
+  countdown.restart();
+}
+
+class LabelledCountdown extends Countdown {
+  @neverInline
+  void fieldOfSuperclassAssignment(Object newLabel) {
+    restart();
+    label = newLabel;
+  }
+}
+
 final settings = Settings();
 
 @neverInline
@@ -113,6 +127,10 @@ void exerciseFields() {
   countdown.intFieldUsedAfterChange();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
   use(countdown.label);
+  fieldOfParameterAssignment(countdown, unknown());
+  use(countdown.label);
+  final labelledCountdown = LabelledCountdown()..fieldOfSuperclassAssignment(unknown());
+  use(labelledCountdown.label);
   use(countdown.doubleReturnedAfterIntAssignment(unknown()));
   use(countdown.limit);
   use(topLevelFinalsReadInARow());

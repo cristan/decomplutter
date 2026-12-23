@@ -452,13 +452,11 @@ public:
 		return *typesText + "{" + *entries + "}";
 	}
 
-	// Returns the Dart of a store to a field of `this`, such as `this._offset = arg0`, when the value stored can be written.
-	std::optional<DartText> ThisFieldStore(StoreFieldInstr* store, Consumed& consumed) {
-		const auto name = thisFieldName(store->Start(), store->objReg, store->offset);
-		if (!name)
-			return std::nullopt;
-		const auto value = storedValue(store->Start(), store->valReg, consumed);
-		return value ? std::optional("this." + *name + " = " + *value) : std::nullopt;
+	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed) {
+		SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+		const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, true, consumed) : std::nullopt;
+		const auto value = field ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+		return value ? std::optional(*field + " = " + *value) : std::nullopt;
 	}
 
 	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
@@ -850,29 +848,40 @@ private:
 			return literal(*variable);
 		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
 			return std::nullopt;
-		const bool isOfThis = holdsThis(load->Start(), load->objReg);
-		SsaValue* objectValue = code.ValueReadAt(load->Start(), load->objReg);
+		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 		// A `String` or list keeps its length where objects of other classes keep their fields.
-		if (objectValue == nullptr || (!isOfThis && (load->isKnownSmi || isImplicitClosureParameter(objectValue) || isRecordParameter(objectValue))))
+		if (object == nullptr || (!isThis(object) && (load->isKnownSmi || isRecordParameter(object))))
 			return std::nullopt;
-		const auto object = isOfThis ? literal("this") : ObjectValue(objectValue, consumed);
-		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
-		if (!object || (isOfThis && offset == thisClass->TypeArgumentsOffset()))
+		auto field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
+		if (!field)
 			return std::nullopt;
 		consumed.instructions.insert(load->Start());
-		const auto name = isOfThis ? nameOfFieldOfThis(offset, consumed) : std::nullopt;
-		return Expression{ object->text + "." + name.value_or(std::format("field_{:x}", offset)), kPrimaryPrecedence };
+		return Expression{ std::move(*field), kPrimaryPrecedence };
 	}
 
-	std::optional<std::string> nameOfFieldOfThis(int32_t offset, Consumed& consumed) const {
+	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
+		const bool isOfThis = isThis(object);
+		if (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object))
+			return std::nullopt;
+		const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
+		if (!objectText)
+			return std::nullopt;
+		const auto name = isOfThis ? nameOfFieldOfThis(offset, isSetter, consumed) : std::nullopt;
+		return objectText->text + "." + name.value_or(std::format("field_{:x}", offset));
+	}
+
+	std::optional<std::string> nameOfFieldOfThis(int32_t offset, bool isSetter, Consumed& consumed) const {
 		for (const auto* cls = thisClass; cls != nullptr; cls = cls->Parent())
 			if (const auto* field = cls->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && hasUsableName(*field))
-				return accessedFieldName(*field, false, consumed);
+				return accessedFieldName(*field, isSetter, consumed);
 		return std::nullopt;
 	}
 
-	bool isImplicitClosureParameter(SsaValue* value) const {
-		return value->kind == SsaValue::Param && params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
+	bool isKnownClosure(SsaValue* value) const {
+		if (value->kind == SsaValue::Param)
+			return params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
+		ILInstr* definition = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+		return definition != nullptr && allocatesClosure(definition);
 	}
 
 	bool isRecordParameter(SsaValue* value) const {
@@ -1039,13 +1048,6 @@ private:
 			return std::nullopt;
 		auto text = lateFieldText(*read, consumed);
 		return text ? std::optional(Expression{ std::move(*text), kPrimaryPrecedence }) : std::nullopt;
-	}
-
-	// Returns the name dart/ declares for the field at the untagged offset in the object that objReg holds at addr, when that object is `this`.
-	std::optional<std::string> thisFieldName(uint64_t addr, A64::Register objReg, uint32_t offset) {
-		if (!holdsThis(addr, objReg))
-			return std::nullopt;
-		return thisClass->DeclaredFieldName((int32_t)offset + dart::kHeapObjectTag);
 	}
 
 	bool holdsThis(uint64_t addr, A64::Register reg) { return isThis(code.ValueReadAt(addr, reg)); }
@@ -2043,7 +2045,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(code.ValueReadAt(fieldStore->Start(), fieldStore->objReg));
 		const auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
-			: fieldStore != nullptr ? values.ThisFieldStore(fieldStore, storeConsumed)
+			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
 		if (!store)
