@@ -1259,9 +1259,11 @@ private:
 		const auto& sig = signatureOf(fn);
 		if (sig.IsNull()) {
 			const auto registers = ExplicitParameterRegisters(fn);
-			if (!registers || analyzed->params.empty() || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
+			if (!registers || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
 				return std::nullopt;
-			return registers;
+			const auto& known = analyzed->params;
+			const bool mayTakeUnreadArguments = known.params.empty() && (known.maxArgumentsInCpuRegisters != 0 || known.maxArgumentsInFpuRegisters != 0);
+			return mayTakeUnreadArguments ? std::nullopt : registers;
 		}
 		if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 			return std::nullopt;
