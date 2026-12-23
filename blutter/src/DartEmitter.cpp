@@ -1252,7 +1252,7 @@ private:
 	}
 
 	// Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
-	// when it has optional or type parameters, when a parameter may hold a double and the function doesn't show which register it comes in,
+	// when it has optional or type parameters, when a parameter may hold an unboxed double and the function doesn't show which register it comes in,
 	// or when the app lost the function's type and the function may take more arguments than it is known to.
 	// The registers of a function that wasn't analyzed are those Dart passes arguments in, in order.
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const {
@@ -1270,18 +1270,18 @@ private:
 			return std::nullopt;
 		if (sig.NumParameters() == sig.num_implicit_parameters())
 			return std::vector<A64::Register>{};
-		bool anyParameterMayHoldDouble = false;
+		bool anyParameterMayBeInFpuRegister = false;
 		for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
-			anyParameterMayHoldDouble = anyParameterMayHoldDouble || mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i)));
+			anyParameterMayBeInFpuRegister = anyParameterMayBeInFpuRegister || (fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i))));
 		const int implicitCount = dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 		const int argumentCount = sig.NumParameters() - sig.num_implicit_parameters() + implicitCount;
 		std::vector<A64::Register> registers;
-		if (analyzed != nullptr && !anyParameterMayHoldDouble)
+		if (analyzed != nullptr && !anyParameterMayBeInFpuRegister)
 			registers = analyzed->params.ArgumentRegisters();
 		else if (analyzed != nullptr)
 			for (const auto& param : analyzed->params.params)
 				registers.push_back(param.paramReg);
-		else if (!anyParameterMayHoldDouble && !code.HasStackArguments(call))
+		else if (!anyParameterMayBeInFpuRegister && !code.HasStackArguments(call))
 			for (int i = 0; i < argumentCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 				registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
 		if ((int)registers.size() != argumentCount || !std::ranges::all_of(registers, &A64::Register::IsSet))
