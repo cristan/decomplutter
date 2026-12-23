@@ -7,6 +7,7 @@
 #include "il.h"
 #include <cstdint>
 #include <map>
+#include <ranges>
 #include <regex>
 #include <set>
 #include <string>
@@ -114,8 +115,7 @@ private:
 	// The (instruction address, register) of each store the current block has made on the stack since its previous call, keyed by slot, counted in words above SP.
 	std::map<int, std::pair<uint64_t, int>> stackArgumentsOfNextCall;
 	std::optional<int> registerArgumentCountOfNextCall;
-	// The instruction before the current one in its block.
-	ILInstr* previousInstr = nullptr;
+	std::map<int, SsaValue*> valueInUntrackedRegister;
 	std::unordered_set<uint64_t> addrsOfIlLines;
 	std::vector<uint64_t> blockStart;
 	// The addresses of the instructions that run while SP still holds its value at the function's entry:
@@ -287,10 +287,17 @@ private:
 			recordUse(addr, regName(src), value);
 			if (isSsaReg(dst))
 				writeVariable(RegVar(dst), block, value);
+			else
+				valueInUntrackedRegister[dst] = value;
 		}
 		else if (isSsaReg(dst)) {
-			writeVariable(RegVar(dst), block, newDef(RegVar(dst), block, addr));
+			const auto known = valueInUntrackedRegister.find(src);
+			writeVariable(RegVar(dst), block, known != valueInUntrackedRegister.end() ? known->second : newDef(RegVar(dst), block, addr));
 		}
+	}
+	bool mayChangeRegister(const ILInstr* il, int reg) const {
+		const auto instrs = std::ranges::subrange(std::ranges::lower_bound(machineInstrs, il->Start(), {}, &MachineInstr::addr), std::ranges::lower_bound(machineInstrs, il->End(), {}, &MachineInstr::addr));
+		return std::ranges::any_of(instrs, [&](const MachineInstr& instr) { return instr.writes[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR; });
 	}
 	void clobber(int block, uint64_t addr) {
 		for (int reg = 0; reg <= 14; ++reg)
@@ -328,9 +335,11 @@ private:
 	}
 
 	void loadSlot(int reg, int fpOffset, int block, uint64_t addr) {
-		if (!isSsaReg(reg))
-			return;
 		SsaValue* value = readVariable(SlotVar(fpOffset), block);
+		if (!isSsaReg(reg)) {
+			valueInUntrackedRegister[reg] = value;
+			return;
+		}
 		writeVariable(RegVar(reg), block, value);
 		recordUse(addr, regName(reg), value);
 	}
@@ -469,9 +478,8 @@ private:
 			for (int i = 0; i < (int)store->srcRegs.size(); ++i) {
 				const int srcReg = (int)store->srcRegs[i];
 				useRegister(srcReg, block, addr);
-				if (!isSsaReg(srcReg) && previousInstr != nullptr && previousInstr->Kind() == ILInstr::LoadFrameSlot)
-					if (const auto* load = static_cast<LoadFrameSlotInstr*>(previousInstr); (int)load->dstReg == srcReg)
-						reaching.useOf[{ addr, srcReg }] = readVariable(SlotVar(load->fpOffset), block);
+				if (const auto known = valueInUntrackedRegister.find(srcReg); known != valueInUntrackedRegister.end())
+					reaching.useOf[{ addr, srcReg }] = known->second;
 				stackArgumentsOfNextCall[store->firstSlot + i] = { addr, srcReg };
 			}
 			break;
@@ -676,10 +684,10 @@ private:
 		pushedBytes = 0;
 		stackArgumentsOfNextCall.clear();
 		registerArgumentCountOfNextCall.reset();
-		previousInstr = nullptr;
+		valueInUntrackedRegister.clear();
 		for (ILInstr* il : bucket[block]) {
+			std::erase_if(valueInUntrackedRegister, [&](const auto& entry) { return mayChangeRegister(il, entry.first); });
 			applyInstr(il, block);
-			previousInstr = il;
 		}
 	}
 
