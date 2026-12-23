@@ -4,6 +4,7 @@
 #include "DartApp.h"
 #include "il.h"
 #include <algorithm>
+#include <ranges>
 #include <regex>
 #include <unordered_map>
 
@@ -327,7 +328,6 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	cfg.postorder = std::move(postorder);
 
 	cfg.ComputeIpdom();
-	cfg.ComputeLoops();
 
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
@@ -429,52 +429,6 @@ void FunctionCfg::ComputeIpdom() {
 	}
 }
 
-void FunctionCfg::ComputeLoops() {
-	for (int block = 0; block < (int)blocks.size(); ++block) {
-		if (idom[block] == -1)
-			continue;
-		for (int succ : blocks[block].succs) {
-			if (idom[succ] == -1 || !Dominates(succ, block))
-				continue;
-			auto& body = loopBody[succ];
-			if (body.empty())
-				body.push_back(succ);
-			std::unordered_set<int> inBody(body.begin(), body.end());
-			std::vector<int> stack{ block };
-			while (!stack.empty()) {
-				const int node = stack.back();
-				stack.pop_back();
-				if (!inBody.insert(node).second)
-					continue;
-				body.push_back(node);
-				for (int pred : blocks[node].preds)
-					if (pred != succ && idom[pred] != -1)
-						stack.push_back(pred);
-			}
-		}
-	}
-
-	for (const auto& [header, body] : loopBody) {
-		const std::unordered_set<int> inBody(body.begin(), body.end());
-		std::vector<int> targets;
-		for (int node : body)
-			for (int succ : blocks[node].succs)
-				if (idom[succ] != -1 && !inBody.contains(succ))
-					targets.push_back(succ);
-		std::sort(targets.begin(), targets.end());
-		targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
-		// With several distinct exit targets the structurer models only this one follow, so the tree
-		// pulls the other exits' blocks into the loop region. Every brace is gated on an address-
-		// contiguous block range, so the over-inclusive tree still yields no misleading brace.
-		int follow = -1;
-		if (targets.size() == 1)
-			follow = targets.front();
-		else if (targets.size() > 1 && ipdom[header] != -1 && !inBody.contains(ipdom[header]))
-			follow = ipdom[header];
-		loopFollow[header] = follow;
-	}
-}
-
 int FunctionCfg::BlockOf(uint64_t addr) const {
 	return (int)(std::ranges::upper_bound(blocks, addr, {}, &CfgBlock::startAddr) - blocks.begin()) - 1;
 }
@@ -490,25 +444,7 @@ uint64_t FunctionCfg::BlockEnd(int block) const {
 }
 
 bool FunctionCfg::IsLoopHeader(int block) const {
-	return loopBody.contains(block);
-}
-
-bool FunctionCfg::InLoop(int header, int block) const {
-	const auto it = loopBody.find(header);
-	if (it == loopBody.end())
-		return false;
-	return std::find(it->second.begin(), it->second.end(), block) != it->second.end();
-}
-
-int FunctionCfg::LoopFollow(int header) const {
-	const auto it = loopFollow.find(header);
-	return it != loopFollow.end() ? it->second : -1;
-}
-
-const std::vector<int>& FunctionCfg::LoopBody(int header) const {
-	static const std::vector<int> empty;
-	const auto it = loopBody.find(header);
-	return it != loopBody.end() ? it->second : empty;
+	return std::ranges::any_of(ReachablePreds(block), [&](int pred) { return Dominates(block, pred); });
 }
 
 // Both blocks must be reachable; the idom chain of a reachable block stays reachable.
@@ -553,16 +489,7 @@ std::unordered_map<uint64_t, std::string> FunctionCfg::RecoveredConditions() con
 }
 
 int FunctionCfg::LoopCount() const {
-	std::vector<bool> isHeader(blocks.size(), false);
-	for (int block = 0; block < (int)blocks.size(); ++block) {
-		if (idom[block] == -1)
-			continue;
-		for (int succ : blocks[block].succs) {
-			if (idom[succ] != -1 && Dominates(succ, block))
-				isHeader[succ] = true;
-		}
-	}
-	return (int)std::count(isHeader.begin(), isHeader.end(), true);
+	return (int)std::ranges::count_if(std::views::iota(0, (int)blocks.size()), [&](int block) { return IsLoopHeader(block); });
 }
 
 // Reducible iff the edges that remain after dropping the back edges form a DAG. A back

@@ -12,7 +12,6 @@
 #include "FunctionCfg.h"
 #include "Ssa.h"
 #include "ExprDag.h"
-#include "Structure.h"
 #include "DartEmitter.h"
 #include "ArrayLiterals.h"
 #include "CapturedThis.h"
@@ -340,7 +339,6 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, CapturedThis>> capturedThisOfCreatedClosures;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	std::vector<std::string> exprContradictions;
-	StructureStats structStats;
 	EmitterStats emitStats;
 };
 
@@ -371,25 +369,11 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 	return result;
 }
 
-void printDecompilationStats(const std::vector<std::string>& exprContradictions, const StructureStats& structStats, const EmitterStats& emitStats)
+void printDecompilationStats(const std::vector<std::string>& exprContradictions, const EmitterStats& emitStats)
 {
 	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
 	for (const auto& contradiction : exprContradictions)
 		std::cerr << "  " << contradiction << "\n";
-
-	const double declineRate = structStats.functions ? 100.0 * structStats.declined / structStats.functions : 0.0;
-	std::cerr << std::format("structuring: {} functions, {} structured, {} declined ({:.1f}%)\n",
-		structStats.functions, structStats.structured, structStats.declined, declineRate);
-	std::cerr << std::format("  decline reasons: irreducible={} async={} generator={} non-terminal-reentry={} outer-break={} too-deep={}\n",
-		structStats.declineIrreducible, structStats.declineAsync, structStats.declineGenerator,
-		structStats.declineReentry, structStats.declineOuterBreak, structStats.declineTooDeep);
-	std::cerr << std::format("  follow shapes: join={} no-rejoin={} successor={}\n",
-		structStats.joinFollow, structStats.noFollow, structStats.successorFollow);
-	std::cerr << std::format("  breaks={} continues={}\n",
-		structStats.breakRegions, structStats.continueRegions);
-	std::cerr << std::format("  async-detected={} generator-detected={}\n", structStats.asyncSeen, structStats.generatorsSeen);
-	std::cerr << std::format("  braces: {} regions braced, {} balance-violations\n",
-		structStats.bracedRegions, structStats.braceBalanceViolations);
 
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
@@ -507,8 +491,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
-		const auto structure = BuildStructure(cfg, il_insns, context.structStats);
-		const auto structMarks = RenderStructureComments(structure, cfg, machineInstrs, context.structStats);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
 		// as dart/ has no file for its library to declare a public name in.
@@ -598,9 +580,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			}
 			}
 
-			if (const auto om = structMarks.openMarker.find(asmText.addr); om != structMarks.openMarker.end())
-				asmBody << om->second;
-
 			if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
 				asmBody << ph->second;
 
@@ -633,9 +612,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
 			else
 				asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
-
-			if (const auto cm = structMarks.closeMarker.find(asmText.addr); cm != structMarks.closeMarker.end())
-				asmBody << cm->second;
 		}
 	}
 	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), numStackParamsFromCallers, callsInitAsync };
@@ -889,6 +865,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
-	printDecompilationStats(context.exprContradictions, context.structStats, context.emitStats);
+	printDecompilationStats(context.exprContradictions, context.emitStats);
 #endif
 }

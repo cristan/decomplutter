@@ -71,8 +71,6 @@ set(SRCS
     ObjectCreation.cpp
     Operation.cpp
     Operation.h
-    Structure.cpp
-    Structure.h
     Ssa.cpp
     Ssa.h
     UnwrittenCode.cpp

@@ -79,16 +79,12 @@ public:
 	std::vector<int> ReachablePreds(int block) const;
 	uint64_t BlockEnd(int block) const;
 
-	bool IsLoopHeader(int block) const;        // block has a back edge into it
-	bool InLoop(int header, int block) const;  // block is in body(header)
-	int LoopFollow(int header) const;          // break target, or -1
-	const std::vector<int>& LoopBody(int header) const;   // body blocks of a header
+	bool IsLoopHeader(int block) const; // block has a back edge into it
 
 private:
 	FunctionCfg() = default;
 	bool Dominates(int dominator, int block) const;
 	void ComputeIpdom();
-	void ComputeLoops();
 
 	std::vector<CfgBlock> blocks;
 	uint64_t end = 0;
@@ -96,8 +92,6 @@ private:
 	std::vector<int> idom;
 	std::vector<int> ipdom;
 	std::vector<int> postorder;
-	std::unordered_map<int, std::vector<int>> loopBody;
-	std::unordered_map<int, int> loopFollow;
 	std::unordered_set<int> slowPaths;
 	std::unordered_set<uint64_t> skippableAddrs;
 };
