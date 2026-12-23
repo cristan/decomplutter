@@ -91,6 +91,14 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
+std::string namelessTypeParameters(int count)
+{
+	std::string names;
+	for (int i = 0; i < count; ++i)
+		names += std::format("{}TypeArg{}", i == 0 ? "" : ", ", i);
+	return count == 0 ? "" : "<" + names + ">";
+}
+
 std::string dynamicParameters(int count)
 {
 	std::string params;
@@ -238,7 +246,7 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig)
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
-// as many as numStackParamsFromCallers gives, without the implicit one, and otherwise those parametersWithoutType writes,
+// as many as its callers pass on the stack, without the implicit one, and otherwise those parametersWithoutType writes,
 // but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object is named after its address, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
@@ -253,13 +261,14 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig)
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector,
+	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
 	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
-		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(explicitParameters(dartFn).count, namedArgNumbers, true) });
-		return dartCodeOf(std::format("{} fn_{:#x}({})", returnType.text, dartFn.Address(), params.text), { returnType, params });
+		const int paramCount = argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
+		const auto params = parametersWithOptionalOnes(dartFn, isObfuscated).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
+		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
@@ -311,11 +320,13 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		}
 		typeParamList.text += ">";
 	}
+	else if (canDeclareTypeParameters(dartFn) && sig.IsNull())
+		typeParamList.text = namelessTypeParameters(argumentCountsFromCallers.typeArguments);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
 	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, isObfuscated) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
-		: numStackParamsFromCallers ? dynamicParameters(*numStackParamsFromCallers - (int)func.NumImplicitParameters())
+		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters())
 		: parametersWithoutType(inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);

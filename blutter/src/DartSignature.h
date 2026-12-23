@@ -13,6 +13,12 @@ struct FnParams;
 struct MachineInstr;
 struct SsaReachingDefs;
 
+struct ArgumentCounts {
+	// The arguments on the stack, the implicit one included, when each call passes the same number and at least one.
+	std::optional<int> onStack;
+	int typeArguments = 0;
+};
+
 // What a function whose type the app lost shows of its explicit parameters.
 struct ParametersInRegisters {
 	int count;
@@ -27,5 +33,5 @@ std::string closureName(const DartFunction& closure, const std::unordered_map<co
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig);
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
-	const std::optional<DartCode>& inferredType, std::optional<int> numStackParamsFromCallers, int numParamsOfSelector,
+	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
 	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated);

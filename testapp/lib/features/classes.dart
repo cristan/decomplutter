@@ -240,6 +240,9 @@ class PriceFormatter {
 
   @neverInline
   String format(int cents) => '$currency ${formatCents(cents)}';
+
+  @neverInline
+  String addUnit(String amount, {String unit = 'euro'}) => '$amount $unit';
 }
 
 class Profile {
@@ -291,6 +294,10 @@ String staticMethodCall(int cents) => PriceFormatter.formatCents(cents);
 @neverInline
 String instanceMethodCall(String currency, int cents) => PriceFormatter(currency).format(cents);
 
+@neverInline
+List<String> instanceMethodIgnoringReceiver(PriceFormatter formatter, String amount, String unit) =>
+    [formatter.addUnit(amount), formatter.addUnit(amount, unit: unit)];
+
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
 List<Object> createClassesArguments() => [const Profile(name: '', age: 0)];
@@ -324,4 +331,5 @@ void exerciseClasses() {
   use(singletonFactory());
   use(staticMethodCall(unknown()));
   use(instanceMethodCall(unknown(), unknown()));
+  use(instanceMethodIgnoringReceiver(unknown(), unknown(), unknown()));
 }

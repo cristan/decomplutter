@@ -5,6 +5,7 @@
 #include <set>
 #include <unordered_map>
 
+struct ArgumentCounts;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct FunctionCode;
@@ -33,7 +34,7 @@ private:
 	std::string getPoolObjectDescription(intptr_t offset);
 	UnboxedRecordReturns unboxedRecordReturns();
 	void findRegisterParametersFromCalls();
-	std::unordered_map<const DartFunction*, int> stackArgumentCounts();
+	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
 	std::unordered_map<int64_t, std::string> dispatchGetterAndOperatorNames();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();

@@ -229,7 +229,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 			statements += statement.IndentedByTwo();
 	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
 	const auto body = !decompiledBody ? DartText(std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address())))
-		: statements.Contains(UnknownArguments) ? commentedAsm + statements
+		: HasUnknownArguments(statements) ? commentedAsm + statements
 		: statements;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
@@ -243,7 +243,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	}
 	const auto sizeAndAddress = std::format("\n// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
 	std::optional<DartText> declarationWithValue;
-	if (isFieldInitializer && decompiledBody && !statements.Contains(UnknownArguments) && decompiledBody->statements.size() == 1)
+	if (isFieldInitializer && decompiledBody && !HasUnknownArguments(statements) && decompiledBody->statements.size() == 1)
 		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
 			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
 	std::string declarations;
@@ -322,8 +322,7 @@ struct FunctionCode {
 	std::string asmComments;
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
-	// The number of parameters that the callers of a function whose type the app lost pass it on the stack, its implicit one included.
-	std::optional<int> numStackParamsFromCallers;
+	ArgumentCounts argumentCountsFromCallers;
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
 	std::set<int> namedArgNumbers;
@@ -335,7 +334,7 @@ struct DecompilationContext {
 	bool isObfuscated;
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
 	UnboxedRecordReturns unboxedRecordReturns;
-	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
+	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;
 	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
@@ -366,9 +365,9 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 	// so they are all its parameters only for a function that reads neither.
 	else if (auto& params = dartFn->GetAnalyzedData()->params;
 		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
-		if (const auto callerCount = context.stackArgumentCountOfFunction.find(dartFn); callerCount != context.stackArgumentCountOfFunction.end()) {
-			count = callerCount->second;
-			result.countFromCallers = callerCount->second;
+		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && counts->second.onStack) {
+			count = *counts->second.onStack;
+			result.countFromCallers = count;
 		}
 	for (int i = 0; i < count; i++)
 		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
@@ -512,7 +511,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 	std::ostringstream asmBody;
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
-	std::optional<int> numStackParamsFromCallers;
+	ArgumentCounts argumentCountsFromCallers;
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
 	std::set<int> namedArgNumbers;
@@ -525,7 +524,9 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 		const auto stack = stackParams(dartFn, context);
-		numStackParamsFromCallers = stack.countFromCallers;
+		argumentCountsFromCallers.onStack = stack.countFromCallers;
+		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
+			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.unboxedRecordReturns, dartFn);
 		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
@@ -663,7 +664,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
 		}
 	}
-	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), numStackParamsFromCallers, callsInitAsync, std::move(newVariables), std::move(namedArgNumbers) };
+	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), argumentCountsFromCallers, callsInitAsync, std::move(newVariables), std::move(namedArgNumbers) };
 }
 #endif
 
@@ -696,7 +697,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	context.unboxedRecordReturns = unboxedRecordReturns();
 	findRegisterParametersFromCalls();
-	context.stackArgumentCountOfFunction = stackArgumentCounts();
+	context.argumentCountsOfFunction = argumentCountsFromCallers();
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
@@ -762,7 +763,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
 				const auto selector = app.SelectorOffset(*dartFn);
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
-					? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.numStackParamsFromCallers,
+					? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
 						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, closureName(*dartFn, numberedNameOfClosure), *app.TypeDb(), isObfuscated) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);

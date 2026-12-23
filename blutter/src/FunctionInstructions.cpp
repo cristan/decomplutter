@@ -99,7 +99,11 @@ VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg)
 
 const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call, int slot) const {
 	const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
-	return store != reaching.stackArgumentAtCall.end() ? ConstantReadAt(store->second.first, A64::Register::Value{ store->second.second }) : nullptr;
+	if (store == reaching.stackArgumentAtCall.end())
+		return nullptr;
+	const auto [storeAddr, reg] = store->second;
+	static const VarNull null;
+	return A64::Register::Value{ reg } == A64::NULL_REG ? &null : ConstantReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
 std::optional<int64_t> FunctionInstructions::IntLoadedBefore(CompareInstr* compare, A64::Register reg) const {

@@ -118,7 +118,6 @@ static void addRegisterParameters(DartFunction& dartFn, const std::set<int>& ind
 	if (!ExplicitParameterRegisters(dartFn))
 		return;
 	auto& params = dartFn.GetAnalyzedData()->params;
-	const bool hasFunctionObject = dartFn.Ptr() != dart::Function::null();
 	const int numImplicit = params.implicitParamName ? 1 : 0;
 	auto next = params.params.begin();
 	for (int index = 0; next != params.params.end() || (index < params.maxArgumentsInCpuRegisters && indexes.contains(index)); ++index) {
@@ -127,8 +126,7 @@ static void addRegisterParameters(DartFunction& dartFn, const std::set<int>& ind
 			++next;
 			continue;
 		}
-		if (hasFunctionObject)
-			param.position = index - numImplicit;
+		param.position = index - numImplicit;
 		if (index < numImplicit)
 			param.name = *params.implicitParamName;
 		next = params.params.insert(next, std::move(param)) + 1;
@@ -194,17 +192,19 @@ void DartDumper::findRegisterParametersFromCalls()
 			addRegisterParameters(*dartFn, writtenArguments[dartFn]);
 }
 
-// Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls
-// and calls through their dispatch table selector all pass the same number, and at least one.
-// The type arguments that a call to a generic function passes in the stack slot above them don't count.
+// Type arguments, which a call passes in the stack slot above its other arguments, don't count as arguments on the stack.
 // A call that loads an arguments descriptor into r4 passes the number of arguments it gives.
 // Another passes one for each stack slot up to the highest that it stores at SP after the previous call in address order,
 // which leaves out those it passes in registers.
-std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
+std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCountsFromCallers()
 {
 	const auto& pool = app.GetObjectPool();
-	std::unordered_map<int64_t, std::set<int>> countsOfSelector;
-	std::unordered_map<const DartFnBase*, std::set<int>> countsOfCallee;
+	struct Counts {
+		std::set<int> onStack;
+		int typeArguments = 0;
+	};
+	std::unordered_map<int64_t, Counts> countsOfSelector;
+	std::unordered_map<const DartFnBase*, Counts> countsOfCallee;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
@@ -217,7 +217,9 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 				const int count = r4Descriptor.IsNull() ? slotsStored : (int)dart::ArgumentsDescriptor(r4Descriptor).Size();
 				auto& counts = il->Kind() == ILInstr::GdtCall ? countsOfSelector[static_cast<GdtCallInstr*>(il.get())->Offset()]
 					: countsOfCallee[static_cast<CallInstr*>(il.get())->GetFunction()];
-				counts.insert(count);
+				counts.onStack.insert(count);
+				if (!r4Descriptor.IsNull())
+					counts.typeArguments = std::max(counts.typeArguments, (int)dart::ArgumentsDescriptor(r4Descriptor).TypeArgsLen());
 			}
 			else if (il->Kind() == ILInstr::LoadValue && il->GetRegisterLoad().reg == A64::Register::R4) {
 				const auto storage = static_cast<LoadValueInstr*>(il.get())->GetValue().Storage();
@@ -235,17 +237,23 @@ std::unordered_map<const DartFunction*, int> DartDumper::stackArgumentCounts()
 				}
 		}
 	}
-	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
+	std::unordered_map<int64_t, std::set<std::string>> namesOfSelector;
+	for (const auto* dartFn : std::views::values(app.functions))
+		if (const auto selector = app.SelectorOffset(*dartFn))
+			namesOfSelector[*selector].insert(dartFn->Name());
+	std::unordered_map<const DartFunction*, ArgumentCounts> countsOfFunction;
 	for (const auto* dartFn : std::views::values(app.functions)) {
-		auto counts = countsOfCallee[dartFn];
+		auto [onStack, typeArguments] = countsOfCallee[dartFn];
 		if (const auto selector = app.SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
-			counts.insert(selectorCounts.begin(), selectorCounts.end());
+			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
+			// Selectors of unrelated classes can have the same offset.
+			if (namesOfSelector[*selector].size() == 1)
+				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		if (counts.size() == 1 && *counts.begin() != 0)
-			stackArgumentCountOfFunction.emplace(dartFn, *counts.begin());
+		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, typeArguments };
 	}
-	return stackArgumentCountOfFunction;
+	return countsOfFunction;
 }
 
 // Returns, by the offset that dispatch table calls add to the class id, the name of the getters or operators at that offset,

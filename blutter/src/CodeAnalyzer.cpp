@@ -226,8 +226,7 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	if (analyzed == nullptr || analyzed->params.NumOptionalParam() == 0)
 		return std::nullopt;
 	const auto& params = analyzed->params;
-	if (params.isNamedParam && (fn.Ptr() == dart::Function::null()
-		|| std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); })))
+	if (params.isNamedParam && std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); }))
 		return std::nullopt;
 	const auto registers = params.ArgumentRegisters();
 	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && !PossibleFurtherArgumentRegisters(fn).empty()))

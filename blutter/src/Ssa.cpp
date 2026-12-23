@@ -686,9 +686,9 @@ private:
 	}
 
 	std::string paramName(int index) {
-		if (index >= 0 && index < params.NumParam()) {
+		if (index >= 0 && index < params.NumParam() && !(isRecovered && index < params.numFixedParam)) {
 			const auto& name = params[index].name;
-			if (!isRecovered && !name.empty() && name != "_")
+			if (!name.empty() && name != "_")
 				return name;
 		}
 		return params.ArgName(index);

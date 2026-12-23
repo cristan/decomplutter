@@ -2192,11 +2192,9 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 		// Dart passes parameters in the order of kCpuRegistersForArgs,
 		// starting with the implicit ones, such as an instance method's receiver or a factory's type arguments.
 		// Floating-point parameters come in other registers, so with one of those the order is lost.
-		// How many implicit parameters a function without a Function object has is unknown.
 		const bool hasFpuParam = std::ranges::any_of(paramRegs, [](const TmpParamReg& param) { return param.reg.IsDecimal(); });
 		const bool hasFunctionObject = dartFn->Ptr() != dart::Function::null();
 		const auto& func = dart::Function::Handle(dartFn->Ptr());
-		const bool registersGivePositions = !hasFpuParam && hasFunctionObject;
 		const auto& argumentRegisters = dart::DartCallingConvention::kCpuRegistersForArgs;
 		const auto numImplicit = hasFunctionObject ? (int)func.NumImplicitParameters() : 0;
 
@@ -2210,7 +2208,7 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 			fnInfo->State()->SetRegister(tmpParam.dstReg.IsSet() ? tmpParam.dstReg : tmpParam.reg, val);
 			// TODO: useless to set localOffset here
 			FnParamInfo param{ tmpParam.reg, tmpParam.dstReg, tmpParam.localOffset };
-			if (registersGivePositions) {
+			if (!hasFpuParam) {
 				const auto it = std::ranges::find_if(argumentRegisters, [&](dart::Register reg) { return A64::Register{ reg } == tmpParam.reg; });
 				param.position = (int)(it - std::begin(argumentRegisters)) - numImplicit;
 			}

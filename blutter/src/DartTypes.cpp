@@ -101,7 +101,9 @@ std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) co
 std::set<const DartClass*> DartType::NamedClasses() const
 {
 	auto classes = args->NamedClasses();
-	classes.insert(&cls);
+	// `void` is a keyword, although the VM has a class for it.
+	if (cls.Id() != dart::kVoidCid)
+		classes.insert(&cls);
 	return classes;
 }
 

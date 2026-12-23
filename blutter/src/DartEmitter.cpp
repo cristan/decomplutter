@@ -362,6 +362,9 @@ public:
 		const bool isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
 			return std::nullopt;
+		// A call that passes an arguments descriptor to a getter is meant for another function, whose equal code the compiler merged with the getter's.
+		if (isGetter && argumentsInDescriptor(call))
+			return std::nullopt;
 		const auto described = writableDescribedArguments(*fn, call);
 		// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
 		// Nor is it known where a call to one that stores arguments on the stack passes the receiver, unless an arguments descriptor counts them.
@@ -500,7 +503,7 @@ public:
 			return std::nullopt;
 		Consumed callConsumed;
 		const auto instanceCall = InstanceCall(call, callConsumed);
-		if (!instanceCall || instanceCall->text.Contains(UnknownArguments))
+		if (!instanceCall || HasUnknownArguments(instanceCall->text))
 			return std::nullopt;
 		consumed.merge(callConsumed);
 		consumed.instructions.insert(call->Start());
@@ -614,6 +617,8 @@ public:
 
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
+		if (reg == A64::NULL_REG)
+			return literal("null");
 		if (SsaValue* value = code.ValueReadAt(addr, reg))
 			return ObjectValue(value, consumed);
 		// The code often loads a constant into a scratch register, which the SSA doesn't track.
@@ -671,8 +676,6 @@ private:
 
 	// Returns the Dart of the value that the instruction at the address stores from the register.
 	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
-		if (valReg == A64::NULL_REG)
-			return "null";
 		const auto value = ObjectAt(storeAddr, valReg, consumed);
 		return value ? std::optional(value->text) : std::nullopt;
 	}
@@ -1206,7 +1209,7 @@ private:
 
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const {
 		const auto& sig = signatureOf(fn);
-		const auto described = !sig.IsNull() || fn.GetAnalyzedData() == nullptr || DeclaredFixedParameterCount(fn) ? argumentsInDescriptor(call) : std::nullopt;
+		const auto described = argumentsInDescriptor(call);
 		if (!described)
 			return std::nullopt;
 		if (sig.IsNull()) {
@@ -1262,13 +1265,14 @@ private:
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
 		if (const auto described = writableDescribedArguments(fn, call)) {
-			const bool isDeclaredWithoutTypeParameters = signatureOf(fn).IsNull() && fn.GetAnalyzedData() != nullptr;
-			if (described->typeArgumentCount != 0 && !isDeclaredWithoutTypeParameters) {
+			if (described->typeArgumentCount != 0) {
 				const auto* typeArguments = code.StackArgumentConstant(call, described->stackCount);
-				const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described->typeArgumentCount, argumentsConsumed) : std::nullopt;
-				if (!text)
-					return std::nullopt;
-				typesText = *text;
+				Consumed typesConsumed;
+				const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described->typeArgumentCount, typesConsumed) : std::nullopt;
+				const bool isWritable = text && std::ranges::all_of(typesConsumed.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
+				typesText = isWritable ? *text : UnknownTypeArguments;
+				if (isWritable)
+					argumentsConsumed.merge(typesConsumed);
 			}
 			const int implicitCount = fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 			for (int i = implicitCount; i < described->count; ++i) {
@@ -2136,7 +2140,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (unwrittenKinds.empty())
 			unwrittenKinds.insert("return value");
 	}
-	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return call.text.Contains(UnknownArguments); }))
+	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return HasUnknownArguments(call.text); }))
 		unwrittenKinds.insert("unknown arguments of a call");
 	countUnwrittenCode(unwrittenKinds, cfg.Blocks()[0].startAddr, stats.unwrittenCode);
 	if (!statements)

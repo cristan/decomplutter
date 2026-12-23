@@ -577,11 +577,11 @@ private:
 
 	// Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
 	ReturnValueRender renderParam(int index) {
-		if (index >= 0 && index < params.NumParam() && !isRecovered) {
+		if (index >= 0 && index < params.NumParam() && !(isRecovered && index < params.numFixedParam)) {
 			const auto& name = params[index].name;
 			if (!name.empty() && name != "_")
 				return { name, true, ReturnValueKind::Param };
-			if (params.isNamedParam && index >= params.numFixedParam)
+			if (!isRecovered && params.isNamedParam && index >= params.numFixedParam)
 				return { params.ArgName(index), false, ReturnValueKind::Unwritable };
 		}
 		return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
