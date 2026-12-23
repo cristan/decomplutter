@@ -24,6 +24,12 @@ String callWithNamedParameters(String name, String city, bool detailed) =>
     detailed ? namedParameters(name: name, age: 40, city: city) : namedParameters(name: name);
 
 @neverInline
+String positionalDefaults(String name, [int count = 2, Object? extra = 5]) => '$name, $count, $extra';
+
+@neverInline
+Function tearOffWithPositionalDefaults() => positionalDefaults;
+
+@neverInline
 String unusedPositional(String first, String second, String unused) => '$first-$second';
 
 @neverInline
@@ -122,6 +128,8 @@ void exerciseFunctions() {
   use(nestedCall(unknown()));
   use(callWithOptionalPositional(unknown(), unknown()));
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
+  use(positionalDefaults(unknown()));
+  use(tearOffWithPositionalDefaults());
   use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));

@@ -1254,6 +1254,15 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 	}
 }
 
+// Only unboxed optional parameters have a type.
+// An immediate int default is the number itself for those, and a Smi, twice the number, for others.
+static void setDefaultValue(FnParamInfo& param, std::unique_ptr<VarValue> value)
+{
+	if (value->RawTypeId() == dart::kIntegerCid && static_cast<VarInteger&>(*value).intTypeId == VarValue::NativeInt)
+		static_cast<VarInteger&>(*value).intTypeId = param.type != nullptr ? dart::kMintCid : dart::kSmiCid;
+	param.val = std::move(value);
+}
+
 void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg)
 {
 	// basically, it is a loop of checking a number of parameter and loading values
@@ -1383,7 +1392,7 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			if (fnInfo->params[i].valReg.IsSet()) {
 				INSN_ASSERT(fnInfo->State()->GetValue(optParams2[j].valReg)->AsParam()->idx == i);
 				INSN_ASSERT(j < optParams2.size());
-				fnInfo->params[i].val = std::move(optParams2[j].val);
+				setDefaultValue(fnInfo->params[i], std::move(optParams2[j].val));
 				j++;
 			}
 		}
@@ -1777,7 +1786,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 				if (!il)
 					break;
 				INSN_ASSERT(fnInfo->State()->GetValue(il->dstReg)->AsParam()->idx == fnInfo->params.NumParam() - 1);
-				fnInfo->params.back().val = il->val.TakeValue();
+				setDefaultValue(fnInfo->params.back(), il->val.TakeValue());
 
 				// very weird case in Dart 3.2.3. duplicate loading value
 				if (nextParamAddr != 0 && insn.address() < nextParamAddr) {
