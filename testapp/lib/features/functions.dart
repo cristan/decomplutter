@@ -1,3 +1,4 @@
+import 'enums.dart';
 import 'support.dart';
 
 @neverInline
@@ -28,6 +29,12 @@ String positionalDefaults(String name, [int count = 2, Object? extra = 5]) => '$
 
 @neverInline
 Function tearOffWithPositionalDefaults() => positionalDefaults;
+
+@neverInline
+String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = const Duration(seconds: 30)}) => '$flavor, $timeout';
+
+@neverInline
+Function tearOffWithNamedDefaults() => namedDefaults;
 
 @neverInline
 String unusedPositional(String first, String second, String unused) => '$first-$second';
@@ -130,6 +137,8 @@ void exerciseFunctions() {
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
   use(positionalDefaults(unknown()));
   use(tearOffWithPositionalDefaults());
+  use(namedDefaults());
+  use(tearOffWithNamedDefaults());
   use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));

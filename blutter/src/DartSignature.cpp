@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "DartSignature.h"
-#include "DartClassHeader.h"
 #include "DartCode.h"
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
@@ -118,7 +117,7 @@ std::string parametersWithoutType(int registerParamCount, const std::set<int>& n
 	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
-std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, bool isObfuscated)
+std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, const std::vector<DartCode>& defaultValueSuffixes)
 {
 	const auto* analyzed = dartFn.GetAnalyzedData();
 	if (analyzed == nullptr)
@@ -127,23 +126,14 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 	const auto declaredFixedCount = DeclaredFixedParameterCount(dartFn);
 	if (!declaredFixedCount && !params.isNamedParam)
 		return std::nullopt;
-	const auto isNameable = [&](const DartClass* dartCls) { return &dartCls->Library() == &dartFn.Class().Library() || isNameableOutsideItsLibrary(*dartCls, isObfuscated); };
 	auto fixedArgNumbers = namedArgNumbers;
 	DartCode optional;
 	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
 		const auto& param = params.params[i];
 		if (param.name.empty())
 			fixedArgNumbers.erase(*params.ArgNumber(i));
-		optional.text += std::format("{}{}dynamic {}", optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "", param.name.empty() ? params.ArgName(i) : param.name);
-		if (!param.val)
-			continue;
-		const auto defaultValue = RenderConstant(param.val.get());
-		if (defaultValue.grounded && std::ranges::all_of(defaultValue.namedClasses, isNameable)) {
-			optional.text += " = " + defaultValue.text;
-			optional.namedClasses.insert(defaultValue.namedClasses.begin(), defaultValue.namedClasses.end());
-		}
-		else
-			optional.text += std::format(" /* = {} */", param.val->ToString());
+		optional = dartCodeOf(std::format("{}{}{}dynamic {}{}", optional.text, optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "",
+			param.name.empty() ? params.ArgName(i) : param.name, defaultValueSuffixes[i].text), { optional, defaultValueSuffixes[i] });
 	}
 	const int fixedCountUpToLastUsed = fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1;
 	const auto fixed = dynamicParameters(declaredFixedCount.value_or(fixedCountUpToLastUsed));
@@ -215,6 +205,25 @@ bool isNamedAfterItsClass(const DartFunction& dartFn)
 	return name == className || name.starts_with(className + ".");
 }
 
+std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
+	const std::function<ReturnValueRender(const VarInstance&)>& constantObject)
+{
+	std::vector<DartCode> suffixes;
+	for (const auto& param : params.params) {
+		auto& suffix = suffixes.emplace_back();
+		if (!param.val)
+			continue;
+		auto render = RenderConstant(param.val.get());
+		if (!render.grounded && param.val->RawTypeId() == dart::kInstanceCid)
+			render = constantObject(static_cast<const VarInstance&>(*param.val));
+		if (render.grounded && std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
+			suffix = DartCode{ " = " + render.text, render.namedClasses };
+		else
+			suffix.text = std::format(" /* = {} */", param.val->ToString());
+	}
+	return suffixes;
+}
+
 bool isAnonymous(const DartFunction& closure)
 {
 	return closure.Name() == "<anonymous closure>";
@@ -268,12 +277,12 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig)
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
 	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
-	const std::string& localName, DartTypeDb& typeDb, bool isObfuscated)
+	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
 		const int paramCount = argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
-		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, isObfuscated).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
+		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
 		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
@@ -330,7 +339,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		typeParamList.text = namelessTypeParameters(argumentCountsFromCallers.typeArguments);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
-	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, namedArgNumbers, isObfuscated) : std::nullopt;
+	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
 		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters())
 		: parametersWithoutType(inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
