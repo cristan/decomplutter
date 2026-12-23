@@ -1652,10 +1652,13 @@ private:
 		switch (branch->form) {
 		case Form::Cbz:
 		case Form::Cbnz: {
+			const std::string op = branch->form == Form::Cbz ? "==" : "!=";
+			if (branch->width != 8) {
+				const auto number = values.ObjectAt(branch->Start(), branch->reg, consumed);
+				return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op, "0")) : std::nullopt;
+			}
 			const auto value = intAt(branch->Start(), branch->reg);
-			if (branch->width != 8 || !value)
-				return std::nullopt;
-			return comparison(*value, branch->form == Form::Cbz ? "==" : "!=", "0");
+			return value ? std::optional(comparison(*value, op, "0")) : std::nullopt;
 		}
 		case Form::Tbz:
 		case Form::Tbnz: {
@@ -1702,8 +1705,13 @@ private:
 			return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
 		}
 		if (compare->width != 8) {
-			if (compare->rhs.kind != CompareInstr::Operand::Reg || (cc != ARM64_CC_EQ && cc != ARM64_CC_NE))
+			if (cc != ARM64_CC_EQ && cc != ARM64_CC_NE)
 				return std::nullopt;
+			if (compare->rhs.kind == CompareInstr::Operand::Imm) {
+				// A small int is stored as twice its value.
+				const auto number = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+				return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string(compare->rhs.imm / 2))) : std::nullopt;
+			}
 			const auto isSame = conditionOfSameObject(compare);
 			return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
 		}
