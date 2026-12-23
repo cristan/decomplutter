@@ -488,8 +488,8 @@ std::unordered_map<uint64_t, std::string> FunctionCfg::RecoveredConditions() con
 	return out;
 }
 
-int FunctionCfg::LoopCount() const {
-	return (int)std::ranges::count_if(std::views::iota(0, (int)blocks.size()), [&](int block) { return IsLoopHeader(block); });
+bool FunctionCfg::HasLoop() const {
+	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) { return IsLoopHeader(block); });
 }
 
 // Reducible iff the edges that remain after dropping the back edges form a DAG. A back

@@ -1890,7 +1890,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			return std::nullopt;
 		}
 	std::set<std::string> unwrittenKinds;
-	if (cfg.LoopCount() != 0)
+	if (cfg.HasLoop())
 		unwrittenKinds.insert("loop");
 	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contexts);
 	Consumed consumed;
