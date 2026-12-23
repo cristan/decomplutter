@@ -4,7 +4,6 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -24,12 +23,15 @@ struct Var {
 };
 
 struct SsaValue {
-	enum Kind { Def, Phi, Clobbered, Param, LiveIn } kind;
+	// Record is the unboxed record that a function returns, and RecordField the r0 or r1 of a call that returns one.
+	enum Kind { Def, Phi, Clobbered, Param, LiveIn, Record, RecordField } kind;
 	Var var;
 	int block = 0;
 	uint64_t defAddr = 0;      // defining instruction, or join-block leader for a phi
 	int paramIndex = -1;
-	std::vector<SsaValue*> operands;   // phi: one per reachable predecessor
+	// phi: one per reachable predecessor; Record: its fields; RecordField: the result of the call
+	std::vector<SsaValue*> operands;
+	std::vector<std::string> fieldNames;   // of a Record or a call's result, such as `$1` or `name`
 	std::vector<SsaValue*> users;      // phis that reference this value as an operand
 	SsaValue* replacedBy = nullptr;    // set when a trivial phi is removed
 };
@@ -43,7 +45,7 @@ struct SsaReachingDefs {
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
 	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
-	std::map<uint64_t, SsaValue*> returnOf;                // value in r0 at the ReturnInstr at this address
+	std::map<uint64_t, SsaValue*> returnOf;                // value that the ReturnInstr at this address returns
 	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
 	// The store that filled a stack slot for a call, as (instruction address, register), keyed by the call's address and the slot, counted in words above SP,
@@ -64,12 +66,15 @@ struct SsaAnnotations {
 	SsaReachingDefs reaching;
 };
 
+// The field names of the two-field records that functions return in r0 and r1.
+struct UnboxedRecordReturns {
+	std::unordered_map<const DartFnBase*, std::vector<std::string>> ofFunction;
+	// Keyed by the offset that a dispatch table call adds to the class id.
+	std::unordered_map<int64_t, std::vector<std::string>> ofSelector;
+};
+
 // stackParamOffsets maps a parameter index to the fp offset of the slot the caller passes it in.
-// withUnboxedRecordReturn holds the functions a caller reads r1 from right after calling them:
-// such a function returns an unboxed record of two fields in r0 and r1.
-// selectorsWithUnboxedRecordReturn holds the same for dispatch table calls: the offsets such a call adds to the class id.
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
-	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn);
+	const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn);

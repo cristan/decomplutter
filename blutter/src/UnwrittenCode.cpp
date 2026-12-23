@@ -171,14 +171,14 @@ const std::set<std::string>& UnwrittenCode::KindsOf(SsaValue* value) {
 		return kinds;
 	if (value->kind == SsaValue::Def)
 		kinds = KindsOf(code.InstructionAt(value->defAddr));
-	else if (value->kind == SsaValue::Phi) {
-		if (code.Cfg().IsLoopHeader(value->block))
+	else {
+		if (value->kind == SsaValue::Phi && code.Cfg().IsLoopHeader(value->block))
 			kinds.insert("loop");
 		for (SsaValue* operand : value->operands) {
 			const auto& kindsBehindOperand = KindsOf(finalReplacement(operand));
 			kinds.insert(kindsBehindOperand.begin(), kindsBehindOperand.end());
 		}
-		if (kinds.empty())
+		if (value->kind == SsaValue::Phi && kinds.empty())
 			kinds.insert("value that depends on a condition");
 	}
 	return kinds;

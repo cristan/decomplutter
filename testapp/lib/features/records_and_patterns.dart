@@ -7,6 +7,15 @@ import 'support.dart';
 ({String name, int age}) namedRecord(String name, int age) => (name: name, age: age);
 
 @neverInline
+(int, int) recordOfCall(List<int> numbers) => positionalRecord(numbers);
+
+@neverInline
+(int, int) swappedRecord(List<int> numbers) {
+  final (first, last) = positionalRecord(numbers);
+  return (last, first);
+}
+
+@neverInline
 int recordField((int, int) pair) => pair.$1 + pair.$2;
 
 @neverInline
@@ -70,6 +79,8 @@ String nullCheckPattern(String? name) => switch (name) {
 void exerciseRecordsAndPatterns() {
   use(positionalRecord(unknown()));
   use(namedRecord(unknown(), unknown()));
+  use(recordOfCall(unknown()));
+  use(swappedRecord(unknown()));
   use(recordField(unknown()));
   use(namedRecordField(unknown()));
   use(recordOfThree(unknown(), unknown(), unknown()));

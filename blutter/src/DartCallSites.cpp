@@ -4,12 +4,13 @@
 #include "Disassembler.h"
 #include "CodeAnalyzer.h"
 #include "il.h"
+#include "Ssa.h"
 #include "Util.h"
 #include "DartApp.h"
 #include <ranges>
 #include <map>
 #include <set>
-#include <unordered_set>
+#include <span>
 #include <optional>
 
 // Returns whether the caller reads r1 after the call that ends at callEnd, before writing r1 or reaching a call or branch.
@@ -26,45 +27,69 @@ static bool readsR1AfterCall(const std::vector<MachineInstr>& machineInstrs, uin
 	return false;
 }
 
-// Returns the Dart functions whose callers read r1 after calling them, before writing r1 or reaching a call or branch.
-// A call to a Dart function leaves something to read in r1 only when the function returns an unboxed record
-// of two fields, which it returns in r0 and r1.
-std::unordered_set<DartFnBase*> DartDumper::functionsWithUnboxedRecordReturn()
+static const std::vector<std::string> kPositionalFieldNames{ "$1", "$2" };
+
+// Returns the field names of a record with named fields that the caller boxes right after the call.
+static std::optional<std::vector<std::string>> namedFieldsOfRecord(std::span<const std::unique_ptr<ILInstr>> afterCall)
 {
-	std::unordered_set<DartFnBase*> functions;
-	for (auto* dartFn : app.AllFunctions()) {
-		auto* data = dartFn->GetAnalyzedData();
-		if (data == nullptr)
-			continue;
-		for (const auto& il : data->il_insns) {
-			if (il->Kind() != ILInstr::Call)
-				continue;
-			auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
-			if (callee == nullptr || callee->IsStub() || functions.contains(callee))
-				continue;
-			if (readsR1AfterCall(data->machineInstrs, il->End()))
-				functions.insert(callee);
-		}
-	}
-	return functions;
+#ifdef HAS_RECORD_TYPE
+	const auto shapeLoad = std::ranges::find_if(afterCall, [](const auto& il) { return il->Kind() != ILInstr::MoveReg; });
+	if (std::distance(shapeLoad, afterCall.end()) < 2 || !IsCallTo(std::next(shapeLoad)->get(), "AllocateRecord2NamedStub"))
+		return std::nullopt;
+	const auto* shape = static_cast<VarInteger*>((*shapeLoad)->GetRegisterLoad().value);
+	const auto& names = dart::Array::Handle(dart::RecordShape(shape->val >> dart::kSmiTagSize).GetFieldNames(dart::Thread::Current()));
+	auto fieldNames = kPositionalFieldNames;
+	for (intptr_t i = 0; i < names.Length(); ++i)
+		fieldNames[fieldNames.size() - names.Length() + i] = dart::String::Handle(dart::String::RawCast(names.At(i))).ToCString();
+	return fieldNames;
+#else
+	return std::nullopt;
+#endif
 }
 
-// Returns the offsets that dispatch table calls add to the class id, for each selector that some caller reads r1 after
-// calling through, before writing r1 or reaching a call or branch. The functions a call through such a selector
-// reaches return an unboxed record of two fields in r0 and r1.
-std::unordered_set<int64_t> DartDumper::dispatchSelectorsWithUnboxedRecordReturn()
+// Returns whether r1 is set, and not read afterwards, by the moves and loads right before a return.
+static bool setsR1ToReturn(const AnalyzedFnData& data)
 {
-	std::unordered_set<int64_t> selectors;
+	static const std::set<ILInstr::ILKind> movesAndLoads{ ILInstr::LeaveFrame, ILInstr::MoveReg, ILInstr::LoadValue, ILInstr::LoadFrameSlot };
+	for (auto ret = data.il_insns.begin(); ret != data.il_insns.end(); ++ret) {
+		if ((*ret)->Kind() != ILInstr::Return)
+			continue;
+		for (auto il = ret; il != data.il_insns.begin() && movesAndLoads.contains((*std::prev(il))->Kind()); --il) {
+			const auto instr = std::ranges::lower_bound(data.machineInstrs, (*std::prev(il))->Start(), {}, &MachineInstr::addr);
+			if (instr->reads[A64::Register::R1])
+				break;
+			if (instr->writes[A64::Register::R1])
+				return true;
+		}
+	}
+	return false;
+}
+
+// A function returns an unboxed record if it sets r1 right before returning, or if a caller reads r1 after calling it.
+UnboxedRecordReturns DartDumper::unboxedRecordReturns()
+{
+	UnboxedRecordReturns records;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
-		for (const auto& il : data->il_insns) {
-			if (il->Kind() == ILInstr::GdtCall && readsR1AfterCall(data->machineInstrs, il->End()))
-				selectors.insert(static_cast<GdtCallInstr*>(il.get())->Offset());
+		if (setsR1ToReturn(*data))
+			records.ofFunction.try_emplace(dartFn, kPositionalFieldNames);
+		const std::span il_insns(data->il_insns);
+		for (size_t i = 0; i < il_insns.size(); ++i) {
+			auto* il = il_insns[i].get();
+			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
+			if (!isDartCall || !readsR1AfterCall(data->machineInstrs, il->End()))
+				continue;
+			auto& fieldNames = callee != nullptr ? records.ofFunction[callee] : records.ofSelector[static_cast<GdtCallInstr*>(il)->Offset()];
+			if (const auto namedFields = namedFieldsOfRecord(il_insns.subspan(i + 1)))
+				fieldNames = *namedFields;
+			else if (fieldNames.empty())
+				fieldNames = kPositionalFieldNames;
 		}
 	}
-	return selectors;
+	return records;
 }
 
 // Returns how many arguments each function's callers pass on the stack, for the functions whose direct calls

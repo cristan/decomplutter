@@ -225,14 +225,17 @@ public:
 		return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
 	}
 
-	// Returns the Dart of an object: a parameter, a constant, a double or int the function boxes, a closure, a field of `this`,
-	// a late field, the variable that holds a value that a statement written as Dart computes,
-	// or the variable for a value that depends on the path the code took.
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
 			return Expression{ *variable, kPrimaryPrecedence };
 		}
+		if (value->kind == SsaValue::RecordField) {
+			const auto record = ObjectValue(value->operands[0], consumed);
+			return record ? std::optional(Expression{ record->text + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;
+		}
+		if (value->kind == SsaValue::Record)
+			return recordLiteral(*value, consumed);
 		if (auto expression = constantOrParameter(value, consumed))
 			return expression;
 		if (auto object = ConstantObject(LoadedConstant(value), consumed))
@@ -678,6 +681,20 @@ private:
 		return taken;
 	}
 
+	// Returns the Dart of a record the function creates, such as `(age: arg1, name: arg0)`, when all its fields can be written.
+	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed) {
+		DartText fields;
+		for (size_t i = 0; i < record.operands.size(); ++i) {
+			const auto field = ObjectValue(record.operands[i], consumed);
+			if (!field)
+				return std::nullopt;
+			const auto& name = record.fieldNames[i];
+			const bool isPositional = name == std::format("${}", i + 1);
+			fields += (i > 0 ? ", " : "") + (isPositional ? "" : name + ": ") + field->text;
+		}
+		return Expression{ "(" + fields + ")", kPrimaryPrecedence };
+	}
+
 	// Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
 	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed) {
 		if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block))
@@ -987,7 +1004,7 @@ private:
 			if (usedValue == value)
 				addrs.push_back(use.first);
 		for (const auto& [returnAddr, returnedValue] : reaching.returnOf)
-			if (returnedValue == value)
+			if (returnedValue == value || (returnedValue->kind == SsaValue::Record && std::ranges::count(returnedValue->operands, value) != 0))
 				addrs.push_back(returnAddr);
 		return addrs;
 	}
@@ -1948,13 +1965,14 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionCfg& cfg,
 			continue;
 		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
-		if (!object || (objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
+		const bool isRecordOrRecordField = returnValue->second->kind == SsaValue::Record || returnValue->second->kind == SsaValue::RecordField;
+		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
 			continue;
 		const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
 			return code.InstructionAt(addr)->Kind() == ILInstr::LoadField || code.InstructionAt(addr)->Kind() == ILInstr::LoadStaticField;
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
-		int& tally = isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
+		int& tally = isRecordOrRecordField ? stats.emittedRecord : isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
 		consumed.merge(objectConsumed);
 		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally });
 	}

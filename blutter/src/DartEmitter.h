@@ -45,6 +45,7 @@ struct EmitterStats {
 	int emittedReturnedCall = 0;
 	int emittedJoinedValue = 0;
 	int emittedClosure = 0;
+	int emittedRecord = 0;
 	int emittedWithCalls = 0;
 	int emittedWithStores = 0;
 	int rejectUnreachableCode = 0;

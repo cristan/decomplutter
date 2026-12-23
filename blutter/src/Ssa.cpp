@@ -10,6 +10,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -76,11 +77,9 @@ public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 		const std::map<int, int>& stackParamOffsets, bool isRecovered,
-		const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
-		const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn)
+		const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn)
 		: cfg(cfg), machineInstrs(machineInstrs), il_insns(il_insns), params(params),
-		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), withUnboxedRecordReturn(withUnboxedRecordReturn),
-		selectorsWithUnboxedRecordReturn(selectorsWithUnboxedRecordReturn) {}
+		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), unboxedRecordReturns(unboxedRecordReturns), dartFn(dartFn) {}
 
 	SsaAnnotations Build();
 
@@ -91,8 +90,8 @@ private:
 	FnParams& params;
 	const std::map<int, int>& stackParamOffsets;
 	bool isRecovered;
-	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn;
-	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn;
+	const UnboxedRecordReturns& unboxedRecordReturns;
+	const DartFnBase* dartFn;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
 	const std::vector<int>* idom = nullptr;
@@ -257,6 +256,30 @@ private:
 			writeVariable(RegVar(reg), block, def);
 			reaching.defOf[{ addr, reg }] = def;
 		}
+	}
+	void defineRecordFields(const std::vector<std::string>& fieldNames, int block, uint64_t callAddr) {
+		SsaValue* record = reaching.defOf.at({ callAddr, 0 });
+		record->fieldNames = fieldNames;
+		for (const int reg : { 0, 1 }) {
+			SsaValue* field = alloc(SsaValue::RecordField, RegVar(reg), block, callAddr);
+			field->operands = { record };
+			writeVariable(RegVar(reg), block, field);
+		}
+	}
+	// Returns the value in r0, or the unboxed record in r0 and r1, which can be the one that a call returned.
+	SsaValue* returnedValue(int block, uint64_t returnAddr) {
+		SsaValue* first = resolve(readVariable(RegVar(0), block));
+		const auto returned = unboxedRecordReturns.ofFunction.find(dartFn);
+		if (returned == unboxedRecordReturns.ofFunction.end())
+			return first;
+		SsaValue* second = resolve(readVariable(RegVar(1), block));
+		if (first->kind == SsaValue::RecordField && second->kind == SsaValue::RecordField && first->operands == second->operands
+			&& first->var.reg == 0 && second->var.reg == 1)
+			return first->operands[0];
+		SsaValue* record = alloc(SsaValue::Record, RegVar(0), block, returnAddr);
+		record->operands = { first, second };
+		record->fieldNames = returned->second;
+		return record;
 	}
 	void threadMove(int dst, int src, int block, uint64_t addr) {
 		if (isSsaReg(src)) {
@@ -589,10 +612,12 @@ private:
 			registerArgumentCountOfNextCall.reset();
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
-			if (il->Kind() == ILInstr::Call && withUnboxedRecordReturn.contains(static_cast<CallInstr*>(il)->GetFunction()))
-				defineRegister(1, block, addr);
-			if (il->Kind() == ILInstr::GdtCall && selectorsWithUnboxedRecordReturn.contains(static_cast<GdtCallInstr*>(il)->Offset()))
-				defineRegister(1, block, addr);
+			if (il->Kind() == ILInstr::Call)
+				if (const auto record = unboxedRecordReturns.ofFunction.find(static_cast<CallInstr*>(il)->GetFunction()); record != unboxedRecordReturns.ofFunction.end())
+					defineRecordFields(record->second, block, addr);
+			if (il->Kind() == ILInstr::GdtCall)
+				if (const auto record = unboxedRecordReturns.ofSelector.find(static_cast<GdtCallInstr*>(il)->Offset()); record != unboxedRecordReturns.ofSelector.end())
+					defineRecordFields(record->second, block, addr);
 			break;
 		case ILInstr::AllocateObject: {
 			auto* allocate = static_cast<AllocateObjectInstr*>(il);
@@ -682,7 +707,10 @@ private:
 		case SsaValue::LiveIn:
 			return value->var.slot ? "in" + slotName(value->var.offset) : "in@" + regName(value->var.reg);
 		case SsaValue::Def:
+		case SsaValue::Record:
 			return std::format("v@{:#x}", value->defAddr);
+		case SsaValue::RecordField:
+			return nameOf(value->operands[0]) + "." + value->operands[0]->fieldNames[value->var.reg];
 		}
 		return "?";
 	}
@@ -801,7 +829,7 @@ SsaAnnotations SsaBuilder::Build() {
 	// the hint strings; the exposed use map needs it done up front.
 	for (auto& entry : reaching.useOf)
 		entry.second = resolve(entry.second);
-	// The reaching def of r0 at each return, read after render() so the recovered phi headers are
+	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
 	for (const auto& il : il_insns) {
@@ -809,7 +837,7 @@ SsaAnnotations SsaBuilder::Build() {
 			continue;
 		const int block = blockContaining(il->Start());
 		if (block >= 0 && (*idom)[block] != -1)
-			reaching.returnOf[il->Start()] = resolve(readVariable(RegVar(0), block));
+			reaching.returnOf[il->Start()] = returnedValue(block, il->Start());
 	}
 	reaching.pool = std::move(pool);
 	out.reaching = std::move(reaching);
@@ -827,8 +855,6 @@ SsaValue* finalReplacement(SsaValue* value) {
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const std::unordered_set<DartFnBase*>& withUnboxedRecordReturn,
-	const std::unordered_set<int64_t>& selectorsWithUnboxedRecordReturn) {
-	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, withUnboxedRecordReturn,
-		selectorsWithUnboxedRecordReturn).Build();
+	const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn) {
+	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, unboxedRecordReturns, dartFn).Build();
 }

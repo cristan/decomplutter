@@ -4,8 +4,8 @@
 #include <functional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 
+struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct FunctionCode;
 struct DecompilationContext;
@@ -31,8 +31,7 @@ public:
 
 private:
 	std::string getPoolObjectDescription(intptr_t offset);
-	std::unordered_set<DartFnBase*> functionsWithUnboxedRecordReturn();
-	std::unordered_set<int64_t> dispatchSelectorsWithUnboxedRecordReturn();
+	UnboxedRecordReturns unboxedRecordReturns();
 	std::unordered_map<const DartFunction*, int> stackArgumentCounts();
 	std::unordered_map<int64_t, std::string> dispatchGetterAndOperatorNames();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();

@@ -329,8 +329,7 @@ struct FunctionCode {
 struct DecompilationContext {
 	bool isObfuscated;
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
-	std::unordered_set<DartFnBase*> withUnboxedRecordReturn;
-	std::unordered_set<int64_t> selectorsWithUnboxedRecordReturn;
+	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, int> stackArgumentCountOfFunction;
 	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
@@ -394,9 +393,9 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={} closure={}\n",
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={} closure={} record={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure);
+		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure, emitStats.emittedRecord);
 	std::cerr << std::format("  rejects: unreachable-code={} irreducible={}\n", emitStats.rejectUnreachableCode, emitStats.rejectIrreducible);
 	std::cerr << unwrittenCodeText(emitStats.unwrittenCode);
 }
@@ -469,7 +468,7 @@ void DartDumper::readContexts(DartFunction* dartFn, const CapturedThis& captured
 	auto* analyzed = dartFn->GetAnalyzedData();
 	const auto cfg = FunctionCfg::Build(*analyzed);
 	const auto ssa = BuildSsaAnnotations(cfg, analyzed->machineInstrs, analyzed->il_insns, analyzed->params, stackParams(dartFn, context).offsetOfParam, dartFn->Name() == "__unknown_function__",
-		context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
+		context.unboxedRecordReturns, dartFn);
 	const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
 	auto contexts = contextsOf(code, dartFn, captured, context);
 	read(code, contexts);
@@ -504,7 +503,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 		const auto stack = stackParams(dartFn, context);
 		numStackParamsFromCallers = stack.countFromCallers;
-		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.withUnboxedRecordReturn, context.selectorsWithUnboxedRecordReturn);
+		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.unboxedRecordReturns, dartFn);
 		const auto literals = ReconstructArrayLiterals(il_insns, isRecovered, ssa.reaching);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
 		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
@@ -526,8 +525,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
 			[&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); },
 			context.closureNamesOfFunction[dartFn], [&](const FunctionInstructions& code) { return contextsOf(code, dartFn, captured, context); }, context.emitStats);
-		if (!context.withUnboxedRecordReturn.contains(dartFn))
-			inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
+		inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
 		const auto literalOf = [&](uint64_t a) -> std::string {
 			const auto it = literals.find(a);
@@ -671,8 +669,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (!anchors.empty())
 			context.anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
-	context.withUnboxedRecordReturn = functionsWithUnboxedRecordReturn();
-	context.selectorsWithUnboxedRecordReturn = dispatchSelectorsWithUnboxedRecordReturn();
+	context.unboxedRecordReturns = unboxedRecordReturns();
 	context.stackArgumentCountOfFunction = stackArgumentCounts();
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
