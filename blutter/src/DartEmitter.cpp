@@ -152,12 +152,12 @@ public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass,
 		const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-		const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, const std::function<bool(const DartClass&)>& isNameable,
 		FunctionContexts& contexts)
 		: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), libraryOfPrivateNames(libraryOfPrivateNames), thisClass(thisClass),
 		getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), staticFieldAt(staticFieldAt), dispatchTargetsAt(dispatchTargetsAt),
-		constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contexts(contexts), takenNames(contexts.VariableNames()) {
+		stackArgumentCount(stackArgumentCount), constantObject(constantObject), nameOfClosure(nameOfClosure), isNameable(isNameable), contexts(contexts), takenNames(contexts.VariableNames()) {
 		for (const auto& param : params.params)
 			takenNames.insert(param.name);
 		for (const auto& name : std::views::values(nameOfClosure))
@@ -749,6 +749,7 @@ private:
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
+	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount;
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	const std::function<bool(const DartClass&)>& isNameable;
@@ -1411,6 +1412,7 @@ private:
 		Consumed argumentsConsumed;
 		std::string typesText;
 		std::vector<std::optional<Expression>> arguments;
+		const int implicitCount = fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 		if (const auto described = writableDescribedArguments(fn, call)) {
 			if (described->typeArgumentCount != 0) {
 				const auto* typeArguments = code.StackArgumentConstant(call, described->stackCount);
@@ -1421,7 +1423,6 @@ private:
 				if (isWritable)
 					argumentsConsumed.merge(typesConsumed);
 			}
-			const int implicitCount = fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 			for (int i = implicitCount; i < described->count; ++i) {
 				auto argument = describedArgument(call, *described, i, argumentsConsumed);
 				if (argument && !described->names[i].empty())
@@ -1429,14 +1430,18 @@ private:
 				arguments.push_back(argument);
 			}
 		}
-		else {
-			const auto registers = explicitArgumentRegisters(fn, call);
-			if (!registers)
-				return std::nullopt;
+		else if (const auto registers = explicitArgumentRegisters(fn, call)) {
 			for (const auto reg : *registers) {
 				SsaValue* value = code.ArgumentIn(call, reg);
 				arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
 			}
+		}
+		else if (const auto stackCount = implicitCount == 0 ? stackArgumentCount(fn) : std::nullopt) {
+			for (int slot = *stackCount - 1; slot >= 0; --slot)
+				arguments.push_back(stackArgument(call, slot, argumentsConsumed));
+		}
+		else {
+			return std::nullopt;
 		}
 		DartText text;
 		for (const auto& argument : arguments) {
@@ -2033,7 +2038,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-	const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
+	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
 	FunctionContexts& contexts, EmitterStats& stats) {
 	const auto& cfg = code.Cfg();
 	const auto& il_insns = code.All();
@@ -2050,7 +2055,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	std::set<std::string> unwrittenKinds;
 	if (cfg.HasLoop())
 		unwrittenKinds.insert("loop");
-	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, constantObject, nameOfClosure, isNameable, contexts);
+	FunctionValues values(code, params, signature, isRecovered, libraryOfPrivateNames, thisClass, getterOrOperatorNameOfSelector, fieldsConstructorOfClassId, staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, nameOfClosure, isNameable, contexts);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;

@@ -575,6 +575,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
+			[&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; },
 			constantObject, context.closureNamesOfFunction[dartFn], contexts, context.emitStats);
 		if (decompiledBody)
 			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
