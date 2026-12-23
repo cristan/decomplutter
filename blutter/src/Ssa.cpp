@@ -590,12 +590,10 @@ private:
 				if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
 					for (const auto reg : *argumentRegisters)
 						useRegister((int)reg, block, addr);
-					// The parameter analysis misses a receiver that a method first reads after its prologue.
-					// A function without a Function object has no known receiver.
-					const A64::Register receiverReg{ dart::DartCallingConvention::kCpuRegistersForArgs[0] };
-					if (registerArgumentCountOfNextCall && *registerArgumentCountOfNextCall > 0 && fn->Ptr() != dart::Function::null() && !fn->IsStatic()
-						&& std::ranges::find(*argumentRegisters, receiverReg) == argumentRegisters->end())
-						useRegister((int)receiverReg, block, addr);
+					const int doubleCount = (int)std::ranges::count_if(*argumentRegisters, &A64::Register::IsDecimal);
+					for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+						if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
+							useRegister((int)reg, block, addr);
 				}
 				else if (registerArgumentCountOfNextCall)
 					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
