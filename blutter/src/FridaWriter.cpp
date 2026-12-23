@@ -156,7 +156,7 @@ void FridaWriter::Create(const char* filename)
 			of << "fbitmap:" << dartCls->FieldBitmap() << ",";
 			of << "sid:" << dartCls->Parent()->Id() << ",";
 			of << "size:" << dartCls->Size() << ",";
-			of << "argOffset:" << dartCls->TypeArgumentOffset();// << ",";
+			of << "argOffset:" << dartCls->TypeArgumentsOffset();// << ",";
 			of << "},\n";
 		}
 	}
