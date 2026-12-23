@@ -1,0 +1,171 @@
+#pragma once
+#include "CodeAnalyzer.h"
+#include "VarValue.h"
+#include <source_location>
+#include <unordered_set>
+
+// auto revert ASM iterator to the current when pattern does not match or an exception occurs
+class InsnMarker
+{
+public:
+	explicit InsnMarker(AsmIterator& insn) : insn(insn), mark(insn.Current()) {}
+	~InsnMarker() {
+		if (mark)
+			insn.SetCurrent(mark);
+	}
+
+	int64_t Take() {
+		auto res = mark->address;
+		mark = nullptr;
+		return res;
+	}
+
+	cs_insn* Insn() {
+		return mark;
+	}
+
+private:
+	AsmIterator& insn;
+	cs_insn* mark;
+};
+
+class InsnException
+{
+public:
+	explicit InsnException(const char* cond, AsmIterator& insn, const std::source_location& location = std::source_location::current())
+		: cond{ cond }, insn{ insn.Current() }, location{ location } {}
+
+	std::string cond;
+	cs_insn* insn;
+	std::source_location location;
+};
+
+#define INSN_ASSERT(cond) \
+  do {                    \
+	if (!(cond)) throw InsnException(#cond, insn); \
+  } while (false)
+
+struct StoreLocalResult {
+	arm64_reg srcReg{ ARM64_REG_INVALID };
+	int fpOffset{ 0 };
+};
+
+class FunctionAnalyzer
+{
+public:
+	FunctionAnalyzer(AnalyzedFnData* fnInfo, DartFunction* dartFn, AsmInstructions& asm_insns, DartApp& app, CodeAnalyzer& codeAnalyzer)
+		: fnInfo{ fnInfo }, dartFn{ dartFn }, asm_insns{ asm_insns }, app{ app }, codeAnalyzer{ codeAnalyzer } {}
+
+	void asm2il();
+
+	// returns an instruction after the prologue
+	void handlePrologue(AsmIterator& insItr, uint64_t endPrologueAddr);
+	std::tuple<A64::Register, A64::Register> unboxParam(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
+	void handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt);
+	void handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg);
+	void handleOptionalNamedParameters(AsmIterator& insn, arm64_reg paramCntReg);
+	void nameRequiredNamedParameters();
+	void handleArgumentsDescriptorTypeArguments(AsmIterator& insn);
+	void handleParameterRegisters(AsmIterator& insn);
+	struct TmpParamReg {
+		A64::Register reg;
+		int localOffset;
+		A64::Register dstReg;
+	};
+	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
+	void addParametersReadAtEntry(AsmIterator& insn);
+	std::vector<A64::Register> parameterRegistersReadAtEntry(AsmIterator& it);
+
+	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
+
+	std::unique_ptr<SetupParametersInstr> processPrologueParametersInstr(AsmIterator& insn, uint64_t endPrologueAddr);
+
+	std::unique_ptr<EnterFrameInstr> processEnterFrameInstr(AsmIterator& insn);
+	std::unique_ptr<LeaveFrameInstr> processLeaveFrameInstr(AsmIterator& insn);
+	std::unique_ptr<AllocateStackInstr> processAllocateStackInstr(AsmIterator& insn);
+	std::unique_ptr<CheckStackOverflowInstr> processCheckStackOverflowInstr(AsmIterator& insn);
+	std::unique_ptr<CallLeafRuntimeInstr> processCallLeafRuntime(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processObjectPoolInstr(AsmIterator& insn);
+	std::unique_ptr<LoadValueInstr> processLoadValueNoObjectPoolInstr(AsmIterator& insn);
+	std::unique_ptr<LoadValueInstr> processLoadValueInstr(AsmIterator& insn);
+	std::unique_ptr<ClosureCallInstr> processClosureCallInstr(AsmIterator& insn);
+	std::unique_ptr<MoveRegInstr> processMoveRegInstr(AsmIterator& insn);
+	std::unique_ptr<DecompressPointerInstr> processDecompressPointerInstr(AsmIterator& insn);
+	std::unique_ptr<SaveRegisterInstr> processSaveRegisterInstr(AsmIterator& insn);
+	std::unique_ptr<RestoreRegisterInstr> processLoadSavedRegisterInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processFrameSlotInstr(AsmIterator& insn);
+	std::unique_ptr<MoveArgumentInstr> processMoveArgumentInstr(AsmIterator& insn);
+	std::unique_ptr<LoadStackSlotInstr> processLoadStackSlotInstr(AsmIterator& insn);
+	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
+	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processDoubleInstr(AsmIterator& insn);
+	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
+	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
+	std::unique_ptr<CallInstr> processCallThroughLrInstr(AsmIterator& insn);
+	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
+	std::unique_ptr<ReturnInstr> processReturnInstr(AsmIterator& insn);
+	std::unique_ptr<TestTypeInstr> processInstanceofNoTypeArgumentInstr(AsmIterator& insn);
+	std::unique_ptr<BranchIfSmiInstr> processBranchIfSmiInstr(AsmIterator& insn);
+	std::unique_ptr<LoadClassIdInstr> processLoadClassIdInstr(AsmIterator& insn);
+	std::unique_ptr<BoxInt64Instr> processBoxInt64Instr(AsmIterator& insn);
+	std::unique_ptr<LoadInt32Instr> processLoadInt32FromBoxOrSmiInstrFromSrcReg(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
+	std::unique_ptr<LoadInt32Instr> processLoadInt32FromBoxOrSmiInstr(AsmIterator& insn);
+	std::unique_ptr<LoadTaggedClassIdMayBeSmiInstr> processLoadTaggedClassIdMayBeSmiInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processLoadFieldTableInstr(AsmIterator& insn);
+	std::unique_ptr<AllocateObjectInstr> processTryAllocateObject(AsmIterator& insn);
+	std::unique_ptr<WriteBarrierInstr> processWriteBarrierInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
+	std::unique_ptr<CompareInstr> processCompareInstr(AsmIterator& insn);
+	std::unique_ptr<ConditionalBranchInstr> processConditionalBranchInstr(AsmIterator& insn);
+	std::unique_ptr<BinaryOpInstr> processBinaryOpInstr(AsmIterator& insn);
+	std::unique_ptr<UnaryOpInstr> processUnaryOpInstr(AsmIterator& insn);
+	std::unique_ptr<SelectInstr> processSelectInstr(AsmIterator& insn);
+	intptr_t guardedClassId(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
+
+	// What an allocation stub put in a register, when the access reading it can
+	// only have been reached from that allocation.
+	enum class FreshAlloc { None, Array, GrowableArray };
+	FreshAlloc freshAllocation(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
+	const std::unordered_set<uint64_t>& branchTargets();
+	std::unordered_set<uint64_t> branchTargetAddrs;
+	bool branchTargetsBuilt{ false };
+
+	struct ObjectPoolInstr {
+		// dstReg is srcReg when isWrite is true
+		A64::Register dstReg;
+		VarItem item{};
+		bool isWrite;
+		bool IsSet() const { return dstReg.IsSet(); }
+	};
+
+private:
+	void setAsmTextDataPool(uint64_t addr, uint64_t offset) {
+		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
+		asm_text.dataType = AsmText::PoolOffset;
+		asm_text.poolOffset = offset;
+	}
+	void setAsmTextDataBoolean(uint64_t addr, bool b) {
+		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
+		asm_text.dataType = AsmText::Boolean;
+		asm_text.boolVal = b;
+	}
+	void setCallTarget(uint64_t addr, uint64_t callAddress) {
+		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
+		asm_text.dataType = AsmText::Call;
+		asm_text.callAddress = callAddress;
+		fnInfo->MachineInstrAt(addr).branchTarget = callAddress;
+	}
+
+	ObjectPoolInstr getObjectPoolInstruction(AsmIterator& insn);
+	DartFnBase* getBranchLinkTarget(AsmIterator& insn);
+	void printInsnException(InsnException& e);
+
+	AnalyzedFnData* fnInfo;
+	DartFunction* dartFn;
+	AsmInstructions& asm_insns;
+	DartApp& app;
+	CodeAnalyzer& codeAnalyzer;
+};
+
+bool isThreadLoad(const AsmIterator& insn, std::string_view threadField);
+bool writesFirstOperand(const AsmIterator& i);

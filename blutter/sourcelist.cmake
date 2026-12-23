@@ -1,4 +1,5 @@
 set(SRCS 
+    Calls_arm64.cpp
     CapturedThis.cpp
     CapturedThis.h
     ClassFields.cpp
@@ -6,6 +7,7 @@ set(SRCS
     CodeAnalyzer.cpp
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp
+    Constants_arm64.cpp
     DartApp.cpp
     DartApp.h
     DartCallSites.cpp
@@ -59,15 +61,18 @@ set(SRCS
     ExprDag.h
     FridaWriter.cpp
     FridaWriter.h
+    FunctionAnalyzer_arm64.h
     FunctionCfg.cpp
     FunctionCfg.h
     FunctionInstructions.cpp
     FunctionInstructions.h
     ListLiteral.cpp
+    LoadsAndStores_arm64.cpp
     MapLookup.cpp
     ObjectCreation.cpp
     Operation.cpp
     Operation.h
+    Parameters_arm64.cpp
     Ssa.cpp
     Ssa.h
     UnwrittenCode.cpp
