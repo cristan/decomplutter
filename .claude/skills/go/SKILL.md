@@ -15,4 +15,4 @@ Tell each agent not to wait with `sleep`: put the next step in the same command,
 2. Judge the change. If it changes the Dart, try to find cases where it writes wrong Dart, also with functions you write yourself. Throw it away if what gets better isn't worth the extra code and whatever gets worse, or if it's a workaround that AGENTS.md doesn't allow.
 3. Run `/code-review high only the uncommitted change, not the unpushed commits before it`. Fix only bugs that happen in a real app, or that take no extra code to fix.
 
-Then commit, and start again at 1 until I say stop.
+Then commit, clean up what the round left behind (test output, temporary folders, processes that still run), and start again at 1 until I say stop.
