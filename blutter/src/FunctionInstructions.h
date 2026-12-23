@@ -26,6 +26,12 @@ struct EqualityBranch {
 	uint64_t targetWhereEqual;
 };
 
+struct NullCheck {
+	SsaValue* value;
+	uint64_t compareAddr;
+	std::set<uint64_t> instructionAddrs;
+};
+
 // An object that a function allocates and whose fields it sets in the same block, before it uses the object for anything else.
 struct InitializedObject {
 	SsaValue* object;
@@ -93,8 +99,7 @@ public:
 
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
-	// Returns the address of the call that the block makes to a stub that throws a null cast error, when the block does nothing else.
-	std::optional<uint64_t> NullCastErrorCallIn(int block) const;
+	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
 
 private:
 	const FunctionCfg& cfg;

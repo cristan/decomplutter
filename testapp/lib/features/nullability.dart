@@ -1,4 +1,5 @@
 import 'collections.dart';
+import 'fields.dart';
 import 'support.dart';
 
 @neverInline
@@ -40,6 +41,13 @@ String ifNullOnCallResult(Map<String, String> values, String key) => mapLookup(v
 String nullAssertionOnCallResult(Map<String, String> values, String key) => mapLookup(values, key)!;
 
 @neverInline
+Object nullAssertionBeforeFieldChange(Countdown countdown) {
+  final label = countdown.label!;
+  countdown.label = null;
+  return label;
+}
+
+@neverInline
 int? nullAwareIndex(List<int>? numbers) => numbers?[0];
 
 @neverInline
@@ -73,6 +81,7 @@ void exerciseNullability() {
   use(nullAssertion(unknown()));
   use(ifNullOnCallResult(unknown(), unknown()));
   use(nullAssertionOnCallResult(unknown(), unknown()));
+  use(nullAssertionBeforeFieldChange(unknown()));
   use(nullAwareIndex(unknown()));
   use(nullAwareAssignment(unknown()));
   use(promotionByTypeTest(unknown()));

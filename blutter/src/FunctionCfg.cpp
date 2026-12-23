@@ -257,6 +257,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			return it != blockOfAddr.end() ? it->second : -1;
 		};
 
+		if (callsThrowingStub(instrs[lastInstrIdx], fnData.app))
+			cfg.throwingStubCallBlocks.insert(i);
 		switch (term[lastInstrIdx]) {
 		case TermKind::Jump:
 			addEdge(targetBlock());

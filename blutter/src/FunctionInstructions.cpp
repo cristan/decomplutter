@@ -305,14 +305,18 @@ std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int bl
 	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
 }
 
-std::optional<uint64_t> FunctionInstructions::NullCastErrorCallIn(int block) const {
-	std::optional<uint64_t> stubCall;
-	for (const auto& il : il_insns) {
-		if (BlockOf(il->Start()) != block)
-			continue;
-		if (!IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") && !IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub"))
-			return std::nullopt;
-		stubCall = il->Start();
-	}
-	return stubCall;
+std::optional<NullCheck> FunctionInstructions::NullCheckAtEndOf(int block) const {
+	const auto branch = EqualityBranchAtEndOf(block);
+	if (!branch || !branch->compare->rhs.IsNull())
+		return std::nullopt;
+	SsaValue* value = ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg);
+	const int errorBlock = BlockOf(branch->targetWhereEqual);
+	if (value == nullptr || blocks[errorBlock].preds != std::vector{ block })
+		return std::nullopt;
+	const auto throwingCall = std::ranges::find_if(il_insns, [&](const auto& il) {
+		return BlockOf(il->Start()) == errorBlock && (IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub"));
+	});
+	if (throwingCall == il_insns.end())
+		return std::nullopt;
+	return NullCheck{ value, branch->compare->Start(), { branch->compare->Start(), blocks[block].branch->terminatorAddr, (*throwingCall)->Start() } };
 }

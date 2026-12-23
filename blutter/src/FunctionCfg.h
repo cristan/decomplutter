@@ -60,6 +60,8 @@ public:
 	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to.
 	bool IsSlowPath(int block) const { return slowPaths.contains(block); }
 
+	bool EndsInThrowingStubCall(int block) const { return throwingStubCallBlocks.contains(block); }
+
 	// Whether a branch within the instruction's block can skip it, such as the call in a store's write barrier.
 	bool IsSkippable(uint64_t addr) const { return skippableAddrs.contains(addr); }
 
@@ -92,5 +94,6 @@ private:
 	std::vector<int> ipdom;
 	std::vector<int> postorder;
 	std::unordered_set<int> slowPaths;
+	std::unordered_set<int> throwingStubCallBlocks;
 	std::unordered_set<uint64_t> skippableAddrs;
 };

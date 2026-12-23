@@ -93,10 +93,10 @@ struct NullReplacement {
 	DartText ifNullSuffix;
 };
 
-struct LateFieldStatement {
+struct CheckedReadStatement {
 	DartText text;
 	SsaValue* value;
-	std::string suggestedName;
+	std::optional<std::string> suggestedName;
 };
 
 struct BinaryOperator {
@@ -107,6 +107,10 @@ struct BinaryOperator {
 const std::map<std::string, BinaryOperator> kBinaryOperators = {
 	{ "==", { kEqualityPrecedence, "equals" } },
 };
+
+std::string fieldNameFromOffset(int32_t offset) {
+	return std::format("field_{:x}", offset);
+}
 
 Expression asDouble(const Expression& value) {
 	if (!value.isInt)
@@ -183,6 +187,11 @@ public:
 		for (const auto& il : il_insns)
 			if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
 				operations.Add(std::move(creation));
+		for (const int block : cfg.PostOrder())
+			if (const auto check = code.NullCheckAtEndOf(block)) {
+				nullChecksOf[check->value].push_back(*check);
+				nullCheckAddrs.insert(check->instructionAddrs.begin(), check->instructionAddrs.end());
+			}
 		for (const auto& il : il_insns)
 			if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
 				if (auto lookup = FindMapLookup(code, call))
@@ -220,13 +229,26 @@ public:
 				SsaValue* source = code.ValueReadAt(unbox->Start(), unbox->srcObjReg);
 				if (source == nullptr)
 					return std::nullopt;
-				const auto variable = capturedVariableRead(source, consumed);
+				const auto variable = capturedVariableRead(source, std::nullopt, consumed);
 				return variable ? variable : paramText(source, consumed);
 			}
 		return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
 	}
 
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed) {
+		const bool isNullChecked = nullChecksOf.contains(value);
+		const bool isCheckedWhereRead = isNullChecked && isNullCheckedWhereRead(value);
+		if (isNullChecked && !isCheckedWhereRead && !isInPromotableVariable(value))
+			return std::nullopt;
+		auto object = valueBeforeNullCheck(value, std::nullopt, consumed);
+		if (object && isCheckedWhereRead) {
+			consumeNullChecks(value, consumed);
+			return Expression{ operandText(*object, kPrimaryPrecedence) + "!", kPrimaryPrecedence };
+		}
+		return object;
+	}
+
+	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
 		if (const auto variable = ResultVariable(value)) {
 			consumed.results.insert(value);
 			return Expression{ *variable, kPrimaryPrecedence };
@@ -243,7 +265,7 @@ public:
 			return object;
 		if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
 			const auto text = IntValue(intInBox, consumed);
-			auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, consumed);
+			auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, readAddr, consumed);
 			if (number)
 				consumed.instructions.insert(value->defAddr);
 			return number;
@@ -252,7 +274,7 @@ public:
 			return closure;
 		if (auto field = lateField(value, consumed))
 			return field;
-		if (auto field = fieldRead(value, consumed))
+		if (auto field = fieldRead(value, readAddr, consumed))
 			return field;
 		if (auto number = boxedDouble(value, consumed))
 			return number;
@@ -523,21 +545,33 @@ public:
 		});
 	}
 
-	// Returns the addresses of the instructions of the null check that `!` after the call stands for:
-	// the compare of the call's result with null right after the call, the branch on that compare, and the call of the stub that throws.
-	std::optional<std::set<uint64_t>> NullCheckOfResult(CallInstr* call) {
-		const auto it = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == call; });
-		if (std::distance(it, il_insns.end()) < 3 || (*std::next(it))->Kind() != ILInstr::Compare || (*std::next(it, 2))->Kind() != ILInstr::ConditionalBranch)
+	bool ConsumeNullCheckOfResult(SsaValue* result, uint64_t statementAddr, Consumed& consumed) {
+		const auto checks = nullChecksOf.find(result);
+		if (checks == nullChecksOf.end() || checks->second.size() != 1)
+			return false;
+		if (!reachesAnyBeforeFieldChange(statementAddr, { checks->second.front().compareAddr }))
+			return false;
+		consumeNullChecks(result, consumed);
+		nullChecksOf.erase(checks);
+		return true;
+	}
+
+	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed) {
+		const auto check = code.NullCheckAtEndOf(code.BlockOf(compare->Start()));
+		if (!check || check->compareAddr != compare->Start() || isNullCheckedWhereRead(check->value))
 			return std::nullopt;
-		auto* compare = static_cast<CompareInstr*>(std::next(it)->get());
-		auto* branch = static_cast<ConditionalBranchInstr*>(std::next(it, 2)->get());
-		if (compare->op != CompareInstr::Op::Cmp || !compare->rhs.IsNull() || code.ValueReadAt(compare->Start(), compare->lhs.reg) != code.ResultOfCallAt(call->Start())
-			|| branch->form != ConditionalBranchInstr::Form::Flags || branch->cc != ARM64_CC_EQ)
+		const auto object = valueBeforeNullCheck(check->value, compare->Start(), consumed);
+		if (!object)
 			return std::nullopt;
-		const auto stubCall = code.NullCastErrorCallIn(code.BlockOf(branch->trueTarget));
-		if (!stubCall)
+		consumed.instructions.insert(check->instructionAddrs.begin(), check->instructionAddrs.end());
+		CheckedReadStatement statement{ operandText(*object, kPrimaryPrecedence) + "!", check->value };
+		if (isInPromotableVariable(check->value))
+			return statement;
+		statement.suggestedName = variableNameForFieldValue(check->value);
+		if (!statement.suggestedName || nullChecksOf.at(check->value).size() != 1 || !isReadOnlyAfterNullChecks(check->value))
 			return std::nullopt;
-		return std::set{ compare->Start(), branch->Start(), *stubCall };
+		nullChecksOf.erase(check->value);
+		return statement;
 	}
 
 	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
@@ -588,7 +622,7 @@ public:
 		return fallback ? std::optional(NullReplacement{ result, " ?? " + fallback->text }) : std::nullopt;
 	}
 
-	std::optional<LateFieldStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed) {
+	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed) {
 		const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
 		if (def == reaching.defOf.end())
 			return std::nullopt;
@@ -599,7 +633,7 @@ public:
 		if (!read || keepsOrderWhereUsed(*read, value))
 			return std::nullopt;
 		auto text = lateFieldText(*read, consumed);
-		return text ? std::optional(LateFieldStatement{ std::move(*text), value, fromFirstLetter(fieldOf(*read).Name()) }) : std::nullopt;
+		return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(fieldOf(*read).Name()) }) : std::nullopt;
 	}
 
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
@@ -683,6 +717,13 @@ private:
 		return callsOrStoresField(il) && !(il->Kind() == ILInstr::StoreField && operations.Containing(il->Start()) != nullptr);
 	}
 
+	bool mayChangeFieldsBetween(uint64_t from, uint64_t to) const {
+		const auto* operation = operations.WrittenAt(to);
+		return code.AnyInstructionBetween(from, to, [&](ILInstr* il) {
+			return mayChangeFields(il) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start()));
+		});
+	}
+
 	// Stores to contexts only change captured variables.
 	bool mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
 		const auto variable = contexts.VariableAt(load);
@@ -717,6 +758,89 @@ private:
 	Operations operations;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
+	std::map<SsaValue*, std::vector<NullCheck>> nullChecksOf;
+	std::set<uint64_t> nullCheckAddrs;
+
+	void consumeNullChecks(SsaValue* value, Consumed& consumed) const {
+		for (const auto& check : nullChecksOf.at(value))
+			consumed.instructions.insert(check.instructionAddrs.begin(), check.instructionAddrs.end());
+	}
+
+	bool isInPromotableVariable(SsaValue* value) {
+		auto* load = code.FieldLoadOf(value);
+		const auto captured = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
+		Consumed ignored;
+		return namedResults.contains(value) || joinVariables.contains(value) || (captured && captured->isFinal) || paramText(value, ignored);
+	}
+
+	std::vector<uint64_t> addrsWhereDartReads(const SsaValue* value) const {
+		std::vector<uint64_t> addrs;
+		for (const uint64_t use : useAddrs(value)) {
+			ILInstr* il = code.InstructionAt(use);
+			switch (il->Kind()) {
+			case ILInstr::MoveReg:
+			case ILInstr::StoreFrameSlot:
+				break;
+			case ILInstr::MoveArgument:
+				for (const auto& [callAndSlot, store] : reaching.stackArgumentAtCall)
+					if (store.first == use)
+						addrs.push_back(callAndSlot.first);
+				break;
+			case ILInstr::LoadField:
+			case ILInstr::LoadClassId:
+				if (const auto loaded = reaching.defOf.lower_bound({ use, 0 }); loaded != reaching.defOf.end() && loaded->first.first == use)
+					std::ranges::copy(addrsWhereDartReads(loaded->second), std::back_inserter(addrs));
+				break;
+			default:
+				addrs.push_back(use);
+			}
+		}
+		for (const auto* user : value->users)
+			if (user->kind == SsaValue::Phi && user->replacedBy == nullptr) {
+				const auto preds = cfg.ReachablePreds(user->block);
+				for (size_t i = 0; i < preds.size(); ++i)
+					if (finalReplacement(user->operands[i]) == value)
+						addrs.push_back(cfg.BlockEnd(preds[i]) - 1);
+			}
+		return addrs;
+	}
+
+	std::vector<uint64_t> addrsWhereDartReadsOutsideNullChecks(SsaValue* value) const {
+		auto addrs = addrsWhereDartReads(value);
+		std::erase_if(addrs, [&](uint64_t addr) { return std::ranges::count(nullChecksOf.at(value), addr, &NullCheck::compareAddr) != 0; });
+		return addrs;
+	}
+
+	bool isReadOnlyAfterNullChecks(SsaValue* value) const {
+		return std::ranges::all_of(addrsWhereDartReadsOutsideNullChecks(value), [&](uint64_t addr) {
+			const int block = code.BlockOf(addr);
+			return std::ranges::any_of(nullChecksOf.at(value), [&](const NullCheck& check) {
+				const int checkBlock = code.BlockOf(check.compareAddr);
+				return checkBlock == block ? check.compareAddr < addr : cfg.Dominates(checkBlock, block);
+			});
+		});
+	}
+
+	bool reachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const {
+		std::set<int> visited;
+		for (std::optional<int> block = code.BlockOf(from); block && visited.insert(*block).second; ) {
+			if (std::ranges::any_of(addrs, [&](uint64_t addr) { return code.BlockOf(addr) == *block && !mayChangeFieldsBetween(from, addr); }))
+				return true;
+			auto next = cfg.Blocks()[*block].succs;
+			std::erase_if(next, [&](int succ) { return cfg.EndsInThrowingStubCall(succ); });
+			const int join = cfg.Ipdom()[*block];
+			block = next.size() == 1 ? std::optional(next.front()) : join != -1 ? std::optional(join) : std::nullopt;
+		}
+		return false;
+	}
+
+	bool isNullCheckedWhereRead(SsaValue* value) const {
+		auto* load = code.FieldLoadOf(value);
+		if (!isReadOnlyAfterNullChecks(value) || (load != nullptr && mayChangeBeforeRead(value, load, std::nullopt)))
+			return false;
+		const auto addrs = addrsWhereDartReadsOutsideNullChecks(value);
+		return std::ranges::all_of(nullChecksOf.at(value), [&](const NullCheck& check) { return reachesAnyBeforeFieldChange(check.compareAddr, addrs); });
+	}
 
 	// Returns the Dart of a record the function creates, such as `(age: arg1, name: arg0)`, when all its fields can be written.
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed) {
@@ -788,13 +912,12 @@ private:
 		return *nonNullTypes.begin() + (hasNull ? "?" : "");
 	}
 
-	// Returns whether the expression only boxes ints, creates closures and loads fields that can't change before the end of the block.
 	bool canBeReadAtEndOf(int block, const Consumed& expression) const {
 		const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
 		return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 			ILInstr* instruction = code.InstructionAt(addr);
 			const auto kind = instruction->Kind();
-			return kind == ILInstr::BoxInt64 || allocatesClosure(instruction)
+			return kind == ILInstr::BoxInt64 || allocatesClosure(instruction) || nullCheckAddrs.contains(addr)
 				|| (kind == ILInstr::LoadField && !mayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 		});
 	}
@@ -826,17 +949,21 @@ private:
 		return Expression{ fn, kPrimaryPrecedence };
 	}
 
-	std::optional<std::string> capturedVariableRead(SsaValue* value, Consumed& consumed) const {
+	bool mayChangeBeforeRead(const SsaValue* value, LoadFieldInstr* load, std::optional<uint64_t> readAddr) const {
+		return std::ranges::any_of(readAddr ? std::vector{ *readAddr } : useAddrs(value), [&](uint64_t addr) { return mayChangeBefore(addr, load); });
+	}
+
+	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const {
 		auto* load = code.FieldLoadOf(value);
 		const auto variable = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
-		if (!variable || std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
+		if (!variable || mayChangeBeforeRead(value, load, readAddr))
 			return std::nullopt;
 		consumed.instructions.insert(load->Start());
 		return variable->name;
 	}
 
 	// Returns the Dart of the field that the value was read from, such as `this._offset` or `arg0.field_10`.
-	std::optional<Expression> fieldRead(SsaValue* value, Consumed& consumed) {
+	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
 		auto* load = code.FieldLoadOf(value);
 		if (load == nullptr)
 			return std::nullopt;
@@ -844,9 +971,9 @@ private:
 			consumed.instructions.insert(load->Start());
 			return literal("this");
 		}
-		if (const auto variable = capturedVariableRead(value, consumed))
+		if (const auto variable = capturedVariableRead(value, readAddr, consumed))
 			return literal(*variable);
-		if (std::ranges::any_of(useAddrs(value), [&](uint64_t use) { return mayChangeBefore(use, load); }))
+		if (mayChangeBeforeRead(value, load, readAddr))
 			return std::nullopt;
 		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 		// A `String` or list keeps its length where objects of other classes keep their fields.
@@ -867,7 +994,19 @@ private:
 		if (!objectText)
 			return std::nullopt;
 		const auto name = isOfThis ? nameOfFieldOfThis(offset, isSetter, consumed) : std::nullopt;
-		return objectText->text + "." + name.value_or(std::format("field_{:x}", offset));
+		return objectText->text + "." + name.value_or(fieldNameFromOffset(offset));
+	}
+
+	std::optional<std::string> variableNameForFieldValue(const SsaValue* value) {
+		auto* load = code.FieldLoadOf(value);
+		if (load == nullptr)
+			return std::nullopt;
+		if (const auto variable = contexts.VariableAt(load))
+			return variable->name;
+		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+		Consumed ignored;
+		const auto name = holdsThis(load->Start(), load->objReg) ? nameOfFieldOfThis(offset, false, ignored) : std::nullopt;
+		return name ? fromFirstLetter(*name) : fieldNameFromOffset(offset);
 	}
 
 	std::optional<std::string> nameOfFieldOfThis(int32_t offset, bool isSetter, Consumed& consumed) const {
@@ -1939,7 +2078,9 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	}
 
 	std::map<uint64_t, DartCall> callAt;
-	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName) {
+	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence) {
+		if (call.ifNullSuffix == DartText() && values.ConsumeNullCheckOfResult(result, addr, consumed))
+			call.text = operandText({ call.text, precedence }, kPrimaryPrecedence) + "!";
 		values.AddNamedResult(result, addr, suggestedName, call.createdType);
 		callAt.emplace(addr, std::move(call));
 	};
@@ -1966,7 +2107,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 				consumed.merge(callConsumed);
 				const auto binaryOperator = kBinaryOperators.find(dispatchCall->calleeName);
 				addStatementWithResult(il->Start(), DartCall{ dispatchCall->text }, code.ResultOfCallAt(call->Start()),
-					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName));
+					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName),
+					binaryOperator != kBinaryOperators.end() ? binaryOperator->second.precedence : kPrimaryPrecedence);
 			}
 			continue;
 		}
@@ -1974,7 +2116,17 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			Consumed readConsumed;
 			if (const auto read = values.LateFieldReadStatement(il.get(), readConsumed)) {
 				consumed.merge(readConsumed);
-				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, read->suggestedName);
+				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, *read->suggestedName);
+			}
+			continue;
+		}
+		if (il->Kind() == ILInstr::Compare) {
+			Consumed checkConsumed;
+			if (const auto check = values.NullCheckStatement(il.get(), checkConsumed)) {
+				consumed.merge(checkConsumed);
+				callAt.emplace(il->Start(), DartCall{ check->text });
+				if (check->suggestedName)
+					values.AddNamedResult(check->value, il->Start(), *check->suggestedName);
 			}
 			continue;
 		}
@@ -2001,11 +2153,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 				consumed.instructions.insert(values.StatementAddr(awaited));
 				awaitedCall.text = "await " + awaitedCall.text;
 				awaitedCall.createdType.reset();
-				addStatementWithResult(il->Start(), std::move(awaitedCall), result, values.SuggestedName(awaited));
+				addStatementWithResult(il->Start(), std::move(awaitedCall), result, values.SuggestedName(awaited), kPrefixPrecedence);
 			}
 			else if (const auto future = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
 				consumed.merge(callConsumed);
-				addStatementWithResult(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) }, result, "awaitedValue");
+				addStatementWithResult(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) }, result, "awaitedValue", kPrefixPrecedence);
 			}
 			continue;
 		}
@@ -2026,10 +2178,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (!dart)
 			dart = values.InstanceCall(call, callConsumed);
 		if (dart) {
-			if (const auto nullCheck = values.NullCheckOfResult(call)) {
-				dart->text += "!";
-				consumed.instructions.insert(nullCheck->begin(), nullCheck->end());
-			}
 			SsaValue* result = code.ResultOfCallAt(call->Start());
 			if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
 				dart->ifNullSuffix = replacement->ifNullSuffix;
