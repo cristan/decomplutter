@@ -635,23 +635,32 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (result.declaration && result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments))
 			return result;
 
-		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(true).AssemblyComments();
-		const auto branchConds = analysis.cfg.RecoveredConditions();
-		const auto condOf = [&](uint64_t a) -> std::string {
-			const auto it = branchConds.find(a);
-			return it != branchConds.end() ? "  ; " + it->second : std::string();
-		};
-		const auto exprOf = [&](uint64_t a) -> std::string {
-			const auto it = comments.find(a);
-			return it != comments.end() ? "  ;; " + it->second : std::string();
-		};
-		const auto ssaIlOf = [&](uint64_t a) -> std::string {
-			const auto it = ssa.ilHint.find(a);
-			return it != ssa.ilHint.end() ? it->second : std::string();
-		};
-		const auto ssaAsmOf = [&](uint64_t a) -> std::string {
-			const auto it = ssa.asmHint.find(a);
-			return it != ssa.asmHint.end() ? it->second : std::string();
+		const auto annotationOf = [&](const AsmText& asmText) {
+			std::string text;
+			switch (asmText.dataType) {
+			case AsmText::ThreadOffset:
+				text = "THR::" + GetThreadOffsetName(asmText.threadOffset);
+				break;
+			case AsmText::PoolOffset:
+				text = getPoolObjectDescription(asmText.poolOffset);
+				break;
+			case AsmText::Boolean:
+				text = asmText.boolVal ? "true" : "false";
+				break;
+			case AsmText::Call: {
+				auto* fn = app.GetFunction(asmText.callAddress);
+				if (fn) {
+					text = fn->FullName();
+					auto retCid = fn->ReturnType();
+					if (retCid != dart::kIllegalCid) {
+						auto retCls = app.classes.at(retCid);
+						text += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
+					}
+				}
+				break;
+			}
+			}
+			return text;
 		};
 		const auto methodNamesOf = [&](ILInstr* il) -> std::string {
 			if (il->Kind() != ILInstr::GdtCall)
@@ -671,6 +680,24 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				return std::format("r0 = fn_{:#x}()", *target);
 			return il->ToString() + methodNamesOf(il) + variableOf(il);
 		};
+		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(true).AssemblyComments();
+		const auto branchConds = analysis.cfg.RecoveredConditions();
+		const auto condOf = [&](uint64_t a) -> std::string {
+			const auto it = branchConds.find(a);
+			return it != branchConds.end() ? "  ; " + it->second : std::string();
+		};
+		const auto exprOf = [&](uint64_t a) -> std::string {
+			const auto it = comments.find(a);
+			return it != comments.end() ? "  ;; " + it->second : std::string();
+		};
+		const auto ssaIlOf = [&](uint64_t a) -> std::string {
+			const auto it = ssa.ilHint.find(a);
+			return it != ssa.ilHint.end() ? it->second : std::string();
+		};
+		const auto ssaAsmOf = [&](uint64_t a) -> std::string {
+			const auto it = ssa.asmHint.find(a);
+			return it != ssa.asmHint.end() ? it->second : std::string();
+		};
 		const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
 			const auto target = recoveredCallTarget(il);
 			if (!target)
@@ -683,30 +710,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		RegConstMap regConst;
 		ASSERT(!asmTexts.empty());
 		for (auto& asmText : asmTexts) {
-			std::string extra;
-			switch (asmText.dataType) {
-			case AsmText::ThreadOffset:
-				extra = "THR::" + GetThreadOffsetName(asmText.threadOffset);
-				break;
-			case AsmText::PoolOffset:
-				extra = getPoolObjectDescription(asmText.poolOffset);
-				break;
-			case AsmText::Boolean:
-				extra = asmText.boolVal ? "true" : "false";
-				break;
-			case AsmText::Call: {
-				auto* fn = app.GetFunction(asmText.callAddress);
-				if (fn) {
-					extra = fn->FullName();
-					auto retCid = fn->ReturnType();
-					if (retCid != dart::kIllegalCid) {
-						auto retCls = app.classes.at(retCid);
-						extra += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
-					}
-				}
-				break;
-			}
-			}
+			const std::string extra = annotationOf(asmText);
 
 			if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
 				asmBody << ph->second;
