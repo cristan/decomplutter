@@ -12,7 +12,7 @@ class DartClass;
 struct FieldsConstructor;
 struct VarValue;
 
-// A class that Flutter's source declares. Equal constants have equal texts, such as `BorderStyle.solid`, and unknown ones an empty text.
+// A class that Flutter or the Dart SDK declares. Equal constants have equal texts, such as `BorderStyle.solid`, and unknown ones an empty text.
 struct FlutterClass {
 	struct Field {
 		std::string name;
@@ -23,7 +23,7 @@ struct FlutterClass {
 		std::string getter;
 		// Whether that getter returns the field with a null check, such as `T get widget => _widget!;`.
 		bool getterChecksNull;
-		// The app's class for the type, or null when it has none or the type isn't a class of Flutter.
+		// The app's class for the type, or null when it has none or the type isn't a class of Flutter or the Dart SDK.
 		const DartClass* cls = nullptr;
 	};
 	struct MethodParameter {
@@ -55,7 +55,7 @@ struct FlutterClass {
 	std::vector<Field> fields;
 	// The methods, getters and setters, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
-	// The library of each name in the types above, which is empty for one that isn't a class of Flutter.
+	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.
 	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;
 };

@@ -27,9 +27,9 @@ public:
 	void LoadInfo();
 	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
 	void LoadSdkFactories(const std::filesystem::path& path);
-	// Links the classes of Flutter to their declarations in its source, from the file that flutter_source.py writes.
+	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that flutter_source.py writes.
 	void LoadFlutterClasses(const std::filesystem::path& path);
-	// An empty URL stands for all public libraries of the Dart SDK. Returns null unless exactly one class has the name.
+	// Returns null unless exactly one class has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }

@@ -1,4 +1,4 @@
-"""Lists the classes that Flutter's source declares, so that decomplutter can write the names of fields and parameters, which a compiled app has lost."""
+"""Lists the classes of Flutter and the Dart SDK from their source, for the names of fields and parameters, which a compiled app has lost."""
 from __future__ import annotations
 
 import functools
@@ -12,8 +12,10 @@ import tempfile
 from dataclasses import dataclass
 
 import dart_declarations
+import sdk_factories
 from dart_declarations import Constructor, Declaration, Field, Import, Library, Parameter, Parser
-from dartvm_fetch_build import GIT_CMD, SDK_DIR
+from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
+from sdk_factories import vm_library_files
 
 FLUTTER_GIT_URL = 'https://github.com/flutter/flutter.git'
 PACKAGE_DIR = 'packages/flutter/lib'
@@ -21,7 +23,7 @@ DART_UI_DIR = 'engine/src/flutter/lib/ui'
 
 UNKNOWN = object()
 OPERATIONS = {'+': operator.add, '-': operator.sub, '*': operator.mul, '/': operator.truediv, '&': operator.and_, '|': operator.or_, '>>': operator.rshift, '<<': operator.lshift}
-DART_CLASSES = {'bool', 'int', 'double', 'String', 'List', 'Map', 'Set'}
+DART_CORE = Import('dart:core', None, None, set())
 DOUBLE_CONSTANTS = {'infinity': float('inf'), 'negativeInfinity': float('-inf'), 'nan': float('nan'), 'maxFinite': 1.7976931348623157e+308}
 
 
@@ -113,34 +115,41 @@ def text_of(value) -> str:
 
 
 class FlutterSource:
-    def __init__(self, checkout_dir: str):
+    def __init__(self, sdk_lib_dir: str, checkout_dir: str | None):
+        """Without the directory with Flutter's source, it has only the libraries of the Dart SDK."""
+        self.sdk_files = vm_library_files(sdk_lib_dir)
         self.checkout_dir = checkout_dir
         self.libraries: dict[str, Library] = {}
 
-    def path_of(self, uri: str) -> str | None:
-        if uri == 'dart:ui':
-            return os.path.join(self.checkout_dir, DART_UI_DIR, 'ui.dart')
-        if uri.startswith('package:flutter/'):
-            return os.path.join(self.checkout_dir, PACKAGE_DIR, *uri.split('/')[1:])
-        return None
+    def files_of(self, uri: str) -> list[str]:
+        if uri in self.sdk_files:
+            return self.sdk_files[uri]
+        if self.checkout_dir is not None and uri == 'dart:ui':
+            return [os.path.join(self.checkout_dir, DART_UI_DIR, 'ui.dart')]
+        if self.checkout_dir is not None and uri.startswith('package:flutter/'):
+            return [os.path.join(self.checkout_dir, PACKAGE_DIR, *uri.split('/')[1:])]
+        return []
 
     def library(self, uri: str) -> Library | None:
-        path = self.path_of(uri)
-        if path is None:
+        files = list(self.files_of(uri))
+        if not files:
             return None
         if uri not in self.libraries:
             library = self.libraries[uri] = Library(uri)
-            files = [path]
             for file in files:
                 with open(file, encoding='utf-8') as f:
                     parser = Parser(f.read(), library)
                 parser.file()
-                files += [os.path.join(os.path.dirname(file), part) for part in parser.parts]
+                parts = [os.path.normpath(os.path.join(os.path.dirname(file), part)) for part in parser.parts]
+                files += [part for part in parts if part not in files]
         return self.libraries[uri]
 
     def all_libraries(self) -> list[Library]:
+        uris = list(self.sdk_files)
+        if self.checkout_dir is None:
+            return [self.library(uri) for uri in sorted(uris)]
+        uris.append('dart:ui')
         package_dir = os.path.join(self.checkout_dir, PACKAGE_DIR)
-        uris = ['dart:ui']
         for directory, _, files in os.walk(package_dir):
             for file in files:
                 if file.endswith('.dart'):
@@ -180,10 +189,13 @@ class FlutterSource:
         library = self.library(uri)
         if prefix is None and (declared := self.declared_in(library, name)):
             return declared, library
-        return self.imported(library, [directive for directive in library.imports if directive.prefix == prefix], name, set()) if not name.startswith('_') else (None, None)
+        if name.startswith('_'):
+            return None, None
+        directives = [directive for directive in library.imports if directive.prefix == prefix]
+        return self.imported(library, directives + ([DART_CORE] if prefix is None else []), name, set())
 
     def resolve(self, library: Library, name: str, prefix: str | None = None):
-        """Returns the declaration or constant that a name means in a library, and its library, or nothing for one that isn't Flutter's."""
+        """Returns the declaration or constant that a name means in a library, and its library, or nothing when Flutter and the Dart SDK lack it."""
         return self.resolve_in(library.uri, name, prefix)
 
     def class_named(self, library: Library, type_name: str) -> Declaration | None:
@@ -215,7 +227,7 @@ class FlutterSource:
     def always_holds_object(self, declaration: Declaration, declared: Field) -> bool:
         # Typedefs and type parameters can stand for nullable types.
         type_name = declared.type.split('<')[0]
-        return not declared.is_late and (type_name in DART_CLASSES or self.class_named(declaration.library, type_name) is not None) and not declared.type.endswith('?')
+        return not declared.is_late and self.class_named(declaration.library, type_name) is not None and not declared.type.endswith('?')
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
@@ -312,7 +324,7 @@ class FlutterSource:
             return as_declared(self.evaluate(declared.value, Scope(library, declaration), declared.type), declared.type)
         if declaration is not None and name in declaration.enum_values:
             return EnumValue(declaration.name, name)
-        if any(function.name == name and (declaration is None or function.is_static) for function in (declaration or library).functions):
+        if any(function.name == name and not function.accessor and (declaration is None or function.is_static) for function in (declaration or library).functions):
             return TearOff(f'{declaration.name}.{name}' if declaration is not None else name)
         return UNKNOWN
 
@@ -400,9 +412,9 @@ class FlutterSource:
         return OPERATIONS[symbol](*operands)
 
 
-def flutter_classes(checkout_dir: str) -> list[tuple]:
-    """Returns the lines that readFlutterClasses in FlutterClasses.cpp reads, which describe the classes of Flutter's source."""
-    source = FlutterSource(checkout_dir)
+def flutter_classes(sdk_lib_dir: str, checkout_dir: str | None) -> list[tuple]:
+    """Returns the lines that readFlutterClasses in FlutterClasses.cpp reads, which describe the classes of the source of the Dart SDK and Flutter."""
+    source = FlutterSource(sdk_lib_dir, checkout_dir)
     lines = []
     for library in source.all_libraries():
         for declaration in library.declarations.values():
@@ -414,12 +426,13 @@ def flutter_classes(checkout_dir: str) -> list[tuple]:
             for declared in declaration.fields:
                 getter = getters.get(declared.name)
                 lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
-            for method in declaration.functions:
+            functions = declaration.functions if library.uri not in source.sdk_files else []
+            for method in functions:
                 has_fixed_parameters = not method.is_generic and all(parameter.is_required and not parameter.is_named for parameter in method.parameters)
                 lines.append(('method', method.name + ('=' if method.accessor == 'set' else ''), method.type, 'static' if method.is_static else '', 'fixed' if has_fixed_parameters else ''))
                 lines += [('argument', parameter.name, parameter.type) for parameter in method.parameters]
-            types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
-                + [parameter.type for method in declaration.functions for parameter in method.parameters]
+            types = [declared.type for declared in declaration.fields] + [method.type for method in functions] \
+                + [parameter.type for method in functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):
                 declared, declaring_library = source.resolve(library, name)
                 lines.append(('type', name, declaring_library.uri if isinstance(declared, Declaration) else ''))
@@ -446,23 +459,36 @@ def flutter_classes(checkout_dir: str) -> list[tuple]:
     return lines
 
 
-def flutter_classes_file(commits: list[str], directory: str) -> str | None:
-    """Returns the path of a file with the lines of flutter_classes, or nothing when no hash is a commit of Flutter that can be downloaded."""
+def write_flutter_classes(path: str, sdk_lib_dir: str, checkout_dir: str | None) -> None:
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(path)) as temporary_dir:
+        temporary_path = os.path.join(temporary_dir, 'classes.txt')
+        with open(temporary_path, 'w', encoding='utf-8') as f:
+            f.writelines('\t'.join(line) + '\n' for line in flutter_classes(sdk_lib_dir, checkout_dir))
+        os.replace(temporary_path, path)
+
+
+def flutter_classes_file(commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
+    """Returns the path of a file with the lines of flutter_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
-    for path in (__file__, dart_declarations.__file__):
+    for path in (__file__, dart_declarations.__file__, sdk_factories.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
-    path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in commits}
-    for path in path_of.values():
+    path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in commits or []}
+    path_without_flutter = os.path.join(directory, f'dart-{dart_info.version}_{version.hexdigest()[:8]}.txt')
+    for path in path_of.values() if commits is not None else [path_without_flutter]:
         if os.path.exists(path):
             return path
+    try:
+        sdk_lib_dir = checkout_sdk_lib(dart_info)
+    except subprocess.CalledProcessError:
+        print("Without the Dart SDK's source, dart/ has names such as field_c")
+        return None
     for commit, path in path_of.items():
         if checkout_dir := checkout_flutter(commit):
-            with tempfile.TemporaryDirectory(dir=directory) as temporary_dir:
-                temporary_path = os.path.join(temporary_dir, 'classes.txt')
-                with open(temporary_path, 'w', encoding='utf-8') as f:
-                    f.writelines('\t'.join(line) + '\n' for line in flutter_classes(checkout_dir))
-                os.replace(temporary_path, path)
+            write_flutter_classes(path, sdk_lib_dir, checkout_dir)
             return path
-    print("Without Flutter's source, dart/ has names such as field_c")
-    return None
+    if commits is not None:
+        print("Without Flutter's source, dart/ has names such as field_c")
+    if not os.path.exists(path_without_flutter):
+        write_flutter_classes(path_without_flutter, sdk_lib_dir, None)
+    return path_without_flutter

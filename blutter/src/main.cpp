@@ -14,7 +14,7 @@ int main(int argc, char** argv)
 	args::ValueFlag<std::string> infile(reqGrp, "infile", "libapp file", { 'i', "in" });
 	args::ValueFlag<std::string> outdir(reqGrp, "outdir", "out path", { 'o', "out"});
 	args::ValueFlag<std::string> sdkFactories(parser, "file", "public factories of the Dart SDK that only call a private constructor, as sdk_factories.py lists them", { "sdk-factories" });
-	args::ValueFlag<std::string> flutterClasses(parser, "file", "classes that Flutter's source declares, as flutter_source.py lists them", { "flutter-classes" });
+	args::ValueFlag<std::string> flutterClasses(parser, "file", "classes that the source of Flutter and the Dart SDK declares, as flutter_source.py lists them", { "flutter-classes" });
 
 	try {
 		parser.ParseCLI(argc, argv);

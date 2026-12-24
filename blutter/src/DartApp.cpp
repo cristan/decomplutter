@@ -1096,8 +1096,7 @@ const DartClass* DartApp::FindClass(const std::string& libraryUrl, const std::st
 		return nullptr;
 	const DartClass* only = nullptr;
 	for (const auto* dartCls : found->second) {
-		const auto& url = dartCls->Library().url;
-		if (libraryUrl.empty() ? !url.starts_with("dart:") || url.starts_with("dart:_") : url != libraryUrl)
+		if (dartCls->Library().url != libraryUrl)
 			continue;
 		if (only != nullptr)
 			return nullptr;

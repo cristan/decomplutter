@@ -179,7 +179,7 @@ python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 - **build** contains building projects which can be deleted after finishing the build process
 - **dartsdk** contains checkout of Dart Runtime and the source of Flutter which can be deleted after finishing the build process
 - **external** contains 3rd party libraries for Windows only
-- **packages** contains the static libraries of Dart Runtime and the lists of Flutter's classes
+- **packages** contains the static libraries of Dart Runtime and the lists of the classes of Flutter and the Dart SDK
 - **scripts** contains python scripts for getting/building Dart
 
 ## Frida Trace Script

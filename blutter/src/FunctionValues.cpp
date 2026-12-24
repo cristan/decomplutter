@@ -714,7 +714,7 @@ std::string FunctionValues::nullCheckOf(const SsaValue* value) {
 	return isDoneByGetter ? "" : "!";
 }
 
-// Returns null unless Flutter's source gives the type of the value.
+// Returns null unless the source of Flutter or the Dart SDK gives the type of the value.
 const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 	if (value->kind == SsaValue::Param) {
 		const auto number = params.ArgNumber(value->paramIndex);

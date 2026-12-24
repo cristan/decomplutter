@@ -82,10 +82,10 @@ public:
 	// Returns the name of the constructor parameter that sets the field at the offset: the field's name in this class or the superclass that declares it.
 	// Returns nothing for a private name, which a named parameter can't have before Dart 3.12.
 	std::optional<std::string> FieldParameterName(int32_t offset) const;
-	// The declaration in Flutter's source, which is that of the mixin for a class such as `_ThemeData&Object&Diagnosticable`.
+	// The declaration in the source of Flutter or the Dart SDK, which is that of the mixin for a class such as `_ThemeData&Object&Diagnosticable`.
 	const FlutterClass* Flutter() const { return flutterClass; }
 	void SetFlutterClass(const FlutterClass& flutterCls);
-	// Empty when the app has other fields than Flutter's source, as when the compiler dropped one.
+	// Empty when the app has other fields than the source, as when the compiler dropped one.
 	const std::vector<int32_t>& OffsetsOfFlutterFields() const { return offsetsOfFlutterFields; }
 	const FlutterClass::Field* OwnFlutterField(int32_t offset) const;
 	// Includes the fields of superclasses.

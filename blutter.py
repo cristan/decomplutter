@@ -218,7 +218,7 @@ def build_and_run(input: BlutterInput):
             with open(factories_file, 'w', encoding='utf-8') as f:
                 f.writelines('\t'.join(factory) + '\n' for factory in sdk_forwarding_factories(checkout_sdk_lib(input.dart_info)))
 
-        flutter_file = flutter_classes_file(input.flutter_commits, PKG_LIB_DIR) if names_flutter_libraries(input.libapp_path) else None
+        flutter_file = flutter_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
 
         # execute blutter    
         subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file]

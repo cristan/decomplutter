@@ -226,6 +226,7 @@ class Parser:
     def type_arguments(self) -> None:
         self.expect('<')
         while not self.take('>'):
+            self.skip_metadata()
             self.type()
             if self.take('extends'):
                 self.type()
@@ -310,8 +311,19 @@ class Parser:
             self.types()
         if not self.take(';'):
             self.class_body(declaration)
-        self.library.declarations[declaration.name] = declaration
+        declared = self.library.declarations.setdefault(declaration.name, declaration)
+        if declared is not declaration:
+            self.patch(declared, declaration)
         return True
+
+    def patch(self, declared: Declaration, patch: Declaration) -> None:
+        """Adds what a patch of the Dart SDK declares to the class it is for."""
+        declared.fields += patch.fields
+        declared.constants |= patch.constants
+        declared.functions += patch.functions
+        declared.is_fully_parsed &= patch.is_fully_parsed
+        if self.declares_constructor:
+            declared.constructors |= patch.constructors
 
     def class_body(self, declaration: Declaration) -> None:
         end = self.token.closing
@@ -421,6 +433,7 @@ class Parser:
             self.expect(',')
 
     def constructor(self, declaration: Declaration) -> bool:
+        is_external = self.take('external')
         is_const = self.take('const')
         is_factory = self.take('factory')
         self.expect(declaration.name)
@@ -438,6 +451,8 @@ class Parser:
                 self.initializer(constructor)
                 if not self.take(','):
                     break
+        if is_external:
+            constructor.has_body = True
         if not self.take(';'):
             end = self.token.closing
             self.expect('{')
@@ -553,7 +568,7 @@ class Parser:
         if token.kind == 'number':
             self.at += 1
             text = token.text.replace('_', '')
-            return ('value', int(text, 0) if re.fullmatch(r'0[xX].*|\d+', text) else float(text))
+            return ('value', int(text, 16) if text[:2] in ('0x', '0X') else int(text) if text.isdigit() else float(text))
         if token.kind == 'string':
             text = ''
             while self.token.kind == 'string':
