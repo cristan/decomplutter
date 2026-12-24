@@ -24,6 +24,7 @@
 
 PRAGMA_WARNING(push, 0)
 #include <include/dart_api.h>
+#include <platform/unaligned.h>
 #include <vm/dart_entry.h>
 #include <vm/dart.h>
 #include <vm/object.h>

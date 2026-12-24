@@ -371,13 +371,13 @@ std::string DartDumper::dumpInstanceFields(dart::Object& obj, DartClass& dartCls
 			// integer (4/8 bytes) or double (8 bytes)
 			if (dart::kCompressedWordSize == 4)
 				RELEASE_ASSERT(bitmap.Get((offset + dart::kCompressedWordSize) / dart::kCompressedWordSize));
-			auto p = reinterpret_cast<uint64_t*>(ptr + offset);
+			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
 			// it is rare to find integer that larger than 0x1000_0000_0000_0000
-			if (*p <= 0x1000000000000000 || *p >= 0xffffffffffff0000) {
-				txtField = std::format("off_{:x}: int({:#x})", offset, *p);
+			if (bits <= 0x1000000000000000 || bits >= 0xffffffffffff0000) {
+				txtField = std::format("off_{:x}: int({:#x})", offset, bits);
 			}
 			else {
-				txtField = std::format("off_{:x}: double({})", offset, *((double*)p));
+				txtField = std::format("off_{:x}: double({})", offset, std::bit_cast<double>(bits));
 			}
 			offset += dart::kCompressedWordSize;
 		}

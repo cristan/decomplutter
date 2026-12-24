@@ -1245,17 +1245,17 @@ void DartApp::walkObject(dart::Object& obj)
 			if (dart::kCompressedWordSize == 4) {
 				RELEASE_ASSERT(bitmap.Get((offset + dart::kCompressedWordSize) / dart::kCompressedWordSize));
 			}
-			auto p = reinterpret_cast<uint64_t*>(ptr + offset);
+			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
 			// it is rare to find integer that larger than 0x1000_0000_0000_0000
 			//   while double is very common because of exponent value
 			// to know exact type (int or double), we have to check from register type in assembly
-			if (*p <= 0x1000000000000000 || *p >= 0xffffffffffff0000) {
+			if (bits <= 0x1000000000000000 || bits >= 0xffffffffffff0000) {
 				dartCls->AddField(offset, typeDb->Get(dart::kMintCid));
 			}
 			else {
 				dartCls->AddField(offset, typeDb->Get(dart::kDoubleCid));
 			}
-			//std::cout << std::format("    offset_{:x} : int({:#x})\n", offset, *p);
+			//std::cout << std::format("    offset_{:x} : int({:#x})\n", offset, bits);
 			offset += dart::kCompressedWordSize * 2;
 		}
 		else {

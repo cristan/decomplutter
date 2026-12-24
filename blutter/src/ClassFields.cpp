@@ -150,7 +150,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 			const DartField* dartField = nullptr;
 			for (const auto* owner = dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
 				dartField = owner->InstanceField(offset);
-			const auto bits = *reinterpret_cast<uint64_t*>(ptr + offset);
+			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
 			const auto* sourceField = dartCls->SourceField(offset);
 			const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
 			bool grounded = type == "int";

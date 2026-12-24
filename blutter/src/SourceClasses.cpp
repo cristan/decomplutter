@@ -147,7 +147,7 @@ std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, cons
 		if (offset == cls.TypeArgumentsOffset())
 			continue;
 		if (cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
-			const auto bits = *reinterpret_cast<uint64_t*>(address + offset);
+			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(address + offset));
 			const auto* field = cls.SourceField(offset);
 			valueOfField.emplace(offset, FieldValue{ field == nullptr ? "" : field->type == "double" ? constantText(std::bit_cast<double>(bits)) : std::to_string((int64_t)bits), nullptr });
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;

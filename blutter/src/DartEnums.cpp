@@ -18,7 +18,7 @@ std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const D
 	if (dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize)) {
 		if (typeOfConstantValues(dartField).text != "int")
 			return std::nullopt;
-		return std::to_string(*reinterpret_cast<int64_t*>(address));
+		return std::to_string(dart::LoadUnaligned(reinterpret_cast<int64_t*>(address)));
 	}
 	const auto slot = *reinterpret_cast<dart::CompressedObjectPtr*>(address);
 	const auto& value = dart::Object::Handle(slot.IsHeapObject() ? slot.Decompress(heapBase) : slot.DecompressSmi());
