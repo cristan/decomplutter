@@ -106,6 +106,11 @@ compare() {
 		python3 "$(dirname "$0")/run-features.py" "$checkout/testapp/lib/features" "$after/dart" 2>&1
 	fi
 }
+if [ -f "$appsDir/testapp/testapp.apk" ]; then
+	python3 "$workDir/after-checkout/blutter.py" --no-analysis "$appsDir/testapp/testapp.apk" "$workDir/no-analysis" > "$workDir/no-analysis.log" 2>&1 ||
+		echo "FAIL blutter --no-analysis on testapp, see $workDir/no-analysis.log" &
+fi
+
 names=()
 for apk in ${presentAppLines[*]}; do names+=("$(basename "$apk" .apk)"); done
 for name in "${names[@]}"; do compare "$name" > "$workDir/comparison/$name.summary" & done
