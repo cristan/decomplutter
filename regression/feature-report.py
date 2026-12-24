@@ -92,7 +92,11 @@ def statuses(dart_dir, features_dir):
         targets = [(address, description) for address, description in calls[stem] if address not in helpers]
         if len(targets) != len(names):
             for name in names:
-                result[f'{stem}.{name}'] = 'unaligned'
+                address = dict(addresses[name]).get(f'testapp/features/{stem}.dart')
+                if address is None:
+                    result[f'{stem}.{name}'] = 'unaligned'
+                else:
+                    result[f'{stem}.{name}'] = 'dart' if functions[address][2] else 'assembly'
             continue
         for name, (address, description) in zip(names, targets):
             called_name = re.search(r'(\w+)$', description)[1]
