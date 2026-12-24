@@ -41,16 +41,15 @@ std::string DartDumper::getFunctionName4Ida(const DartFunction& dartFn, const st
 	if (OP_MAP.contains(fnName)) {
 		return prefix + "op_" + OP_MAP[fnName];
 	}
-	const auto last = fnName.back();
-	if (last == '=') {
+	if (fnName.ends_with('=')) {
 		fnName.pop_back();
 		return prefix + fnName + "_assign";
 	}
-	else if (last == '-') {
+	else if (fnName.ends_with('-')) {
 		fnName.pop_back();
 		return prefix + fnName + "_neg";
 	}
-	else if (last == '!') {
+	else if (fnName.ends_with('!')) {
 		fnName.pop_back();
 		return prefix + fnName + "_not";
 	}
