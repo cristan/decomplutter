@@ -402,7 +402,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 
 	const auto isWritable = [&](SsaValue* value) {
 		Consumed ignored;
-		return values.ObjectValue(value, ignored) || values.IntValue(value, ignored);
+		return values.ObjectValue(value, ignored).has_value();
 	};
 	UnwrittenCode unwrittenCode(code, operations, dispatchTargetsAt, isWritable);
 	bool storesStackArgument = false;

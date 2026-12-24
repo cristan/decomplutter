@@ -855,7 +855,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				// the separate array its data field points at, so its own fixed
 				// offsets are fields however much one of them looks like a payload.
 				if (arrayOp.isLoad)
-					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, isKnownSmi);
+					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 				processWriteBarrierInstr(insn);
 				return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
 			}
@@ -863,7 +863,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			if (arrayOp.arrType == ArrayOp::Unknown) {
 				// might be array or object. set it as object first.
 				if (arrayOp.isLoad) {
-					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, isKnownSmi);
+					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 				}
 				else {
 					const auto il_wb = processWriteBarrierInstr(insn);
@@ -928,7 +928,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 					// there, except that the array write barrier on a store still names an element.
 					if (fresh != FreshAlloc::Array) {
 						if (op.isLoad)
-							return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, isKnownSmi);
+							return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 						const auto il_wb = processWriteBarrierInstr(insn);
 						if (il_wb && il_wb->isArray)
 							return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, VarStorage::NewSmallImm((offset - arrayPayload) / op.size), op);
@@ -962,7 +962,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 					// this indexes, if any. Report the read that is actually there
 					// rather than invent an element for it.
 					if (op.isLoad)
-						return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, isKnownSmi);
+						return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 					return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
 				}
 

@@ -189,9 +189,8 @@ std::optional<Expression> CallArguments::stackArgument(ILInstr* call, int slot, 
 std::optional<Expression> CallArguments::argumentValue(SsaValue* value, Consumed& consumed) {
 	if (auto argument = values.ObjectValue(value, consumed))
 		return argument;
-	if (const auto intText = values.IntValue(value, consumed).value_or(oddImmediate(code, value).value_or("")); !intText.empty())
-		return literal(intText);
-	return std::nullopt;
+	const auto immediate = oddImmediate(code, value);
+	return immediate ? std::optional(literal(*immediate)) : std::nullopt;
 }
 
 std::optional<Expression> CallArguments::closureArgument(ClosureCallInstr* call, int slot, Consumed& consumed) {

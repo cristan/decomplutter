@@ -65,26 +65,6 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 		if (const auto load = il->GetRegisterLoad(); load.value != nullptr && load.value->RawTypeId() == dart::kFieldCid)
 			if (const auto& field = static_cast<VarField*>(load.value)->field; field.cls.IsTopClass())
 				takenNames.insert(names.WrittenFieldName(field));
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::Int64ToDouble)
-			if (SsaValue* value = code.ValueReadAt(il->Start(), static_cast<Int64ToDoubleInstr*>(il.get())->srcReg))
-				unboxedInts.insert(value);
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::BoxInt64)
-			if (SsaValue* value = code.ValueReadAt(il->Start(), static_cast<BoxInt64Instr*>(il.get())->srcReg))
-				unboxedInts.insert(value);
-}
-
-std::optional<std::string> FunctionValues::IntValue(SsaValue* value, Consumed& consumed) {
-	if (value->kind == SsaValue::Def)
-		if (auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(value->defAddr, ILInstr::LoadInt32); unbox != nullptr && (int)unbox->dstReg == value->var.reg) {
-			SsaValue* source = code.ValueReadAt(unbox->Start(), unbox->srcObjReg);
-			if (source == nullptr)
-				return std::nullopt;
-			const auto variable = capturedVariableRead(source, std::nullopt, consumed);
-			return variable ? variable : paramText(source, consumed);
-		}
-	return unboxedInts.contains(value) ? paramText(value, consumed) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
@@ -225,7 +205,7 @@ std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(Lo
 }
 
 std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {
-	const auto result = namedResults.find(withoutIntBox(value));
+	const auto result = namedResults.find(withoutIntConversion(value));
 	if (result == namedResults.end())
 		return std::nullopt;
 	auto& variable = result->second.variable;
@@ -288,9 +268,8 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		return expression;
 	if (auto constant = tearOffOrObject(LoadedConstant(value), consumed))
 		return constant;
-	if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
-		const auto text = IntValue(intInBox, consumed);
-		auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, readAddr, consumed);
+	if (SsaValue* source = withoutIntConversion(value); source != value) {
+		auto number = ObjectValue(source, consumed);
 		if (number)
 			consumed.instructions.insert(value->defAddr);
 		return number;
@@ -390,7 +369,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
 }
@@ -525,11 +504,15 @@ bool FunctionValues::isKnownClosure(SsaValue* value) const {
 	return definition != nullptr && allocatesClosure(definition);
 }
 
+const dart::AbstractType& FunctionValues::declaredParameterType(int argNumber) const {
+	const int index = argNumber + (signature.IsNull() ? 0 : signature.num_implicit_parameters());
+	return dart::AbstractType::Handle(signature.IsNull() || index >= signature.num_fixed_parameters() ? dart::Object::dynamic_type().ptr() : signature.ParameterTypeAt(index));
+}
+
 bool FunctionValues::isRecordParameter(SsaValue* value) const {
 #ifdef HAS_RECORD_TYPE
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
-	return argNumber && !signature.IsNull() && *argNumber + signature.num_implicit_parameters() < signature.num_fixed_parameters()
-		&& dart::AbstractType::Handle(signature.ParameterTypeAt(*argNumber + signature.num_implicit_parameters())).IsRecordType();
+	return argNumber && declaredParameterType(*argNumber).IsRecordType();
 #else
 	return false;
 #endif
@@ -574,10 +557,20 @@ bool FunctionValues::isThis(SsaValue* value) {
 	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
 }
 
-SsaValue* FunctionValues::withoutIntBox(SsaValue* value) const {
-	auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
-	SsaValue* intInBox = box != nullptr && (int)box->objReg == value->var.reg ? code.ValueReadAt(box->Start(), box->srcReg) : nullptr;
-	return intInBox != nullptr ? intInBox : value;
+bool FunctionValues::IsKnownInt(SsaValue* value) const {
+	if (auto* load = code.FieldLoadOf(value))
+		return load->size != dart::kCompressedWordSize;
+	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
+	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
+}
+
+SsaValue* FunctionValues::withoutIntConversion(SsaValue* value) const {
+	ILInstr* definition = code.DefinitionOf(value);
+	const auto kind = definition != nullptr ? definition->Kind() : ILInstr::Unknown;
+	SsaValue* source = kind == ILInstr::BoxInt64 ? code.ValueReadAt(definition->Start(), static_cast<BoxInt64Instr*>(definition)->srcReg)
+		: kind == ILInstr::LoadInt32 ? code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg)
+		: nullptr;
+	return source != nullptr ? source : value;
 }
 
 std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& consumed) {
@@ -639,10 +632,10 @@ std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t a
 		return doubleIn(move->srcReg, write->addr, consumed);
 	if (auto* convert = code.InstructionOfKindAt<Int64ToDoubleInstr>(write->addr, ILInstr::Int64ToDouble)) {
 		SsaValue* source = code.ValueReadAt(convert->Start(), convert->srcReg);
-		const auto intValue = source != nullptr ? IntValue(source, consumed) : std::nullopt;
-		if (!intValue)
-			return std::nullopt;
-		return Expression{ *intValue, kPrimaryPrecedence, true };
+		auto number = source != nullptr ? ObjectValue(source, consumed) : std::nullopt;
+		if (number)
+			number->isInt = true;
+		return number;
 	}
 	const VarValue* constant = code.ConstantReadAt(addr, reg);
 	if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)

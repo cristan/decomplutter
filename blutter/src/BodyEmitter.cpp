@@ -213,6 +213,9 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 	case Form::Tbnz: {
 		// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
 		if (branch->bit == dart::kBoolValueBitPosition) {
+			SsaValue* tested = code.ValueReadAt(branch->Start(), branch->reg);
+			if (tested != nullptr && values.IsKnownInt(tested))
+				return std::nullopt;
 			const auto value = values.ObjectAt(branch->Start(), branch->reg, consumed);
 			if (!value)
 				return std::nullopt;
@@ -257,7 +260,7 @@ std::optional<Condition> BodyEmitter::conditionOfLastCompare(int block, arm64_cc
 		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
 	}
 	const auto lhs = intAt(compare->Start(), compare->lhs.reg);
-	auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
+	auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional<DartText>(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
 	if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
 		if (const auto loaded = code.IntLoadedBefore(compare, compare->rhs.reg))
 			rhs = std::to_string(*loaded);
@@ -279,9 +282,10 @@ std::optional<Condition> BodyEmitter::conditionOfSameObject(CompareInstr* compar
 }
 
 // Returns the Dart of the unboxed int the register holds at the address.
-std::optional<std::string> BodyEmitter::intAt(uint64_t addr, A64::Register reg) {
+std::optional<DartText> BodyEmitter::intAt(uint64_t addr, A64::Register reg) {
 	SsaValue* value = code.ValueReadAt(addr, reg);
-	return value != nullptr ? values.IntValue(value, consumed) : std::nullopt;
+	const auto number = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
+	return number ? std::optional(operandText(*number, kRelationalPrecedence + 1)) : std::nullopt;
 }
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {

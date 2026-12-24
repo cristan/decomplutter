@@ -45,6 +45,14 @@ int ifWithoutElse(int number) {
 }
 
 @neverInline
+String ifFlagIsSet(int flags) {
+  if (flags & 16 != 0) {
+    return 'set';
+  }
+  return 'not set';
+}
+
+@neverInline
 String nestedIf(int a, int b) {
   if (a > 0) {
     if (b > 0) {
@@ -120,6 +128,7 @@ void exerciseConditions() {
   use(ifElse(unknown()));
   use(ifElseChain(unknown()));
   use(ifWithoutElse(unknown()));
+  use(ifFlagIsSet(unknown()));
   use(nestedIf(unknown(), unknown()));
   use(switchOnInt(unknown()));
   use(switchOnString(unknown()));

@@ -70,9 +70,6 @@ public:
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed);
-	// Returns the Dart of the int that an unboxed value holds: a parameter that the function unboxes,
-	// or one that it gets unboxed, as the function's boxing or conversion of it to a double shows.
-	std::optional<std::string> IntValue(SsaValue* value, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
@@ -95,7 +92,8 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
-	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntBox(value)).statementAddr; }
+	bool IsKnownInt(SsaValue* value) const;
+	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
 
@@ -123,7 +121,6 @@ private:
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;
 	std::set<std::string> takenNames;
-	std::set<SsaValue*> unboxedInts;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
 
@@ -150,7 +147,8 @@ private:
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
 	bool isThis(SsaValue* value);
-	SsaValue* withoutIntBox(SsaValue* value) const;
+	const dart::AbstractType& declaredParameterType(int argNumber) const;
+	SsaValue* withoutIntConversion(SsaValue* value) const;
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> boxedDouble(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed);

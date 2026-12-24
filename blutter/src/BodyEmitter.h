@@ -86,6 +86,6 @@ private:
 	std::optional<Condition> takenCondition(int block);
 	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc);
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare);
-	std::optional<std::string> intAt(uint64_t addr, A64::Register reg);
+	std::optional<DartText> intAt(uint64_t addr, A64::Register reg);
 	void writeReturn(int block, std::vector<DartStatement>& out);
 };
