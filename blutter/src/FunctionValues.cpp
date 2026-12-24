@@ -544,14 +544,36 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	if (order.MayChangeBeforeRead(value, load, readAddr))
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
-	// A `String` or list keeps its length where objects of other classes keep their fields.
-	if (object == nullptr || (!isThis(object) && !describesUnwritableValues && (load->isKnownSmi || isRecordParameter(object))))
+	const bool isLength = isLengthRead(*load);
+	if (object == nullptr || (!isThis(object) && !describesUnwritableValues && ((load->isKnownSmi && !isLength) || isRecordParameter(object))))
 		return std::nullopt;
-	auto field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
+	std::optional<DartText> field;
+	if (!isLength)
+		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
+	else if (const auto objectText = ObjectValue(object, consumed))
+		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
 	if (!field)
 		return std::nullopt;
 	consumed.instructions.insert(load->Start());
 	return Expression{ std::move(*field), kPrimaryPrecedence };
+}
+
+// A hash table keeps other small ints where lists and typed data keep their length,
+// but code mostly reads several of its fields.
+bool FunctionValues::isLengthRead(const LoadFieldInstr& load) const {
+	const auto offset = [](const LoadFieldInstr& read) -> intptr_t { return (int32_t)read.offset + dart::kHeapObjectTag; };
+	const SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
+	const bool isTypedDataLength = offset(load) == dart::TypedDataBase::length_offset();
+	const bool isArgumentsDescriptor = object == nullptr || object->kind == SsaValue::LiveIn;
+	if (!load.isKnownSmi || (offset(load) != dart::String::length_offset() && offset(load) != dart::Array::length_offset() && (!isTypedDataLength || isArgumentsDescriptor)))
+		return false;
+	return std::ranges::none_of(il_insns, [&](const auto& il) {
+		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+		if (other == nullptr || offset(*other) == offset(load) || code.ValueReadAt(other->Start(), other->objReg) != object)
+			return false;
+		static const std::set<intptr_t> smiFields{ dart::LinkedHashBase::hash_mask_offset(), dart::LinkedHashBase::used_data_offset(), dart::LinkedHashBase::deleted_keys_offset() };
+		return (other->isKnownSmi && smiFields.contains(offset(*other))) || (isTypedDataLength && offset(*other) == dart::LinkedHashBase::data_offset());
+	});
 }
 
 std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
@@ -571,6 +593,8 @@ std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaVa
 		return std::nullopt;
 	if (const auto variable = contexts.VariableAt(load))
 		return variable->name;
+	if (isLengthRead(*load))
+		return "length";
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 	Consumed ignored;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
@@ -679,7 +703,7 @@ bool FunctionValues::isThis(SsaValue* value) {
 
 bool FunctionValues::IsKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
-		return load->size != dart::kCompressedWordSize;
+		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
 }
