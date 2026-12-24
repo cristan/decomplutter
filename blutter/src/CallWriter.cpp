@@ -2,7 +2,6 @@
 #include "CallWriter.h"
 #include "CallArguments.h"
 #include "DartNames.h"
-#include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "DartClass.h"
@@ -162,21 +161,6 @@ std::optional<CallWriter::DispatchCallText> CallWriter::DispatchCall(GdtCallInst
 		return std::nullopt;
 	const int operandPrecedence = binaryOperator->second.precedence + 1;
 	return DispatchCallText{ operandText(*receiver, operandPrecedence) + " " + name->second + " " + operandText(*operand, operandPrecedence), name->second };
-}
-
-std::optional<DartText> CallWriter::CallResult(SsaValue* value, Consumed& consumed) {
-	if (value->kind != SsaValue::Def || value->var.reg != 0)
-		return std::nullopt;
-	auto* call = code.InstructionOfKindAt<CallInstr>(value->defAddr, ILInstr::Call);
-	if (call == nullptr || order.UseAddrs(value).size() != 1)
-		return std::nullopt;
-	Consumed callConsumed;
-	const auto instanceCall = InstanceCall(call, callConsumed);
-	if (!instanceCall || HasUnknownArguments(instanceCall->text))
-		return std::nullopt;
-	consumed.merge(callConsumed);
-	consumed.instructions.insert(call->Start());
-	return instanceCall->text;
 }
 
 // Returns the Dart of a call to a member of an extension as dart/ declares it:

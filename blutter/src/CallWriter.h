@@ -11,7 +11,6 @@
 class CallArguments;
 class CallInstr;
 class DartNames;
-class EvaluationOrder;
 class FunctionInstructions;
 class FunctionValues;
 class GdtCallInstr;
@@ -29,9 +28,9 @@ class CallWriter {
 public:
 	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector,
 		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
+		const DartNames& names, FunctionValues& values, CallArguments& arguments)
 		: code(code), thisClass(thisClass), getterOrOperatorNameOfSelector(getterOrOperatorNameOfSelector), dispatchTargetsAt(dispatchTargetsAt),
-		names(names), order(order), values(values), arguments(arguments) {}
+		names(names), values(values), arguments(arguments) {}
 
 	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
 	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
@@ -54,16 +53,12 @@ public:
 	// A binary operator's second operand is the last argument, which is in the stack slot at SP.
 	std::optional<DispatchCallText> DispatchCall(GdtCallInstr* call, Consumed& consumed);
 
-	// Returns the Dart of the result of a call to an instance method that a string interpolation reads, when the interpolation is its only use.
-	std::optional<DartText> CallResult(SsaValue* value, Consumed& consumed);
-
 private:
 	const FunctionInstructions& code;
 	const DartClass* thisClass;
 	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector;
 	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
 	const DartNames& names;
-	const EvaluationOrder& order;
 	FunctionValues& values;
 	CallArguments& arguments;
 

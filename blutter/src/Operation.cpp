@@ -43,6 +43,8 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 				operations.Add(std::move(lookup));
 			if (auto list = FindListLiteral(code, params, isRecovered, call))
 				operations.Add(std::move(list));
+			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
+				operations.Add(std::move(interpolation));
 		}
 	return operations;
 }

@@ -59,18 +59,6 @@ bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr*
 	return std::ranges::any_of(readAddr ? std::vector{ *readAddr } : UseAddrs(value), [&](uint64_t addr) { return MayChangeBefore(addr, load); });
 }
 
-bool EvaluationOrder::RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed, uint64_t returnAddr) const {
-	auto consumed = interpolationAddrs;
-	consumed.insert(elementsConsumed.begin(), elementsConsumed.end());
-	const uint64_t interpolateCallAddr = *interpolationAddrs.rbegin();
-	const int returnBlock = code.BlockOf(returnAddr);
-	return std::ranges::none_of(code.All(), [&](const auto& il) {
-		const bool fillsArray = il->Start() != interpolateCallAddr && interpolationAddrs.contains(il->Start());
-		return il->Start() >= *consumed.begin() && il->Start() < returnAddr && mayChangeFields(il.get()) && !fillsArray
-			&& !(consumed.contains(il->Start()) && code.BlockOf(il->Start()) == returnBlock);
-	});
-}
-
 bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const {
 	const auto wouldChangeOrderAt = [&](uint64_t use) {
 		const auto* operation = operations.WrittenAt(use);

@@ -75,6 +75,10 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
+// Returns the string interpolation that the call computes, such as `"Hello, ${arg0}!"`,
+// or null when it computes none or its parts aren't known.
+std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
+
 Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 
 // Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.

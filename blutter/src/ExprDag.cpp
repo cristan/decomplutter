@@ -294,28 +294,6 @@ public:
 		return out;
 	}
 
-	std::optional<StringInterpolation> renderInterpolation(SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
-		indexDefInstrs();
-		ILInstr* call = defInstrOfValue(value);
-		if (call == nullptr || !IsCallTo(call, kInterpolate))
-			return std::nullopt;
-
-		const auto array = filledArrayPassedTo(call);
-		if (!array)
-			return std::nullopt;
-
-		StringInterpolation interpolation{ "\"", array->instructionAddrs };
-		interpolation.instructionAddrs.insert(call->Start());
-		for (const auto& element : array->elements) {
-			const auto piece = interpolationPiece(element, otherElement);
-			if (!piece)
-				return std::nullopt;
-			interpolation.text += *piece;
-		}
-		interpolation.text += "\"";
-		return interpolation;
-	}
-
 	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
 		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 		if (argStore == reaching.stackArgumentAtCall.end())
@@ -431,16 +409,6 @@ private:
 		if (value == nullptr || value->RawTypeId() != dart::kIntegerCid || static_cast<VarInteger*>(value)->intTypeId != VarValue::NativeInt)
 			return std::nullopt;
 		return ReturnValueRender{ std::to_string(static_cast<VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
-	}
-
-	// One element of an interpolation's array as Dart: a string constant's text, or ${expression} with what otherElement returns for it.
-	std::optional<DartText> interpolationPiece(const FilledArray::Element& element, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
-		if (element.render.grounded && element.render.kind == ReturnValueKind::StringLiteral)
-			return element.render.text.substr(1, element.render.text.size() - 2);
-		if (element.value != nullptr)
-			if (const auto text = otherElement(element.value))
-				return "${" + *text + "}";
-		return std::nullopt;
 	}
 
 public:
@@ -1117,11 +1085,4 @@ std::optional<FilledArray> FilledArrayUsedAt(
 	FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
 	std::vector<std::string> contradictions;
 	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayUsedAt(array, useAddr);
-}
-
-std::optional<StringInterpolation> RenderStringInterpolation(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement) {
-	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderInterpolation(value, otherElement);
 }

@@ -40,7 +40,6 @@ struct EmitterStats {
 	int emittedDouble = 0;
 	int emittedString = 0;
 	int emittedParam = 0;
-	int emittedInterpolation = 0;
 	int emittedReturnedCall = 0;
 	int emittedJoinedValue = 0;
 	int emittedClosure = 0;

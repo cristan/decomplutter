@@ -184,7 +184,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const DartNames names(params, libraryOfPrivateNames, isNameable);
 	FunctionValues values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, order, nullChecks);
 	CallArguments arguments(code, params, stackArgumentCount, names, values);
-	CallWriter calls(code, thisClass, getterOrOperatorNameOfSelector, dispatchTargetsAt, names, order, values, arguments);
+	CallWriter calls(code, thisClass, getterOrOperatorNameOfSelector, dispatchTargetsAt, names, values, arguments);
 	Consumed consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
@@ -194,24 +194,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			if (block >= 0)
 				retAddrOfBlock[block] = il->Start();
 		}
-	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
-	for (const auto& [block, retAddr] : retAddrOfBlock) {
-		const auto returnValue = reaching.returnOf.find(retAddr);
-		if (returnValue == reaching.returnOf.end() || returnValue->second == nullptr)
-			continue;
-		Consumed elementsConsumed;
-		const auto element = [&](SsaValue* value) -> std::optional<DartText> {
-			if (const auto object = values.ObjectValue(value, elementsConsumed))
-				return object->text;
-			return calls.CallResult(value, elementsConsumed);
-		};
-		if (auto interpolation = RenderStringInterpolation(il_insns, reaching, params, isRecovered, returnValue->second, element);
-			interpolation && order.RunsInOrder(interpolation->instructionAddrs, elementsConsumed.instructions, retAddr)) {
-			consumed.instructions.insert(interpolation->instructionAddrs.begin(), interpolation->instructionAddrs.end());
-			consumed.merge(elementsConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ std::move(interpolation->text), &stats.emittedInterpolation });
-		}
-	}
 
 	std::map<uint64_t, DartCall> callAt;
 	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence) {
@@ -346,9 +328,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			storeAt.emplace(il->Start(), *store);
 	}
 
+	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
 	for (const auto& [block, retAddr] : retAddrOfBlock) {
 		const auto returnValue = reaching.returnOf.find(retAddr);
-		if (returnValue == reaching.returnOf.end() || computedReturnOfBlock.contains(block) || values.ResultVariable(returnValue->second))
+		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
 			continue;
 		Consumed objectConsumed;
 		if (const auto tearOff = names.ConstructorTearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {

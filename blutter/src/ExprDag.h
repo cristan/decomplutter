@@ -1,7 +1,6 @@
 #pragma once
 #include "DartText.h"
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -79,13 +78,6 @@ struct FilledArray {
 	std::set<uint64_t> instructionAddrs;
 };
 
-// text is the Dart string interpolation, and instructionAddrs the addresses of the instructions
-// that build it: the array allocation, its element stores, the argument store and the call.
-struct StringInterpolation {
-	DartText text;
-	std::set<uint64_t> instructionAddrs;
-};
-
 // Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
 std::optional<FilledArray> FilledArrayPassedTo(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
@@ -108,9 +100,3 @@ struct ReturnedValue {
 std::vector<ReturnedValue> ReturnedValues(
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
 	FnParams& params, SsaValue* value);
-
-// The string interpolation that value is the result of, or nothing when this does not recognise one.
-// otherElement returns the Dart expression of an element that isn't a string constant, when it has one.
-std::optional<StringInterpolation> RenderStringInterpolation(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* value, const std::function<std::optional<DartText>(SsaValue*)>& otherElement);

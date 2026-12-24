@@ -26,11 +26,6 @@ public:
 	bool MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;
 	bool MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr* load, std::optional<uint64_t> readAddr) const;
 
-	// Returns whether every call and field store from the first instruction that an interpolation or its elements stand for up to the return at returnAddr
-	// is also one they stand for, and that the call that builds the string and those of the elements are in the same block as the return.
-	// The instructions that allocate and fill the interpolation's array can be in other blocks, as boxing an int that is an element starts a new block.
-	bool RunsInOrder(const std::set<uint64_t>& interpolationAddrs, const std::set<uint64_t>& elementsConsumed, uint64_t returnAddr) const;
-
 	// Reading the field can run its initializer or throw, so the order changes when its value is used after a later call or field store,
 	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
 	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.

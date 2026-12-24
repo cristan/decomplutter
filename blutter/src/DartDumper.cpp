@@ -383,9 +383,9 @@ void printDecompilationStats(const std::vector<std::string>& exprContradictions,
 
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
-	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} interpolation={} boxed={} field={} returned-call={} joined-value={} closure={} record={}\n",
+	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} boxed={} field={} returned-call={} joined-value={} closure={} record={}\n",
 		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedInterpolation, emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure, emitStats.emittedRecord);
+		emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure, emitStats.emittedRecord);
 	std::cerr << std::format("  rejects: unreachable-code={} irreducible={}\n", emitStats.rejectUnreachableCode, emitStats.rejectIrreducible);
 	std::cerr << unwrittenCodeText(emitStats.unwrittenCode);
 }

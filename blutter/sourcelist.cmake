@@ -92,6 +92,7 @@ set(SRCS
     Parameters_arm64.cpp
     Ssa.cpp
     Ssa.h
+    StringInterpolation.cpp
     UnwrittenCode.cpp
     UnwrittenCode.h
     Util.cpp
