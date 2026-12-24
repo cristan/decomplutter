@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "ExprDag.h"
 #include "CodeAnalyzer.h"
+#include "FunctionInstructions.h"
 #include "Ssa.h"
 #include "il.h"
 #include "Util.h"
@@ -172,9 +173,8 @@ DartClass* pinnedClassOf(ExprNode* node) {
 
 class ExprDag {
 public:
-	ExprDag(const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-		FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions)
-		: il_insns(il_insns), reaching(reaching), params(params), isRecovered(isRecovered),
+	ExprDag(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions)
+		: code(code), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
 		fnAddr(fnAddr), contradictions(contradictions) {}
 
 	std::unordered_map<uint64_t, std::string> Run() {
@@ -186,7 +186,6 @@ public:
 		// Def values, so these use counts line up with the keys nodeOf later interns.
 		for (const auto& [key, value] : reaching.useOf)
 			++useCount[value];
-		indexDefInstrs();
 		for (const auto& [key, value] : reaching.useOf)
 			if (value && value->kind == SsaValue::Phi)
 				nodeForValue(value);            // record each phi's operand defs as assignments into its temp
@@ -199,18 +198,14 @@ public:
 	}
 
 	ReturnValueRender renderReturn(SsaValue* value) {
-		indexDefInstrs();
 		value = resolve(value);
 		if (!value)
 			return { "", false, ReturnValueKind::Unwritable };
 		if (value->kind == SsaValue::Param)
 			return renderParam(value->paramIndex);
-		if (value->kind != SsaValue::Def)
+		ILInstr* il = code.DefinitionOf(value);
+		if (il == nullptr)
 			return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi
-		const auto it = defInstrOf.find(value);
-		if (it == defInstrOf.end())
-			return { "", false, ReturnValueKind::Unwritable };
-		ILInstr* il = it->second;
 		if (il->Kind() == ILInstr::LoadValue)
 			return renderLiteral(static_cast<LoadValueInstr*>(il)->GetValue().Value());
 		return { "", false, ReturnValueKind::Unwritable };   // a field read, cast, array load or arithmetic value
@@ -287,7 +282,6 @@ public:
 	}
 
 	std::vector<ReturnedValue> returnedValues(SsaValue* value) {
-		indexDefInstrs();
 		std::set<SsaValue*> seen;
 		std::vector<ReturnedValue> out;
 		collectReturnedValues(value, seen, out);
@@ -305,7 +299,6 @@ public:
 	}
 
 	std::optional<FilledArray> filledArrayUsedAt(SsaValue* array, uint64_t useAddr) {
-		indexDefInstrs();
 		ILInstr* alloc = defInstrOfValue(array);
 		if (alloc == nullptr || !IsCallTo(alloc, "AllocateArrayStub"))
 			return std::nullopt;
@@ -340,10 +333,7 @@ public:
 private:
 	ILInstr* defInstrOfValue(SsaValue* value) {
 		value = resolve(value);
-		if (!value || value->kind != SsaValue::Def)
-			return nullptr;
-		const auto it = defInstrOf.find(value);
-		return it != defInstrOf.end() ? it->second : nullptr;
+		return value ? code.DefinitionOf(value) : nullptr;
 	}
 
 	// The element count AllocateArray is called with: a Smi constant in r2.
@@ -454,6 +444,7 @@ public:
 	}
 
 private:
+	const FunctionInstructions& code;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
 	FnParams& params;
@@ -463,7 +454,6 @@ private:
 
 	std::vector<std::unique_ptr<ExprNode>> pool;
 	std::unordered_map<SsaValue*, ExprNode*> nodeOf;
-	std::unordered_map<SsaValue*, ILInstr*> defInstrOf;
 	std::unordered_map<SsaValue*, ExprNode*> phiAssignOf;
 	std::unordered_set<SsaValue*> foldedAsOperand;
 	std::unordered_set<SsaValue*> building;
@@ -507,17 +497,6 @@ private:
 			return kCallResultReg;
 		default:
 			return -1;
-		}
-	}
-
-	void indexDefInstrs() {
-		for (const auto& ilp : il_insns) {
-			const int reg = defReg(ilp.get());
-			if (reg < 0)
-				continue;
-			const auto it = reaching.defOf.find({ ilp->Start(), reg });
-			if (it != reaching.defOf.end())
-				defInstrOf[it->second] = ilp.get();
 		}
 	}
 
@@ -568,16 +547,13 @@ private:
 		if (value->kind == SsaValue::Phi) {
 			node = makePhi(value);
 		}
+		else if (ILInstr* il = code.DefinitionOf(value)) {
+			building.insert(value);
+			node = build(il);
+			building.erase(value);
+		}
 		else {
-			const auto di = defInstrOf.find(value);
-			if (di != defInstrOf.end()) {
-				building.insert(value);
-				node = build(di->second);
-				building.erase(value);
-			}
-			else {
-				node = terminalForValue(value);
-			}
+			node = terminalForValue(value);
 		}
 		node->def = value;
 		nodeOf[value] = node;
@@ -867,8 +843,8 @@ private:
 		case ILInstr::BoxInt64:
 			return buildCast(operandReg(il->Start(), (int)static_cast<BoxInt64Instr*>(il)->srcReg, true), Repr::Object);
 		case ILInstr::LoadValue:
-			// StoreObjectPoolInstr shares this kind but defines no register, so defReg filters it out
-			// before build runs; only a real LoadValueInstr reaches this cast.
+			// StoreObjectPoolInstr shares this kind but defines no register, so it defines no value
+			// and only a real LoadValueInstr reaches this cast.
 			return loadValueLeaf(static_cast<LoadValueInstr*>(il));
 		case ILInstr::AllocateObject: {
 			auto* allocate = static_cast<AllocateObjectInstr*>(il);
@@ -1049,40 +1025,30 @@ private:
 
 }  // namespace
 
-std::unordered_map<uint64_t, std::string> BuildExpressions(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions) {
-	return ExprDag(il_insns, reaching, params, isRecovered, fnAddr, contradictions).Run();
+std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions) {
+	return ExprDag(code, params, isRecovered, fnAddr, contradictions).Run();
 }
 
 ReturnValueRender RenderConstant(VarValue* constant) {
 	return ExprDag::renderLiteral(constant);
 }
 
-ReturnValueRender RenderReturnValue(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* returnValue) {
+ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
 	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).renderReturn(returnValue);
+	return ExprDag(code, params, isRecovered, 0, contradictions).renderReturn(returnValue);
 }
 
-std::vector<ReturnedValue> ReturnedValues(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, SsaValue* value) {
+std::vector<ReturnedValue> ReturnedValues(const FunctionInstructions& code, FnParams& params, SsaValue* value) {
 	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, false, 0, contradictions).returnedValues(value);
+	return ExprDag(code, params, false, 0, contradictions).returnedValues(value);
 }
 
-std::optional<FilledArray> FilledArrayPassedTo(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, const ILInstr* call) {
+std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call) {
 	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
+	return ExprDag(code, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
 }
 
-std::optional<FilledArray> FilledArrayUsedAt(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
 	std::vector<std::string> contradictions;
-	return ExprDag(il_insns, reaching, params, isRecovered, 0, contradictions).filledArrayUsedAt(array, useAddr);
+	return ExprDag(code, params, isRecovered, 0, contradictions).filledArrayUsedAt(array, useAddr);
 }

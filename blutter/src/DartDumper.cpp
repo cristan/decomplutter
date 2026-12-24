@@ -508,7 +508,8 @@ static bool isOwnParameterCheck(const FunctionInstructions& code, const TestType
 		return false;
 	return !code.AnyInstructionBetween(code.All().front()->Start(), test->Start(), [&](ILInstr* il) {
 		const auto* object = il->Kind() == ILInstr::StoreField ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg) : nullptr;
-		const bool capturesParameter = object != nullptr && object->kind == SsaValue::Def && IsCallTo(code.InstructionAt(object->defAddr), "AllocateContextStub");
+		ILInstr* definition = object != nullptr ? code.DefinitionOf(object) : nullptr;
+		const bool capturesParameter = definition != nullptr && IsCallTo(definition, "AllocateContextStub");
 		return callsOrStoresField(il) && !capturesParameter;
 	});
 }
@@ -583,7 +584,7 @@ static std::optional<std::string> createdLiteral(const FunctionInstructions& cod
 		const auto written = operation->Write(writeName, {}, consumed);
 		return written ? std::optional(written->text.WithClosures({})) : std::nullopt;
 	}
-	const auto array = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, il) : std::nullopt;
+	const auto array = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code, params, isRecovered, il) : std::nullopt;
 	if (!array)
 		return std::nullopt;
 	std::string text;
@@ -618,7 +619,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.unboxedRecordReturns, dartFn);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
-		const auto expressions = BuildExpressions(il_insns, ssa.reaching, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
+		const FunctionInstructions code(cfg, il_insns, machineInstrs, ssa.reaching);
+		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
 		// as dart/ has no file for its library to declare a public name in.
@@ -631,7 +633,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
 		const auto& captures = capturesOf(dartFn, context);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
-		const FunctionInstructions code(cfg, il_insns, machineInstrs, ssa.reaching);
 		auto contexts = contextsOf(code, dartFn, captures, context);
 		newVariables = contexts.VariablesOfNewContexts();
 		namedArgNumbers = contexts.CapturedArgNumbers();
@@ -643,7 +644,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			constantObject, context.closureNamesOfFunction[dartFn], contexts, context.emitStats);
 		if (decompiledBody)
 			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
-		inferredType = inferredReturnType(il_insns, machineInstrs, cfg, ssa.reaching, dartFn->GetAnalyzedData()->params, *app.TypeDb());
+		inferredType = inferredReturnType(code, machineInstrs, dartFn->GetAnalyzedData()->params, *app.TypeDb());
 		const auto branchConds = cfg.RecoveredConditions();
 		const auto literalOf = [&](ILInstr* il) -> std::string {
 			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);

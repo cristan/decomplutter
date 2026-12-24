@@ -63,7 +63,7 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
-	auto array = data != nullptr ? FilledArrayUsedAt(code.All(), code.Reaching(), params, isRecovered, data, dataStore->second->Start()) : std::nullopt;
+	auto array = data != nullptr ? FilledArrayUsedAt(code, params, isRecovered, data, dataStore->second->Start()) : std::nullopt;
 	if (!array || !holdsInt(code, lengthStore->second->Start(), lengthStore->second->valReg, (int64_t)array->elements.size() << dart::kSmiTagSize))
 		return nullptr;
 	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());

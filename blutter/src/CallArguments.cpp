@@ -22,9 +22,7 @@ int implicitArgumentCount(const DartFunction& fn) {
 
 // Returns an odd immediate the value was loaded as: a Smi is even, so only an unboxed int can be odd.
 std::optional<std::string> oddImmediate(const FunctionInstructions& code, SsaValue* value) {
-	if (value->kind != SsaValue::Def)
-		return std::nullopt;
-	ILInstr* il = code.InstructionAt(value->defAddr);
+	ILInstr* il = code.DefinitionOf(value);
 	if (il == nullptr || il->Kind() != ILInstr::LoadValue)
 		return std::nullopt;
 	const auto load = il->GetRegisterLoad();

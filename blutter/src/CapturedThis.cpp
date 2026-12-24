@@ -111,7 +111,7 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::contextOf(SsaValue
 		return known->second;
 	contextOfValue.emplace(value, std::nullopt);
 	std::optional<ContextRef> context;
-	ILInstr* def = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* def = code.DefinitionOf(value);
 	if (!isTearOff() && isInClosureContextField(value))
 		context = ContextRef{ nullptr, 0 };
 	else if (def != nullptr && IsCallTo(def, "AllocateContextStub") && value == code.ResultOfCallAt(def->Start()))
@@ -156,7 +156,7 @@ bool FunctionContexts::isInClosureContextField(SsaValue* value) const {
 bool FunctionContexts::isParam(const std::string& name, SsaValue* value) const {
 	if (value == nullptr || value->kind != SsaValue::Param)
 		return false;
-	const auto render = RenderReturnValue(code.All(), code.Reaching(), analyzed.params, isRecovered, value);
+	const auto render = RenderReturnValue(code, analyzed.params, isRecovered, value);
 	return render.kind == ReturnValueKind::Param && render.text == name;
 }
 
@@ -170,7 +170,7 @@ bool FunctionContexts::MayBeContext(SsaValue* value) const {
 			return false;
 		if (candidate->kind == SsaValue::Phi)
 			return std::ranges::any_of(candidate->operands, mayBe);
-		ILInstr* def = candidate->kind == SsaValue::Def ? code.InstructionAt(candidate->defAddr) : nullptr;
+		ILInstr* def = code.DefinitionOf(candidate);
 		if (def == nullptr)
 			return true;
 		if (def->Kind() != ILInstr::LoadField)
@@ -383,12 +383,12 @@ std::optional<ReturnValueRender> FunctionContexts::parameter(SsaValue* value) co
 	auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
 	if (box != nullptr)
 		return parameter(code.ValueReadAt(box->Start(), box->srcReg));
-	auto render = RenderReturnValue(code.All(), code.Reaching(), analyzed.params, isRecovered, value);
+	auto render = RenderReturnValue(code, analyzed.params, isRecovered, value);
 	return render.kind == ReturnValueKind::Param ? std::optional(std::move(render)) : std::nullopt;
 }
 
 std::string FunctionContexts::nameOfValue(SsaValue* value) const {
-	ILInstr* def = value != nullptr && value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* def = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	if (def == nullptr || def->Kind() != ILInstr::Call)
 		return "";
 	if (IsAwait(def))

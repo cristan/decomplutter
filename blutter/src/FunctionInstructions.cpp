@@ -40,6 +40,10 @@ ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
 	return il != ilAt.end() ? il->second : nullptr;
 }
 
+ILInstr* FunctionInstructions::DefinitionOf(const SsaValue* value) const {
+	return value->kind == SsaValue::Def ? InstructionAt(value->defAddr) : nullptr;
+}
+
 LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
 	auto* load = value->kind == SsaValue::Def ? InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
 	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;

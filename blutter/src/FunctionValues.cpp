@@ -247,7 +247,7 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 }
 
 const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
-	ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* load = code.DefinitionOf(value);
 	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
 }
 
@@ -296,7 +296,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 }
 
 std::optional<Expression> FunctionValues::constantOrParameter(SsaValue* value, Consumed& consumed) const {
-	return expressionOf(RenderReturnValue(il_insns, reaching, params, isRecovered, value), consumed);
+	return expressionOf(RenderReturnValue(code, params, isRecovered, value), consumed);
 }
 
 std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
@@ -366,7 +366,7 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 std::optional<std::string> FunctionValues::createdOrLiteralType(SsaValue* value) const {
 	if (const auto result = namedResults.find(value); result != namedResults.end())
 		return result->second.createdType;
-	ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* load = code.DefinitionOf(value);
 	const VarValue* constant = load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
 	static const std::unordered_map<int32_t, std::string> literalTypes{
 		{ dart::kNullCid, "Null" }, { dart::kBoolCid, "bool" }, { dart::kIntegerCid, "int" }, { dart::kDoubleCid, "double" }, { dart::kStringCid, "String" } };
@@ -386,7 +386,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 
 // Returns a reference to a closure that the function creates and that is written inside it.
 std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, Consumed& consumed) const {
-	ILInstr* allocation = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* allocation = code.DefinitionOf(value);
 	if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
 		return std::nullopt;
 	const auto* context = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
@@ -489,7 +489,7 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 		const auto* field = cls != nullptr ? cls->FlutterField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 		return field != nullptr ? field->cls : nullptr;
 	}
-	auto* il = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	auto* il = code.DefinitionOf(value);
 	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	if (callee == nullptr || callee->IsStub())
 		return nullptr;
@@ -510,13 +510,13 @@ const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
 bool FunctionValues::isKnownClosure(SsaValue* value) const {
 	if (value->kind == SsaValue::Param)
 		return params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
-	ILInstr* definition = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	ILInstr* definition = code.DefinitionOf(value);
 	return definition != nullptr && allocatesClosure(definition);
 }
 
 bool FunctionValues::isRecordParameter(SsaValue* value) const {
 #ifdef HAS_RECORD_TYPE
-	const auto argNumber = RenderReturnValue(il_insns, reaching, params, isRecovered, value).argNumber;
+	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return argNumber && !signature.IsNull() && *argNumber + signature.num_implicit_parameters() < signature.num_fixed_parameters()
 		&& dart::AbstractType::Handle(signature.ParameterTypeAt(*argNumber + signature.num_implicit_parameters())).IsRecordType();
 #else
@@ -571,7 +571,7 @@ SsaValue* FunctionValues::withoutIntBox(SsaValue* value) const {
 }
 
 std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& consumed) {
-	const auto render = RenderReturnValue(il_insns, reaching, params, isRecovered, value);
+	const auto render = RenderReturnValue(code, params, isRecovered, value);
 	if (render.kind != ReturnValueKind::Param)
 		return std::nullopt;
 	consumed.add(render);

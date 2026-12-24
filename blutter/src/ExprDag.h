@@ -7,12 +7,11 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <memory>
 
 class DartClass;
 class DartFnBase;
+class FunctionInstructions;
 class ILInstr;
-struct SsaReachingDefs;
 struct SsaValue;
 struct FnParams;
 struct VarValue;
@@ -20,9 +19,7 @@ struct VarValue;
 // Recovered Dart expressions for one function, keyed by the address of the IL instruction whose
 // line carries the annotation. Empty when SSA was declined (so a declined function is untouched).
 // contradictions collects the per-function invariant violations; it stays empty on a faithful dump.
-std::unordered_map<uint64_t, std::string> BuildExpressions(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions);
+std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions);
 
 // A double-quoted Dart string literal denoting exactly bytes, verbatim UTF-8 with the quote, escape,
 // interpolation and ASCII-control bytes escaped. $ is escaped so interpolation never fires. Returns
@@ -62,9 +59,7 @@ struct ReturnValueRender {
 
 ReturnValueRender RenderConstant(VarValue* constant);
 
-ReturnValueRender RenderReturnValue(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* returnValue);
+ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue);
 
 // An array that a function fills, with one store for each element, and then uses once.
 // instructionAddrs are the addresses of the instructions that allocate it, fill it and use it.
@@ -81,14 +76,10 @@ struct FilledArray {
 };
 
 // Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
-std::optional<FilledArray> FilledArrayPassedTo(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, const ILInstr* call);
+std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call);
 
 // Returns the array, when the instruction at useAddr is the only one that does something else with it than fill it.
-std::optional<FilledArray> FilledArrayUsedAt(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr);
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr);
 
 // What produced a value a function returns, as far as it shows the value's type:
 // a constant, the result of a direct call, or an int the function boxed or tagged itself.
@@ -99,6 +90,4 @@ struct ReturnedValue {
 };
 
 // Returns what can produce value, following phis, and selects between two registers, to every value that flows into it.
-std::vector<ReturnedValue> ReturnedValues(
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, const SsaReachingDefs& reaching,
-	FnParams& params, SsaValue* value);
+std::vector<ReturnedValue> ReturnedValues(const FunctionInstructions& code, FnParams& params, SsaValue* value);

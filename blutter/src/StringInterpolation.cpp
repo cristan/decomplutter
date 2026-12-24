@@ -49,9 +49,9 @@ std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& c
 		if (part == nullptr)
 			return nullptr;
 		return std::make_unique<StringInterpolation>(code.ResultOfCallAt(call->Start()), std::set{ storeAddr, call->Start() }, call->Start(),
-			std::vector{ FilledArray::Element{ storeAddr, reg, part, RenderReturnValue(code.All(), code.Reaching(), params, isRecovered, part) } });
+			std::vector{ FilledArray::Element{ storeAddr, reg, part, RenderReturnValue(code, params, isRecovered, part) } });
 	}
-	auto array = IsCallTo(call, kInterpolate) ? FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, call) : std::nullopt;
+	auto array = IsCallTo(call, kInterpolate) ? FilledArrayPassedTo(code, params, isRecovered, call) : std::nullopt;
 	if (!array)
 		return nullptr;
 	array->instructionAddrs.insert(call->Start());

@@ -14,10 +14,10 @@ std::optional<LateFieldRead> lateFieldReadWithInitializer(const FunctionInstruct
 	ILInstr* load = nullptr;
 	ILInstr* stubCall = nullptr;
 	for (SsaValue* operand : value->operands) {
-		operand = finalReplacement(operand);
-		if (operand->kind != SsaValue::Def)
+		ILInstr* il = code.DefinitionOf(finalReplacement(operand));
+		if (il == nullptr)
 			return std::nullopt;
-		if (ILInstr* il = code.InstructionAt(operand->defAddr); il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
+		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
 			load = il;
 		else if (IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
 			|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub"))
@@ -31,9 +31,9 @@ std::optional<LateFieldRead> lateFieldReadWithInitializer(const FunctionInstruct
 // Returns the read that the value comes from, when it reads a late field without an initializer.
 // The stub throws, and the code jumps to its call when the loaded value shows that the field isn't set.
 std::optional<LateFieldRead> lateFieldReadWithoutInitializer(const FunctionInstructions& code, SsaValue* value) {
-	if (value->kind != SsaValue::Def)
+	ILInstr* load = code.DefinitionOf(value);
+	if (load == nullptr)
 		return std::nullopt;
-	ILInstr* load = code.InstructionAt(value->defAddr);
 	if (load->Kind() != ILInstr::LoadField && load->Kind() != ILInstr::LoadStaticField)
 		return std::nullopt;
 	const auto branchIt = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Start() > load->Start() && il->Kind() == ILInstr::ConditionalBranch; });

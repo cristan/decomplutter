@@ -2,8 +2,7 @@
 #include "DartSignature.h"
 #include "DartCode.h"
 #include "CodeAnalyzer.h"
-#include "FunctionCfg.h"
-#include "Ssa.h"
+#include "FunctionInstructions.h"
 #include "ExprDag.h"
 #include "DartEmitter.h"
 #include "il.h"
@@ -163,12 +162,11 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 
 // Returns the type of the values a function returns, nullable when one of them is null,
 // or for an async function, the Future type that its InitAsync sets up.
-std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILInstr>>& il_insns,
-	const std::vector<MachineInstr>& machineInstrs, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb)
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, DartTypeDb& typeDb)
 {
 	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
 	std::set<uint64_t> callAddrs;
-	for (const auto& il : il_insns) {
+	for (const auto& il : code.All()) {
 		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 		if (il->Kind() == ILInstr::InitAsync) {
 			const auto& future = static_cast<InitAsyncInstr*>(il.get())->ReturnType();
@@ -188,16 +186,16 @@ std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILI
 
 	std::map<std::string, std::set<const DartClass*>> classesOfType;
 	bool returnsNull = false;
-	for (const auto& il : il_insns) {
+	for (const auto& il : code.All()) {
 		if (il->Kind() != ILInstr::Return)
 			continue;
 		// A function returning a double returns it in the floating-point register d0, not in r0, where other values come back.
-		if (ReturnsInD0(cfg, machineInstrs, il->Start()))
+		if (ReturnsInD0(code.Cfg(), machineInstrs, il->Start()))
 			return std::nullopt;
-		const auto returnValue = reaching.returnOf.find(il->Start());
-		if (returnValue == reaching.returnOf.end())
+		const auto returnValue = code.Reaching().returnOf.find(il->Start());
+		if (returnValue == code.Reaching().returnOf.end())
 			return std::nullopt;
-		for (const auto& returned : ReturnedValues(il_insns, reaching, params, returnValue->second)) {
+		for (const auto& returned : ReturnedValues(code, params, returnValue->second)) {
 			auto type = returnedValueType(returned, typeDb);
 			if (!type)
 				return std::nullopt;

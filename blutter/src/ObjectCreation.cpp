@@ -141,7 +141,7 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
 	if (fn->Ptr() == dart::Function::null() || !dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor())
 		return nullptr;
 	SsaValue* object = code.ArgumentIn(call, A64::Register::R1);
-	ILInstr* allocation = object != nullptr && object->kind == SsaValue::Def ? code.InstructionAt(object->defAddr) : nullptr;
+	ILInstr* allocation = object != nullptr ? code.DefinitionOf(object) : nullptr;
 	if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != fn->Class().Id())
 		return nullptr;
 	return object;

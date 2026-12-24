@@ -324,7 +324,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 
-	const ReturnValueRender value = RenderReturnValue(il_insns, reaching, params, isRecovered, returnValue);
+	const ReturnValueRender value = RenderReturnValue(code, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
 		if (!names.AreNameable(value.namedClasses)) {

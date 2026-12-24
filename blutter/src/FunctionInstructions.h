@@ -61,6 +61,7 @@ public:
 		return il != nullptr && il->Kind() == kind ? static_cast<T*>(il) : nullptr;
 	}
 
+	ILInstr* DefinitionOf(const SsaValue* value) const;
 	// Returns the instruction that loads the value from a field, or null when the value comes from something else.
 	LoadFieldInstr* FieldLoadOf(const SsaValue* value) const;
 

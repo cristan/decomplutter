@@ -2,19 +2,16 @@
 #include "DartCode.h"
 #include "InheritedSignature.h"
 #include <functional>
-#include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-class FunctionCfg;
-class ILInstr;
+class FunctionInstructions;
 struct FnParams;
 struct MachineInstr;
 struct ReturnValueRender;
-struct SsaReachingDefs;
 struct VarInstance;
 
 struct ArgumentCounts {
@@ -29,8 +26,7 @@ struct ParametersInRegisters {
 	bool mayHaveMore;
 };
 
-std::optional<DartCode> inferredReturnType(const std::vector<std::unique_ptr<ILInstr>>& il_insns,
-	const std::vector<MachineInstr>& machineInstrs, const FunctionCfg& cfg, const SsaReachingDefs& reaching, FnParams& params, DartTypeDb& typeDb);
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, DartTypeDb& typeDb);
 bool isNamedAfterItsClass(const DartFunction& dartFn);
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject);

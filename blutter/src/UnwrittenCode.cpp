@@ -163,8 +163,8 @@ const std::set<std::string>& UnwrittenCode::KindsOf(SsaValue* value) {
 	auto& kinds = known->second;
 	if (!isNew || isWritable(value))
 		return kinds;
-	if (value->kind == SsaValue::Def)
-		kinds = KindsOf(code.InstructionAt(value->defAddr));
+	if (ILInstr* definition = code.DefinitionOf(value))
+		kinds = KindsOf(definition);
 	else {
 		if (value->kind == SsaValue::Phi && code.Cfg().IsLoopHeader(value->block))
 			kinds.insert("loop");

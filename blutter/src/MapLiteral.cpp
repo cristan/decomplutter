@@ -11,7 +11,7 @@ static std::optional<DartText> mapEntries(const FunctionInstructions& code, FnPa
 	if (const auto* array = code.StackArgumentConstant(call, 0); array != nullptr && array->RawTypeId() == dart::kArrayCid
 		&& static_cast<const VarArray*>(array)->ptr == dart::Object::empty_array().ptr())
 		return "";
-	const auto array = FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, call);
+	const auto array = FilledArrayPassedTo(code, params, isRecovered, call);
 	if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
 		return std::nullopt;
 	DartText text = "\n";
