@@ -51,6 +51,8 @@ run_apps() {
 			analyzed=$workDir/analyzed/$side/$name
 			rm -rf "$analyzed"
 			cp -R "$output/dart" "$analyzed"
+			# `dart analyze` is slow at reading the comments, which are mostly assembly.
+			find "$analyzed" -name '*.dart' -print0 | xargs -0 perl -ni -e 'print unless m{^\s*//}'
 			(cd "$analyzed" && dart analyze . 2>&1 | grep '^  error' | sed -E 's/^  error - [^ ]+:[0-9]+:[0-9]+ - //' | sort > "$output.errors.partial")
 			mv "$output.errors.partial" "$output.errors"
 		fi
