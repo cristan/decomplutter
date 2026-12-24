@@ -22,6 +22,7 @@ struct Expression {
 };
 
 constexpr int kAssignmentPrecedence = 1;
+constexpr int kConditionalPrecedence = 3;
 constexpr int kEqualityPrecedence = 7;
 constexpr int kRelationalPrecedence = 8;
 constexpr int kBitwiseOrPrecedence = 9;

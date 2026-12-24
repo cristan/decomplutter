@@ -317,10 +317,21 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 	return mayHoldValue(BlockOf(addr), indexOf(addr));
 }
 
-CompareInstr* FunctionInstructions::LastCompareIn(int block) const {
-	const auto instructions = InstructionsIn(block) | std::views::reverse;
-	const auto compare = std::ranges::find_if(instructions, [](const auto& il) { return il->Kind() == ILInstr::Compare; });
-	return compare != instructions.end() ? static_cast<CompareInstr*>(compare->get()) : nullptr;
+CompareInstr* FunctionInstructions::CompareReadBy(const ILInstr* il) const {
+	const auto before = std::span(machineInstrs).subspan(0, indexOf(il->Start())).subspan(firstIndexOfBlock[BlockOf(il->Start())]) | std::views::reverse;
+	const auto setsFlags = std::ranges::find_if(before, &MachineInstr::writesFlags);
+	return setsFlags != before.end() ? InstructionOfKindAt<CompareInstr>(setsFlags->addr, ILInstr::Compare) : nullptr;
+}
+
+bool FunctionInstructions::IsNestedSelect(const SelectInstr* select) const {
+	const auto readsSelect = [&](uint64_t addr, A64::Register reg) {
+		const SsaValue* value = ValueReadAt(addr, reg);
+		const ILInstr* definition = value != nullptr ? DefinitionOf(value) : nullptr;
+		return definition != nullptr && definition->Kind() == ILInstr::Select;
+	};
+	const CompareInstr* compare = CompareReadBy(select);
+	return readsSelect(select->Start(), select->trueVal.reg) || readsSelect(select->Start(), select->falseVal.reg)
+		|| (compare != nullptr && (readsSelect(compare->Start(), compare->lhs.reg) || readsSelect(compare->Start(), compare->rhs.reg)));
 }
 
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
@@ -330,8 +341,7 @@ std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int bl
 	auto* branch = static_cast<ConditionalBranchInstr*>(InstructionAt(condition->terminatorAddr));
 	if (branch->form != ConditionalBranchInstr::Form::Flags || (branch->cc != ARM64_CC_EQ && branch->cc != ARM64_CC_NE))
 		return std::nullopt;
-	// A resolved condition reads the flags of the block's last compare.
-	CompareInstr* compare = LastCompareIn(block);
+	CompareInstr* compare = CompareReadBy(branch);
 	if (compare->op != CompareInstr::Op::Cmp)
 		return std::nullopt;
 	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };

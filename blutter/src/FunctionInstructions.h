@@ -101,7 +101,8 @@ public:
 	// A Dart call can return a double in v0, unless it returns its result in r0.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
-	CompareInstr* LastCompareIn(int block) const;
+	CompareInstr* CompareReadBy(const ILInstr* il) const;
+	bool IsNestedSelect(const SelectInstr* select) const;
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;

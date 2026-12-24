@@ -19,16 +19,14 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	const auto& reaching = code.Reaching();
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
-			if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(readAddr, ILInstr::BoxInt64)) {
-				std::ranges::copy(UseAddrs(reaching.defOf.at({ box->Start(), (int)box->objReg })), std::back_inserter(addrs));
-				continue;
+			const auto computed = valuesComputedFromReadAt(readAddr);
+			for (const SsaValue* computedValue : computed) {
+				std::ranges::copy(UseAddrs(computedValue), std::back_inserter(addrs));
+				if (std::ranges::count(computedValue->users, nullptr, &SsaValue::replacedBy) != 0)
+					addrs.push_back(readAddr);
 			}
-			auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(readAddr, ILInstr::LoadInt32);
-			const auto unboxed = unbox != nullptr ? reaching.defOf.find({ unbox->Start(), (int)unbox->dstReg }) : reaching.defOf.end();
-			if (unboxed != reaching.defOf.end()) {
-				std::ranges::copy(UseAddrs(unboxed->second), std::back_inserter(addrs));
+			if (!computed.empty())
 				continue;
-			}
 			const auto* operation = operations.Containing(readAddr);
 			addrs.push_back(operation != nullptr ? operation->StatementAddr() : readAddr);
 		}
@@ -39,6 +37,34 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 		if (returnedValue == value || (returnedValue->kind == SsaValue::Record && std::ranges::count(returnedValue->operands, value) != 0))
 			addrs.push_back(returnAddr);
 	return addrs;
+}
+
+std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t readAddr) const {
+	std::vector<const SsaValue*> computed;
+	const auto add = [&](uint64_t addr, A64::Register reg) {
+		if (const auto def = code.Reaching().defOf.find({ addr, (int)reg }); def != code.Reaching().defOf.end())
+			computed.push_back(def->second);
+	};
+	ILInstr* il = code.InstructionAt(readAddr);
+	switch (il->Kind()) {
+	case ILInstr::BoxInt64:
+		add(readAddr, static_cast<BoxInt64Instr*>(il)->objReg);
+		break;
+	case ILInstr::LoadInt32:
+		add(readAddr, static_cast<LoadInt32Instr*>(il)->dstReg);
+		break;
+	case ILInstr::Select:
+	case ILInstr::Compare:
+		for (const auto& reader : code.InstructionsBetween(readAddr, code.Cfg().BlockEnd(code.BlockOf(readAddr)))) {
+			auto* select = reader->Kind() == ILInstr::Select ? static_cast<SelectInstr*>(reader.get()) : nullptr;
+			if (select != nullptr && (select == il || code.CompareReadBy(select) == il) && !code.IsNestedSelect(select))
+				add(select->Start(), select->dstReg);
+		}
+		break;
+	default:
+		break;
+	}
+	return computed;
 }
 
 bool EvaluationOrder::MayChangeFieldsBetween(uint64_t from, uint64_t to) const {

@@ -144,6 +144,8 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 	case ILInstr::Select: {
 		auto* select = static_cast<SelectInstr*>(il);
+		if (auto selected = selectedValue(select, consumed))
+			return selected;
 		const auto condition = std::format("({}) ? ", conditionCodeName(select->cc));
 		if (select->form != SelectInstr::Form::Csel)
 			return Expression{ condition + (select->form == SelectInstr::Form::Cset ? "1 : 0" : "-1 : 0"), 0 };
@@ -164,12 +166,12 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 }
 
-std::optional<Condition> FunctionValues::ConditionOfLastCompare(int block, arm64_cc cc, Consumed& consumed) {
+std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed) {
 	static const std::unordered_map<arm64_cc, std::string> signedOperators{
 		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
-	CompareInstr* compare = code.LastCompareIn(block);
+	CompareInstr* compare = code.CompareReadBy(il);
 	const auto op = signedOperators.find(cc);
-	if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
+	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
 		return std::nullopt;
 	if (compare->rhs.IsNull()) {
 		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
@@ -212,6 +214,22 @@ std::optional<DartText> FunctionValues::UnboxedIntAt(uint64_t addr, A64::Registe
 	SsaValue* value = code.ValueReadAt(addr, reg);
 	const auto number = value != nullptr ? ObjectValue(value, consumed) : std::nullopt;
 	return number ? std::optional(operandText(*number, kRelationalPrecedence + 1)) : std::nullopt;
+}
+
+std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Consumed& consumed) {
+	// A conditional repeats its operands, so nesting `min` calls would double the Dart with each one.
+	if (select->form != SelectInstr::Form::Csel || code.IsNestedSelect(select))
+		return std::nullopt;
+	const auto condition = ConditionReadBy(select, select->cc, consumed);
+	const auto trueValue = ObjectAt(select->Start(), select->trueVal.reg, consumed);
+	const auto falseValue = ObjectAt(select->Start(), select->falseVal.reg, consumed);
+	if (!condition || !trueValue || !falseValue)
+		return std::nullopt;
+	if (trueValue->text == DartText("true") && falseValue->text == DartText("false"))
+		return Expression{ condition->text, kEqualityPrecedence };
+	if (trueValue->text == DartText("false") && falseValue->text == DartText("true"))
+		return Expression{ condition->opposite, kEqualityPrecedence };
+	return Expression{ condition->text + " ? " + trueValue->text + " : " + falseValue->text, kConditionalPrecedence };
 }
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
@@ -444,6 +462,12 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			consumed.instructions.insert(value->defAddr);
 		return number;
 	}
+	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && il->Kind() == ILInstr::Select) {
+		auto selected = selectedValue(static_cast<SelectInstr*>(il), consumed);
+		if (selected)
+			consumed.instructions.insert(il->Start());
+		return selected;
+	}
 	if (auto closure = createdClosure(value, consumed))
 		return closure;
 	if (auto field = lateField(value, consumed))
@@ -539,7 +563,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::Select || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
 }

@@ -54,7 +54,7 @@ ILInstr* BodyEmitter::ConditionInstruction(int block) const {
 	if (branch->Kind() != ILInstr::ConditionalBranch || static_cast<ConditionalBranchInstr*>(branch)->form != ConditionalBranchInstr::Form::Flags)
 		return branch;
 	if (blocks[block].branch->resolved)
-		return code.LastCompareIn(block);
+		return code.CompareReadBy(branch);
 	const bool isUnmodeledCompare = instructions.size() > 1 && instructions[instructions.size() - 2]->Kind() == ILInstr::Unknown;
 	return isUnmodeledCompare ? instructions[instructions.size() - 2].get() : branch;
 }
@@ -185,8 +185,7 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 // Returns the condition under which the branch that ends the block is taken:
 // a comparison of ints, a bool, whether an object is null, or whether two objects are the same. Returns nothing when it is something else or can't be written as Dart.
 std::optional<Condition> BodyEmitter::takenCondition(int block) {
-	const auto& condition = *blocks[block].branch;
-	auto* branch = static_cast<ConditionalBranchInstr*>(code.InstructionAt(condition.terminatorAddr));
+	auto* branch = static_cast<ConditionalBranchInstr*>(code.InstructionAt(blocks[block].branch->terminatorAddr));
 	using Form = ConditionalBranchInstr::Form;
 	switch (branch->form) {
 	case Form::Cbz:
@@ -219,10 +218,7 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 		return comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0");
 	}
 	case Form::Flags:
-		// A resolved condition reads the flags of the block's last compare.
-		if (!condition.resolved)
-			return std::nullopt;
-		return values.ConditionOfLastCompare(block, branch->cc, consumed);
+		return values.ConditionReadBy(branch, branch->cc, consumed);
 	}
 	return std::nullopt;
 }

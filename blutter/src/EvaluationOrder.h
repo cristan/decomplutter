@@ -38,6 +38,8 @@ private:
 	FunctionContexts& contexts;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOfValue;
 
+	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
+	std::vector<const SsaValue*> valuesComputedFromReadAt(uint64_t readAddr) const;
 	bool mayChangeFields(ILInstr* il) const;
 	bool isEvaluatedFirst(const SsaValue* value, uint64_t addr) const;
 };
