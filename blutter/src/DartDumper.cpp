@@ -319,7 +319,9 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 }
 
 struct FunctionCode {
+	// Empty when dart/ doesn't need the function's assembly.
 	std::string asmComments;
+	std::optional<DartCode> declaration;
 	std::optional<DecompiledBody> decompiledBody;
 	std::optional<DartCode> inferredType;
 	ArgumentCounts argumentCountsFromCallers;
@@ -592,30 +594,23 @@ static std::optional<std::string> createdLiteral(const FunctionInstructions& cod
 	return "{" + text + "}";
 }
 
-FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)
+FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(const FunctionCode&)>& declarationOf)
 {
 	std::ostringstream asmBody;
-	std::optional<DecompiledBody> decompiledBody;
-	std::optional<DartCode> inferredType;
-	ArgumentCounts argumentCountsFromCallers;
-	bool callsInitAsync = false;
-	std::set<std::string> newVariables;
-	std::set<int> namedArgNumbers;
-	std::vector<DartCode> defaultValueSuffixes;
+	FunctionCode result;
 	// use as app is loaded at zero
 	if (dartFn->Size() > 0) {
 		auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-		callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
+		result.callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& ssa = analysis.ssa;
 		const auto& code = analysis.code;
-		argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
+		result.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
-			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
-		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered);
+			result.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
 		// as dart/ has no file for its library to declare a public name in.
@@ -625,21 +620,26 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
 		const auto constantObject = [&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); };
-		defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
+		result.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
 		const auto& captures = capturesOf(dartFn, context);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
 		auto contexts = contextsOf(code, dartFn, captures, context);
-		newVariables = contexts.VariablesOfNewContexts();
-		namedArgNumbers = contexts.CapturedArgNumbers();
+		result.newVariables = contexts.VariablesOfNewContexts();
+		result.namedArgNumbers = contexts.CapturedArgNumbers();
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
-		decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered,
+		result.decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered,
 			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
 			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
 			[&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; },
 			constantObject, context.closureNamesOfFunction[dartFn], contexts, context.emitStats);
-		if (decompiledBody)
-			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
-		inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
+		if (result.decompiledBody)
+			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
+		result.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
+		result.declaration = declarationOf(result);
+		if (result.declaration && result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments))
+			return result;
+
+		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered);
 		const auto branchConds = analysis.cfg.RecoveredConditions();
 		const auto literalOf = [&](ILInstr* il) -> std::string {
 			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);
@@ -750,7 +750,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
 		}
 	}
-	return { asmBody.str(), std::move(decompiledBody), std::move(inferredType), argumentCountsFromCallers, callsInitAsync, std::move(newVariables), std::move(namedArgNumbers), std::move(defaultValueSuffixes) };
+	result.asmComments = asmBody.str();
+	return result;
 }
 #endif
 
@@ -839,21 +840,23 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			std::vector<dart::FieldPtr> initializedFields;
 
 			for (auto dartFn : dartCls->Functions()) {
-#ifndef NO_CODE_ANALYSIS
-				const auto code = functionCode(dartFn, context);
-#else
-				const FunctionCode code;
-#endif
-
 				const bool isClosure = isNonImplicitClosure(*dartFn);
 				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
 					&& std::ranges::none_of(dartCls->Functions(),
 						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
 				const auto selector = app.SelectorOffset(*dartFn);
-				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
-					? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
-						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, code.defaultValueSuffixes,
-						closureName(*dartFn, numberedNameOfClosure), signatureInFlutter(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
+				const auto declarationOf = [&](const FunctionCode& code) {
+					return (classHeader || isClosure) && dartFn->Size() > 0
+						? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
+							selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, code.defaultValueSuffixes,
+							closureName(*dartFn, numberedNameOfClosure), signatureInFlutter(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
+				};
+#ifndef NO_CODE_ANALYSIS
+				const auto code = functionCode(dartFn, context, declarationOf);
+#else
+				const FunctionCode code{ .declaration = declarationOf({}) };
+#endif
+				const auto& signature = code.declaration;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);

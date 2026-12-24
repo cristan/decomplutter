@@ -1,12 +1,15 @@
 #pragma once
 #include "DartApp.h"
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
 struct ArgumentCounts;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
+struct DartCode;
 struct FunctionCode;
 struct DecompilationContext;
 struct Captures;
@@ -41,7 +44,7 @@ private:
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
 #ifndef NO_CODE_ANALYSIS
-	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context);
+	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(const FunctionCode&)>& declarationOf);
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
