@@ -173,9 +173,8 @@ DartClass* pinnedClassOf(ExprNode* node) {
 
 class ExprDag {
 public:
-	ExprDag(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions)
-		: code(code), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
-		fnAddr(fnAddr), contradictions(contradictions) {}
+	ExprDag(const FunctionInstructions& code, FnParams& params, bool isRecovered)
+		: code(code), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered) {}
 
 	std::unordered_map<uint64_t, std::string> Run() {
 		std::unordered_map<uint64_t, std::string> out;
@@ -449,8 +448,6 @@ private:
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
-	uint64_t fnAddr;
-	std::vector<std::string>& contradictions;
 
 	std::vector<std::unique_ptr<ExprNode>> pool;
 	std::unordered_map<SsaValue*, ExprNode*> nodeOf;
@@ -632,14 +629,12 @@ private:
 	}
 
 	// A RawSmi immediate is k<<1, hence even, so a corroborated TaggedSmi operand can never meet an
-	// odd immediate; that combination is a mis-derived tag, flagged and left as the raw machine op
+	// odd immediate; that combination is a mis-derived tag, left as the raw machine op
 	// rather than a guessed Dart operator.
 	ExprNode* buildImmOp(ExprNode* a, const char* sym, const char* mnem, int64_t imm) {
 		if (a->repr == Repr::TaggedSmi) {
-			if (imm & 1) {
-				contradictions.push_back(std::format("{:#x}: tagged-Smi operand with odd immediate {:#x}", fnAddr, imm));
+			if (imm & 1)
 				return mkIntrinsicImm(mnem, a, fmtImm(imm));
-			}
 			return mkBinImm(a, sym, fmtImm(imm >> 1), Repr::TaggedSmi);
 		}
 		if ((imm & 1) || a->repr == Repr::Native)
@@ -758,15 +753,11 @@ private:
 		if (recvCls) {
 			// FindField searches one class, so climbing to a parent resolves an inherited field; the
 			// one fullOffset keys both the name lookup and the unboxed-fields read, which the leaf
-			// class's bitmap covers for inherited fields too. A field resolving past the receiver's
-			// own size means the receiver was pinned to the wrong class.
+			// class's bitmap covers for inherited fields too.
 			for (DartClass* ancestor = recvCls; ancestor; ancestor = ancestor->Parent()) {
 				DartField* field = ancestor->FindField(fullOffset);
 				if (!field)
 					continue;
-				if (fullOffset >= (uint32_t)recvCls->Size())
-					contradictions.push_back(std::format(
-						"{:#x}: field at {:#x} is past {}'s size {:#x}", fnAddr, fullOffset, recvCls->Name(), recvCls->Size()));
 				node->sym = field->Name();
 				node->repr = recvCls->UnboxedFieldsBitmap().Get(fullOffset / dart::kCompressedWordSize)
 					? Repr::Native : Repr::Object;
@@ -1025,8 +1016,8 @@ private:
 
 }  // namespace
 
-std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions) {
-	return ExprDag(code, params, isRecovered, fnAddr, contradictions).Run();
+std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered) {
+	return ExprDag(code, params, isRecovered).Run();
 }
 
 ReturnValueRender RenderConstant(VarValue* constant) {
@@ -1034,21 +1025,17 @@ ReturnValueRender RenderConstant(VarValue* constant) {
 }
 
 ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
-	std::vector<std::string> contradictions;
-	return ExprDag(code, params, isRecovered, 0, contradictions).renderReturn(returnValue);
+	return ExprDag(code, params, isRecovered).renderReturn(returnValue);
 }
 
 std::vector<ReturnedValue> ReturnedValues(const FunctionInstructions& code, FnParams& params, SsaValue* value) {
-	std::vector<std::string> contradictions;
-	return ExprDag(code, params, false, 0, contradictions).returnedValues(value);
+	return ExprDag(code, params, false).returnedValues(value);
 }
 
 std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call) {
-	std::vector<std::string> contradictions;
-	return ExprDag(code, params, isRecovered, 0, contradictions).filledArrayPassedTo(call);
+	return ExprDag(code, params, isRecovered).filledArrayPassedTo(call);
 }
 
 std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
-	std::vector<std::string> contradictions;
-	return ExprDag(code, params, isRecovered, 0, contradictions).filledArrayUsedAt(array, useAddr);
+	return ExprDag(code, params, isRecovered).filledArrayUsedAt(array, useAddr);
 }

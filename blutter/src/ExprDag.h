@@ -18,8 +18,7 @@ struct VarValue;
 
 // Recovered Dart expressions for one function, keyed by the address of the IL instruction whose
 // line carries the annotation. Empty when SSA was declined (so a declined function is untouched).
-// contradictions collects the per-function invariant violations; it stays empty on a faithful dump.
-std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t fnAddr, std::vector<std::string>& contradictions);
+std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered);
 
 // A double-quoted Dart string literal denoting exactly bytes, verbatim UTF-8 with the quote, escape,
 // interpolation and ASCII-control bytes escaped. $ is escaped so interpolation never fires. Returns

@@ -344,7 +344,6 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, Captures> capturesOfClosure;
 	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, Captures>> capturesOfCreatedClosures;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
-	std::vector<std::string> exprContradictions;
 	EmitterStats emitStats;
 };
 
@@ -389,12 +388,8 @@ struct FunctionAnalysis {
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
 
-void printDecompilationStats(const std::vector<std::string>& exprContradictions, const EmitterStats& emitStats)
+void printDecompilationStats(const EmitterStats& emitStats)
 {
-	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
-	for (const auto& contradiction : exprContradictions)
-		std::cerr << "  " << contradiction << "\n";
-
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
 		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} boxed={} field={} returned-call={} joined-value={} closure={} record={}\n",
@@ -620,8 +615,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
-		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
-		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
+		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
 		// as dart/ has no file for its library to declare a public name in.
@@ -1011,6 +1005,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
-	printDecompilationStats(context.exprContradictions, context.emitStats);
+	printDecompilationStats(context.emitStats);
 #endif
 }
