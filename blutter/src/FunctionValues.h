@@ -21,6 +21,7 @@ class FunctionInstructions;
 struct ClassIdTest;
 struct LateFieldRead;
 class NullChecks;
+struct ShownAssembly;
 
 // The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
 struct NullReplacement {
@@ -62,7 +63,7 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 		const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues);
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
@@ -101,6 +102,8 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
+	// Returns whether the Dart of the value has `unboxed(…)` or `boxed(…)` in it.
+	bool WritesIntConversion(SsaValue* value) const;
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
@@ -129,6 +132,7 @@ private:
 	const Operations& operations;
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;
+	const ShownAssembly& shown;
 	bool describesUnwritableValues;
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
@@ -137,6 +141,7 @@ private:
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
 	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
+	bool isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);

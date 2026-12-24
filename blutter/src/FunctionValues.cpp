@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionValues.h"
+#include "AsmWriter.h"
 #include "CapturedThis.h"
 #include "DartNames.h"
 #include "DartSignature.h"
@@ -62,9 +63,9 @@ bool mayMakeSmi(ILInstr* il) {
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues)
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
-	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -80,14 +81,12 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 }
 
 std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
-	if (!describesUnwritableValues)
-		return writableValue(value, consumed);
 	Consumed valueConsumed;
 	if (auto object = writableValue(value, valueConsumed)) {
 		consumed.merge(valueConsumed);
 		return object;
 	}
-	return describedValue(value, consumed);
+	return describesUnwritableValues ? std::optional(describedValue(value, consumed)) : std::nullopt;
 }
 
 Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
@@ -169,15 +168,20 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 	CompareInstr* compare = code.CompareReadBy(il);
 	const auto op = signedOperators.find(cc);
 	if (const auto test = code.ClassIdTestReadBy(il, cc))
-		if (auto condition = typeTest(*test, consumed))
+		if (auto condition = typeTest(*test, consumed)) {
+			consumed.instructions.insert({ test->load->Start(), test->classIdReader->Start(), compare->Start() });
 			return condition;
+		}
 	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
 		return std::nullopt;
+	consumed.instructions.insert(compare->Start());
 	if (compare->rhs.IsNull()) {
 		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
 		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
 	}
 	if (compare->width != 8) {
+		if (isCalculated(compare, compare->lhs) || isCalculated(compare, compare->rhs))
+			return std::nullopt;
 		if (cc != ARM64_CC_EQ && cc != ARM64_CC_NE)
 			return std::nullopt;
 		if (compare->rhs.kind == CompareInstr::Operand::Imm) {
@@ -207,6 +211,13 @@ std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consu
 	const auto typeName = names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed);
 	const Condition isOfType{ objectText + " is " + typeName, objectText + " is! " + typeName };
 	return test.holdsOutsideRange ? isOfType.Negated() : isOfType;
+}
+
+bool FunctionValues::isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const {
+	const auto* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(compare->Start(), operand.reg) : nullptr;
+	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	return definition != nullptr && (definition->Kind() == ILInstr::UnaryOp || definition->Kind() == ILInstr::Unknown
+		|| (definition->Kind() == ILInstr::BinaryOp && !static_cast<BinaryOpInstr*>(definition)->mayNegateBool()));
 }
 
 // Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
@@ -297,6 +308,10 @@ std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consume
 }
 
 std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
+	// A field holds a number as an object or as 64 bits, so 32 bits of it go to an element of typed data.
+	const auto* stored = code.ValueReadAt(store->Start(), store->valReg);
+	if (const auto* definition = stored != nullptr ? code.DefinitionOf(stored) : nullptr; store->size == 4 && (store->valReg.IsDecimal() || (definition != nullptr && definition->Kind() == ILInstr::LoadInt32)))
+		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
 	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
 	const auto value = field ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
@@ -475,7 +490,7 @@ std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constan
 std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
 	if (const auto variable = ResultVariable(value)) {
 		consumed.results.insert(value);
-		return Expression{ *variable, kPrimaryPrecedence };
+		return Expression{ WritesIntConversion(value) ? WithIntConversion(*code.DefinitionOf(value), *variable) : *variable, kPrimaryPrecedence };
 	}
 	if (value->kind == SsaValue::RecordField) {
 		const auto record = ObjectValue(value->operands[0], consumed);
@@ -491,6 +506,8 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		auto number = ObjectValue(source, consumed);
 		if (number)
 			consumed.instructions.insert(value->defAddr);
+		if (number && WritesIntConversion(value))
+			return Expression{ WithIntConversion(*code.DefinitionOf(value), number->text), kPrimaryPrecedence };
 		return number;
 	}
 	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && (il->Kind() == ILInstr::Select || il->Kind() == ILInstr::BinaryOp)) {
@@ -559,8 +576,8 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 		std::vector<std::optional<std::string>> assignedTypes;
 		const auto preds = cfg.ReachablePreds(value->block);
 		for (size_t i = 0; i < preds.size(); ++i) {
-			JoinVariable::Assignment assignment;
 			SsaValue* operand = finalReplacement(value->operands[i]);
+			JoinVariable::Assignment assignment;
 			const auto assigned = ObjectValue(operand, assignment.consumed);
 			if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 				return std::nullopt;
@@ -594,7 +611,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::Select || kind == ILInstr::BinaryOp || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
 }
@@ -823,6 +840,15 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
 }
 
+bool FunctionValues::WritesIntConversion(SsaValue* value) const {
+	SsaValue* source = withoutIntConversion(value);
+	const auto isShown = [&](const SsaValue* number) {
+		const ILInstr* definition = code.DefinitionOf(number);
+		return definition != nullptr && shown.addrs.contains(definition->Start());
+	};
+	return source != value && (isShown(source) || isShown(value));
+}
+
 SsaValue* FunctionValues::withoutIntConversion(SsaValue* value) const {
 	ILInstr* definition = code.DefinitionOf(value);
 	const auto kind = definition != nullptr ? definition->Kind() : ILInstr::Unknown;
@@ -877,6 +903,7 @@ std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t a
 		const auto rhs = doubleIn(binary->rhsReg, write->addr, consumed);
 		if (!lhs || !rhs)
 			return std::nullopt;
+		consumed.instructions.insert(write->addr);
 		const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
 		const auto lhsText = binary->op == '/' ? operandText(*lhs, precedence) : operandText(asDouble(*lhs), precedence);
 		return Expression{ lhsText + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
@@ -885,13 +912,17 @@ std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t a
 		const auto operand = doubleIn(negate->srcReg, write->addr, consumed);
 		if (!operand)
 			return std::nullopt;
+		consumed.instructions.insert(write->addr);
 		return Expression{ "-" + operandText(asDouble(*operand), kPrimaryPrecedence), kPrefixPrecedence };
 	}
-	if (auto* move = code.InstructionOfKindAt<MoveRegInstr>(write->addr, ILInstr::MoveReg))
+	if (auto* move = code.InstructionOfKindAt<MoveRegInstr>(write->addr, ILInstr::MoveReg)) {
+		consumed.instructions.insert(write->addr);
 		return doubleIn(move->srcReg, write->addr, consumed);
+	}
 	if (auto* convert = code.InstructionOfKindAt<Int64ToDoubleInstr>(write->addr, ILInstr::Int64ToDouble)) {
 		SsaValue* source = code.ValueReadAt(convert->Start(), convert->srcReg);
 		auto number = source != nullptr ? ObjectValue(source, consumed) : std::nullopt;
+		consumed.instructions.insert(write->addr);
 		if (number)
 			number->isInt = true;
 		return number;

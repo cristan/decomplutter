@@ -99,6 +99,17 @@ public:
 	std::span<const std::unique_ptr<ILInstr>> InstructionsBetween(uint64_t start, uint64_t end) const;
 	std::span<const std::unique_ptr<ILInstr>> InstructionsIn(int block) const { return InstructionsBetween(blocks[block].startAddr, cfg.BlockEnd(block)); }
 
+	// By address, except that a block comes after all blocks that lead to it from outside its loop.
+	std::vector<ILInstr*> InExecutionOrder() const;
+	std::span<const MachineInstr> MachineInstructionsOf(const ILInstr* il) const;
+	bool MayReturnInD0(uint64_t retAddr) const;
+	bool IsReachable(uint64_t addr) const { return BlockOf(addr) >= 0 && cfg.Idom()[BlockOf(addr)] != -1; }
+	bool MayReturnValue(ILInstr* il) const;
+	bool ReadsFlags(const ILInstr* il) const;
+	// A call of a Dart or runtime function counts as a writer, and null stands for the function's caller.
+	std::set<ILInstr*> LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const;
+	bool WritesRegister(ILInstr* il, A64::Register reg) const;
+
 	// Returns whether an instruction for which the predicate holds can run between the two addresses.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;

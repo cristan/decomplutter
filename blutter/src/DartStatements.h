@@ -1,5 +1,7 @@
 #pragma once
 #include "DartText.h"
+#include <cstdint>
+#include <set>
 #include <vector>
 
 struct DartStatement {
@@ -17,7 +19,11 @@ struct DartStatement {
 	int block = -1;
 	std::vector<DartStatement> body;
 	std::vector<DartStatement> elseBody;
+	// The addresses of the instructions that its text or condition stands for.
+	std::set<uint64_t> instructionAddrs = {};
 };
+
+std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements);
 
 // Removes the Breaks to the block that end the statements, and labels the statements when other Breaks to it remain.
 std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statements, int block);

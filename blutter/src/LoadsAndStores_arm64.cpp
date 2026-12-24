@@ -952,6 +952,9 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				}
 				else if (offset >= typedPayload) {
 					payload_offset = typedPayload;
+					// This can also be a later character of a string.
+					if (op.size <= 2)
+						op.arrType = ArrayOp::Unknown;
 				}
 				else if (offset >= stringPayload && op.size <= 2) {
 					// Below the TypedData payload, so this cannot be indexing one:

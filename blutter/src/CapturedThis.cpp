@@ -85,6 +85,16 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnD
 	nameVariables(namesInClosures);
 }
 
+std::optional<std::string> FunctionContexts::TextOfOwnContext(SsaValue* value) {
+	const auto context = contextOf(value);
+	if (!context || context->allocation != nullptr)
+		return std::nullopt;
+	std::string text = "closureContext";
+	for (int parent = 0; parent < context->parents; ++parent)
+		text += "." + std::format("field_{:x}", ContextParentOffset);
+	return text;
+}
+
 std::set<FieldPath> FunctionContexts::PathsToThis(SsaValue* value) {
 	if (value == nullptr)
 		return {};

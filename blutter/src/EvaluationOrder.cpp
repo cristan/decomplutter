@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "EvaluationOrder.h"
+#include "AsmWriter.h"
 #include "CapturedThis.h"
 #include "DartFnBase.h"
 #include "FunctionInstructions.h"
@@ -8,8 +9,8 @@
 #include <algorithm>
 #include <iterator>
 
-EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts)
-	: code(code), operations(operations), contexts(contexts) {
+EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown)
+	: code(code), operations(operations), contexts(contexts), shown(shown) {
 	for (const auto& [read, value] : code.Reaching().useOf)
 		readAddrsOfValue[value].push_back(read.first);
 }
@@ -34,6 +35,9 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 		}
 	for (const auto& [use, usedValue] : reaching.registerAtCall)
 		if (usedValue == value)
+			addrs.push_back(use.first);
+	for (const auto& [use, usedValue] : reaching.furtherRegisterAtCall)
+		if (usedValue == value && shown.addrs.contains(use.first))
 			addrs.push_back(use.first);
 	for (const auto& [returnAddr, returnedValue] : reaching.returnOf)
 		if (returnedValue == value || (returnedValue->kind == SsaValue::Record && std::ranges::count(returnedValue->operands, value) != 0))

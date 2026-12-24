@@ -30,8 +30,6 @@ bool Var::operator<(const Var& other) const {
 	return offset < other.offset;
 }
 
-namespace {
-
 // SSA register variables: the caller-saved R0-R14 and the four callee-saved R19/R20/R23/R25.
 // Everything else Dart reserves to a fixed role (SP, TMP, NULL, THR, PP, HEAP, FP, LR, ZR,
 // DISPATCH_TABLE, CODE_REG, platform R18) and never holds a program value.
@@ -40,6 +38,8 @@ bool isSsaReg(int reg) {
 		return true;
 	return reg == 19 || reg == 20 || reg == 23 || reg == 25;
 }
+
+namespace {
 
 std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
@@ -263,10 +263,12 @@ private:
 		return value->kind == SsaValue::Clobbered || (value->kind == SsaValue::Phi && visited.insert(value).second
 			&& std::ranges::any_of(value->operands, [&](SsaValue* operand) { return isClobberedOnSomePath(resolve(operand), visited); }));
 	}
-	void recordRegistersAtCall(int maxArguments, int block, uint64_t addr) {
+	void recordRegistersAtCall(std::map<std::pair<uint64_t, int>, SsaValue*>& registerAtCall, int maxArguments, int block, uint64_t addr) {
 		for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxArguments)) {
 			const int reg = (int)A64::Register{ argReg };
-			reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
+			if (reaching.useOf.contains({ addr, reg }))
+				continue;
+			registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
 			possibleArguments.insert({ addr, reg });
 		}
 	}
@@ -312,7 +314,10 @@ private:
 		}
 		else if (isSsaReg(dst)) {
 			const auto known = valueInUntrackedRegister.find(src);
-			writeVariable(RegVar(dst), block, known != valueInUntrackedRegister.end() ? known->second : newDef(RegVar(dst), block, addr));
+			if (known != valueInUntrackedRegister.end())
+				writeVariable(RegVar(dst), block, known->second);
+			else
+				defineRegister(dst, block, addr);
 		}
 	}
 	bool mayChangeRegister(const ILInstr* il, int reg) const {
@@ -616,8 +621,8 @@ private:
 					for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 						if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
 							useRegister((int)reg, block, addr);
-					if (argumentRegisters->empty() && !registerArgumentCountOfNextCall)
-						recordRegistersAtCall(fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
+					if (!registerArgumentCountOfNextCall)
+						recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.furtherRegisterAtCall, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
 				}
 				else if (registerArgumentCountOfNextCall)
 					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
@@ -625,9 +630,9 @@ private:
 						reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
 					}
 				else
-					recordRegistersAtCall((int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+					recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 				if (fn->OnlyReturnsNull())
-					recordRegistersAtCall((int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+					recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 			}
 			if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
 				const auto& arguments = argumentsOfDispatchCall.at(addr);
@@ -635,7 +640,7 @@ private:
 					for (const auto reg : *argumentRegisters)
 						useRegister((int)reg, block, addr);
 				else
-					recordRegistersAtCall(arguments.maxInCpuRegisters, block, addr);
+					recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters, block, addr);
 			}
 			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 				useRegister(0, block, addr);
@@ -834,17 +839,19 @@ SsaAnnotations SsaBuilder::Build() {
 	// Resolve each value through replacedBy, so a use recorded against a trivial phi that was later
 	// removed ends up at the phi's replacement. render() already does this per name while building
 	// the hint strings; the exposed maps need it done up front.
-	for (auto* values : { &reaching.useOf, &reaching.registerAtCall })
+	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.furtherRegisterAtCall })
 		for (auto& entry : *values)
 			entry.second = resolve(entry.second);
-	const auto furtherParameterRegisters = PossibleFurtherArgumentRegisters(*const_cast<DartFnBase*>(dartFn)->AsFunction());
-	for (const auto& callAndRegister : possibleArguments) {
-		SsaValue* value = reaching.registerAtCall.at(callAndRegister);
-		const bool isParameter = value->kind != SsaValue::LiveIn || std::ranges::find(furtherParameterRegisters, A64::Register::Value(callAndRegister.second)) != furtherParameterRegisters.end();
+	reaching.registersWithPossibleArguments = RegistersWithPossibleArguments(*const_cast<DartFnBase*>(dartFn)->AsFunction());
+	const auto holdsNoArgument = [&](const auto& atCall) {
+		const auto& [callAndRegister, value] = atCall;
+		if (!possibleArguments.contains(callAndRegister))
+			return false;
 		std::set<const SsaValue*> visited;
-		if (!isParameter || isClobberedOnSomePath(value, visited))
-			reaching.registerAtCall.erase(callAndRegister);
-	}
+		return (value->kind == SsaValue::LiveIn && !reaching.registersWithPossibleArguments.contains(callAndRegister.second)) || isClobberedOnSomePath(value, visited);
+	};
+	std::erase_if(reaching.registerAtCall, holdsNoArgument);
+	std::erase_if(reaching.furtherRegisterAtCall, holdsNoArgument);
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.

@@ -11,12 +11,13 @@ class ILInstr;
 struct LateFieldRead;
 class LoadFieldInstr;
 class Operations;
+struct ShownAssembly;
 struct SsaValue;
 
 // Where a function uses its values, and what may run before that.
 class EvaluationOrder {
 public:
-	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts);
+	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown);
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
@@ -36,6 +37,7 @@ private:
 	const FunctionInstructions& code;
 	const Operations& operations;
 	FunctionContexts& contexts;
+	const ShownAssembly& shown;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOfValue;
 
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.

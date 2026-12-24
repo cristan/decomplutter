@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionInstructions.h"
+#include "DartEmitter.h"
 #include "DartFunction.h"
 #include "DartStub.h"
 #include <algorithm>
@@ -23,7 +24,8 @@ bool allocatesClosure(ILInstr* il) {
 bool callsOrStoresField(ILInstr* il) {
 	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
 		return false;
-	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField;
+	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField
+		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.mayStoreToMemory);
 }
 
 FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching)
@@ -136,6 +138,69 @@ const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call,
 std::span<const std::unique_ptr<ILInstr>> FunctionInstructions::InstructionsBetween(uint64_t start, uint64_t end) const {
 	const auto firstFrom = [&](uint64_t addr) { return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); }); };
 	return { firstFrom(start), firstFrom(end) };
+}
+
+std::vector<ILInstr*> FunctionInstructions::InExecutionOrder() const {
+	std::vector<int> positionOf(blocks.size());
+	for (int position = 0; const int block : cfg.PostOrder() | std::views::reverse)
+		positionOf[block] = position++;
+	std::map<int, int> unvisitedPreds;
+	for (const int block : cfg.PostOrder())
+		for (const int pred : cfg.ReachablePreds(block))
+			unvisitedPreds[block] += positionOf[pred] < positionOf[block];
+	std::vector<ILInstr*> instructions;
+	for (std::set<int> ready{ 0 }; !ready.empty(); ) {
+		const int block = ready.extract(ready.begin()).value();
+		for (const auto& il : InstructionsIn(block))
+			instructions.push_back(il.get());
+		for (const int succ : blocks[block].succs)
+			if (positionOf[block] < positionOf[succ] && --unvisitedPreds[succ] == 0)
+				ready.insert(succ);
+	}
+	return instructions;
+}
+
+std::span<const MachineInstr> FunctionInstructions::MachineInstructionsOf(const ILInstr* il) const {
+	return std::span(machineInstrs).subspan(indexOf(il->Start()), indexOf(il->End()) - indexOf(il->Start()));
+}
+
+bool FunctionInstructions::MayReturnInD0(uint64_t retAddr) const {
+	return ReturnsInD0(cfg, machineInstrs, retAddr);
+}
+
+bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
+	const auto cc = MachineInstructionsOf(il).front().cc;
+	return cc != ARM64_CC_INVALID && cc != ARM64_CC_AL;
+}
+
+bool FunctionInstructions::MayReturnValue(ILInstr* il) const {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
+		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || IsCallTo(il, "OptimizedIdenticalWithNumberCheckStub");
+}
+
+bool FunctionInstructions::WritesRegister(ILInstr* il, A64::Register reg) const {
+	return reaching.defOf.contains({ il->Start(), (int)reg }) || std::ranges::any_of(MachineInstructionsOf(il), [&](const MachineInstr& instr) { return instr.writes[reg]; });
+}
+
+std::set<ILInstr*> FunctionInstructions::LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const {
+	std::set<ILInstr*> writers;
+	std::set<int> visited;
+	for (std::vector<std::pair<int, uint64_t>> pending{ { BlockOf(addr), addr } }; !pending.empty(); ) {
+		const auto [block, end] = pending.back();
+		pending.pop_back();
+		const auto instructions = InstructionsBetween(blocks[block].startAddr, end) | std::views::reverse;
+		const auto writer = std::ranges::find_if(instructions, [&](const auto& il) { return MayReturnValue(il.get()) || writes(il.get()); });
+		if (writer != instructions.end())
+			writers.insert(writer->get());
+		else if (block == 0)
+			writers.insert(nullptr);
+		else
+			for (const int pred : cfg.ReachablePreds(block))
+				if (visited.insert(pred).second)
+					pending.push_back({ pred, cfg.BlockEnd(pred) });
+	}
+	return writers;
 }
 
 // Returns which blocks the block reaches, itself included, following the edges to its successors, or to its predecessors when not forward.

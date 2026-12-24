@@ -1,4 +1,6 @@
 set(SRCS 
+    AsmWriter.cpp
+    AsmWriter.h
     BodyEmitter.cpp
     BodyEmitter.h
     CallArguments.cpp
@@ -90,6 +92,8 @@ set(SRCS
     LoadsAndStores_arm64.cpp
     MapLiteral.cpp
     MapLookup.cpp
+    MixedBody.cpp
+    MixedBody.h
     NullChecks.cpp
     NullChecks.h
     ObjectCreation.cpp

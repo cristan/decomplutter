@@ -13,22 +13,34 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParam
 	const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, bool describesUnwritableValues)
-	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts), nullChecks(code, order),
-	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, typesOfClassIds, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, describesUnwritableValues),
-	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, order, values, arguments) {
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
+	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly), nullChecks(code, order),
+	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, typesOfClassIds, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, order, values, arguments),
+	asmWriter(code, params, isRecovered, values, contexts, shownAssembly) {
 	writeCalls();
 	writeStores();
 }
 
+bool FunctionStatements::IsContext(SsaValue* value) {
+	return contexts.IsContext(value);
+}
+
+void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementConsumed) {
+	instructionsOfStatement[statementAddr].insert(statementConsumed.instructions.begin(), statementConsumed.instructions.end());
+	consumed.merge(statementConsumed);
+}
+
 void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence) {
-	if (call.ifNullSuffix == DartText() && nullChecks.ConsumeCheckOfResult(result, addr, consumed))
+	Consumed checksConsumed;
+	if (call.ifNullSuffix == DartText() && nullChecks.ConsumeCheckOfResult(result, addr, checksConsumed))
 		call = { .text = operandText({ call.text, std::exchange(precedence, kPrimaryPrecedence) }, kPrimaryPrecedence) + "!" };
 	const auto* typeCheck = operations.TypeCheckOf(result);
 	if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
-		call.text = typeCheck->Cast({ call.text, precedence }, consumed);
-		consumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
+		call.text = typeCheck->Cast({ call.text, precedence }, checksConsumed);
+		checksConsumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
 	}
+	consume(addr, checksConsumed);
 	values.AddNamedResult(result, addr, typeCheck != nullptr ? typeCheck->NameOr(suggestedName) : suggestedName, call.createdType);
 	callAt.emplace(addr, std::move(call));
 }
@@ -39,39 +51,61 @@ void FunctionStatements::addCall(uint64_t addr, DartCall call, Consumed& callCon
 		call.ifNullSuffix = replacement->ifNullSuffix;
 		result = replacement->result;
 	}
-	consumed.merge(callConsumed);
+	consume(addr, callConsumed);
 	addStatementWithResult(addr, std::move(call), result, suggestedName, precedence);
 }
 
+void FunctionStatements::addAssembly(ILInstr* il) {
+	if (il->Kind() == ILInstr::Return || IsConditionalBranch(il))
+		return;
+	Consumed asmConsumed;
+	const auto text = asmWriter.Write(il, asmConsumed);
+	if (!text)
+		return;
+	consume(il->Start(), asmConsumed);
+	callAt.emplace(il->Start(), DartCall{ *text });
+	const auto& defOf = code.Reaching().defOf;
+	const auto written = defOf.lower_bound({ il->Start(), 0 });
+	if (written == defOf.end() || written->first.first != il->Start())
+		return;
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	const A64::Register reg = A64::Register::Value(written->first.second);
+	values.AddNamedResult(written->second, il->Start(), callee != nullptr && !callee->IsStub() ? callResultName(*callee->AsFunction()) : std::format("{}_{:x}", reg.Name(), il->Start()));
+}
+
 void FunctionStatements::writeCalls() {
-	const auto& cfg = code.Cfg();
-	for (const auto& il : code.All()) {
-		const int block = code.BlockOf(il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
+	for (ILInstr* il : code.InExecutionOrder()) {
+		if (asmWriter.Shows(il->Start())) {
+			addAssembly(il);
+			continue;
+		}
+		if (consumed.instructions.contains(il->Start()))
 			continue;
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
 			if (auto written = operation->Write(values.ObjectValueWriter(), [&](const DartClass& cls, Consumed& classConsumed) { return names.ClassName(cls, classConsumed); }, operationConsumed)) {
+				if (asmWriter.MixesInAssembly())
+					written->text += operation->OmissionComment();
 				if (operation->Result() == nullptr) {
-					consumed.merge(operationConsumed);
-					consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+					operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+					consume(il->Start(), operationConsumed);
 					callAt.emplace(describesUnwritableValues ? *operation->InstructionAddrs().rbegin() : il->Start(), std::move(*written));
 					continue;
 				}
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
 				if (replacement)
 					written->ifNullSuffix = replacement->ifNullSuffix;
-				consumed.merge(operationConsumed);
-				consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+				operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+				consume(il->Start(), operationConsumed);
 				addStatementWithResult(il->Start(), std::move(*written), replacement ? replacement->result : operation->Result(), operation->SuggestedName());
 			}
 			continue;
 		}
 		if (il->Kind() == ILInstr::GdtCall) {
-			auto* call = static_cast<GdtCallInstr*>(il.get());
+			auto* call = static_cast<GdtCallInstr*>(il);
 			Consumed callConsumed;
 			if (const auto dispatchCall = calls.DispatchCall(call, callConsumed)) {
-				consumed.merge(callConsumed);
+				consume(il->Start(), callConsumed);
 				addStatementWithResult(il->Start(), DartCall{ dispatchCall->text }, code.ResultOfCallAt(call->Start()),
 					callResultName(dispatchCall->calleeName), callPrecedence(dispatchCall->calleeName));
 			}
@@ -79,28 +113,28 @@ void FunctionStatements::writeCalls() {
 		}
 		if (il->Kind() == ILInstr::ClosureCall) {
 			Consumed callConsumed;
-			if (const auto closureCall = calls.ClosureCall(static_cast<ClosureCallInstr*>(il.get()), callConsumed))
+			if (const auto closureCall = calls.ClosureCall(static_cast<ClosureCallInstr*>(il), callConsumed))
 				addCall(il->Start(), DartCall{ closureCall->text }, callConsumed, callResultName(closureCall->calleeName));
 			continue;
 		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
 			Consumed readConsumed;
-			auto read = values.LateFieldReadStatement(il.get(), readConsumed);
+			auto read = values.LateFieldReadStatement(il, readConsumed);
 			if (!read && il->Kind() == ILInstr::LoadField) {
-				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il.get()), readConsumed);
+				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il), readConsumed);
 				if (read && operations.TypeCheckOf(read->value) == nullptr)
 					changedFieldReads.insert(il->Start());
 			}
 			if (read) {
-				consumed.merge(readConsumed);
+				consume(il->Start(), readConsumed);
 				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, *read->suggestedName);
 			}
 			continue;
 		}
 		if (il->Kind() == ILInstr::Compare) {
 			Consumed checkConsumed;
-			if (const auto check = values.NullCheckStatement(il.get(), checkConsumed)) {
-				consumed.merge(checkConsumed);
+			if (const auto check = values.NullCheckStatement(il, checkConsumed)) {
+				consume(il->Start(), checkConsumed);
 				callAt.emplace(il->Start(), DartCall{ check->text });
 				if (check->suggestedName)
 					values.AddNamedResult(check->value, il->Start(), *check->suggestedName);
@@ -109,7 +143,7 @@ void FunctionStatements::writeCalls() {
 		}
 		if (il->Kind() != ILInstr::Call)
 			continue;
-		auto* call = static_cast<CallInstr*>(il.get());
+		auto* call = static_cast<CallInstr*>(il);
 		Consumed callConsumed;
 		if (allocatesClosure(call)) {
 			SsaValue* closure = code.ResultOfCallAt(call->Start());
@@ -127,63 +161,69 @@ void FunctionStatements::writeCalls() {
 			SsaValue* result = code.ResultOfCallAt(call->Start());
 			if (SsaValue* awaited = values.CallResultOnlyAwaited(call)) {
 				auto awaitedCall = callAt.extract(values.StatementAddr(awaited)).mapped();
-				consumed.instructions.insert(values.StatementAddr(awaited));
+				callConsumed.instructions = std::move(instructionsOfStatement.at(values.StatementAddr(awaited)));
+				callConsumed.instructions.insert(values.StatementAddr(awaited));
+				consume(il->Start(), callConsumed);
 				awaitedCall.text = "await " + awaitedCall.text;
 				awaitedCall.createdType.reset();
 				addStatementWithResult(il->Start(), std::move(awaitedCall), result, values.SuggestedName(awaited), kPrefixPrecedence);
 			}
 			else if (const auto future = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
-				consumed.merge(callConsumed);
+				consume(il->Start(), callConsumed);
 				addStatementWithResult(il->Start(), DartCall{ "await " + operandText(*future, kPrefixPrecedence) }, result, "awaitedValue", kPrefixPrecedence);
 			}
 			continue;
 		}
 		if (IsThrow(call)) {
 			if (const auto thrown = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
-				consumed.merge(callConsumed);
+				consume(il->Start(), callConsumed);
 				callAt.emplace(il->Start(), DartCall{ "throw " + thrown->text });
 			}
 			continue;
 		}
-		if (SsaValue* object = ConstructedObject(code, call)) {
+		if (SsaValue* object = ConstructedObject(code, call); object != nullptr && !asmWriter.Shows(object->defAddr)) {
 			if (const auto constructed = calls.GenerativeConstructorCall(call, object, callConsumed)) {
-				consumed.merge(callConsumed);
-				consumed.instructions.insert(object->defAddr);
+				callConsumed.instructions.insert(object->defAddr);
+				consume(il->Start(), callConsumed);
 				addStatementWithResult(il->Start(), *constructed, object, newObjectName(constructed->namedClass->Name()));
 			}
 			continue;
 		}
-		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), callConsumed);
+		Consumed mapConsumed;
+		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), mapConsumed);
 		if (!map && describesUnwritableValues) {
 			const ValueWriter writeSsaName = [&](uint64_t addr, A64::Register reg, Consumed&) {
 				SsaValue* value = code.ValueReadAt(addr, reg);
 				return value != nullptr ? std::optional(literal(SsaName(value, params, isRecovered))) : std::nullopt;
 			};
-			map = MapLiteral(code, params, isRecovered, call, writeSsaName, callConsumed);
+			mapConsumed = {};
+			map = MapLiteral(code, params, isRecovered, call, writeSsaName, mapConsumed);
 		}
 		if (map) {
-			consumed.merge(callConsumed);
+			consume(il->Start(), mapConsumed);
 			addStatementWithResult(il->Start(), DartCall{ *map }, code.ResultOfCallAt(call->Start()), newObjectName("Map"));
 			continue;
 		}
-		if (auto direct = calls.DirectCall(call, callConsumed))
+		if (auto direct = calls.DirectCall(call, callConsumed)) {
+			if (asmWriter.MixesInAssembly())
+				direct->call.text += direct->overriddenMethodComment;
 			addCall(il->Start(), std::move(direct->call), callConsumed, direct->resultName, direct->precedence);
+		}
 	}
 	const auto& il_insns = code.All();
 	for (size_t i = 1; i < il_insns.size(); ++i)
-		if (IsTrap(il_insns[i].get()) && callAt.contains(il_insns[i - 1]->Start()))
+		if (IsTrap(il_insns[i].get()) && callAt.contains(il_insns[i - 1]->Start()) && !asmWriter.Shows(il_insns[i - 1]->Start()))
 			consumed.instructions.insert(il_insns[i]->Start());
 }
 
 void FunctionStatements::writeStores() {
-	const auto& cfg = code.Cfg();
 	for (const auto& il : code.All()) {
-		const int block = code.BlockOf(il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
+		if (!code.IsReachable(il->Start()) || consumed.instructions.contains(il->Start()) || asmWriter.Shows(il->Start()))
 			continue;
 		Consumed storeConsumed;
 		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
-		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(code.ValueReadAt(fieldStore->Start(), fieldStore->objReg));
+		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
+		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !asmWriter.Shows(object->defAddr);
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
@@ -195,9 +235,13 @@ void FunctionStatements::writeStores() {
 				: std::nullopt;
 		if (!store)
 			continue;
-		consumed.merge(storeConsumed);
-		if (*store == DartText())
+		if (const auto variable = fieldStore != nullptr && !storesInContext ? contexts.VariableAt(fieldStore) : std::nullopt)
+			*store += " /* variable `" + variable->name + "` */";
+		consume(il->Start(), storeConsumed);
+		if (*store == DartText()) {
 			consumed.instructions.insert(il->Start());
+			contextBookkeeping.insert(il->Start());
+		}
 		else
 			storeAt.emplace(il->Start(), *store);
 	}

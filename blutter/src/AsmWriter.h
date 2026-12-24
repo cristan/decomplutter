@@ -1,0 +1,67 @@
+#pragma once
+#include "DartExpression.h"
+#include "Disassembler.h"
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+class FunctionContexts;
+class FunctionInstructions;
+class FunctionValues;
+class ILInstr;
+struct FnParams;
+struct SsaValue;
+
+struct ShownAssembly {
+	std::set<uint64_t> addrs;
+	std::function<std::string(ILInstr*)> textOf;
+};
+
+struct AsmInput {
+	// Such as `r1`, or `sp8` for the slot at [SP, #8].
+	std::string name;
+	A64::Register reg;
+	// The address of the machine instruction that reads the register, which for a stack slot is the store that fills it.
+	uint64_t readAddr;
+	// Null when the SSA doesn't track the register.
+	SsaValue* value;
+};
+
+// Returns whether the instruction boxes an int or takes it out of its object.
+bool ConvertsInt(const ILInstr* il);
+bool LoadsUnboxedInt(const ILInstr* il);
+
+DartText WithIntConversion(const ILInstr& definition, const DartText& number);
+
+// Writes such as `asm("cmp w1, w2", r1: arg0, r2: submitResult)`.
+class AsmWriter {
+public:
+	AsmWriter(const FunctionInstructions& code, FnParams& params, bool isRecovered, FunctionValues& values, FunctionContexts& contexts, const ShownAssembly& shown)
+		: code(code), params(params), isRecovered(isRecovered), values(values), contexts(contexts), shown(shown) {}
+
+	bool MixesInAssembly() const { return shown.textOf != nullptr; }
+	bool Shows(uint64_t addr) const { return shown.addrs.contains(addr); }
+	std::optional<DartText> Write(ILInstr* il, Consumed& consumed);
+	std::vector<SsaValue*> UnwritableValuesReadBy(ILInstr* il);
+	std::set<ILInstr*> WritersOfUnlistedRegisters(ILInstr* il);
+
+private:
+	const FunctionInstructions& code;
+	FnParams& params;
+	bool isRecovered;
+	FunctionValues& values;
+	FunctionContexts& contexts;
+	const ShownAssembly& shown;
+
+	std::vector<AsmInput> inputsOf(ILInstr* il) const;
+	std::set<ILInstr*> writersOf(const AsmInput& input) const;
+	// Returns a comment such as `  // calls NullCastErrorSharedWithoutFPURegsStub when equal`, when the branch after the comparison throws or sets a late field.
+	std::string callWhenEqual(ILInstr* compare) const;
+	std::string inputOfFunction(A64::Register reg, Consumed& consumed) const;
+	std::optional<DartText> textOf(const AsmInput& input, Consumed& consumed);
+	bool joinsConvertedInt(const SsaValue* value, std::set<const SsaValue*>& visited) const;
+	bool isUnboxedParameter(const SsaValue* value) const;
+};

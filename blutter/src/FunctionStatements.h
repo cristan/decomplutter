@@ -1,4 +1,5 @@
 #pragma once
+#include "AsmWriter.h"
 #include "CallArguments.h"
 #include "CallWriter.h"
 #include "DartExpression.h"
@@ -26,13 +27,19 @@ public:
 		const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, bool describesUnwritableValues);
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
 
 	const DartNames& Names() const { return names; }
 	FunctionValues& Values() { return values; }
 	Consumed& ConsumedByStatements() { return consumed; }
 	const std::map<uint64_t, DartCall>& CallAt() const { return callAt; }
 	const std::map<uint64_t, DartText>& StoreAt() const { return storeAt; }
+	// The addresses of the instructions that each statement stands for, besides the one at its own address.
+	const std::map<uint64_t, std::set<uint64_t>>& InstructionsOfStatement() const { return instructionsOfStatement; }
+	// Returns whether the instruction only sets up a context for closures, which refer to what it holds by name, such as `this`.
+	bool IsContextBookkeeping(uint64_t addr) const { return contextBookkeeping.contains(addr); }
+	bool IsContext(SsaValue* value);
+	AsmWriter& Assembly() { return asmWriter; }
 
 	// Declares a variable for every call result that consumed has.
 	void DeclareResults();
@@ -53,13 +60,18 @@ private:
 	FunctionValues values;
 	CallArguments arguments;
 	CallWriter calls;
+	AsmWriter asmWriter;
 	Consumed consumed;
 	std::map<uint64_t, DartCall> callAt;
 	std::map<uint64_t, DartText> storeAt;
+	std::map<uint64_t, std::set<uint64_t>> instructionsOfStatement;
+	std::set<uint64_t> contextBookkeeping;
 	std::set<uint64_t> changedFieldReads;
 
 	void writeCalls();
 	void writeStores();
+	void consume(uint64_t statementAddr, Consumed& statementConsumed);
+	void addAssembly(ILInstr* il);
 	void addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence);
 	void addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName, int precedence = kPrimaryPrecedence);
 };

@@ -18,6 +18,14 @@ void Operations::Add(std::unique_ptr<Operation> operation) {
 		operationOfInstruction.emplace(addr, added);
 }
 
+Operations Operations::Without(const std::set<uint64_t>& instructionAddrs) const {
+	const auto isPartOf = [&](const Operation* operation) { return std::ranges::any_of(operation->InstructionAddrs(), [&](uint64_t addr) { return instructionAddrs.contains(addr); }); };
+	Operations others = *this;
+	std::erase_if(others.typeCheckOfValue, [&](const auto& entry) { return isPartOf(entry.second); });
+	std::erase_if(others.operationOfInstruction, [&](const auto& entry) { return isPartOf(entry.second.get()); });
+	return others;
+}
+
 const Operation* Operations::WrittenAt(uint64_t addr) const {
 	const auto* operation = Containing(addr);
 	return operation != nullptr && operation->StatementAddr() == addr ? operation : nullptr;

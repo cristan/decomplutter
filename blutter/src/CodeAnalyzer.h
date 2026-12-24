@@ -180,6 +180,9 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 // like the key in `String? valueAt(Map map, String key) => map[key]`.
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 
+// Returns the registers that may hold an argument when the function starts.
+std::set<int> RegistersWithPossibleArguments(DartFunction& fn);
+
 // Returns how many parameters dart/ declares before the optional ones it declares from a function's prologue,
 // or nothing when it doesn't declare those.
 std::optional<int> DeclaredFixedParameterCount(DartFunction& fn);

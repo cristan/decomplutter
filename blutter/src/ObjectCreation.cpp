@@ -6,6 +6,7 @@
 #include "SourceClasses.h"
 #include "VarValue.h"
 #include "il.h"
+#include <format>
 #include <ranges>
 
 namespace {
@@ -22,9 +23,9 @@ public:
 	};
 
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
-		const std::set<uint64_t>& instructionAddrs)
+		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs)
 		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
-		sourceCall(std::move(sourceCall)) {}
+		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
 	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
@@ -71,6 +72,10 @@ public:
 		return values;
 	}
 
+	std::string OmissionComment() const override {
+		return unsetFieldNames.empty() ? "" : " /* " + unsetFieldNames + ": late, not set */";
+	}
+
 private:
 	const FieldsConstructor& constructor;
 	// Null when the class isn't generic.
@@ -78,6 +83,7 @@ private:
 	// The stores that set the fields, by the fields' offsets.
 	std::map<int32_t, FieldStore> storeOfField;
 	std::optional<SourceConstructorCall> sourceCall;
+	std::string unsetFieldNames;
 
 	std::optional<Expression> fieldValue(int32_t offset, const ValueWriter& writeValue, Consumed& consumed) const {
 		const auto store = storeOfField.find(offset);
@@ -124,14 +130,17 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	if (!initialized)
 		return nullptr;
 	std::map<int32_t, ObjectCreation::FieldStore> storeOfField;
+	std::string unsetFieldNames;
 	for (const auto& [offset, store] : initialized->storeOfField) {
 		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
-		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid)
+		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid) {
+			unsetFieldNames += (unsetFieldNames.empty() ? "" : ", ") + constructor->second.cls->FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
 			continue;
+		}
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
 	}
 	auto sourceCall = sourceCallOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId);
-	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), initialized->instructionAddrs);
+	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
 }
 
 SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {

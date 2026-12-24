@@ -94,6 +94,7 @@ public:
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
+	bool IsSubclassOf(const DartClass& other) const;
 	bool HasOwnVersionOf(const DartFunction& method) const;
 	// Returns whether an object of the class or one of its subclasses can run the method.
 	bool MayRun(const DartFunction& method) const;
@@ -109,7 +110,6 @@ private:
 
 	int32_t firstOwnFieldOffset() const;
 	bool startsUnboxedField(int32_t offset) const;
-	bool isSubclassOf(const DartClass& other) const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;

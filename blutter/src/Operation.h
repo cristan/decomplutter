@@ -33,6 +33,8 @@ public:
 	virtual std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const = 0;
 	// Returns the values it reads, in the order in which its Dart evaluates them.
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
+	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
+	virtual std::string OmissionComment() const { return {}; }
 
 	uint64_t StatementAddr() const { return statementAddr; }
 	SsaValue* Result() const { return result; }
@@ -76,6 +78,8 @@ class Operations {
 public:
 	void Add(std::unique_ptr<Operation> operation);
 	void AddTypeCheck(std::unique_ptr<TypeCheck> check);
+	// Returns the operations that none of the instructions at the addresses are part of.
+	Operations Without(const std::set<uint64_t>& instructionAddrs) const;
 	// Returns the operation that is written at the address, or null.
 	const Operation* WrittenAt(uint64_t addr) const;
 	// Returns the operation that the instruction at the address is part of, or null.

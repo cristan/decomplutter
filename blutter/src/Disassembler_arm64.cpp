@@ -40,6 +40,9 @@ MachineInstr Disassembler::Decode(const cs_insn& insn) const
 		if (lastOperand.type == ARM64_OP_IMM)
 			machineInstr.branchTarget = lastOperand.imm;
 	}
+	// Capstone 5 reports that `stlr` only reads memory, so its access flags can't tell.
+	machineInstr.mayStoreToMemory = !std::string_view(insn.mnemonic).starts_with("ld")
+		&& std::any_of(detail.operands, detail.operands + detail.op_count, [](const cs_arm64_op& operand) { return operand.type == ARM64_OP_MEM; });
 	cs_regs reads, writes;
 	uint8_t readCount, writeCount;
 	cs_regs_access(cshandle, &insn, reads, &readCount, writes, &writeCount);

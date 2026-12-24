@@ -37,6 +37,7 @@ struct MachineInstr {
 	unsigned int id; // an arm64_insn
 	arm64_cc cc;
 	bool writesFlags;
+	bool mayStoreToMemory;
 	uint64_t branchTarget; // the address it jumps to or calls, or 0 when it does neither or the address is unknown
 	// The registers it reads and writes, indexed by A64::Register, without the stack pointer of native code.
 	std::bitset<A64::Register::kNumberOfRegisters> reads;

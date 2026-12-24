@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -22,6 +23,8 @@ struct Var {
 
 	bool operator<(const Var& other) const;
 };
+
+bool isSsaReg(int reg);
 
 struct SsaValue {
 	// Record is the unboxed record that a function returns, and RecordField the r0 or r1 of a call that returns one.
@@ -52,9 +55,12 @@ struct SsaReachingDefs {
 	std::map<uint64_t, SsaValue*> returnOf;                // value that the ReturnInstr at this address returns
 	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
+	// Like registerAtCall, for a register that may hold an argument besides those in the function's known argument registers.
+	std::map<std::pair<uint64_t, int>, SsaValue*> furtherRegisterAtCall;
 	// The store that filled a stack slot for a call, as (instruction address, register), keyed by the call's address and the slot, counted in words above SP,
 	// when the call's block made that store after its previous call.
 	std::map<std::pair<uint64_t, int>, std::pair<uint64_t, int>> stackArgumentAtCall;
+	std::set<int> registersWithPossibleArguments;
 };
 
 // Additive SSA naming for one function's disassembly, keyed by address so the render loop

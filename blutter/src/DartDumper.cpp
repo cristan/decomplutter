@@ -15,6 +15,7 @@
 #include "CapturedThis.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
+#include "MixedBody.h"
 #include "Operation.h"
 #include "il.h"
 #include "Util.h"
@@ -617,24 +618,20 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
-		const auto functionStatements = [&](bool describesUnwritableValues) {
+		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
 			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersAt, context.argumentsOfDispatchCall, typesOfClassIds,
-				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, operations, describesUnwritableValues);
+				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
+		const ShownAssembly noAssembly;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		if (analysis.cfg.IsIrreducible())
 			++context.emitStats.rejectIrreducible;
 		else {
-			auto statements = functionStatements(false);
+			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, context.emitStats);
 		}
 		if (result.decompiledBody)
 			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
-		result.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
-		result.declaration = declarationOf(result);
-		if (result.declaration && result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments))
-			return result;
-
 		const auto annotationOf = [&](const AsmText& asmText) {
 			std::string text;
 			switch (asmText.dataType) {
@@ -680,7 +677,57 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				return std::format("r0 = fn_{:#x}()", *target);
 			return il->ToString() + methodNamesOf(il) + variableOf(il);
 		};
-		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(true).AssemblyComments();
+		const auto assemblyOf = [&](ILInstr* il) -> std::string {
+			auto& analyzedTexts = dartFn->GetAnalyzedData()->asmTexts;
+			const auto instrs = code.MachineInstructionsOf(il);
+			if (instrs.size() != 1) {
+				std::string text = ilBodyOf(il);
+				for (const auto& instr : instrs)
+					if (const auto& asmText = analyzedTexts.AtAddr(instr.addr); asmText.dataType == AsmText::PoolOffset)
+						text += "  // " + annotationOf(asmText);
+				return text;
+			}
+			const auto& asmText = analyzedTexts.AtAddr(il->Start());
+			std::istringstream line(asmText.text);
+			std::string text, operands;
+			line >> text;
+			std::getline(line >> std::ws, operands);
+			// The statement around a branch shows where it goes.
+			if (IsConditionalBranch(il))
+				operands.erase(operands.find_last_of(',') != std::string::npos ? operands.find_last_of(',') : 0);
+			if (!operands.empty())
+				text += " " + operands;
+			const auto fieldOf = [](uint32_t offset) { return std::format("field_{:x}", offset + dart::kHeapObjectTag); };
+			const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown ? std::string() : "element " + idx.Name(); };
+			const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->offset)
+				: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->offset)
+				: il->Kind() == ILInstr::LoadArrayElement ? elementOf(static_cast<LoadArrayElementInstr*>(il)->idx, static_cast<LoadArrayElementInstr*>(il)->arrayOp)
+				: il->Kind() == ILInstr::StoreArrayElement ? elementOf(static_cast<StoreArrayElementInstr*>(il)->idx, static_cast<StoreArrayElementInstr*>(il)->arrayOp) : annotationOf(asmText);
+			return text + (annotation.empty() ? "" : "  // " + annotation) + variableOf(il);
+		};
+		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
+		if (!analysis.cfg.IsIrreducible() && !isFinished) {
+			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
+			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, assemblyOf, statementsShowing, result.namedArgNumbers)) {
+				if (dartFn->IsClosure())
+					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
+						result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
+				for (const auto& text : *mixedBody) {
+					std::istringstream lines(text.WithClosures(context.closureNamesOfFunction[dartFn]));
+					for (std::string line; std::getline(lines, line); )
+						result.asmComments += "    // " + line + "\n";
+				}
+			}
+		}
+		result.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
+		result.declaration = declarationOf(result);
+		if (result.declaration && isFinished)
+			return result;
+		if (result.declaration && !result.asmComments.empty())
+			return result;
+		result.asmComments.clear();
+
+		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(operations, noAssembly, true).AssemblyComments();
 		const auto branchConds = analysis.cfg.RecoveredConditions();
 		const auto condOf = [&](uint64_t a) -> std::string {
 			const auto it = branchConds.find(a);

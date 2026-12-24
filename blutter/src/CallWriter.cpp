@@ -93,6 +93,13 @@ bool CallWriter::receiverMayRun(CallInstr* call, DartFunction& fn) {
 	return receiver == nullptr || !values.IsThis(receiver) || thisClass->MayRun(fn);
 }
 
+std::string CallWriter::overriddenMethodComment(CallInstr* call, const DartFunction& fn) const {
+	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
+	const bool isThis = receiver != nullptr && values.IsThis(receiver);
+	const bool mayBeOverridden = std::ranges::any_of(fn.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*thisClass); });
+	return mayBeOverridden ? " /* " + nameWithClass(fn) + " */" : "";
+}
+
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
 	auto* target = call->GetFunction()->AsFunction();
 	if (target->OnlyReturnsNull())
@@ -125,15 +132,18 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	auto* target = call->GetFunction()->AsFunction();
 	if (auto* fn = calledFunction(call)) {
 		auto dart = staticCall(*fn, call, consumed);
-		if (!dart)
+		if (!dart) {
+			consumed = {};
 			dart = instanceCall(*fn, call, consumed);
+		}
 		const bool mayRun = receiverMayRun(call, *fn);
 		if (dart && !mayRun)
 			dart->text += " " + sharedCodeComment(*target);
 		if (dart)
-			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()) };
+			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), overriddenMethodComment(call, *fn) };
 		if (mayRun)
 			return std::nullopt;
+		consumed = {};
 	}
 	const auto name = std::format("fn_{:#x}", target->Address());
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);

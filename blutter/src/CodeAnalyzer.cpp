@@ -240,6 +240,24 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 	return possible;
 }
 
+std::set<int> RegistersWithPossibleArguments(DartFunction& fn)
+{
+	const auto known = *ArgumentRegistersOf(fn);
+	std::set<int> registers;
+	for (const auto reg : known)
+		registers.insert((int)reg);
+	const auto further = PossibleFurtherArgumentRegisters(fn);
+	const auto addUpTo = [&](const auto& order, int firstRegister, int maxCount) {
+		for (const auto argumentReg : order | std::views::take(maxCount))
+			registers.insert(firstRegister + (int)argumentReg);
+	};
+	if (!std::ranges::all_of(further, &A64::Register::IsDecimal))
+		addUpTo(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, fn.ArgumentsFromCallers().maxInCpuRegisters);
+	if (std::ranges::any_of(further, &A64::Register::IsDecimal))
+		addUpTo(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, fn.ArgumentsFromCallers().maxInFpuRegisters);
+	return registers;
+}
+
 std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 {
 	const auto* analyzed = fn.GetAnalyzedData();

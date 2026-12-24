@@ -54,6 +54,8 @@ public:
 
 	bool IsContext(SsaValue* value) { return contextOf(value).has_value(); }
 
+	std::optional<std::string> TextOfOwnContext(SsaValue* value);
+
 	// Code gets a context from a closure, from another context's parent field, or by allocating or cloning one.
 	bool MayBeContext(SsaValue* value) const;
 

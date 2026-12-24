@@ -53,7 +53,7 @@ struct VarValue {
 	//VarValue() : kind(Unknown), hasValue(false) {}
 	virtual ~VarValue() {}
 	//virtual std::string ToString() = 0;
-	virtual std::string ToString() { return "unknown"; }
+	virtual std::string ToString() const { return "unknown"; }
 	bool HasValue() const { return hasValue; }
 	ValueType RawTypeId() const { return typeId; }
 
@@ -68,7 +68,7 @@ struct VarValue {
 
 struct VarNull : public VarValue {
 	explicit VarNull(std::optional<std::string> typeCheckedValueName = std::nullopt) : VarValue(dart::kNullCid, true), typeCheckedValueName(std::move(typeCheckedValueName)) {}
-	virtual std::string ToString() {
+	virtual std::string ToString() const {
 		return "Null";
 	}
 
@@ -79,7 +79,7 @@ struct VarNull : public VarValue {
 
 struct VarBoolean : public VarValue {
 	explicit VarBoolean(bool val) : VarValue(dart::kBoolCid, true), val(val) {}
-	virtual std::string ToString() { return val ? "true" : "false"; }
+	virtual std::string ToString() const { return val ? "true" : "false"; }
 
 	bool val;
 };
@@ -88,7 +88,7 @@ struct VarInteger : public VarValue {
 	// int type is same as type in VarValue
 	// Note: VarInteger = unknown integer type (maybe native, smi, mint)
 	explicit VarInteger(int64_t val, ValueType intTypeId) : VarValue(dart::kIntegerCid, true), intTypeId(intTypeId), val(val) {}
-	virtual std::string ToString() { return std::to_string(Value()); }
+	virtual std::string ToString() const { return std::to_string(Value()); }
 	int64_t Value() const { return (intTypeId == dart::kSmiCid) ? val >> dart::kSmiTagSize : val; }
 
 	ValueType intTypeId;
@@ -100,14 +100,14 @@ std::optional<int64_t> Immediate(const VarValue* constant);
 
 struct VarDouble : public VarValue {
 	explicit VarDouble(double val) : VarValue(dart::kDoubleCid, true), val(val) {}
-	virtual std::string ToString() { return std::to_string(val); }
+	virtual std::string ToString() const { return std::to_string(val); }
 
 	double val;
 };
 
 struct VarString : public VarValue {
 	explicit VarString(std::string str, bool truncated) : VarValue(dart::kStringCid, true), str(std::move(str)), truncated(truncated) {}
-	virtual std::string ToString() { return Util::UnescapeWithQuote(str.c_str()); }
+	virtual std::string ToString() const { return Util::UnescapeWithQuote(str.c_str()); }
 
 	std::string str;
 	bool truncated;   // the source String held a U+0000; str, built from its C string, ends there
@@ -116,7 +116,7 @@ struct VarString : public VarValue {
 struct VarFunctionCode : public VarValue {
 	explicit VarFunctionCode(DartFnBase& fn, std::string dynamicCallSelector = {})
 		: VarValue(dart::kFunctionCid, true), fn(fn), dynamicCallSelector(std::move(dynamicCallSelector)) {}
-	virtual std::string ToString() { return dynamicCallSelector.empty() ? fn.FullName() : fn.FullName() + ", the dynamic call of " + dynamicCallSelector; }
+	virtual std::string ToString() const { return dynamicCallSelector.empty() ? fn.FullName() : fn.FullName() + ", the dynamic call of " + dynamicCallSelector; }
 
 	DartFnBase& fn;
 	// When fn is the target of a dynamic call, the name of what it calls, like `dyn:toInt`. Empty otherwise.
@@ -126,7 +126,7 @@ struct VarFunctionCode : public VarValue {
 // A Function object, which code loads to create a closure.
 struct VarFunctionObject : public VarValue {
 	VarFunctionObject(const DartFnBase* fn, std::string text) : VarValue(dart::kFunctionCid, true), fn(fn), text(std::move(text)) {}
-	virtual std::string ToString() { return text; }
+	virtual std::string ToString() const { return text; }
 
 	const DartFnBase* fn;
 	std::string text;
@@ -136,7 +136,7 @@ struct VarFunctionObject : public VarValue {
 struct VarClosure : public VarValue {
 	VarClosure(DartFunction* declaration, std::string typeArguments, std::set<const DartClass*> namedClasses, std::string text) : VarValue(dart::kClosureCid, true),
 		declaration(declaration), typeArguments(std::move(typeArguments)), namedClasses(std::move(namedClasses)), text(std::move(text)) {}
-	virtual std::string ToString() { return text; }
+	virtual std::string ToString() const { return text; }
 
 	// The function dart/ declares for the torn-off one: that one or, when only the tear-off has code of its own, the tear-off.
 	// Null when dart/ declares neither, or when Dart can't write the type arguments.
@@ -149,28 +149,28 @@ struct VarClosure : public VarValue {
 
 struct VarField : public VarValue {
 	explicit VarField(DartField& field) : VarValue(dart::kFieldCid, true), field(field) {}
-	virtual std::string ToString() { return field.Name(); }
+	virtual std::string ToString() const { return field.Name(); }
 
 	DartField& field;
 };
 
 struct VarExpression : public VarValue {
 	explicit VarExpression(std::string txt) : VarValue(Expression, false), txt(std::move(txt)) {}
-	virtual std::string ToString() { return txt; }
+	virtual std::string ToString() const { return txt; }
 
 	std::string txt;
 };
 
 struct VarArray : public VarValue {
 	explicit VarArray(dart::ArrayPtr ptr) : VarValue(dart::kArrayCid, true), ptr(ptr) {}
-	virtual std::string ToString();
+	virtual std::string ToString() const;
 
 	dart::ArrayPtr ptr;
 };
 
 struct VarUnlinkedCall : public VarValue {
 	explicit VarUnlinkedCall(DartStub& stub) : VarValue(dart::kUnlinkedCallCid, true), stub(stub) {}
-	virtual std::string ToString() { return std::format("UnlinkedCall_{:#x}", stub.Address()); }
+	virtual std::string ToString() const { return std::format("UnlinkedCall_{:#x}", stub.Address()); }
 
 	DartStub& stub;
 };
@@ -179,7 +179,7 @@ struct VarUnlinkedCall : public VarValue {
 struct VarConstant : public VarValue {
 	explicit VarConstant(std::string text, std::set<const DartClass*> namedClasses)
 		: VarValue(DartConstant, true), text(std::move(text)), namedClasses(std::move(namedClasses)) {}
-	virtual std::string ToString() { return text; }
+	virtual std::string ToString() const { return text; }
 
 	std::string text;
 	// The classes text names, such as those of its type arguments and enum values.
@@ -191,7 +191,7 @@ struct VarInstance : public VarValue {
 	explicit VarInstance(DartClass* cls, std::string enumValueName = {}, std::string constantText = {}, dart::InstancePtr instance = dart::Instance::null())
 		: VarValue(dart::kInstanceCid, true), cls(cls), enumValueName(std::move(enumValueName)), constantText(std::move(constantText)), instance(instance) {}
 	// An enum value is written as Dart, such as `ThemeMode.dark`, and another constant object as its constantText.
-	virtual std::string ToString() {
+	virtual std::string ToString() const {
 		if (!enumValueName.empty())
 			return cls->Name() + "." + enumValueName;
 		return constantText.empty() ? std::format("Instance_{}", cls->Name()) : constantText;
@@ -208,35 +208,35 @@ struct VarInstance : public VarValue {
 
 struct VarType : public VarValue {
 	explicit VarType(const DartType& type) : VarValue(dart::kTypeCid, true), type(type) {}
-	virtual std::string ToString() { return type.ToString(); }
+	virtual std::string ToString() const { return type.ToString(); }
 
 	const DartType& type;
 };
 
 struct VarRecordType : public VarValue {
 	explicit VarRecordType(const DartRecordType& recordType) : VarValue(dart::kRecordTypeCid, true), recordType(recordType) {}
-	virtual std::string ToString() { return recordType.ToString(); }
+	virtual std::string ToString() const { return recordType.ToString(); }
 
 	const DartRecordType& recordType;
 };
 
 struct VarTypeParameter : public VarValue {
 	explicit VarTypeParameter(const DartTypeParameter& typeParam) : VarValue(dart::kTypeParameterCid, true), typeParam(typeParam) {}
-	virtual std::string ToString() { return typeParam.ToString(); }
+	virtual std::string ToString() const { return typeParam.ToString(); }
 
 	const DartTypeParameter& typeParam;
 };
 
 struct VarFunctionType : public VarValue {
 	explicit VarFunctionType(const DartFunctionType& fnType) : VarValue(dart::kFunctionTypeCid, true), fnType(fnType) {}
-	virtual std::string ToString() { return fnType.ToString(); }
+	virtual std::string ToString() const { return fnType.ToString(); }
 
 	const DartFunctionType& fnType;
 };
 
 struct VarTypeArgument : public VarValue {
 	explicit VarTypeArgument(const DartTypeArguments& typeArgs) : VarValue(dart::kTypeArgumentsCid, true), typeArgs(typeArgs) {}
-	virtual std::string ToString() { return typeArgs.ToString(); }
+	virtual std::string ToString() const { return typeArgs.ToString(); }
 
 	const DartTypeArguments& typeArgs;
 };
@@ -244,12 +244,12 @@ struct VarTypeArgument : public VarValue {
 // uninitialized object in dart
 struct VarSentinel : public VarValue {
 	explicit VarSentinel() : VarValue(dart::kSentinelCid, false) {}
-	virtual std::string ToString() { return "Sentinel"; }
+	virtual std::string ToString() const { return "Sentinel"; }
 };
 
 struct VarSubtypeTestCache : public VarValue {
 	explicit VarSubtypeTestCache() : VarValue(dart::kSubtypeTestCacheCid, false) {}
-	virtual std::string ToString() { return "SubtypeTestCache"; }
+	virtual std::string ToString() const { return "SubtypeTestCache"; }
 };
 
 struct VarParam : public VarValue {

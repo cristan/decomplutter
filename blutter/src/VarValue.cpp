@@ -25,7 +25,7 @@ std::optional<int64_t> Immediate(const VarValue* constant)
 	return integer != nullptr && integer->intTypeId == VarValue::NativeInt ? std::optional(integer->val) : std::nullopt;
 }
 
-std::string VarArray::ToString()
+std::string VarArray::ToString() const
 {
 	const auto& arr = dart::Array::Handle(ptr);
 	const auto arr_len = arr.Length();

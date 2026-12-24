@@ -22,7 +22,8 @@ DartText returnStatement(const DartText& value) {
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
 	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
 	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()),
-	consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), stats(stats), immediatelyDominatedBlocks(blocks.size()) {
+	instructionsOfStatement(functionStatements.InstructionsOfStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
+	stats(stats), immediatelyDominatedBlocks(blocks.size()) {
 	for (const int block : cfg.PostOrder() | std::views::reverse)
 		if (block != 0)
 			immediatelyDominatedBlocks[cfg.Idom()[block]].push_back(block);
@@ -43,13 +44,13 @@ void BodyEmitter::computeReturns() {
 			continue;
 		Consumed objectConsumed;
 		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
 			continue;
 		}
 		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral });
 			continue;
 		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
@@ -61,13 +62,12 @@ void BodyEmitter::computeReturns() {
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
 		int& tally = isRecordOrRecordField ? stats.emittedRecord : isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
+		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally, objectConsumed.instructions });
 		consumed.merge(objectConsumed);
-		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally });
 	}
 }
 
 std::set<int> BodyEmitter::writeConditions() {
-	std::set<int> unwritten;
 	// A condition can read a joined value, which makes the branches that choose that value need an if statement too.
 	for (size_t written = SIZE_MAX; written != conditionOfBlock.size(); ) {
 		written = conditionOfBlock.size();
@@ -75,16 +75,20 @@ std::set<int> BodyEmitter::writeConditions() {
 		for (const int block : cfg.PostOrder()) {
 			if (blocks[block].succs.size() != 2 || conditionOfBlock.contains(block) || !needsIfStatement(block))
 				continue;
-			if (const auto condition = blocks[block].branch ? takenCondition(block) : std::nullopt)
+			Consumed conditionConsumed;
+			if (const auto condition = conditionWhereTaken(block, conditionConsumed)) {
 				conditionOfBlock.emplace(block, *condition);
+				instructionsOfCondition.emplace(block, conditionConsumed.instructions).first->second.insert(code.InstructionsIn(block).back()->Start());
+				consumed.merge(conditionConsumed);
+			}
 			else
-				unwritten.insert(block);
+				blocksWithUnwrittenCondition.insert(block);
 		}
 	}
 	for (const auto& [retAddr, returnValue] : reaching.returnOf)
 		if (values.ResultVariable(returnValue))
 			consumed.results.insert(returnValue);
-	return unwritten;
+	return blocksWithUnwrittenCondition;
 }
 
 ILInstr* BodyEmitter::ConditionInstruction(int block) const {
@@ -98,10 +102,10 @@ ILInstr* BodyEmitter::ConditionInstruction(int block) const {
 	return isUnmodeledCompare ? instructions[instructions.size() - 2].get() : branch;
 }
 
-std::optional<std::vector<DartStatement>> BodyEmitter::Statements() {
+std::vector<DartStatement> BodyEmitter::Statements() {
 	std::vector<DartStatement> statements;
 	writeFrom(0, statements);
-	return allReturnsWritten ? std::optional(std::move(statements)) : std::nullopt;
+	return statements;
 }
 
 void BodyEmitter::addJoinedValuesOfAssignments() {
@@ -127,6 +131,8 @@ std::vector<SsaValue*> BodyEmitter::joinedValuesWhere(const std::function<bool(i
 bool BodyEmitter::needsIfStatement(int block) const {
 	if (isConsumedBranch(block))
 		return false;
+	if (asmWriter.Shows(code.InstructionsIn(block).back()->Start()))
+		return true;
 	const int join = cfg.Ipdom()[block];
 	if (join == -1)
 		return true;
@@ -149,7 +155,24 @@ bool BodyEmitter::needsIfStatement(int block) const {
 }
 
 bool BodyEmitter::isConsumedBranch(int block) const {
-	return consumed.instructions.contains(cfg.BlockEnd(block) - dart::Instr::kInstrSize);
+	return consumed.instructions.contains(cfg.BlockEnd(block) - dart::Instr::kInstrSize) && !skipsAssembly(block);
+}
+
+bool BodyEmitter::skipsAssembly(int block) const {
+	const int join = cfg.Ipdom()[block];
+	if (join == -1)
+		return false;
+	std::set<int> visited{ join };
+	for (std::vector<int> pending{ blocks[block].succs[1] }; !pending.empty(); ) {
+		const int between = pending.back();
+		pending.pop_back();
+		if (!visited.insert(between).second)
+			continue;
+		if (std::ranges::any_of(code.InstructionsIn(between), [&](const auto& il) { return asmWriter.Shows(il->Start()); }))
+			return true;
+		pending.insert(pending.end(), blocks[between].succs.begin(), blocks[between].succs.end());
+	}
+	return false;
 }
 
 // Appends the code of the block and of those it dominates.
@@ -183,9 +206,9 @@ void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out
 	}
 	const int taken = succs[0];
 	const int notTaken = succs[1];
-	if (const auto condition = conditionOfBlock.find(block); condition != conditionOfBlock.end()) {
+	if (conditionOfBlock.contains(block) || blocksWithUnwrittenCondition.contains(block)) {
 		// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
-		DartStatement ifStatement{ .kind = DartStatement::If, .condition = condition->second.opposite, .oppositeCondition = condition->second.text };
+		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].opposite, .oppositeCondition = conditionOfBlock[block].text, .instructionAddrs = instructionsOfCondition[block] };
 		writeJump(block, notTaken, ifStatement.body);
 		writeJump(block, taken, ifStatement.elseBody);
 		out.push_back(std::move(ifStatement));
@@ -198,7 +221,8 @@ void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out
 void BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {
 	for (SsaValue* value : joinedValuesWhere([&](int join) { return join == to; })) {
 		const auto& variable = values.VariableOfJoinedValue(value);
-		out.push_back({ .kind = DartStatement::Simple, .text = variable.name + " = " + variable.assignmentAfterBlock.at(from).text + ";" });
+		const auto& assignment = variable.assignmentAfterBlock.at(from);
+		out.push_back({ .kind = DartStatement::Simple, .text = variable.name + " = " + assignment.text + ";", .instructionAddrs = assignment.consumed.instructions });
 	}
 	if (isJoin(to))
 		out.push_back({ .kind = DartStatement::Break, .block = to });
@@ -216,14 +240,33 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 	for (const auto& [addr, store] : inBlock(storeAt))
 		textAt.emplace(addr, store + ";");
 	std::vector<DartStatement> statements;
-	for (auto& text : std::views::values(textAt))
-		statements.push_back({ .kind = DartStatement::Simple, .text = std::move(text) });
+	for (auto& [addr, text] : textAt) {
+		std::set<uint64_t> instructionAddrs{ addr };
+		if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())
+			instructionAddrs.insert(others->second.begin(), others->second.end());
+		if (HasUnknownArguments(text))
+			instructionAddrs.clear();
+		statements.push_back({ .kind = DartStatement::Simple, .text = std::move(text), .instructionAddrs = std::move(instructionAddrs) });
+	}
 	return statements;
+}
+
+std::optional<Condition> BodyEmitter::conditionWhereTaken(int block, Consumed& conditionConsumed) {
+	if (blocks[block].branch)
+		if (const auto condition = dartConditionWhereTaken(block, conditionConsumed))
+			return condition;
+	conditionConsumed = {};
+	ILInstr* branch = code.InstructionsIn(block).back().get();
+	const auto text = asmWriter.Shows(branch->Start()) ? asmWriter.Write(branch, conditionConsumed) : std::nullopt;
+	if (!text)
+		return std::nullopt;
+	blocksWithConditionInAssembly.insert(block);
+	return Condition{ *text, "!" + *text };
 }
 
 // Returns the condition under which the branch that ends the block is taken:
 // a comparison of ints, a bool, whether an object is null, or whether two objects are the same. Returns nothing when it is something else or can't be written as Dart.
-std::optional<Condition> BodyEmitter::takenCondition(int block) {
+std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consumed& conditionConsumed) {
 	auto* branch = static_cast<ConditionalBranchInstr*>(code.InstructionAt(blocks[block].branch->terminatorAddr));
 	using Form = ConditionalBranchInstr::Form;
 	switch (branch->form) {
@@ -231,54 +274,73 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 	case Form::Cbnz: {
 		const std::string op = branch->form == Form::Cbz ? "==" : "!=";
 		if (branch->width != 8) {
-			const auto number = values.ObjectAt(branch->Start(), branch->reg, consumed);
+			const auto number = values.ObjectAt(branch->Start(), branch->reg, conditionConsumed);
 			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op, "0")) : std::nullopt;
 		}
-		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, consumed);
+		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
 		return value ? std::optional(comparison(*value, op, "0")) : std::nullopt;
 	}
 	case Form::Tbz:
 	case Form::Tbnz: {
 		// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
 		if (branch->bit == dart::kBoolValueBitPosition) {
-			const auto isTrue = values.BoolAt(branch->Start(), branch->reg, consumed);
+			const auto isTrue = values.BoolAt(branch->Start(), branch->reg, conditionConsumed);
 			return isTrue && branch->form == Form::Tbnz ? std::optional(isTrue->Negated()) : isTrue;
 		}
 		// Bit 63 is the sign of a 64-bit int.
-		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, consumed);
+		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
 		if (branch->width != 8 || branch->bit != 63 || !value)
 			return std::nullopt;
 		return comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0");
 	}
 	case Form::Flags:
-		return values.ConditionReadBy(branch, branch->cc, consumed);
+		return values.ConditionReadBy(branch, branch->cc, conditionConsumed);
 	}
 	return std::nullopt;
 }
 
-std::optional<DartText> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out) {
+std::optional<DartText> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs) {
 	if (value == nullptr || !values.ResultVariable(value))
 		return std::nullopt;
 	const auto& call = callAt.at(values.StatementAddr(value));
 	if (out.empty() || out.back().text != withResultVariable(call) + ";")
 		return std::nullopt;
+	instructionAddrs.merge(out.back().instructionAddrs);
 	out.pop_back();
 	return call.text + call.ifNullSuffix;
 }
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
-	const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
+	std::set<uint64_t> instructionAddrs;
+	const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text), .instructionAddrs = std::move(instructionAddrs) }); };
 	const auto retAddr = retAddrOfBlock.find(block);
 	if (retAddr == retAddrOfBlock.end()) {
 		const auto instructions = code.InstructionsIn(block);
-		if (!IsTrap(instructions.back().get()) || !consumed.instructions.contains(instructions.back()->Start()))
+		ILInstr* last = instructions.back().get();
+		if (asmWriter.Shows(last->Start()) && callAt.contains(last->Start()))
+			out.back().kind = DartStatement::Return;
+		else if (!IsTrap(last) || !consumed.instructions.contains(last->Start()))
 			allReturnsWritten = false;   // indirect tail, or a trap after something not written as Dart
-		else if (ILInstr* call = instructions[instructions.size() - 2].get(); IsThrow(call)) {
-			DartText thrown = std::move(out.back().text);
-			out.pop_back();
-			const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out);
-			appendReturn(thrownCall ? "throw " + *thrownCall + ";" : thrown);
+		else {
+			out.back().instructionAddrs.insert(last->Start());
+			if (ILInstr* call = instructions[instructions.size() - 2].get(); IsThrow(call)) {
+				DartText thrown = std::move(out.back().text);
+				instructionAddrs = std::move(out.back().instructionAddrs);
+				out.pop_back();
+				const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out, instructionAddrs);
+				appendReturn(thrownCall ? "throw " + *thrownCall + ";" : thrown);
+			}
 		}
+		return;
+	}
+	instructionAddrs.insert(retAddr->second);
+	if (asmWriter.Shows(retAddr->second)) {
+		Consumed returnConsumed;
+		const auto text = asmWriter.Write(code.InstructionAt(retAddr->second), returnConsumed);
+		if (text)
+			appendReturn(returnStatement(*text));
+		else
+			allReturnsWritten = false;
 		return;
 	}
 	if (isGenerativeConstructor) {
@@ -288,12 +350,14 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
 		++stats.emittedReturnedCall;
-		const auto returnedCall = takeCallAtEnd(returnValue, out);
-		appendReturn(returnStatement(returnedCall ? *returnedCall : *resultVariable));
+		const auto returnedCall = takeCallAtEnd(returnValue, out, instructionAddrs);
+		const DartText returned = returnedCall ? *returnedCall : *resultVariable;
+		appendReturn(returnStatement(values.WritesIntConversion(returnValue) ? WithIntConversion(*code.DefinitionOf(returnValue), returned) : returned));
 		return;
 	}
 	if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 		++*computed->second.tally;
+		instructionAddrs.insert(computed->second.instructionAddrs.begin(), computed->second.instructionAddrs.end());
 		appendReturn(returnStatement(computed->second.text));
 		return;
 	}

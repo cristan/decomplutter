@@ -11,8 +11,8 @@ import re
 import sys
 
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at (0x[0-9a-f]+)$')
-CALL = re.compile(r'^\s*//\s+0x[0-9a-f]+: bl\s+#(0x[0-9a-f]+)\s+; (.*)$')
-DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?:\w+\.)?(\w+)(?:<.*?>)?\(')
+CALL = re.compile(r'^\s*//\s+(?:0x[0-9a-f]+: bl\s+#(?P<address>0x[0-9a-f]+)\s+; (?P<name>.*)$|.*asm\("bl #(?P<asm_address>0x[0-9a-f]+)  // (?P<asm_name>[^"]*)")')
+DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?!asm\()(?:\w+\.)?(\w+)(?:<.*?>)?\(')
 MERGED_FEATURE_RESULT = re.compile(r'^\s*final \w+ = (?:fn_0x[0-9a-f]+/\* same code as (.*?) \*/.*|\w+\.(\w+));$')
 DECLARED_NAME = re.compile(r'\b(?!Function\b)(\w+)(?:<[^>]*>+)?\(')
 
@@ -67,16 +67,19 @@ def calls_of_exercise_function(functions, addresses, stem):
     for header, body, is_dart, path in functions.values():
         if not re.match(rf'^void {name}\(\)', header):
             continue
-        if is_dart:
-            calls = []
-            for line in body:
-                if merged := MERGED_FEATURE_RESULT.match(line):
-                    name = merged[1] or merged[2]
-                    calls.append((name, name))
-                elif (match := DART_CALL.match(line)) and match[1] in addresses:
-                    calls.append(called_function(addresses[match[1]], match[1], path))
-            return calls
-        return [(match[1], match[2]) for line in body if (match := CALL.match(line)) and not re.match(r'\w+Stub\b', match[2])]
+        calls = []
+        for line in body:
+            dart = line if is_dart else line.replace('//', '', 1)
+            if not is_dart and (match := CALL.match(line)):
+                address, name = match['address'] or match['asm_address'], match['name'] or match['asm_name']
+                if not re.match(r'\w+Stub\b', name):
+                    calls.append((address, name))
+            elif merged := MERGED_FEATURE_RESULT.match(dart):
+                name = merged[1] or merged[2]
+                calls.append((name, name))
+            elif (match := DART_CALL.match(dart)) and match[1] in addresses:
+                calls.append(called_function(addresses[match[1]], match[1], path))
+        return calls
     return []
 
 

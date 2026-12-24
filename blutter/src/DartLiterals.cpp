@@ -45,16 +45,15 @@ bool isValidUtf8(const std::string& bytes) {
 	return true;
 }
 
-// Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
-ReturnValueRender renderParam(FnParams& params, bool isRecovered, int index) {
+}  // namespace
+
+ReturnValueRender RenderParam(FnParams& params, bool isRecovered, int index) {
 	if (const auto name = params.OwnName(index, isRecovered))
 		return { *name, true, ReturnValueKind::Param };
 	if (!isRecovered && params.isNamedParam && index >= params.numFixedParam && index < params.NumParam())
 		return { params.ArgName(index), false, ReturnValueKind::Unwritable };
 	return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 }
-
-}  // namespace
 
 std::string renderDartDouble(double val, bool& grounded) {
 	grounded = true;
@@ -161,7 +160,7 @@ ReturnValueRender RenderConstant(VarValue* value) {
 
 ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
 	if (returnValue->kind == SsaValue::Param)
-		return renderParam(params, isRecovered, returnValue->paramIndex);
+		return RenderParam(params, isRecovered, returnValue->paramIndex);
 	ILInstr* il = code.DefinitionOf(returnValue);
 	if (il == nullptr)
 		return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi

@@ -895,6 +895,12 @@ void DartApp::finalizeFunctionsInfo()
 		}
 	}
 
+	for (const auto* dartCls : classes)
+		for (const auto* cls = dartCls != nullptr ? dartCls->Parent() : nullptr; cls != nullptr; cls = cls->Parent())
+			for (auto* method : cls->Functions())
+				if (!method->IsStatic() && !method->IsClosure() && method->Kind() != DartFunction::CONSTRUCTOR && dartCls->HasOwnVersionOf(*method))
+					method->overridingClasses.push_back(dartCls);
+
 	// extract function parameters
 	// Note: Signature is dropped in most function
 	auto& func = dart::Function::Handle();
@@ -1074,7 +1080,7 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 		if (dartCls->mixin != nullptr)
 			dartCls->mixin->isImplementedByOthers = true;
 		for (auto* interface : dartCls->interfaces)
-			for (; interface != nullptr && !dartCls->isSubclassOf(*interface); interface = interface->superCls)
+			for (; interface != nullptr && !dartCls->IsSubclassOf(*interface); interface = interface->superCls)
 				interface->isImplementedByOthers = true;
 	}
 	for (auto& [libraryAndName, sourceClass] : sourceClasses) {

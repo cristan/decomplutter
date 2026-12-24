@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+class AsmWriter;
 class DartNames;
 class FunctionInstructions;
 class FunctionStatements;
@@ -24,6 +25,7 @@ inline const DartText ReturnWithoutValue = "return;";
 struct ComputedReturn {
 	DartText text;
 	int* tally;
+	std::set<uint64_t> instructionAddrs;
 };
 
 // Writes a block's code before that of the blocks it dominates, so every variable is declared before its uses and in their scope.
@@ -39,9 +41,11 @@ public:
 	// Returns the instruction that sets the flags the block's branch tests, or the branch itself when that instruction isn't known.
 	ILInstr* ConditionInstruction(int block) const;
 
-	std::optional<std::vector<DartStatement>> Statements();
+	std::vector<DartStatement> Statements();
+	bool WroteAllReturns() const { return allReturnsWritten; }
 
 	bool ComputesReturnOf(int block) const { return computedReturnOfBlock.contains(block); }
+	bool HasConditionInAssembly(int block) const { return blocksWithConditionInAssembly.contains(block); }
 	bool WroteBranch() const { return !conditionOfBlock.empty(); }
 
 private:
@@ -55,14 +59,19 @@ private:
 	const DartNames& names;
 	const std::map<uint64_t, DartCall>& callAt;
 	const std::map<uint64_t, DartText>& storeAt;
+	const std::map<uint64_t, std::set<uint64_t>>& instructionsOfStatement;
 	Consumed& consumed;
 	FunctionValues& values;
+	AsmWriter& asmWriter;
 	EmitterStats& stats;
 	// The blocks that each block is the immediate dominator of, in reverse postorder.
 	std::vector<std::vector<int>> immediatelyDominatedBlocks;
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
 	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
 	std::map<int, Condition> conditionOfBlock;
+	std::map<int, std::set<uint64_t>> instructionsOfCondition;
+	std::set<int> blocksWithUnwrittenCondition;
+	std::set<int> blocksWithConditionInAssembly;
 	bool allReturnsWritten = true;
 
 	void computeReturns();
@@ -70,12 +79,15 @@ private:
 	std::vector<SsaValue*> joinedValuesWhere(const std::function<bool(int block)>& predicate) const;
 	bool needsIfStatement(int block) const;
 	bool isConsumedBranch(int block) const;
-	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out);
+	// Returns whether the branch jumps past an instruction that is shown as assembly.
+	bool skipsAssembly(int block) const;
+	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
 	bool isJoin(int block) const { return cfg.ReachablePreds(block).size() > 1; }
 	void writeFrom(int block, std::vector<DartStatement>& out);
 	void writeReturnOrBranch(int block, std::vector<DartStatement>& out);
 	void writeJump(int from, int to, std::vector<DartStatement>& out);
 	std::vector<DartStatement> statementsOf(int block) const;
-	std::optional<Condition> takenCondition(int block);
+	std::optional<Condition> conditionWhereTaken(int block, Consumed& conditionConsumed);
+	std::optional<Condition> dartConditionWhereTaken(int block, Consumed& conditionConsumed);
 	void writeReturn(int block, std::vector<DartStatement>& out);
 };

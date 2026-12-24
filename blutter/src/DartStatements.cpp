@@ -47,6 +47,16 @@ DartText indentedTexts(const std::vector<DartStatement>& statements) {
 
 }  // namespace
 
+std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements) {
+	std::set<uint64_t> addrs;
+	for (const auto& statement : statements) {
+		addrs.insert(statement.instructionAddrs.begin(), statement.instructionAddrs.end());
+		addrs.merge(InstructionAddrsOf(statement.body));
+		addrs.merge(InstructionAddrsOf(statement.elseBody));
+	}
+	return addrs;
+}
+
 std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statements, int block) {
 	removeBreaksAtEnd(statements, block);
 	if (!containsBreak(statements, block))

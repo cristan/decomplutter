@@ -91,6 +91,7 @@ public:
 	const std::optional<PublicFactory>& PublicFactoryCallingIt() const { return publicFactory; }
 
 	bool OnlyReturnsNull() const;
+	const std::vector<const DartClass*>& OverridingClasses() const { return overridingClasses; }
 
 	void PrintHead(std::ostream& of) const;
 
@@ -106,6 +107,7 @@ private:
 	bool is_abstract;
 	bool is_async;
 	bool is_extension_instance_getter = false;
+	std::vector<const DartClass*> overridingClasses;
 	std::optional<PublicFactory> publicFactory;
 
 	uint64_t payload_addr; // the start of whole function data (most of them are same as entry point)
