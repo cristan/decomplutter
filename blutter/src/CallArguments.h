@@ -3,6 +3,7 @@
 #include "DartExpression.h"
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -62,11 +63,15 @@ private:
 	const DartNames& names;
 	FunctionValues& values;
 
+	bool mayPassDouble(const ILInstr* call) const;
+	std::optional<std::vector<A64::Register>> argumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<int> explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Expression> stackObject(ILInstr* call, int slot, Consumed& consumed);
+	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
+	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	bool passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const;

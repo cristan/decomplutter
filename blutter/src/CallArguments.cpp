@@ -68,18 +68,14 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	std::vector<std::optional<Expression>> arguments;
 	if (const auto described = argumentsInDescriptor(call); described && fromCallers.maxInFpuRegisters == 0) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
-		for (int i = 1; i < described->count; ++i)
-			arguments.push_back(withName(described->names[i], describedArgument(call, *described, i, argumentsConsumed)));
+		arguments = describedArguments(call, *described, 1, argumentsConsumed);
 	}
 	else if (const auto receiverSlot = code.SlotOfFirstStackArgument(call); !described && receiverSlot && valueInStackSlot(call, *receiverSlot) == receiver) {
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
 			arguments.push_back(stackObject(call, slot, argumentsConsumed));
 	}
 	else if (!described && registers && !code.HasStackArguments(call)) {
-		for (const auto reg : *registers | std::views::drop(1)) {
-			SsaValue* value = code.ArgumentIn(call, reg);
-			arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
-		}
+		arguments = argumentsInRegisters(call, *registers | std::views::drop(1), argumentsConsumed);
 	}
 	else {
 		return std::nullopt;
@@ -134,6 +130,15 @@ dart::ArrayPtr CallArguments::ArgumentsDescriptor(const ILInstr* call) const {
 	return ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4));
 }
 
+std::optional<std::vector<A64::Register>> CallArguments::argumentRegisters(DartFunction& fn, const ILInstr* call) const {
+	const auto& fromCallers = fn.ArgumentsFromCallers();
+	if (!ExplicitParameterRegisters(fn) || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
+		return std::nullopt;
+	const auto registers = ArgumentRegistersOf(fn);
+	const bool mayTakeUnreadArguments = registers->empty() && (fromCallers.maxInCpuRegisters != 0 || fromCallers.maxInFpuRegisters != 0);
+	return mayTakeUnreadArguments ? std::nullopt : registers;
+}
+
 // Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
 // when it has optional or type parameters, when a parameter may hold an unboxed double and the function doesn't show which register it comes in,
 // or when the app lost the function's type and the function may take more arguments than it is known to.
@@ -141,14 +146,8 @@ dart::ArrayPtr CallArguments::ArgumentsDescriptor(const ILInstr* call) const {
 std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const {
 	const auto* analyzed = fn.GetAnalyzedData();
 	const auto& sig = signatureOf(fn);
-	if (sig.IsNull()) {
-		const auto& fromCallers = fn.ArgumentsFromCallers();
-		const auto registers = ExplicitParameterRegisters(fn);
-		if (!registers || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
-			return std::nullopt;
-		const bool mayTakeUnreadArguments = ArgumentRegistersOf(fn)->empty() && (fromCallers.maxInCpuRegisters != 0 || fromCallers.maxInFpuRegisters != 0);
-		return mayTakeUnreadArguments ? std::nullopt : registers;
-	}
+	if (sig.IsNull())
+		return argumentRegisters(fn, call) ? ExplicitParameterRegisters(fn) : std::nullopt;
 	if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 		return std::nullopt;
 	if (sig.NumParameters() == sig.num_implicit_parameters())
@@ -196,18 +195,20 @@ std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescr
 	return described;
 }
 
+bool CallArguments::mayPassDouble(const ILInstr* call) const {
+	return std::ranges::any_of(dart::DartCallingConvention::kFpuRegistersForArgs, [&](auto fpuRegister) {
+		const A64::Register reg{ (A64::Register::Value)(A64::Register::V0 + (int)fpuRegister) };
+		return code.MayHoldValueWrittenSinceCall(reg, call->Start(), std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.paramReg == reg; }));
+	});
+}
+
 std::optional<CallArguments::DescribedArguments> CallArguments::writableDescribedArguments(DartFunction& fn, const ILInstr* call) const {
 	const auto& sig = signatureOf(fn);
 	const auto described = argumentsInDescriptor(call);
 	if (!described)
 		return std::nullopt;
-	if (sig.IsNull()) {
-		const bool mayPassDouble = std::ranges::any_of(dart::DartCallingConvention::kFpuRegistersForArgs, [&](auto fpuRegister) {
-			const A64::Register reg{ (A64::Register::Value)(A64::Register::V0 + (int)fpuRegister) };
-			return code.MayHoldValueWrittenSinceCall(reg, call->Start(), std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.paramReg == reg; }));
-		});
-		return mayPassDouble ? std::nullopt : described;
-	}
+	if (sig.IsNull())
+		return mayPassDouble(call) ? std::nullopt : described;
 	// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
 	const int implicitCount = implicitArgumentCount(fn);
 	for (int i = implicitCount; i < described->count - described->stackCount; ++i)
@@ -221,6 +222,22 @@ std::optional<Expression> CallArguments::describedArgument(ILInstr* call, const 
 		return stackArgument(call, described.count - 1 - index, consumed);
 	SsaValue* value = code.ArgumentIn(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] });
 	return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
+}
+
+std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed) {
+	std::vector<std::optional<Expression>> arguments;
+	for (int i = firstIndex; i < described.count; ++i)
+		arguments.push_back(withName(described.names[i], describedArgument(call, described, i, consumed)));
+	return arguments;
+}
+
+std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
+	std::vector<std::optional<Expression>> arguments;
+	for (const auto reg : registers) {
+		SsaValue* value = code.ArgumentIn(call, reg);
+		arguments.push_back(value != nullptr ? argumentValue(value, consumed) : std::nullopt);
+	}
+	return arguments;
 }
 
 std::optional<Expression> CallArguments::ExtensionGetterReceiver(CallInstr* call, Consumed& consumed) {
@@ -305,14 +322,10 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	}
 	else if (const auto described = writableDescribedArguments(fn, call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
-		for (int i = implicitCount; i < described->count; ++i)
-			arguments.push_back(withName(described->names[i], describedArgument(call, *described, i, argumentsConsumed)));
+		arguments = describedArguments(call, *described, implicitCount, argumentsConsumed);
 	}
 	else if (const auto registers = explicitArgumentRegisters(fn, call)) {
-		for (const auto reg : *registers) {
-			SsaValue* value = code.ArgumentIn(call, reg);
-			arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
-		}
+		arguments = argumentsInRegisters(call, *registers, argumentsConsumed);
 	}
 	else if (const auto stackCount = explicitStackArgumentCount(fn, call)) {
 		for (int slot = *stackCount - 1; slot >= 0; --slot)
