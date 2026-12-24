@@ -178,7 +178,7 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	if (!receiver)
 		return std::nullopt;
 	const auto passed = isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
-	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->Overrides(fn))
+	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn.Class();

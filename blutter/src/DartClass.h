@@ -94,7 +94,7 @@ public:
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
-	bool Overrides(const DartFunction& method) const;
+	bool HasOwnVersionOf(const DartFunction& method) const;
 	// Returns whether an object of the class or one of its subclasses can run the method.
 	bool MayRun(const DartFunction& method) const;
 

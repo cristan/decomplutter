@@ -296,9 +296,9 @@ bool DartClass::isSubclassOf(const DartClass& other) const
 	return false;
 }
 
-bool DartClass::Overrides(const DartFunction& method) const
+bool DartClass::HasOwnVersionOf(const DartFunction& method) const
 {
-	return isSubclassOf(method.Class()) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
+	return this != &method.Class() && !method.Class().isSubclassOf(*this) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
 }
 
 bool DartClass::MayRun(const DartFunction& method) const
