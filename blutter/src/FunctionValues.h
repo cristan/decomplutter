@@ -64,7 +64,7 @@ public:
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, NullChecks& nullChecks);
 
 	ValueWriter ObjectValueWriter() {
-		return [this](SsaValue* value, Consumed& consumed) { return ObjectValue(value, consumed); };
+		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
 	}
 
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);

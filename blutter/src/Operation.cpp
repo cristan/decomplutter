@@ -7,7 +7,7 @@ std::optional<DartText> ElementText(const FilledArray::Element& element, const V
 		consumed.add(element.render);
 		return element.render.text;
 	}
-	const auto value = element.value != nullptr ? writeValue(element.value, consumed) : std::nullopt;
+	const auto value = writeValue(element.storeAddr, element.reg, consumed);
 	return value ? std::optional(value->text) : std::nullopt;
 }
 

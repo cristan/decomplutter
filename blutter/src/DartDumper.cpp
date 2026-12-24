@@ -508,26 +508,32 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 
 static std::optional<std::string> createdLiteral(const FunctionInstructions& code, const SsaAnnotations& ssa, FnParams& params, bool isRecovered, ILInstr* il)
 {
-	if (il->Kind() == ILInstr::Call && ssa.reaching.defOf.contains({ il->Start(), (int)A64::Register{ dart::CallingConventions::kReturnReg } }))
-		if (const auto list = FindListLiteral(code, params, isRecovered, static_cast<CallInstr*>(il))) {
-			Consumed consumed;
-			const auto written = list->Write([&](SsaValue* value, Consumed&) { return literal(ssa.nameOfReadValue.at(value)); }, {}, consumed);
-			return written ? std::optional(written->text.WithClosures({})) : std::nullopt;
-		}
-	const bool isMap = IsCallTo(il, kMapFromLiteral);
-	const auto array = isMap || IsCallTo(il, kInterpolate) ? FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, il) : std::nullopt;
+	if (il->Kind() != ILInstr::Call || !ssa.reaching.defOf.contains({ il->Start(), (int)A64::Register{ dart::CallingConventions::kReturnReg } }))
+		return std::nullopt;
+	auto* call = static_cast<CallInstr*>(il);
+	const ValueWriter writeName = [&](uint64_t addr, A64::Register reg, Consumed&) -> std::optional<Expression> {
+		if (SsaValue* value = code.ValueReadAt(addr, reg))
+			return literal(ssa.nameOfReadValue.at(value));
+		auto* constant = code.ConstantReadAt(addr, reg);
+		return constant != nullptr ? std::optional(literal(constant->ToString())) : std::nullopt;
+	};
+	Consumed consumed;
+	auto operation = FindListLiteral(code, params, isRecovered, call);
+	if (!operation)
+		operation = FindStringInterpolation(code, params, isRecovered, call);
+	if (operation) {
+		const auto written = operation->Write(writeName, {}, consumed);
+		return written ? std::optional(written->text.WithClosures({})) : std::nullopt;
+	}
+	const auto array = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code.All(), code.Reaching(), params, isRecovered, il) : std::nullopt;
 	if (!array)
 		return std::nullopt;
 	std::string text;
 	for (size_t i = 0; i < array->elements.size(); ++i) {
-		const auto& [storeAddr, value, render] = array->elements[i];
-		const auto element = render.grounded ? render.text : value != nullptr ? ssa.nameOfReadValue.at(value) : "?";
-		if (isMap)
-			text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + element;
-		else
-			text += render.grounded && render.kind == ReturnValueKind::StringLiteral ? element.substr(1, element.size() - 2) : "${" + element + "}";
+		const auto element = ElementText(array->elements[i], writeName, consumed);
+		text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + (element ? element->WithClosures({}) : "?");
 	}
-	return isMap ? "{" + text + "}" : "\"" + text + "\"";
+	return "{" + text + "}";
 }
 
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context)

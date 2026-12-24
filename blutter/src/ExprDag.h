@@ -1,5 +1,6 @@
 #pragma once
 #include "DartText.h"
+#include "Disassembler.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -70,6 +71,7 @@ ReturnValueRender RenderReturnValue(
 struct FilledArray {
 	struct Element {
 		uint64_t storeAddr;
+		A64::Register reg;
 		// Null when the SSA doesn't track the register it is stored from.
 		SsaValue* value;
 		ReturnValueRender render;

@@ -13,6 +13,7 @@ namespace {
 class ObjectCreation : public Operation {
 public:
 	struct FieldStore {
+		uint64_t addr;
 		A64::Register reg;
 		// Null when the SSA doesn't track the register.
 		SsaValue* value;
@@ -32,7 +33,7 @@ public:
 			// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
 			const bool isUnboxed = constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize);
 			const auto value = store.reg == A64::Register::ZR ? (isUnboxed ? std::nullopt : std::optional(literal("0")))
-				: store.value != nullptr ? writeValue(store.value, consumed) : std::nullopt;
+				: writeValue(store.addr, store.reg, consumed);
 			if (!name || !value)
 				return std::nullopt;
 			arguments += (arguments == "" ? "" : ", ") + *name + ": " + value->text;
@@ -72,7 +73,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
 		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid)
 			continue;
-		storeOfField[offset] = { store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
+		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
 	}
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, std::move(storeOfField), initialized->instructionAddrs);
 }

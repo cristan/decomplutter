@@ -390,18 +390,18 @@ private:
 	// instruction right before the store, loaded it.
 	FilledArray::Element storedElement(uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
 		if (valReg == A64::NULL_REG)
-			return { storeAddr, nullptr, { "null", true, ReturnValueKind::Literal } };
+			return { storeAddr, valReg, nullptr, { "null", true, ReturnValueKind::Literal } };
 		if (valReg == A64::Register::ZR)
-			return { storeAddr, nullptr, { "0", true, ReturnValueKind::Literal } };
+			return { storeAddr, valReg, nullptr, { "0", true, ReturnValueKind::Literal } };
 		if (const auto use = reaching.useOf.find({ storeAddr, (int)valReg }); use != reaching.useOf.end()) {
 			const auto* def = defInstrOfValue(use->second);
 			const auto smi = def != nullptr ? smiLiteral(def->GetRegisterLoad().value) : std::nullopt;
-			return { storeAddr, use->second, smi ? *smi : renderReturn(use->second) };
+			return { storeAddr, valReg, use->second, smi ? *smi : renderReturn(use->second) };
 		}
 		const auto load = precedingInstr->GetRegisterLoad();
 		VarValue* constant = load.reg.IsSet() && load.reg == valReg ? load.value : nullptr;
 		const auto smi = smiLiteral(constant);
-		return { storeAddr, nullptr, smi ? *smi : renderLiteral(constant) };
+		return { storeAddr, valReg, nullptr, smi ? *smi : renderLiteral(constant) };
 	}
 
 	// Returns the Dart of an int that the code loads as an immediate in its tagged form, which is twice its value.

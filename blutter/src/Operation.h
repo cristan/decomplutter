@@ -14,8 +14,8 @@ class CallInstr;
 class FunctionInstructions;
 class ILInstr;
 
-// Returns the Dart of a value, and adds what it takes from the code to consumed.
-using ValueWriter = std::function<std::optional<Expression>(SsaValue* value, Consumed& consumed)>;
+// Returns the Dart of the value that the instruction at addr reads from reg, and adds what it takes from the code to consumed.
+using ValueWriter = std::function<std::optional<Expression>(uint64_t addr, A64::Register reg, Consumed& consumed)>;
 // Returns the name by which the code names a class, and adds the class to consumed.
 using ClassNameWriter = std::function<std::string(const DartClass& cls, Consumed& consumed)>;
 

@@ -13,12 +13,12 @@ namespace {
 // Its instructions leave out the compare, the branch and the load of null, none of which reads the map or the key.
 class MapLookup : public Operation {
 public:
-	MapLookup(CallInstr* call, LoadFieldInstr* dataLoad, SsaValue* map, SsaValue* key, SsaValue* value)
-		: Operation({ call->Start(), dataLoad->Start() }, call->Start(), value, "mapValue"), map(map), key(key) {}
+	MapLookup(CallInstr* call, LoadFieldInstr* dataLoad, A64::Register mapReg, A64::Register keyReg, SsaValue* map, SsaValue* key, SsaValue* value)
+		: Operation({ call->Start(), dataLoad->Start() }, call->Start(), value, "mapValue"), mapReg(mapReg), keyReg(keyReg), map(map), key(key) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
-		const auto mapText = writeValue(map, consumed);
-		const auto keyText = writeValue(key, consumed);
+		const auto mapText = writeValue(StatementAddr(), mapReg, consumed);
+		const auto keyText = writeValue(StatementAddr(), keyReg, consumed);
 		if (!mapText || !keyText)
 			return std::nullopt;
 		return DartCall{ operandText(*mapText, kPrimaryPrecedence) + "[" + keyText->text + "]" };
@@ -27,6 +27,8 @@ public:
 	std::vector<SsaValue*> ReadValues() const override { return { map, key }; }
 
 private:
+	A64::Register mapReg;
+	A64::Register keyReg;
 	SsaValue* map;
 	SsaValue* key;
 };
@@ -71,6 +73,6 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 	for (SsaValue* value : valueOrData->users)
 		if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
 			&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
-			return std::make_unique<MapLookup>(call, dataLoad, map, key, value);
+			return std::make_unique<MapLookup>(call, dataLoad, argumentRegisters[0], argumentRegisters[1], map, key, value);
 	return nullptr;
 }
