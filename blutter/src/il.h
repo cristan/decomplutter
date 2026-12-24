@@ -124,9 +124,6 @@ protected:
 class UnknownInstr : public ILInstr {
 public:
 	UnknownInstr(cs_insn* insn, const MachineInstr& machineInstr) : ILInstr(Unknown, insn), machineInstr(machineInstr) {}
-	UnknownInstr() = delete;
-	UnknownInstr(UnknownInstr&&) = delete;
-	UnknownInstr& operator=(const UnknownInstr&) = delete;
 
 	virtual std::string ToString() {
 		return "unknown";
@@ -139,9 +136,6 @@ class EnterFrameInstr : public ILInstr {
 public:
 	// 2 assembly instructions (stp lr, fp, [sp, 8]!; mov fp, sp)
 	EnterFrameInstr(AddrRange addrRange) : ILInstr(EnterFrame, addrRange) {}
-	EnterFrameInstr() = delete;
-	EnterFrameInstr(EnterFrameInstr&&) = delete;
-	EnterFrameInstr& operator=(const EnterFrameInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -153,9 +147,6 @@ public:
 class LeaveFrameInstr : public ILInstr {
 public:
 	LeaveFrameInstr(AddrRange addrRange) : ILInstr(LeaveFrame, addrRange) {}
-	LeaveFrameInstr() = delete;
-	LeaveFrameInstr(LeaveFrameInstr&&) = delete;
-	LeaveFrameInstr& operator=(const LeaveFrameInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -167,9 +158,6 @@ public:
 class AllocateStackInstr : public ILInstr {
 public:
 	AllocateStackInstr(AddrRange addrRange, uint32_t allocSize) : ILInstr(AllocateStack, addrRange), allocSize(allocSize) {}
-	AllocateStackInstr() = delete;
-	AllocateStackInstr(AllocateStackInstr&&) = delete;
-	AllocateStackInstr& operator=(const AllocateStackInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -185,9 +173,6 @@ class CheckStackOverflowInstr : public ILInstr {
 public:
 	// 3 assembly instructions (ldr tmp, [THR, stack_limit_offset]; cmp sp, tmp; b.ls #overflow_branch)
 	CheckStackOverflowInstr(AddrRange addrRange) : ILInstr(CheckStackOverflow, addrRange) {}
-	CheckStackOverflowInstr() = delete;
-	CheckStackOverflowInstr(CheckStackOverflowInstr&&) = delete;
-	CheckStackOverflowInstr& operator=(const CheckStackOverflowInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -199,9 +184,6 @@ public:
 class MoveRegInstr : public ILInstr {
 public:
 	MoveRegInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg) : ILInstr(MoveReg, addrRange), dstReg(dstReg), srcReg(srcReg) {}
-	MoveRegInstr() = delete;
-	MoveRegInstr(MoveRegInstr&&) = delete;
-	MoveRegInstr& operator=(const MoveRegInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} = {}", dstReg.Name(), srcReg.Name());
@@ -214,9 +196,6 @@ public:
 class CallLeafRuntimeInstr : public ILInstr {
 public:
 	CallLeafRuntimeInstr(AddrRange addrRange, uint64_t thrOffset) : ILInstr(CallLeafRuntime, addrRange), thrOffset(thrOffset) {}
-	CallLeafRuntimeInstr() = delete;
-	CallLeafRuntimeInstr(CallLeafRuntimeInstr&&) = delete;
-	CallLeafRuntimeInstr& operator=(const CallLeafRuntimeInstr&) = delete;
 
 	virtual std::string ToString();
 
@@ -226,9 +205,6 @@ public:
 class LoadValueInstr : public ILInstr {
 public:
 	LoadValueInstr(AddrRange addrRange, A64::Register dstReg, VarItem val) : ILInstr(LoadValue, addrRange), dstReg(dstReg), val(std::move(val)) {}
-	LoadValueInstr() = delete;
-	LoadValueInstr(LoadValueInstr&&) = delete;
-	LoadValueInstr& operator=(const LoadValueInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::string(dstReg.Name()) + " = " + val.Name();
@@ -247,9 +223,6 @@ public:
 class StoreObjectPoolInstr : public ILInstr {
 public:
 	StoreObjectPoolInstr(AddrRange addrRange, A64::Register srcReg, int64_t offset) : ILInstr(LoadValue, addrRange), srcReg(srcReg), offset(offset) {}
-	StoreObjectPoolInstr() = delete;
-	StoreObjectPoolInstr(StoreObjectPoolInstr&&) = delete;
-	StoreObjectPoolInstr& operator=(const StoreObjectPoolInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -264,9 +237,6 @@ public:
 class ClosureCallInstr : public ILInstr {
 public:
 	ClosureCallInstr(AddrRange addrRange, dart::ArrayPtr argumentsDescriptor) : ILInstr(ClosureCall, addrRange), argumentsDescriptor(argumentsDescriptor) {}
-	ClosureCallInstr() = delete;
-	ClosureCallInstr(ClosureCallInstr&&) = delete;
-	ClosureCallInstr& operator=(const ClosureCallInstr&) = delete;
 
 	virtual std::string ToString() {
 		return "ClosureCall";
@@ -278,9 +248,6 @@ public:
 class DecompressPointerInstr : public ILInstr {
 public:
 	DecompressPointerInstr(AddrRange addrRange, VarStorage dst) : ILInstr(DecompressPointer, addrRange), dst(dst) {}
-	DecompressPointerInstr() = delete;
-	DecompressPointerInstr(DecompressPointerInstr&&) = delete;
-	DecompressPointerInstr& operator=(const DecompressPointerInstr&) = delete;
 
 	virtual std::string ToString() {
 		return "DecompressPointer " + dst.Name();
@@ -294,9 +261,6 @@ protected:
 class SaveRegisterInstr : public ILInstr {
 public:
 	SaveRegisterInstr(AddrRange addrRange, std::vector<A64::Register> srcRegs) : ILInstr(SaveRegister, addrRange), srcRegs(std::move(srcRegs)) {}
-	SaveRegisterInstr() = delete;
-	SaveRegisterInstr(SaveRegisterInstr&&) = delete;
-	SaveRegisterInstr& operator=(const SaveRegisterInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
 
@@ -311,9 +275,6 @@ public:
 class RestoreRegisterInstr : public ILInstr {
 public:
 	RestoreRegisterInstr(AddrRange addrRange, std::vector<A64::Register> dstRegs) : ILInstr(RestoreRegister, addrRange), dstRegs(std::move(dstRegs)) {}
-	RestoreRegisterInstr() = delete;
-	RestoreRegisterInstr(RestoreRegisterInstr&&) = delete;
-	RestoreRegisterInstr& operator=(const RestoreRegisterInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const {
 		return { .written = dstRegs.front(), .clobbered = dstRegs.back() };
@@ -330,9 +291,6 @@ class LoadFrameSlotInstr : public ILInstr {
 public:
 	LoadFrameSlotInstr(AddrRange addrRange, A64::Register dstReg, int fpOffset)
 		: ILInstr(LoadFrameSlot, addrRange), dstReg(dstReg), fpOffset(fpOffset) {}
-	LoadFrameSlotInstr() = delete;
-	LoadFrameSlotInstr(LoadFrameSlotInstr&&) = delete;
-	LoadFrameSlotInstr& operator=(const LoadFrameSlotInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("LoadFrameSlot: {} = [fp, {:#x}]", dstReg.Name(), fpOffset);
@@ -346,9 +304,6 @@ class StoreFrameSlotInstr : public ILInstr {
 public:
 	StoreFrameSlotInstr(AddrRange addrRange, A64::Register srcReg, int fpOffset)
 		: ILInstr(StoreFrameSlot, addrRange), srcReg(srcReg), fpOffset(fpOffset) {}
-	StoreFrameSlotInstr() = delete;
-	StoreFrameSlotInstr(StoreFrameSlotInstr&&) = delete;
-	StoreFrameSlotInstr& operator=(const StoreFrameSlotInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("StoreFrameSlot: [fp, {:#x}] = {}", fpOffset, srcReg.Name());
@@ -364,9 +319,6 @@ class MoveArgumentInstr : public ILInstr {
 public:
 	MoveArgumentInstr(AddrRange addrRange, int firstSlot, std::vector<A64::Register> srcRegs)
 		: ILInstr(MoveArgument, addrRange), firstSlot(firstSlot), srcRegs(std::move(srcRegs)) {}
-	MoveArgumentInstr() = delete;
-	MoveArgumentInstr(MoveArgumentInstr&&) = delete;
-	MoveArgumentInstr& operator=(const MoveArgumentInstr&) = delete;
 
 	virtual std::string ToString() {
 		std::string text = "MoveArgument:";
@@ -384,9 +336,6 @@ class LoadStackSlotInstr : public ILInstr {
 public:
 	LoadStackSlotInstr(AddrRange addrRange, A64::Register dstReg, int slot)
 		: ILInstr(LoadStackSlot, addrRange), dstReg(dstReg), slot(slot) {}
-	LoadStackSlotInstr() = delete;
-	LoadStackSlotInstr(LoadStackSlotInstr&&) = delete;
-	LoadStackSlotInstr& operator=(const LoadStackSlotInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("LoadStackSlot: {} = SP[{}]", dstReg.Name(), slot);
@@ -402,9 +351,6 @@ class FfiCallInstr : public ILInstr {
 public:
 	FfiCallInstr(AddrRange addrRange, A64::Register targetReg)
 		: ILInstr(FfiCall, addrRange), targetReg(targetReg) {}
-	FfiCallInstr() = delete;
-	FfiCallInstr(FfiCallInstr&&) = delete;
-	FfiCallInstr& operator=(const FfiCallInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("r0 = FfiCall({})", targetReg.Name());
@@ -416,9 +362,6 @@ public:
 class SetupParametersInstr : public ILInstr {
 public:
 	SetupParametersInstr(AddrRange addrRange, FnParams* params) : ILInstr(SetupParameters, addrRange), params(params) {}
-	SetupParametersInstr() = delete;
-	SetupParametersInstr(SetupParametersInstr&&) = delete;
-	SetupParametersInstr& operator=(const SetupParametersInstr&) = delete;
 
 	virtual std::string ToString();
 
@@ -428,9 +371,6 @@ public:
 class InitAsyncInstr : public ILInstr {
 public:
 	InitAsyncInstr(AddrRange addrRange, DartType* retType) : ILInstr(InitAsync, addrRange), retType(retType) {}
-	InitAsyncInstr() = delete;
-	InitAsyncInstr(InitAsyncInstr&&) = delete;
-	InitAsyncInstr& operator=(const InitAsyncInstr&) = delete;
 
 	virtual std::string ToString() {
 		return "InitAsync() -> " + retType->ToString();
@@ -445,9 +385,6 @@ protected:
 class GdtCallInstr : public ILInstr {
 public:
 	GdtCallInstr(AddrRange addrRange, int64_t offset) : ILInstr(GdtCall, addrRange), offset(offset) {}
-	GdtCallInstr() = delete;
-	GdtCallInstr(GdtCallInstr&&) = delete;
-	GdtCallInstr& operator=(const GdtCallInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("r0 = GDT[cid_x0 + {:#x}]()", offset);
@@ -462,9 +399,6 @@ protected:
 class CallInstr : public ILInstr {
 public:
 	CallInstr(AddrRange addrRange, DartFnBase* fnBase, uint64_t addr) : ILInstr(Call, addrRange), fnBase(fnBase), addr(addr) {}
-	CallInstr() = delete;
-	CallInstr(CallInstr&&) = delete;
-	CallInstr& operator=(const CallInstr&) = delete;
 
 	virtual std::string ToString() {
 		if (fnBase != nullptr)
@@ -524,9 +458,6 @@ inline bool IsGetValueOrData(const std::string& fullName) {
 class ReturnInstr : public ILInstr {
 public:
 	ReturnInstr(AddrRange addrRange, std::string text) : ILInstr(Return, addrRange), text(std::move(text)) {}
-	ReturnInstr() = delete;
-	ReturnInstr(ReturnInstr&&) = delete;
-	ReturnInstr& operator=(const ReturnInstr&) = delete;
 
 	virtual std::string ToString() {
 		return text;
@@ -539,9 +470,6 @@ private:
 class BranchIfSmiInstr : public ILInstr {
 public:
 	BranchIfSmiInstr(AddrRange addrRange, A64::Register objReg, int64_t branchAddr) : ILInstr(BranchIfSmi, addrRange), objReg(objReg), branchAddr(branchAddr) {}
-	BranchIfSmiInstr() = delete;
-	BranchIfSmiInstr(BranchIfSmiInstr&&) = delete;
-	BranchIfSmiInstr& operator=(const BranchIfSmiInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg }; }
 
@@ -556,9 +484,6 @@ public:
 class LoadClassIdInstr : public ILInstr {
 public:
 	LoadClassIdInstr(AddrRange addrRange, A64::Register objReg, A64::Register cidReg) : ILInstr(LoadClassId, addrRange), objReg(objReg), cidReg(cidReg) {}
-	LoadClassIdInstr() = delete;
-	LoadClassIdInstr(LoadClassIdInstr&&) = delete;
-	LoadClassIdInstr& operator=(const LoadClassIdInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg, .written = cidReg }; }
 
@@ -574,9 +499,6 @@ class LoadTaggedClassIdMayBeSmiInstr : public ILInstr {
 public:
 	LoadTaggedClassIdMayBeSmiInstr(AddrRange addrRange, A64::Register taggedCidReg, A64::Register objReg)
 		: ILInstr(LoadTaggedClassIdMayBeSmi, addrRange), taggedCidReg(taggedCidReg), objReg(objReg) {}
-	LoadTaggedClassIdMayBeSmiInstr() = delete;
-	LoadTaggedClassIdMayBeSmiInstr(LoadTaggedClassIdMayBeSmiInstr&&) = delete;
-	LoadTaggedClassIdMayBeSmiInstr& operator=(const LoadTaggedClassIdMayBeSmiInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg, .written = taggedCidReg }; }
 
@@ -591,9 +513,6 @@ public:
 class BoxInt64Instr : public ILInstr {
 public:
 	BoxInt64Instr(AddrRange addrRange, A64::Register objReg, A64::Register srcReg) : ILInstr(BoxInt64, addrRange), objReg(objReg), srcReg(srcReg) {}
-	BoxInt64Instr() = delete;
-	BoxInt64Instr(BoxInt64Instr&&) = delete;
-	BoxInt64Instr& operator=(const BoxInt64Instr&) = delete;
 
 	// Inline boxing allocates a Mint and clobbers a scratch register.
 	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg, .written = objReg, .clobbered = tempReg }; }
@@ -611,9 +530,6 @@ public:
 class LoadInt32Instr : public ILInstr {
 public:
 	LoadInt32Instr(AddrRange addrRange, A64::Register dstReg, A64::Register srcObjReg) : ILInstr(LoadInt32, addrRange), dstReg(dstReg), srcObjReg(srcObjReg) {}
-	LoadInt32Instr() = delete;
-	LoadInt32Instr(LoadInt32Instr&&) = delete;
-	LoadInt32Instr& operator=(const LoadInt32Instr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = srcObjReg, .written = dstReg }; }
 
@@ -629,9 +545,6 @@ class AllocateObjectInstr : public ILInstr {
 public:
 	AllocateObjectInstr(AddrRange addrRange, A64::Register dstReg, A64::Register tempReg, DartClass& dartCls)
 		: ILInstr(AllocateObject, addrRange), dstReg(dstReg), tempReg(tempReg), dartCls(dartCls){}
-	AllocateObjectInstr() = delete;
-	AllocateObjectInstr(AllocateObjectInstr&&) = delete;
-	AllocateObjectInstr& operator=(const AllocateObjectInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} = inline_Allocate{}()", dstReg.Name(), dartCls.Name());
@@ -684,9 +597,6 @@ class LoadArrayElementInstr : public ILInstr {
 public:
 	LoadArrayElementInstr(AddrRange addrRange, A64::Register dstReg, A64::Register arrReg, VarStorage idx, ArrayOp arrayOp)
 		: ILInstr(LoadArrayElement, addrRange), dstReg(dstReg), arrReg(arrReg), idx(idx), arrayOp(arrayOp) {}
-	LoadArrayElementInstr() = delete;
-	LoadArrayElementInstr(LoadArrayElementInstr&&) = delete;
-	LoadArrayElementInstr& operator=(const LoadArrayElementInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = arrReg, .written = dstReg }; }
 
@@ -704,9 +614,6 @@ class StoreArrayElementInstr : public ILInstr {
 public:
 	StoreArrayElementInstr(AddrRange addrRange, A64::Register valReg, A64::Register arrReg, VarStorage idx, ArrayOp arrayOp)
 		: ILInstr(StoreArrayElement, addrRange), valReg(valReg), arrReg(arrReg), idx(idx), arrayOp(arrayOp) {}
-	StoreArrayElementInstr() = delete;
-	StoreArrayElementInstr(StoreArrayElementInstr&&) = delete;
-	StoreArrayElementInstr& operator=(const StoreArrayElementInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg }; }
 
@@ -724,9 +631,6 @@ class LoadFieldInstr : public ILInstr {
 public:
 	LoadFieldInstr(AddrRange addrRange, A64::Register dstReg, A64::Register objReg, uint32_t offset, uint8_t size, bool isKnownSmi)
 		: ILInstr(LoadField, addrRange), dstReg(dstReg), objReg(objReg), offset(offset), size(size), isKnownSmi(isKnownSmi) {}
-	LoadFieldInstr() = delete;
-	LoadFieldInstr(LoadFieldInstr&&) = delete;
-	LoadFieldInstr& operator=(const LoadFieldInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg, .written = dstReg }; }
 
@@ -746,9 +650,6 @@ class StoreFieldInstr : public ILInstr {
 public:
 	StoreFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register objReg, uint32_t offset, uint32_t size)
 		: ILInstr(StoreField, addrRange), valReg(valReg), objReg(objReg), offset(offset), size(size) {}
-	StoreFieldInstr() = delete;
-	StoreFieldInstr(StoreFieldInstr&&) = delete;
-	StoreFieldInstr& operator=(const StoreFieldInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg }; }
 
@@ -766,9 +667,6 @@ class LoadStaticFieldInstr : public ILInstr {
 public:
 	LoadStaticFieldInstr(AddrRange addrRange, A64::Register dstReg, uint32_t fieldOffset)
 		: ILInstr(LoadStaticField, addrRange), dstReg(dstReg), fieldOffset(fieldOffset) {}
-	LoadStaticFieldInstr() = delete;
-	LoadStaticFieldInstr(LoadStaticFieldInstr&&) = delete;
-	LoadStaticFieldInstr& operator=(const LoadStaticFieldInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .written = dstReg }; }
 
@@ -785,9 +683,6 @@ class StoreStaticFieldInstr : public ILInstr {
 public:
 	StoreStaticFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register fieldTableReg, uint32_t fieldOffset)
 		: ILInstr(StoreStaticField, addrRange), valReg(valReg), fieldTableReg(fieldTableReg), fieldOffset(fieldOffset) {}
-	StoreStaticFieldInstr() = delete;
-	StoreStaticFieldInstr(StoreStaticFieldInstr&&) = delete;
-	StoreStaticFieldInstr& operator=(const StoreStaticFieldInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg, .written = fieldTableReg }; }
 
@@ -804,9 +699,6 @@ class WriteBarrierInstr : public ILInstr {
 public:
 	WriteBarrierInstr(AddrRange addrRange, A64::Register objReg, A64::Register valReg, bool isArray)
 		: ILInstr(WriteBarrier, addrRange), objReg(objReg), valReg(valReg), isArray(isArray) {}
-	WriteBarrierInstr() = delete;
-	WriteBarrierInstr(WriteBarrierInstr&&) = delete;
-	WriteBarrierInstr& operator=(const WriteBarrierInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg }; }
 
@@ -823,9 +715,6 @@ class TestTypeInstr : public ILInstr {
 public:
 	TestTypeInstr(AddrRange addrRange, const DartAbstractType& type, std::string valueName)
 		: ILInstr(TestType, addrRange), type(type), valueName(std::move(valueName)) {}
-	TestTypeInstr() = delete;
-	TestTypeInstr(TestTypeInstr&&) = delete;
-	TestTypeInstr& operator=(const TestTypeInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} as {}{}", instanceReg.Name(), type.ToString(), valueName.empty() ? "" : "  // " + Util::UnescapeWithQuote(valueName.c_str()));
@@ -863,9 +752,6 @@ public:
 
 	CompareInstr(AddrRange addrRange, Op op, uint8_t width, Operand lhs, Operand rhs)
 		: ILInstr(Compare, addrRange), op(op), width(width), lhs(lhs), rhs(rhs) {}
-	CompareInstr() = delete;
-	CompareInstr(CompareInstr&&) = delete;
-	CompareInstr& operator=(const CompareInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const {
 		return { .read = lhs.kind == Operand::Reg ? lhs.reg : A64::Register{}, .clobbersAll = false };
@@ -906,9 +792,6 @@ public:
 		uint64_t trueTarget, uint64_t falseTarget)
 		: ILInstr(ConditionalBranch, addrRange), form(form), cc(cc), reg(reg), bit(bit), width(width),
 		trueTarget(trueTarget), falseTarget(falseTarget) {}
-	ConditionalBranchInstr() = delete;
-	ConditionalBranchInstr(ConditionalBranchInstr&&) = delete;
-	ConditionalBranchInstr& operator=(const ConditionalBranchInstr&) = delete;
 
 	// Reads flags (flag form) or the tested register, writes no register. The whole map
 	// is dropped because the branch ends a basic block: the linear value tracking must not
@@ -948,9 +831,6 @@ public:
 
 	BinaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, CompareInstr::Operand lhs, CompareInstr::Operand rhs)
 		: ILInstr(BinaryOp, addrRange), op(op), dstReg(dstReg), lhs(lhs), rhs(rhs) {}
-	BinaryOpInstr() = delete;
-	BinaryOpInstr(BinaryOpInstr&&) = delete;
-	BinaryOpInstr& operator=(const BinaryOpInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const {
 		return { .read = lhs.kind == CompareInstr::Operand::Reg ? lhs.reg : A64::Register{}, .written = dstReg, .clobbersAll = false };
@@ -998,9 +878,6 @@ public:
 
 	UnaryOpInstr(AddrRange addrRange, Op op, A64::Register dstReg, A64::Register srcReg)
 		: ILInstr(UnaryOp, addrRange), op(op), dstReg(dstReg), srcReg(srcReg) {}
-	UnaryOpInstr() = delete;
-	UnaryOpInstr(UnaryOpInstr&&) = delete;
-	UnaryOpInstr& operator=(const UnaryOpInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const {
 		return { .read = srcReg, .written = dstReg, .clobbersAll = false };
@@ -1025,9 +902,6 @@ public:
 	SelectInstr(AddrRange addrRange, Form form, arm64_cc cc, A64::Register dstReg,
 		CompareInstr::Operand trueVal, CompareInstr::Operand falseVal)
 		: ILInstr(Select, addrRange), form(form), cc(cc), dstReg(dstReg), trueVal(trueVal), falseVal(falseVal) {}
-	SelectInstr() = delete;
-	SelectInstr(SelectInstr&&) = delete;
-	SelectInstr& operator=(const SelectInstr&) = delete;
 
 	virtual RegisterEffect ForwardingEffect() const {
 		return { .read = form == Form::Csel ? trueVal.reg : A64::Register{}, .written = dstReg, .clobbersAll = false };
@@ -1052,9 +926,6 @@ class BinaryDoubleOpInstr : public ILInstr {
 public:
 	BinaryDoubleOpInstr(AddrRange addrRange, char op, A64::Register dstReg, A64::Register lhsReg, A64::Register rhsReg)
 		: ILInstr(BinaryDoubleOp, addrRange), op(op), dstReg(dstReg), lhsReg(lhsReg), rhsReg(rhsReg) {}
-	BinaryDoubleOpInstr() = delete;
-	BinaryDoubleOpInstr(BinaryDoubleOpInstr&&) = delete;
-	BinaryDoubleOpInstr& operator=(const BinaryDoubleOpInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} = {} {} {}", dstReg.Name(), lhsReg.Name(), op, rhsReg.Name());
@@ -1070,9 +941,6 @@ class NegateDoubleInstr : public ILInstr {
 public:
 	NegateDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg)
 		: ILInstr(NegateDouble, addrRange), dstReg(dstReg), srcReg(srcReg) {}
-	NegateDoubleInstr() = delete;
-	NegateDoubleInstr(NegateDoubleInstr&&) = delete;
-	NegateDoubleInstr& operator=(const NegateDoubleInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} = -{}", dstReg.Name(), srcReg.Name());
@@ -1086,9 +954,6 @@ class Int64ToDoubleInstr : public ILInstr {
 public:
 	Int64ToDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg)
 		: ILInstr(Int64ToDouble, addrRange), dstReg(dstReg), srcReg(srcReg) {}
-	Int64ToDoubleInstr() = delete;
-	Int64ToDoubleInstr(Int64ToDoubleInstr&&) = delete;
-	Int64ToDoubleInstr& operator=(const Int64ToDoubleInstr&) = delete;
 
 	virtual std::string ToString() {
 		return std::format("{} = {}.toDouble()", dstReg.Name(), srcReg.Name());
