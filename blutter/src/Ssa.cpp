@@ -616,6 +616,8 @@ private:
 					for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 						if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
 							useRegister((int)reg, block, addr);
+					if (argumentRegisters->empty() && !registerArgumentCountOfNextCall)
+						recordRegistersAtCall(fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
 				}
 				else if (registerArgumentCountOfNextCall)
 					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
