@@ -99,6 +99,7 @@ private:
 
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	SsaReachingDefs reaching;
+	std::set<std::pair<uint64_t, int>> possibleArguments;
 	std::map<Var, std::vector<SsaValue*>> currentDef;
 	std::vector<bool> sealed;
 	std::vector<int> filledPreds;
@@ -258,11 +259,15 @@ private:
 			for (const auto reg : *argumentRegisters)
 				useRegister((int)reg, block, addr);
 	}
+	bool isClobberedOnSomePath(SsaValue* value, std::set<const SsaValue*>& visited) {
+		return value->kind == SsaValue::Clobbered || (value->kind == SsaValue::Phi && visited.insert(value).second
+			&& std::ranges::any_of(value->operands, [&](SsaValue* operand) { return isClobberedOnSomePath(resolve(operand), visited); }));
+	}
 	void recordRegistersAtCall(int maxArguments, int block, uint64_t addr) {
 		for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxArguments)) {
-			const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
-			if (!column.empty() && column[block] != nullptr)
-				reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
+			const int reg = (int)A64::Register{ argReg };
+			reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
+			possibleArguments.insert({ addr, reg });
 		}
 	}
 	void defineRegister(int reg, int block, uint64_t addr) {
@@ -824,11 +829,20 @@ SsaAnnotations SsaBuilder::Build() {
 			sealBlock(block);
 
 	SsaAnnotations out = render();
-	// Resolve each use through replacedBy, so a use recorded against a trivial phi that was later
+	// Resolve each value through replacedBy, so a use recorded against a trivial phi that was later
 	// removed ends up at the phi's replacement. render() already does this per name while building
-	// the hint strings; the exposed use map needs it done up front.
-	for (auto& entry : reaching.useOf)
-		entry.second = resolve(entry.second);
+	// the hint strings; the exposed maps need it done up front.
+	for (auto* values : { &reaching.useOf, &reaching.registerAtCall })
+		for (auto& entry : *values)
+			entry.second = resolve(entry.second);
+	const auto furtherParameterRegisters = PossibleFurtherArgumentRegisters(*const_cast<DartFnBase*>(dartFn)->AsFunction());
+	for (const auto& callAndRegister : possibleArguments) {
+		SsaValue* value = reaching.registerAtCall.at(callAndRegister);
+		const bool isParameter = value->kind != SsaValue::LiveIn || std::ranges::find(furtherParameterRegisters, A64::Register::Value(callAndRegister.second)) != furtherParameterRegisters.end();
+		std::set<const SsaValue*> visited;
+		if (!isParameter || isClobberedOnSomePath(value, visited))
+			reaching.registerAtCall.erase(callAndRegister);
+	}
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
