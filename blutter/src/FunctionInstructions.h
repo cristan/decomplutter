@@ -83,7 +83,9 @@ public:
 	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.
 	SsaValue* FirstArgument(ILInstr* call) const;
-	const VarValue* FirstArgumentConstant(const ILInstr* call) const;
+	// Returns null when they aren't constant.
+	// Dart before 3.13 passes them as the first argument.
+	const VarValue* FactoryTypeArguments(const ILInstr* call) const;
 
 	// Returns the object that the call allocates, or nothing when the function sets a field of it in another block or after another use.
 	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
@@ -103,6 +105,8 @@ public:
 	// Returns the slot, counted in words above SP, of the first argument that the call passes on the stack.
 	// Type arguments, which come in the slot above it, don't count.
 	std::optional<int> SlotOfFirstStackArgument(const ILInstr* call) const;
+	// Returns the slot of the type arguments of a call to a generic function, which takes all its arguments on the stack.
+	std::optional<int> SlotOfTypeArguments(const ILInstr* call) const;
 
 	// Returns the instruction that last wrote the register before the address, on every path to it,
 	// or nothing when paths differ or a call may have changed the register.

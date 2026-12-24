@@ -75,7 +75,9 @@ SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
 	return ValueReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
-const VarValue* FunctionInstructions::FirstArgumentConstant(const ILInstr* call) const {
+const VarValue* FunctionInstructions::FactoryTypeArguments(const ILInstr* call) const {
+	if (const auto slot = SlotOfTypeArguments(call))
+		return StackArgumentConstant(call, *slot);
 	if (kPassesArgumentsInRegisters)
 		return ConstantReadAt(call->Start(), A64::Register::R1);
 	const auto slot = SlotOfFirstStackArgument(call);
@@ -203,10 +205,15 @@ std::optional<int> FunctionInstructions::SlotOfFirstStackArgument(const ILInstr*
 	const auto afterLast = reaching.stackArgumentAtCall.lower_bound({ call->Start() + 1, 0 });
 	if (afterLast == reaching.stackArgumentAtCall.begin() || std::prev(afterLast)->first.first != call->Start())
 		return std::nullopt;
-	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(ConstantReadAt(call->Start(), A64::Register::R4)));
-	const bool hasTypeArguments = !descriptor.IsNull() && dart::ArgumentsDescriptor(descriptor).TypeArgsLen() > 0;
-	const int slot = std::prev(afterLast)->first.second - (hasTypeArguments ? 1 : 0);
+	const int slot = std::prev(afterLast)->first.second - (SlotOfTypeArguments(call) ? 1 : 0);
 	return reaching.stackArgumentAtCall.contains({ call->Start(), slot }) ? std::optional(slot) : std::nullopt;
+}
+
+std::optional<int> FunctionInstructions::SlotOfTypeArguments(const ILInstr* call) const {
+	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(ConstantReadAt(call->Start(), A64::Register::R4)));
+	if (descriptor.IsNull() || dart::ArgumentsDescriptor(descriptor).TypeArgsLen() == 0)
+		return std::nullopt;
+	return (int)dart::ArgumentsDescriptor(descriptor).Size();
 }
 
 size_t FunctionInstructions::indexOf(uint64_t addr) const {

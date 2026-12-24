@@ -45,10 +45,11 @@ bool equalsInt(const VarValue* value, int64_t expected) {
 }  // namespace
 
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call) {
-	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(kPassesArgumentsInRegisters ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
+	const bool takesLengthInRegister = kPassesArgumentsInRegisters && !code.SlotOfTypeArguments(call);
+	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(takesLengthInRegister ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
 	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
 		return nullptr;
-	const auto* typeArguments = isEmpty ? code.FirstArgumentConstant(call) : code.ConstantReadAt(call->Start(), A64::Register::R1);
+	const auto* typeArguments = isEmpty ? code.FactoryTypeArguments(call) : code.ConstantReadAt(call->Start(), A64::Register::R1);
 	if (typeArguments == nullptr)
 		return nullptr;
 	if (isEmpty)

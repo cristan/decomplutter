@@ -147,7 +147,7 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 		if (func.IsFactory()) {
 			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
 			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
-			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, code.FirstArgumentConstant(call), consumed);
+			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, code.FactoryTypeArguments(call), consumed);
 		}
 		isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
@@ -294,14 +294,17 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 	if (objectCls.NumTypeParameters() != 0) {
 		if (typeArguments == nullptr)
 			return std::nullopt;
-		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed, objectCls.FirstTypeParameterIndex());
+		const size_t firstTypeArgument = code.SlotOfTypeArguments(call) ? 0 : objectCls.FirstTypeParameterIndex();
+		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed, firstTypeArgument);
 		if (!text)
 			return std::nullopt;
 		typesText = *text;
 	}
-	const auto argumentText = arguments.ArgumentPart(fn, call, consumed);
+	auto passed = arguments.ArgumentsOf(fn, call, consumed);
+	if (passed)
+		passed->typeArguments.clear();
 	const auto className = names.ClassName(cls, consumed);
-	return DartCall{ .text = className + typesText + (constructorName.empty() ? "" : "." + constructorName) + argumentText, .namedClass = &cls,
+	return DartCall{ .text = className + typesText + (constructorName.empty() ? "" : "." + constructorName) + CallArguments::Text(passed), .namedClass = &cls,
 		.createdType = className + typesText };
 }
 

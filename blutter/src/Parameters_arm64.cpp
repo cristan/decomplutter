@@ -1186,7 +1186,7 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 		else if (dartFn->IsExtensionInstanceGetter() && paramRegs[0].reg == A64::Register::R1) {
 			fnInfo->params[0].name = "this";
 		}
-		else if (hasFunctionObject && func.IsFactory() && paramRegs[0].reg == A64::Register::R1) {
+		else if (hasFunctionObject && func.IsFactory() && numImplicit != 0 && paramRegs[0].reg == A64::Register::R1) {
 			fnInfo->params[0].name = "typeArguments";
 		}
 	}
