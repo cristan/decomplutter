@@ -75,9 +75,11 @@ struct FnParamInfo {
 	// The parameter's place in the declaration, counting from 0 at the first explicit parameter, so implicit ones are negative.
 	// Without a Function object, whether the first parameter is implicit is unknown, and it counts as explicit.
 	// Named parameters have no place, and are counted on from the last fixed parameter that the function loads.
-	// Not set for a parameter on the stack of a function without optional ones,
-	// nor when a fixed parameter comes in a register and the function has a floating-point parameter or no Function object.
+	// Not set when a fixed parameter comes in a register and the function has a floating-point parameter or no Function object,
+	// nor for a parameter on the stack of a function without optional ones, except when that function is async and its number of parameters is known.
 	std::optional<int> position;
+	// The slot, counted in words above FP, that an async function without optional parameters loads the parameter from.
+	std::optional<int> stackSlot;
 
 	explicit FnParamInfo() {}
 	explicit FnParamInfo(A64::Register paramReg, A64::Register valReg, int32_t localOffset) : paramReg(paramReg), valReg(valReg), localOffset(localOffset) {}

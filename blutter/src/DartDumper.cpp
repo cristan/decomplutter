@@ -377,6 +377,19 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 	return result;
 }
 
+static void setPositionsFromStackSlots(FnParams& params, int paramCount)
+{
+	for (auto& param : params.params) {
+		if (!param.stackSlot)
+			continue;
+		param.position = paramCount + 1 - *param.stackSlot - (params.implicitParamName ? 1 : 0);
+		if (*param.position >= 0 && param.name == "this") {
+			param.name.clear();
+			param.type = nullptr;
+		}
+	}
+}
+
 struct FunctionAnalysis {
 	const FunctionCfg cfg;
 	const StackParams stackParameters;
@@ -763,6 +776,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.unboxedRecordReturns = unboxedRecordReturns();
 	context.argumentsOfDispatchCall = findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
+	for (auto* dartFn : app.AllFunctions())
+		if (dartFn->GetAnalyzedData() != nullptr)
+			if (const auto paramCount = stackParams(dartFn, context).offsetOfParam.size())
+				setPositionsFromStackSlots(dartFn->GetAnalyzedData()->params, (int)paramCount);
 	nameCheckedParameters(context);
 	nameInheritedParameters(isObfuscated);
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);

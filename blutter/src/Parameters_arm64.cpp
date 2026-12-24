@@ -200,6 +200,8 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 		// Counted past the optional arguments, the last fixed parameter is in slot 2, above the saved fp and lr.
 		if (paramCnt != INT_MAX)
 			fnInfo->params.back().position = paramCnt + 1 - slot - (fnInfo->params.implicitParamName ? 1 : 0);
+		else
+			fnInfo->params.back().stackSlot = slot;
 	}
 
 	fnInfo->params.numFixedParam = fnInfo->params.NumParam();
