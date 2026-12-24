@@ -149,6 +149,7 @@ private:
 		asm_text.dataType = AsmText::Boolean;
 		asm_text.boolVal = b;
 	}
+	bool isJumpOutOfFunction(const AsmIterator& insn) const;
 	void setCallTarget(uint64_t addr, uint64_t callAddress) {
 		auto& asm_text = fnInfo->asmTexts.AtAddr(addr);
 		asm_text.dataType = AsmText::Call;

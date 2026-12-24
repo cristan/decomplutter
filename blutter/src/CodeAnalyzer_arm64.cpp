@@ -266,7 +266,7 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 	}
 #ifdef HAS_INIT_ASYNC
 	// An async function returns by jumping to a stub, with the value in r0.
-	if (insn.id() == ARM64_INS_B && insn.ops(0).type == ARM64_OP_IMM)
+	if (isJumpOutOfFunction(insn))
 		if (auto* fn = app.GetFunction(insn.ops(0).imm); fn != nullptr && fn->IsStub()
 			&& (fn->AsStub()->kind == DartStub::ReturnAsyncStub || fn->AsStub()->kind == DartStub::ReturnAsyncNotFutureStub)) {
 			const auto ins0_addr = insn.address();

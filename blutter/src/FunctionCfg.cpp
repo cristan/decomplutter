@@ -35,7 +35,7 @@ TermKind classify(const MachineInstr& instr) {
 // Whether the instruction calls a shared stub that throws an error and never returns, e.g. RangeErrorSharedWithoutFPURegsStub.
 bool callsThrowingStub(const MachineInstr& instr, DartApp& app) {
 	static const std::regex throwingStubNames(R"(\w+ErrorSharedWith(out)?FPURegsStub)");
-	if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
+	if ((instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR) || instr.branchTarget == 0)
 		return false;
 	const auto* stub = app.GetFunction(instr.branchTarget);
 	return stub != nullptr && std::regex_match(stub->FullName(), throwingStubNames);

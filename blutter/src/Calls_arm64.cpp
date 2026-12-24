@@ -323,6 +323,12 @@ std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmItera
 	return nullptr;
 }
 
+bool FunctionAnalyzer::isJumpOutOfFunction(const AsmIterator& insn) const
+{
+	return insn.id() == ARM64_INS_B && insn.ops(0).type == ARM64_OP_IMM
+		&& ((uint64_t)insn.ops(0).imm < dartFn->Address() || (uint64_t)insn.ops(0).imm >= dartFn->AddressEnd());
+}
+
 std::unique_ptr<CallInstr> FunctionAnalyzer::processCallInstr(AsmIterator& insn)
 {
 	if (insn.id() == ARM64_INS_BL) {
@@ -335,15 +341,13 @@ std::unique_ptr<CallInstr> FunctionAnalyzer::processCallInstr(AsmIterator& insn)
 		}
 		// should indirect call handle here
 	}
-	else if (insn.id() == ARM64_INS_B && insn.ops(0).type == ARM64_OP_IMM) {
+	else if (isJumpOutOfFunction(insn)) {
 		// this might tail branch (function call at the end of function)
 		const auto target = (uint64_t)insn.ops(0).imm;
-		if (target < dartFn->Address() || target >= dartFn->AddressEnd()) {
-			const auto ins0_addr = insn.address();
-			setCallTarget(ins0_addr, target);
-			++insn;
-			return std::make_unique<CallInstr>(insn.Wrap(ins0_addr), app.GetFunction(target), target);
-		}
+		const auto ins0_addr = insn.address();
+		setCallTarget(ins0_addr, target);
+		++insn;
+		return std::make_unique<CallInstr>(insn.Wrap(ins0_addr), app.GetFunction(target), target);
 	}
 
 	return nullptr;
