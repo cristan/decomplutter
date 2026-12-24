@@ -37,8 +37,8 @@ public:
 	// Returns how Dart names a static method or top-level function, such as `Uri.parse` or `runApp`.
 	std::optional<std::string> StaticFunctionName(DartFunction& fn, Consumed& consumed) const;
 
-	// Returns the Dart of a constructor's tear-off that the code loads as a constant, such as `Settings.new` or `Uint8List.fromList`.
-	std::optional<Expression> ConstructorTearOff(const VarValue* constant, Consumed& consumed) const;
+	// Returns the Dart of a tear-off that the code loads as a constant, such as `Settings.new`, `Uint8List.fromList` or `runApp`.
+	std::optional<Expression> TearOff(const VarValue* constant, Consumed& consumed) const;
 
 private:
 	const FnParams& params;

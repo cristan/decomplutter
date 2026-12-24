@@ -37,6 +37,11 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 	return types.ToDartSyntax(DartTypeScope{});
 }
 
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, Consumed& consumed) {
+	return typeArguments == dart::TypeArguments::null() ? TypeArgumentsText(VarNull(), count, consumed)
+		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, consumed);
+}
+
 std::string fromFirstLetter(const std::string& name) {
 	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
 }

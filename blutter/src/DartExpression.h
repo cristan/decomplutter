@@ -6,6 +6,7 @@
 #include <set>
 #include <string>
 
+class DartTypeDb;
 struct SsaValue;
 struct VarValue;
 
@@ -66,6 +67,7 @@ struct Consumed {
 // Returns the type arguments that the constant holds in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
 // The constant is null when all of them are dynamic.
 std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed);
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, Consumed& consumed);
 
 // The Dart text of a call, the class of the object it creates, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.

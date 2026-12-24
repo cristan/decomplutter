@@ -5,6 +5,7 @@
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
+#include "DartSignature.h"
 #include "Util.h"
 #include "VarValue.h"
 #include <algorithm>
@@ -69,19 +70,21 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 	return ClassName(cls, consumed) + "." + fn.Name();
 }
 
-std::optional<Expression> DartNames::ConstructorTearOff(const VarValue* constant, Consumed& consumed) const {
-	if (constant == nullptr || constant->RawTypeId() != dart::kClosureCid)
+std::optional<Expression> DartNames::TearOff(const VarValue* constant, Consumed& consumed) const {
+	const auto* closure = constant != nullptr && constant->RawTypeId() == dart::kClosureCid ? static_cast<const VarClosure*>(constant) : nullptr;
+	auto* tornOff = closure != nullptr ? closure->declaration : nullptr;
+	if (tornOff == nullptr || (!tornOff->Class().IsTopClass() && !IsNameable(tornOff->Class())))
 		return std::nullopt;
-	const auto* closure = static_cast<const VarClosure*>(constant);
-	const auto& target = dart::Function::Handle(dart::Function::Handle(dart::Closure::Handle(closure->ptr).function()).parent_function());
-	if (closure->declaration == nullptr || !(target.IsGenerativeConstructor() || target.IsFactory()))
-		return std::nullopt;
-	const auto& cls = closure->declaration->Class();
-	const std::string name = target.UserVisibleNameCString();
-	const auto constructorName = name.substr(std::min(cls.Name().size() + 1, name.size()));
+	consumed.namedClasses.insert(closure->namedClasses.begin(), closure->namedClasses.end());
+	if (!isNamedAfterItsClass(*tornOff)) {
+		const auto name = StaticFunctionName(*tornOff, consumed);
+		return name ? std::optional(literal(*name + closure->typeArguments)) : std::nullopt;
+	}
+	const auto& cls = tornOff->Class();
+	const auto constructorName = tornOff->Name().substr(std::min(cls.Name().size() + 1, tornOff->Name().size()));
 	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || IsPrivateToOtherLibrary(constructorName, cls.Library()))
 		return std::nullopt;
-	return Expression{ std::format("{}.{}", ClassName(cls, consumed), constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
+	return Expression{ std::format("{}{}.{}", ClassName(cls, consumed), closure->typeArguments, constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
 }
 
 // Returns the name by which the code reads or sets the field, which is that of an accessor for a private field of another library.

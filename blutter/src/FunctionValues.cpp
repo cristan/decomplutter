@@ -239,16 +239,19 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 		return ObjectValue(value, consumed);
 	// The code often loads a constant into a scratch register, which the SSA doesn't track.
 	VarValue* constant = code.ConstantReadAt(addr, reg);
-	if (auto tearOff = names.ConstructorTearOff(constant, consumed))
-		return tearOff;
-	if (auto object = ConstantObject(constant, consumed))
-		return object;
+	if (auto expression = tearOffOrObject(constant, consumed))
+		return expression;
 	return expressionOf(RenderConstant(constant), consumed);
 }
 
 const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
 	ILInstr* load = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
 	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+}
+
+std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* constant, Consumed& consumed) const {
+	auto tearOff = names.TearOff(constant, consumed);
+	return tearOff ? tearOff : ConstantObject(constant, consumed);
 }
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
@@ -270,8 +273,8 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		return recordLiteral(*value, consumed);
 	if (auto expression = constantOrParameter(value, consumed))
 		return expression;
-	if (auto object = ConstantObject(LoadedConstant(value), consumed))
-		return object;
+	if (auto constant = tearOffOrObject(LoadedConstant(value), consumed))
+		return constant;
 	if (SsaValue* intInBox = withoutIntBox(value); intInBox != value) {
 		const auto text = IntValue(intInBox, consumed);
 		auto number = text ? Expression{ *text, kPrimaryPrecedence } : fieldRead(intInBox, readAddr, consumed);

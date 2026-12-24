@@ -128,6 +128,7 @@ private:
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;
+	std::optional<Expression> tearOffOrObject(const VarValue* constant, Consumed& consumed) const;
 	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed);
 	bool isInPromotableVariable(SsaValue* value);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);

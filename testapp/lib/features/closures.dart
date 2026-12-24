@@ -110,6 +110,11 @@ int Function(int, int) staticTearOff() => _add;
 int _add(int a, int b) => a + b;
 
 @neverInline
+int Function(int) genericFunctionTearOff() => _identity;
+
+T _identity<T>(T value) => value;
+
+@neverInline
 String? Function(String) instanceTearOff() => Settings().valueOf;
 
 @neverInline
@@ -134,6 +139,7 @@ void exerciseClosures() {
   use(genericClosure());
   use(genericClosureCapturingParameter<String>(unknown()));
   use(staticTearOff());
+  use(genericFunctionTearOff());
   use(instanceTearOff());
   use(constructorTearOff());
 }

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "FunctionAnalyzer_arm64.h"
 #include "DartApp.h"
+#include "DartExpression.h"
 #include "ExprDag.h"
 
 #ifndef NO_CODE_ANALYSIS
@@ -271,7 +272,12 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 				return fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() == func.ptr() ? fn->AsFunction() : nullptr;
 			};
 			auto* declaration = functionOf(target);
-			return new VarClosure(closure.ptr(), declaration != nullptr ? declaration : functionOf(function), obj.ToCString());
+			if (declaration == nullptr)
+				declaration = functionOf(function);
+			Consumed typesConsumed;
+			const auto typeArguments = function.NumTypeParameters() == 0 || closure.delayed_type_arguments() == dart::Object::empty_type_arguments().ptr() ? ""
+				: TypeArgumentsText(closure.delayed_type_arguments(), function.NumTypeParameters(), *app.TypeDb(), typesConsumed);
+			return new VarClosure(typeArguments ? declaration : nullptr, typeArguments.value_or(""), std::move(typesConsumed.namedClasses), obj.ToCString());
 		}
 #ifdef HAS_RECORD_TYPE
 		case dart::kRecordCid: {

@@ -341,7 +341,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
 			continue;
 		Consumed objectConsumed;
-		if (const auto tearOff = names.ConstructorTearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
+		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
 			consumed.merge(objectConsumed);
 			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
 			continue;
