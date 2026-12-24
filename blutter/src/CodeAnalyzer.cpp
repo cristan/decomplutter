@@ -184,6 +184,8 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 			if (instr.id == ARM64_INS_BL) {
 				auto* callee = data.app.GetFunction(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
+					if (const auto registers = callee->AsStub()->ArgumentRegisters(); isKept && registers && std::ranges::find(*registers, reg) != registers->end())
+						return true;
 					isKept = isKept && callee->AsStub()->KeepsRegisters();
 					continue;
 				}
