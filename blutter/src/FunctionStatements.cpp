@@ -147,7 +147,15 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
-		if (const auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), callConsumed)) {
+		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), callConsumed);
+		if (!map && describesUnwritableValues) {
+			const ValueWriter writeSsaName = [&](uint64_t addr, A64::Register reg, Consumed&) {
+				SsaValue* value = code.ValueReadAt(addr, reg);
+				return value != nullptr ? std::optional(literal(SsaName(value, params, isRecovered))) : std::nullopt;
+			};
+			map = MapLiteral(code, params, isRecovered, call, writeSsaName, callConsumed);
+		}
+		if (map) {
 			consumed.merge(callConsumed);
 			addStatementWithResult(il->Start(), DartCall{ *map }, code.ResultOfCallAt(call->Start()), newObjectName("Map"));
 			continue;

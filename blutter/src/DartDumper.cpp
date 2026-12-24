@@ -565,36 +565,6 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	return writes;
 }
 
-static std::optional<std::string> createdLiteral(const FunctionInstructions& code, const SsaAnnotations& ssa, FnParams& params, bool isRecovered, ILInstr* il)
-{
-	if (il->Kind() != ILInstr::Call || !ssa.reaching.defOf.contains({ il->Start(), (int)A64::Register{ dart::CallingConventions::kReturnReg } }))
-		return std::nullopt;
-	auto* call = static_cast<CallInstr*>(il);
-	const ValueWriter writeName = [&](uint64_t addr, A64::Register reg, Consumed&) -> std::optional<Expression> {
-		if (SsaValue* value = code.ValueReadAt(addr, reg))
-			return literal(SsaName(value, params, isRecovered));
-		auto* constant = code.ConstantReadAt(addr, reg);
-		return constant != nullptr ? std::optional(literal(constant->ToString())) : std::nullopt;
-	};
-	Consumed consumed;
-	auto operation = FindListLiteral(code, params, isRecovered, call);
-	if (!operation)
-		operation = FindStringInterpolation(code, params, isRecovered, call);
-	if (operation) {
-		const auto written = operation->Write(writeName, {}, consumed);
-		return written ? std::optional(written->text.WithClosures({})) : std::nullopt;
-	}
-	const auto array = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code, params, isRecovered, il) : std::nullopt;
-	if (!array)
-		return std::nullopt;
-	std::string text;
-	for (size_t i = 0; i < array->elements.size(); ++i) {
-		const auto element = ElementText(array->elements[i], writeName, consumed);
-		text += (i == 0 ? "" : i % 2 == 0 ? ", " : ": ") + (element ? element->WithClosures({}) : "?");
-	}
-	return "{" + text + "}";
-}
-
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(const FunctionCode&)>& declarationOf)
 {
 	std::ostringstream asmBody;
@@ -652,10 +622,6 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 
 		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(true).AssemblyComments();
 		const auto branchConds = analysis.cfg.RecoveredConditions();
-		const auto literalOf = [&](ILInstr* il) -> std::string {
-			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);
-			return created ? "  // => " + *created : std::string();
-		};
 		const auto condOf = [&](uint64_t a) -> std::string {
 			const auto it = branchConds.find(a);
 			return it != branchConds.end() ? "  ; " + it->second : std::string();
@@ -739,7 +705,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				while ((*il_itr)->Start() < asmText.addr) {
 					const auto hint = TrackAndHint((*il_itr).get(), regConst);
 					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, literalOf((*il_itr).get()), ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
 						asmBody << "    // ";
 					}
 					++il_itr;
@@ -747,7 +713,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				if ((*il_itr)->Start() == asmText.addr) {
 					const auto hint = TrackAndHint((*il_itr).get(), regConst);
 					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, literalOf((*il_itr).get()), ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
+						asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
 						asmBody << "    //     ";
 						range = (*il_itr)->Range();
 					}
