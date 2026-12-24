@@ -3,6 +3,8 @@
 #include "Operation.h"
 #include "DartClass.h"
 #include "DartFunction.h"
+#include "FlutterClasses.h"
+#include "VarValue.h"
 #include "il.h"
 #include <ranges>
 
@@ -19,36 +21,50 @@ public:
 		SsaValue* value;
 	};
 
-	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)) {}
+	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<FlutterConstructorCall> flutterCall,
+		const std::set<uint64_t>& instructionAddrs)
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
+		flutterCall(std::move(flutterCall)) {}
 
 	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
 		DartText arguments;
 		std::set<int32_t> passedFields;
-		for (const auto& [offset, store] : storeOfField) {
-			if (store.reg == A64::NULL_REG)
-				continue;
-			const auto name = constructor.cls->FieldParameterName(offset);
-			// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
-			const bool isUnboxed = constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize);
-			const auto value = store.reg == A64::Register::ZR ? (isUnboxed ? std::nullopt : std::optional(literal("0")))
-				: writeValue(store.addr, store.reg, consumed);
+		const auto addArgument = [&](const std::optional<std::string>& name, int32_t offset) {
+			const auto value = fieldValue(offset, writeValue, consumed);
 			if (!name || !value)
-				return std::nullopt;
-			arguments += (arguments == "" ? "" : ", ") + *name + ": " + value->text;
+				return false;
+			arguments += (arguments == "" ? "" : ", ") + *name + (name->empty() ? "" : ": ") + value->text;
 			passedFields.insert(offset);
+			return true;
+		};
+		if (flutterCall) {
+			for (const auto& [name, offset] : flutterCall->arguments)
+				if (!addArgument(name, offset))
+					return std::nullopt;
+		}
+		else {
+			for (const auto& [offset, store] : storeOfField)
+				if (store.reg != A64::NULL_REG && !addArgument(constructor.cls->FieldParameterName(offset), offset))
+					return std::nullopt;
 		}
 		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), consumed) : "";
 		if (!typesText)
 			return std::nullopt;
 		const auto className = writeClassName(*constructor.cls, consumed);
-		return DartCall{ .text = constructor.WithTypeArguments(className, *typesText) + "(" + arguments + ")", .namedClass = constructor.cls,
+		const auto calledConstructor = flutterCall ? className + *typesText + (flutterCall->constructorName.empty() ? "" : "." + flutterCall->constructorName) : constructor.WithTypeArguments(className, *typesText);
+		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = constructor.cls,
 			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className + *typesText };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
 		std::vector<SsaValue*> values;
+		if (flutterCall) {
+			for (const auto& argument : flutterCall->arguments)
+				if (const auto store = storeOfField.find(argument.offset); store != storeOfField.end() && store->second.value != nullptr)
+					values.push_back(store->second.value);
+			return values;
+		}
 		for (const auto& store : std::views::values(storeOfField))
 			if (store.value != nullptr)
 				values.push_back(store.value);
@@ -61,7 +77,37 @@ private:
 	const VarValue* typeArguments;
 	// The stores that set the fields, by the fields' offsets.
 	std::map<int32_t, FieldStore> storeOfField;
+	std::optional<FlutterConstructorCall> flutterCall;
+
+	std::optional<Expression> fieldValue(int32_t offset, const ValueWriter& writeValue, Consumed& consumed) const {
+		const auto store = storeOfField.find(offset);
+		if (store == storeOfField.end())
+			return literal("null");
+		if (store->second.reg != A64::Register::ZR)
+			return writeValue(store->second.addr, store->second.reg, consumed);
+		if (!constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
+			return literal("0");
+		// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
+		const auto* field = constructor.cls->FlutterField(offset);
+		return field != nullptr ? std::optional(literal(field->type == "double" ? "0.0" : "0")) : std::nullopt;
+	}
 };
+
+std::optional<FlutterConstructorCall> flutterCallOf(const FunctionInstructions& code, const DartClass& cls, const std::map<int32_t, ObjectCreation::FieldStore>& storeOfField,
+	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+	std::map<int32_t, FieldValue> valueOfField;
+	for (const auto& [offset, store] : storeOfField) {
+		const auto* field = cls.FlutterField(offset);
+		const bool isUnboxedDouble = field != nullptr && field->type == "double" && cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize);
+		const VarDouble zero(0);
+		const VarInteger smiZero(0, dart::kSmiCid);
+		const VarNull null;
+		const VarValue* constant = store.reg == A64::NULL_REG ? &null : store.reg != A64::Register::ZR ? code.ConstantReadAt(store.addr, store.reg)
+			: isUnboxedDouble ? static_cast<const VarValue*>(&zero) : &smiZero;
+		valueOfField.emplace(offset, FieldValue{ flutterConstantText(constant, fieldsConstructorOfClassId), store.value });
+	}
+	return flutterConstructorCall(cls, valueOfField, false);
+}
 
 }  // namespace
 
@@ -84,7 +130,8 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 			continue;
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
 	}
-	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), initialized->instructionAddrs);
+	auto flutterCall = flutterCallOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId);
+	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(flutterCall), initialized->instructionAddrs);
 }
 
 SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {

@@ -1,0 +1,589 @@
+"""Parses the classes and constants that Dart source declares, without the bodies of functions."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+TOKEN = re.compile(r'''
+    (?P<skip>\s+|//[^\n]*|/\*.*?\*/)
+  | (?P<string>r?(?:\'\'\'|"""|\'|"))
+  | (?P<name>[A-Za-z_$][\w$]*)
+  | (?P<number>0[xX][\da-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?|\.\d+)
+  | (?P<symbol>=>|\?\?|\?\.|==|!=|<=|>=|&&|\|\||~/|<<|\.\.\.|\.\.|.)
+''', re.VERBOSE | re.DOTALL)
+
+MODIFIERS = {'external', 'static', 'late', 'final', 'const', 'var', 'covariant', 'abstract'}
+CLASS_MODIFIERS = {'abstract', 'base', 'interface', 'final', 'sealed', 'mixin'}
+OPENING = {'(': ')', '[': ']', '{': '}'}
+BINARY_PRECEDENCE = {'??': 1, '||': 2, '&&': 3, '==': 4, '!=': 4, '<': 5, '>': 5, '<=': 5, '>=': 5,
+                     '|': 6, '^': 7, '&': 8, '<<': 9, '>>': 9, '+': 10, '-': 10, '*': 11, '/': 11, '~/': 11, '%': 11}
+
+
+class UnsupportedSyntax(Exception):
+    pass
+
+
+@dataclass
+class Token:
+    kind: str
+    text: str
+    start: int
+    end: int
+    # For an opening bracket, the index of the token that closes it.
+    closing: int = -1
+
+
+@dataclass
+class Parameter:
+    name: str
+    type: str
+    # 'this' or 'super' for one that sets a field or is passed on, such as `this.child`.
+    target: str | None
+    is_named: bool
+    is_required: bool
+    default: tuple | None
+
+
+@dataclass
+class Constructor:
+    name: str
+    is_const: bool
+    parameters: list[Parameter]
+    # The expressions that the initializer list sets fields to.
+    fields: dict[str, tuple] = field(default_factory=dict)
+    super_name: str = ''
+    super_arguments: tuple[list, dict] = field(default_factory=lambda: ([], {}))
+    # The constructor of the same class that it redirects to, if any.
+    redirect_name: str | None = None
+    redirect_arguments: tuple[list, dict] | None = None
+    has_body: bool = False
+
+
+@dataclass
+class Field:
+    name: str
+    type: str
+    value: tuple | None
+    is_late: bool = False
+
+
+@dataclass
+class Function:
+    name: str
+    is_static: bool
+
+
+@dataclass
+class Declaration:
+    kind: str
+    name: str
+    library: 'Library'
+    superclass: str = ''
+    mixins: list[str] = field(default_factory=list)
+    is_abstract: bool = False
+    fields: list[Field] = field(default_factory=list)
+    constants: dict[str, Field] = field(default_factory=dict)
+    enum_values: list[str] = field(default_factory=list)
+    # Without the factories.
+    constructors: dict[str, Constructor] = field(default_factory=dict)
+    functions: list[Function] = field(default_factory=list)
+    is_fully_parsed: bool = True
+
+    def constructor_named(self, name: str) -> Constructor | None:
+        return self.constructors.get('' if name == 'new' else name)
+
+
+@dataclass
+class Import:
+    uri: str
+    prefix: str | None
+    shown: set[str] | None
+    hidden: set[str]
+
+
+@dataclass
+class Library:
+    uri: str
+    imports: list[Import] = field(default_factory=list)
+    exports: list[Import] = field(default_factory=list)
+    declarations: dict[str, Declaration] = field(default_factory=dict)
+    constants: dict[str, Field] = field(default_factory=dict)
+    functions: list[Function] = field(default_factory=list)
+
+
+def end_of_string(source: str, start: int, quote: str) -> int:
+    is_raw = quote.startswith('r')
+    quote = quote.lstrip('r')
+    position = start
+    while not source.startswith(quote, position):
+        if source[position] == '\\' and not is_raw:
+            position += 2
+        elif source.startswith('${', position) and not is_raw:
+            depth = 1
+            position += 2
+            while depth:
+                match = TOKEN.match(source, position)
+                position = match.end()
+                if match.lastgroup == 'string':
+                    position = end_of_string(source, position, match.group())
+                elif match.group() in ('{', '}'):
+                    depth += 1 if match.group() == '{' else -1
+        else:
+            position += 1
+    return position + len(quote)
+
+
+def tokenize(source: str) -> list[Token]:
+    tokens = []
+    open_brackets = []
+    position = 0
+    while position < len(source):
+        match = TOKEN.match(source, position)
+        start, position = position, match.end()
+        if match.lastgroup == 'skip':
+            continue
+        if match.lastgroup == 'string':
+            position = end_of_string(source, position, match.group())
+        token = Token(match.lastgroup, source[start:position], start, position)
+        if token.kind == 'symbol' and token.text in OPENING:
+            open_brackets.append(token)
+        elif token.kind == 'symbol' and token.text in OPENING.values():
+            open_brackets.pop().closing = len(tokens)
+        tokens.append(token)
+    tokens.append(Token('end', '', len(source), len(source)))
+    return tokens
+
+
+class Parser:
+    def __init__(self, source: str, library: Library):
+        self.source = source
+        self.library = library
+        self.tokens = tokenize(source)
+        self.at = 0
+        self.parts = []
+
+    @property
+    def token(self) -> Token:
+        return self.tokens[self.at]
+
+    def is_next(self, text: str, ahead: int = 0) -> bool:
+        token = self.tokens[min(self.at + ahead, len(self.tokens) - 1)]
+        return token.text == text and token.kind != 'string'
+
+    def take(self, text: str) -> bool:
+        if not self.is_next(text):
+            return False
+        self.at += 1
+        return True
+
+    def expect(self, text: str) -> None:
+        if not self.take(text):
+            raise UnsupportedSyntax(f'{self.library.uri}: expected {text} at {self.source[self.token.start:self.token.start + 40]!r}')
+
+    def name(self) -> str:
+        if self.token.kind != 'name':
+            raise UnsupportedSyntax(f'{self.library.uri}: expected a name at {self.source[self.token.start:self.token.start + 40]!r}')
+        self.at += 1
+        return self.tokens[self.at - 1].text
+
+    def text_since(self, start: int) -> str:
+        return ' '.join(self.source[self.tokens[start].start:self.tokens[self.at - 1].end].split())
+
+    def skip_brackets(self) -> None:
+        self.at = self.token.closing + 1
+
+    def skip_until(self, *ends: str) -> None:
+        while self.token.kind != 'end' and not (self.token.kind == 'symbol' and self.token.text in ends):
+            if self.is_next('<') and self.try_parse(self.type_arguments_of_expression):
+                continue
+            self.at = (self.token.closing if self.token.closing != -1 else self.at) + 1
+
+    def skip_metadata(self) -> None:
+        while self.take('@'):
+            self.name()
+            while self.take('.'):
+                self.name()
+            self.try_parse(self.type_arguments)
+            if self.is_next('('):
+                self.skip_brackets()
+
+    def try_parse(self, parse):
+        start = self.at
+        try:
+            return parse()
+        except UnsupportedSyntax:
+            self.at = start
+            return None
+
+    def type_arguments(self) -> None:
+        self.expect('<')
+        while not self.take('>'):
+            self.type()
+            if self.take('extends'):
+                self.type()
+            if not self.is_next('>'):
+                self.expect(',')
+
+    def type(self) -> str:
+        start = self.at
+        if self.is_next('('):
+            self.skip_brackets()
+        elif not self.is_next('Function'):
+            self.name()
+            if self.take('.'):
+                self.name()
+            if self.is_next('<'):
+                self.type_arguments()
+        self.take('?')
+        while self.take('Function'):
+            if self.is_next('<'):
+                self.type_arguments()
+            if self.is_next('('):
+                self.skip_brackets()
+            self.take('?')
+        return self.text_since(start)
+
+    def types(self) -> list[str]:
+        types = [self.type()]
+        while self.take(','):
+            types.append(self.type())
+        return types
+
+    def file(self) -> None:
+        while self.token.kind != 'end':
+            self.skip_metadata()
+            if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(lambda: self.constant_declaration(self.library)) \
+                    and not self.try_parse(lambda: self.function(self.library)):
+                self.skip_body()
+
+    def directive(self) -> bool:
+        keyword = self.name()
+        if keyword not in ('import', 'export', 'part', 'library'):
+            raise UnsupportedSyntax(keyword)
+        uri = self.token.text[1:-1] if self.token.kind == 'string' else None
+        directive = Import(uri, None, None, set())
+        while not self.take(';'):
+            if self.take('as'):
+                directive.prefix = self.name()
+            elif self.is_next('show') or self.is_next('hide'):
+                is_shown = self.name() == 'show'
+                names = {self.name()}
+                while self.take(','):
+                    names.add(self.name())
+                if is_shown:
+                    directive.shown = names
+                else:
+                    directive.hidden = names
+            else:
+                self.at += 1
+        if keyword == 'part' and uri is not None:
+            self.parts.append(uri)
+        elif keyword != 'library' and uri is not None:
+            (self.library.imports if keyword == 'import' else self.library.exports).append(directive)
+        return True
+
+    def class_declaration(self) -> bool:
+        modifiers = set()
+        while self.token.text in CLASS_MODIFIERS and self.tokens[self.at + 1].text in CLASS_MODIFIERS | {'class'}:
+            modifiers.add(self.name())
+        keyword = self.name()
+        if keyword not in ('class', 'mixin', 'enum'):
+            raise UnsupportedSyntax(keyword)
+        declaration = Declaration(keyword, self.name(), self.library, is_abstract=bool(modifiers & {'abstract', 'sealed'}))
+        if self.is_next('<'):
+            self.type_arguments()
+        if self.take('extends') or self.take('='):
+            declaration.superclass = self.type()
+        if self.take('on'):
+            self.types()
+        if self.take('with'):
+            declaration.mixins = self.types()
+        if self.take('implements'):
+            self.types()
+        if not self.take(';'):
+            self.class_body(declaration)
+        self.library.declarations[declaration.name] = declaration
+        return True
+
+    def class_body(self, declaration: Declaration) -> None:
+        end = self.token.closing
+        self.expect('{')
+        if declaration.kind == 'enum':
+            while not self.is_next(';') and self.at < end:
+                self.skip_metadata()
+                declaration.enum_values.append(self.name())
+                self.skip_until(',', ';', '}')
+                self.take(',')
+            self.take(';')
+        self.declares_constructor = False
+        self.position_of_name = {}
+        while self.at < end:
+            self.member(declaration)
+        if not self.declares_constructor:
+            declaration.constructors[''] = Constructor('', False, [])
+        # The compiler puts a field at the place of an earlier constructor with the same name, such as `FilteringTextInputFormatter.allow`.
+        declaration.fields.sort(key=lambda declared: self.position_of_name[declared.name])
+        self.at = end + 1
+
+    def member(self, declaration: Declaration) -> None:
+        self.skip_metadata()
+        for parse in (self.constructor, self.constant_declaration, self.instance_field, self.function):
+            if self.try_parse(lambda: parse(declaration)):
+                return
+        self.skip_body()
+        declaration.is_fully_parsed = False
+
+    def skip_body(self) -> None:
+        self.skip_until(';', '{', '=>')
+        if self.is_next('{'):
+            self.skip_brackets()
+        else:
+            self.skip_until(';')
+            self.at += 1
+
+    def function(self, scope: Declaration | Library) -> bool:
+        self.take('external')
+        is_static = self.take('static')
+        if not self.is_accessor() and not self.is_next('operator') and not self.is_next('(', 1):
+            self.type()
+        if self.take('operator'):
+            self.skip_until('(')
+            self.parameters()
+            self.skip_body()
+            return True
+        is_getter = self.is_accessor() and self.name() == 'get'
+        name = self.name()
+        if self.is_next('<'):
+            self.type_arguments()
+        if not is_getter:
+            self.parameters()
+        self.skip_body()
+        scope.functions.append(Function(name, is_static))
+        return True
+
+    def is_accessor(self) -> bool:
+        return (self.is_next('get') or self.is_next('set')) and self.tokens[self.at + 1].kind == 'name'
+
+    def constant_declaration(self, scope: Declaration | Library) -> bool:
+        self.take('static')
+        self.expect('const')
+        scope.constants |= {constant.name: constant for constant in self.variables()}
+        return True
+
+    def instance_field(self, declaration: Declaration) -> bool:
+        modifiers = set()
+        while self.token.text in MODIFIERS:
+            modifiers.add(self.name())
+        declared = self.variables()
+        for variable in declared:
+            variable.is_late = 'late' in modifiers
+            self.position_of_name.setdefault(variable.name, self.at)
+        if not modifiers & {'static', 'external', 'abstract'}:
+            declaration.fields += declared
+        return True
+
+    def variables(self) -> list[Field]:
+        is_untyped = any(self.is_next(end, 1) for end in ('=', ';', ','))
+        declared_type = '' if is_untyped else self.type()
+        declared = []
+        while True:
+            name = self.name()
+            value = None
+            if self.take('='):
+                value = self.expression_until(',', ';')
+            declared.append(Field(name, declared_type, value))
+            if self.take(';'):
+                return declared
+            self.expect(',')
+
+    def constructor(self, declaration: Declaration) -> bool:
+        is_const = self.take('const')
+        is_factory = self.take('factory')
+        self.expect(declaration.name)
+        if not self.is_next('(') and not self.is_next('.'):
+            raise UnsupportedSyntax('type')
+        self.declares_constructor = True
+        name = self.name() if self.take('.') else ''
+        self.position_of_name.setdefault(name, self.at)
+        if is_factory:
+            self.skip_body()
+            return True
+        constructor = Constructor(name, is_const, self.parameters())
+        if self.take(':'):
+            while True:
+                self.initializer(constructor)
+                if not self.take(','):
+                    break
+        if not self.take(';'):
+            end = self.token.closing
+            self.expect('{')
+            while self.is_next('assert'):
+                self.skip_until(';')
+                self.at += 1
+            constructor.has_body = self.at != end
+            self.at = end + 1
+        declaration.constructors[constructor.name] = constructor
+        return True
+
+    def initializer(self, constructor: Constructor) -> None:
+        if self.is_next('assert'):
+            self.at += 1
+            self.skip_brackets()
+            return
+        is_super = self.is_next('super')
+        if is_super or (self.is_next('this') and (self.is_next('(', 1) or self.is_next('(', 3))):
+            self.at += 1
+            name = self.name() if self.take('.') else ''
+            if is_super:
+                constructor.super_name, constructor.super_arguments = name, self.arguments()
+            else:
+                constructor.redirect_name, constructor.redirect_arguments = name, self.arguments()
+            return
+        if self.take('this'):
+            self.expect('.')
+        name = self.name()
+        self.expect('=')
+        constructor.fields[name] = self.expression_until(',', ';', '{')
+
+    def parameters(self) -> list[Parameter]:
+        parameters = []
+        section = '('
+        self.expect('(')
+        while not self.take(')'):
+            if section == '(' and (self.take('{') or self.take('[')):
+                section = self.tokens[self.at - 1].text
+            parameters.append(self.parameter(is_named=section == '{', is_optional=section != '('))
+            self.take(',')
+            if section != '(':
+                self.take(OPENING[section])
+        return parameters
+
+    def parameter(self, is_named: bool, is_optional: bool) -> Parameter:
+        self.skip_metadata()
+        is_required = self.take('required') or not is_optional
+        self.take('covariant')
+        self.take('final')
+        sets_or_passes_on = lambda: self.token.text in ('this', 'super') and self.is_next('.', 1)
+        is_untyped = sets_or_passes_on() or any(self.is_next(end, 1) for end in (',', '=', ')', '}', ']'))
+        declared_type = '' if is_untyped else self.type()
+        target = None
+        if sets_or_passes_on():
+            target = self.name()
+            self.expect('.')
+        name = self.name()
+        if self.is_next('('):
+            start = self.at
+            self.skip_brackets()
+            self.take('?')
+            declared_type = f'{declared_type} Function{self.text_since(start)}'
+        default = self.expression_until(',', '}', ']') if self.take('=') else None
+        return Parameter(name, declared_type, target, is_named, is_required, default)
+
+    def expression_until(self, *ends: str) -> tuple:
+        start = self.at
+        expression = self.try_parse(self.expression)
+        if expression is not None and self.token.kind == 'symbol' and self.token.text in ends + (')',):
+            return expression
+        self.at = start
+        self.skip_until(*ends, ')')
+        return ('unsupported',)
+
+    def expression(self) -> tuple:
+        condition = self.binary(1)
+        if not self.take('?'):
+            return condition
+        if_true = self.expression()
+        self.expect(':')
+        return ('conditional', condition, if_true, self.expression())
+
+    def operator(self) -> str:
+        if self.token.kind != 'symbol':
+            return ''
+        if self.is_next('>') and self.is_next('>', 1) and self.tokens[self.at + 1].start == self.token.end:
+            return '>>'
+        return self.token.text
+
+    def binary(self, min_precedence: int) -> tuple:
+        left = self.unary()
+        while (precedence := BINARY_PRECEDENCE.get(operator := self.operator(), 0)) >= min_precedence:
+            self.at += 2 if operator == '>>' else 1
+            left = ('binary', operator, left, self.binary(precedence + 1))
+        return left
+
+    def unary(self) -> tuple:
+        for operator in ('-', '!', '~'):
+            if self.take(operator):
+                return ('unary', operator, self.unary())
+        self.take('const')
+        operand = self.primary()
+        while True:
+            if self.take('.'):
+                operand = ('member', operand, self.name())
+            elif self.is_next('('):
+                operand = ('call', operand, *self.arguments())
+            else:
+                return operand
+
+    def primary(self) -> tuple:
+        token = self.token
+        if token.kind == 'number':
+            self.at += 1
+            text = token.text.replace('_', '')
+            return ('value', int(text, 0) if re.fullmatch(r'0[xX].*|\d+', text) else float(text))
+        if token.kind == 'string':
+            text = ''
+            while self.token.kind == 'string':
+                if not re.fullmatch(r'''(['"])[^\\$'"\n]*\1''', self.token.text):
+                    raise UnsupportedSyntax('string')
+                text += self.token.text[1:-1]
+                self.at += 1
+            return ('value', text)
+        if self.take('('):
+            inner = self.expression()
+            self.expect(')')
+            return inner
+        if self.take('.'):
+            return ('shorthand', self.name())
+        if self.is_next('<'):
+            self.type_arguments()
+        if self.is_next('{'):
+            self.skip_brackets()
+            return ('unsupported',)
+        if self.is_next('['):
+            end = self.token.closing
+            self.at += 1
+            elements = []
+            while self.at < end:
+                elements.append(self.expression())
+                self.take(',')
+            self.at = end + 1
+            return ('list', elements)
+        name = self.name()
+        if name in ('null', 'true', 'false'):
+            return ('value', {'null': None, 'true': True, 'false': False}[name])
+        if self.is_next('<'):
+            self.try_parse(self.type_arguments_of_expression)
+        return ('name', name)
+
+    def type_arguments_of_expression(self) -> bool:
+        self.type_arguments()
+        if self.token.text not in ('(', '.', '[', '{'):
+            raise UnsupportedSyntax('comparison')
+        return True
+
+    def arguments(self) -> tuple[list, dict]:
+        positional, named = [], {}
+        end = self.token.closing
+        self.expect('(')
+        while self.at < end:
+            name = self.name() if self.token.kind == 'name' and self.is_next(':', 1) else None
+            if name is not None:
+                self.expect(':')
+            value = self.expression_until(',')
+            if name is None:
+                positional.append(value)
+            else:
+                named[name] = value
+            self.take(',')
+        self.at = end + 1
+        return positional, named

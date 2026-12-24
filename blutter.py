@@ -10,6 +10,7 @@ import sys
 import zipfile
 import tempfile
 from dartvm_fetch_build import DartLibInfo, checkout_sdk_lib
+from flutter_source import flutter_classes_file
 from sdk_factories import sdk_forwarding_factories
 
 CMAKE_CMD = "cmake"
@@ -23,8 +24,10 @@ BUILD_DIR = os.path.join(SCRIPT_DIR, 'build')
 
 
 class BlutterInput:
-    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
         self.libapp_path = libapp_path
+        # The hashes in libflutter.so, one of which is a commit of Flutter.
+        self.flutter_commits = flutter_commits
         self.dart_info = dart_info
         self.outdir = outdir
         self.rebuild_blutter = rebuild_blutter
@@ -174,6 +177,11 @@ def get_dart_lib_info(libapp_path: str, libflutter_path: str) -> DartLibInfo:
     has_compressed_ptrs = 'compressed-pointers' in flags
     return DartLibInfo(dart_version, os_name, arch, has_compressed_ptrs, snapshot_hash)
 
+def names_flutter_libraries(libapp_path: str) -> bool:
+    """Returns whether the app has the names of Flutter's libraries, which an obfuscated app has lost."""
+    with open(libapp_path, 'rb') as f:
+        return b'package:flutter/src/widgets/framework.dart' in f.read()
+
 def newest_mtime(directory: str):
     return max(os.path.getmtime(os.path.join(root, filename))
                for root, _, filenames in os.walk(directory)
@@ -232,18 +240,22 @@ def build_and_run(input: BlutterInput):
             with open(factories_file, 'w', encoding='utf-8') as f:
                 f.writelines('\t'.join(factory) + '\n' for factory in sdk_forwarding_factories(checkout_sdk_lib(input.dart_info)))
 
+        flutter_file = flutter_classes_file(input.flutter_commits, PKG_LIB_DIR) if names_flutter_libraries(input.libapp_path) else None
+
         # execute blutter    
-        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file], check=True)
+        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file]
+                       + (['--flutter-classes', flutter_file] if flutter_file else []), check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     version, os_name, arch = dart_version.split('_')
     dart_info = DartLibInfo(version, os_name, arch)
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, [])
     build_and_run(input)
     
 def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+    from extract_dart_info import extract_libflutter_info
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0])
     build_and_run(input)
 
 def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):

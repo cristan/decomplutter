@@ -69,6 +69,8 @@ set(SRCS
     EvaluationOrder.h
     ExprDag.cpp
     ExprDag.h
+    FlutterClasses.cpp
+    FlutterClasses.h
     FridaWriter.cpp
     FridaWriter.h
     FunctionAnalyzer_arm64.h

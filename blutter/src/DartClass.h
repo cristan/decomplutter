@@ -3,6 +3,7 @@
 #include <set>
 #include <string>
 #include "DartField.h"
+#include "FlutterClasses.h"
 
 class DartLibrary;
 class DartFunction;
@@ -77,6 +78,13 @@ public:
 	// Returns the name of the constructor parameter that sets the field at the offset: the field's name in this class or the superclass that declares it.
 	// Returns nothing for a private name, which a named parameter can't have before Dart 3.12.
 	std::optional<std::string> FieldParameterName(int32_t offset) const;
+	// The declaration in Flutter's source, which is that of the mixin for a class such as `_ThemeData&Object&Diagnosticable`.
+	const FlutterClass* Flutter() const { return flutterClass; }
+	void SetFlutterClass(const FlutterClass& flutterCls);
+	// Empty when the app has other fields than Flutter's source, as when the compiler dropped one.
+	const std::vector<int32_t>& OffsetsOfFlutterFields() const { return offsetsOfFlutterFields; }
+	// Includes the fields of superclasses.
+	const FlutterClass::Field* FlutterField(int32_t offset) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
 	bool Overrides(const DartFunction& method) const;
@@ -117,6 +125,8 @@ private:
 	bool is_transformed_mixin;
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;
+	const FlutterClass* flutterClass = nullptr;
+	std::vector<int32_t> offsetsOfFlutterFields;
 	std::vector<DartFunction*> functions;
 
 	friend class DartApp;

@@ -997,6 +997,18 @@ void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 	}
 }
 
+void DartApp::LoadFlutterClasses(const std::filesystem::path& path)
+{
+	flutterClasses = readFlutterClasses(path);
+	for (auto* dartCls : classes) {
+		if (dartCls == nullptr)
+			continue;
+		const auto& declaring = dartCls->Mixin() != nullptr ? *dartCls->Mixin() : *dartCls;
+		if (const auto flutterClass = flutterClasses.find({ declaring.Library().url, declaring.Name() }); flutterClass != flutterClasses.end())
+			dartCls->SetFlutterClass(flutterClass->second);
+	}
+}
+
 // Picks the typedef name of each private class of a library dart/ writes, unique among all classes, top-level members and typedefs.
 void DartApp::pickTypeAliasNames()
 {

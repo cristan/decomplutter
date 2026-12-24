@@ -192,6 +192,32 @@ std::vector<int32_t> DartClass::DroppedFieldOffsets() const
 	return offsets;
 }
 
+void DartClass::SetFlutterClass(const FlutterClass& flutterCls)
+{
+	flutterClass = &flutterCls;
+	std::vector<int32_t> offsets;
+	for (int32_t offset = firstOwnFieldOffset(); offset < size; offset += dart::kCompressedWordSize)
+		if (offset != type_argument_offset && (!unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) || startsUnboxedField(offset)))
+			offsets.push_back(offset);
+	if (offsets.size() != flutterCls.fields.size())
+		return;
+	for (size_t i = 0; i < offsets.size(); ++i) {
+		const auto& field = flutterCls.fields[i];
+		const auto* known = InstanceField(offsets[i]);
+		if ((startsUnboxedField(offsets[i]) && field.type != "double" && field.type != "int") || (known != nullptr && known->Ptr() != nullptr && known->Name() != field.name))
+			return;
+	}
+	offsetsOfFlutterFields = std::move(offsets);
+}
+
+const FlutterClass::Field* DartClass::FlutterField(int32_t offset) const
+{
+	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
+		if (const auto found = std::ranges::find(cls->offsetsOfFlutterFields, offset); found != cls->offsetsOfFlutterFields.end())
+			return &cls->flutterClass->fields[found - cls->offsetsOfFlutterFields.begin()];
+	return nullptr;
+}
+
 std::optional<std::string> DartClass::DeclaredFieldName(int32_t offset) const
 {
 	if (type == ENUM)

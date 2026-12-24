@@ -158,6 +158,8 @@ The blutter.py will automatically detect the Dart version from the flutter engin
 
 If the blutter executable for required Dart version does not exists, the script will automatically checkout Dart source code and compiling it.
 
+For an app that isn't obfuscated, it also downloads the source of the app's Flutter version from GitHub (about 25 MB, once per version). When that fails, dart/ has names such as `field_c` where Flutter's source has the real one.
+
 ## Update
 After a ```git pull``` that changes the C++ source, blutter.py rebuilds the executable by itself, because that source is then newer than the executable.
 The ```--rebuild``` option forces a rebuild, for example after a change to blutter.py's build settings:
@@ -175,9 +177,9 @@ python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 - **bin** contains blutter executables for each Dart version in "blutter_dartvm\<ver\>\_\<os\>\_\<arch\>" format
 - **blutter** contains source code. need building against Dart VM library
 - **build** contains building projects which can be deleted after finishing the build process
-- **dartsdk** contains checkout of Dart Runtime which can be deleted after finishing the build process
+- **dartsdk** contains checkout of Dart Runtime and the source of Flutter which can be deleted after finishing the build process
 - **external** contains 3rd party libraries for Windows only
-- **packages** contains the static libraries of Dart Runtime
+- **packages** contains the static libraries of Dart Runtime and the lists of Flutter's classes
 - **scripts** contains python scripts for getting/building Dart
 
 ## Frida Trace Script

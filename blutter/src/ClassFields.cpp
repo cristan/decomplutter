@@ -5,6 +5,7 @@
 #include "ExprDag.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
+#include "FlutterClasses.h"
 #include "Util.h"
 #include "VarValue.h"
 #include "DartTypes.h"
@@ -144,35 +145,47 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 	}
 	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
 	const auto bitmap = dartCls->UnboxedFieldsBitmap();
+	const auto valueAt = [&](int32_t offset) -> std::optional<std::string> {
+		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
+			const DartField* dartField = nullptr;
+			for (const auto* owner = dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
+				dartField = owner->InstanceField(offset);
+			const auto bits = *reinterpret_cast<uint64_t*>(ptr + offset);
+			const auto* flutterField = dartCls->FlutterField(offset);
+			const auto type = flutterField != nullptr ? flutterField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
+			bool grounded = type == "int";
+			auto text = type == "double" ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
+			return grounded ? std::optional(std::move(text)) : std::nullopt;
+		}
+		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
+		const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
+		return constantFieldValue(fieldValue, app, fieldsConstructorOfClassId, creation.namedClasses);
+	};
 	std::string arguments;
+	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
+	if (const auto flutterCall = flutterConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
+		for (const auto& [name, offset] : flutterCall->arguments) {
+			const auto value = valueAt(offset);
+			if (!value)
+				return std::nullopt;
+			addArgument(name, *value);
+		}
+		creation.text = std::format("{}{}{}{}{}({})", isInsideConstant ? "" : "const ", dartCls->Name(), typesText, flutterCall->constructorName.empty() ? "" : ".", flutterCall->constructorName, arguments);
+		return creation;
+	}
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {
 		if (offset == dartCls->TypeArgumentsOffset())
 			continue;
 		const auto* ownField = dartCls->InstanceField(offset);
 		const auto name = dartCls->FieldParameterName(offset);
-		std::optional<std::string> value;
-		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
-			const DartField* dartField = ownField;
-			for (const auto* owner = dartCls->Parent(); dartField == nullptr && owner != nullptr; owner = owner->Parent())
-				dartField = owner->InstanceField(offset);
-			const auto bits = *reinterpret_cast<uint64_t*>(ptr + offset);
-			const auto type = dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
-			bool grounded = type == "int";
-			value = type == "double" ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
-			if (!grounded)
-				return std::nullopt;
+		const auto value = valueAt(offset);
+		if (bitmap.Get(offset / dart::kCompressedWordSize))
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
-		}
-		else {
-			const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
-			const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
-			if (fieldValue.IsNull())
-				continue;
-			value = constantFieldValue(fieldValue, app, fieldsConstructorOfClassId, creation.namedClasses);
-		}
+		if (value == "null")
+			continue;
 		if (!name || !value || (isOfApp && (ownField == nullptr || !isKnownOnlyFromConstants(ownField))))
 			return std::nullopt;
-		arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, *value);
+		addArgument(*name, *value);
 	}
 	creation.text = std::format("{}{}({})", isInsideConstant ? "" : "const ", constructor->second.WithTypeArguments(dartCls->Name(), typesText), arguments);
 	return creation;
