@@ -12,6 +12,8 @@ AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmT
 	if (dartFn.Ptr() == dart::Function::null())
 		return;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	if (!kPassesArgumentsInRegisters && dartFn.IsExtensionInstanceGetter())
+		params.implicitParamName = "this";
 	if (func.NumImplicitParameters() == 0)
 		return;
 	if (func.IsFactory())

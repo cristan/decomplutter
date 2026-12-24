@@ -71,7 +71,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		for (int i = 1; i < described->count; ++i)
 			arguments.push_back(withName(described->names[i], describedArgument(call, *described, i, argumentsConsumed)));
 	}
-	else if (const auto receiverSlot = highestStackSlot(call); !described && receiverSlot && valueInStackSlot(call, *receiverSlot) == receiver) {
+	else if (const auto receiverSlot = code.SlotOfFirstStackArgument(call); !described && receiverSlot && valueInStackSlot(call, *receiverSlot) == receiver) {
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
 			arguments.push_back(stackObject(call, slot, argumentsConsumed));
 	}
@@ -91,10 +91,10 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 }
 
 std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed) {
-	if (passesOperandsOnStack(fn, call)) {
-		const int slot = *highestStackSlot(call);
-		auto expression = stackObject(call, slot, consumed);
-		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, slot) }) : std::nullopt;
+	if (!kPassesArgumentsInRegisters || passesOperandsOnStack(fn, call)) {
+		const auto slot = code.SlotOfFirstStackArgument(call);
+		auto expression = slot ? stackObject(call, *slot, consumed) : std::nullopt;
+		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, *slot) }) : std::nullopt;
 	}
 	const auto described = writableDescribedArguments(fn, call);
 	// When a call to a function that wasn't analyzed stores arguments on the stack,
@@ -165,6 +165,18 @@ std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegiste
 	return registers;
 }
 
+std::optional<int> CallArguments::explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const {
+	const int implicitCount = implicitArgumentCount(fn);
+	if (kPassesArgumentsInRegisters)
+		return implicitCount == 0 ? stackArgumentCount(fn) : std::nullopt;
+	const int count = code.SlotOfFirstStackArgument(call).value_or(-1) + 1 - implicitCount;
+	const auto& sig = signatureOf(fn);
+	// The compiler merges functions of equal code, so a call can be meant for one that takes another number of arguments.
+	if (!sig.IsNull() && sig.NumParameters() - sig.num_implicit_parameters() != count)
+		return std::nullopt;
+	return count;
+}
+
 std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescriptor(const ILInstr* call) const {
 	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptor(call));
 	if (descriptor.IsNull())
@@ -206,17 +218,10 @@ std::optional<Expression> CallArguments::describedArgument(ILInstr* call, const 
 std::optional<Expression> CallArguments::ExtensionGetterReceiver(CallInstr* call, Consumed& consumed) {
 	if (const auto described = argumentsInDescriptor(call))
 		return described->count == 1 ? describedArgument(call, *described, 0, consumed) : std::nullopt;
+	if (!kPassesArgumentsInRegisters)
+		return stackArgument(call, 0, consumed);
 	SsaValue* value = code.ArgumentIn(call, A64::Register::R1);
 	return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
-}
-
-// Without an arguments descriptor, the receiver is in the highest stack slot of a call that passes its arguments on the stack.
-std::optional<int> CallArguments::highestStackSlot(const ILInstr* call) const {
-	const auto& storeOfArgument = code.Reaching().stackArgumentAtCall;
-	const auto afterLast = storeOfArgument.lower_bound({ call->Start() + 1, 0 });
-	if (afterLast == storeOfArgument.begin() || std::prev(afterLast)->first.first != call->Start())
-		return std::nullopt;
-	return std::prev(afterLast)->first.second;
 }
 
 SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
@@ -226,7 +231,7 @@ SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
 
 bool CallArguments::passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const {
 	const auto known = kOperators.find(fn.Name());
-	return known != kOperators.end() && ArgumentsDescriptor(call) == dart::Array::null() && highestStackSlot(call) == known->second.argumentCount;
+	return known != kOperators.end() && ArgumentsDescriptor(call) == dart::Array::null() && code.SlotOfFirstStackArgument(call) == known->second.argumentCount;
 }
 
 // Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
@@ -287,7 +292,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	std::vector<std::optional<Expression>> arguments;
 	const int implicitCount = implicitArgumentCount(fn);
 	if (passesOperandsOnStack(fn, call)) {
-		for (int slot = *highestStackSlot(call) - 1; slot >= 0; --slot)
+		for (int slot = *code.SlotOfFirstStackArgument(call) - 1; slot >= 0; --slot)
 			arguments.push_back(stackObject(call, slot, argumentsConsumed));
 	}
 	else if (const auto described = writableDescribedArguments(fn, call)) {
@@ -301,7 +306,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 			arguments.push_back(value != nullptr ? argumentValue(value, argumentsConsumed) : std::nullopt);
 		}
 	}
-	else if (const auto stackCount = implicitCount == 0 ? stackArgumentCount(fn) : std::nullopt) {
+	else if (const auto stackCount = explicitStackArgumentCount(fn, call)) {
 		for (int slot = *stackCount - 1; slot >= 0; --slot)
 			arguments.push_back(stackArgument(call, slot, argumentsConsumed));
 	}

@@ -38,18 +38,17 @@ private:
 	std::vector<FilledArray::Element> elements;
 };
 
-bool holdsInt(const FunctionInstructions& code, uint64_t addr, A64::Register reg, int64_t expected) {
-	const auto* value = code.ConstantReadAt(addr, reg);
+bool equalsInt(const VarValue* value, int64_t expected) {
 	return value != nullptr && value->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(value)->val == expected;
 }
 
 }  // namespace
 
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call) {
-	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && holdsInt(code, call->Start(), A64::Register::R2, 0);
+	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(kPassesArgumentsInRegisters ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
 	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
 		return nullptr;
-	const auto* typeArguments = code.ConstantReadAt(call->Start(), A64::Register::R1);
+	const auto* typeArguments = isEmpty ? code.FirstArgumentConstant(call) : code.ConstantReadAt(call->Start(), A64::Register::R1);
 	if (typeArguments == nullptr)
 		return nullptr;
 	if (isEmpty)
@@ -64,7 +63,7 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
 	auto array = data != nullptr ? FilledArrayUsedAt(code, params, isRecovered, data, dataStore->second->Start()) : std::nullopt;
-	if (!array || !holdsInt(code, lengthStore->second->Start(), lengthStore->second->valReg, (int64_t)array->elements.size() << dart::kSmiTagSize))
+	if (!array || !equalsInt(code.ConstantReadAt(lengthStore->second->Start(), lengthStore->second->valReg), (int64_t)array->elements.size() << dart::kSmiTagSize))
 		return nullptr;
 	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());
 	return std::make_unique<ListLiteral>(list->object, array->instructionAddrs, *typeArguments, std::move(array->elements));

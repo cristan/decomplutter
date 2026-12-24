@@ -72,6 +72,9 @@ public:
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
+	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.
+	SsaValue* FirstArgument(ILInstr* call) const;
+	const VarValue* FirstArgumentConstant(const ILInstr* call) const;
 
 	// Returns the object that the call allocates, or nothing when the function sets a field of it in another block or after another use.
 	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
@@ -90,6 +93,9 @@ public:
 	// Returns whether an instruction for which the predicate holds can run between the two addresses.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;
+	// Returns the slot, counted in words above SP, of the first argument that the call passes on the stack.
+	// Type arguments, which come in the slot above it, don't count.
+	std::optional<int> SlotOfFirstStackArgument(const ILInstr* call) const;
 
 	// Returns the instruction that last wrote the register before the address, on every path to it,
 	// or nothing when paths differ or a call may have changed the register.

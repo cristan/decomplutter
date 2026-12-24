@@ -61,11 +61,11 @@ private:
 	FunctionValues& values;
 
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
+	std::optional<int> explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Expression> stackObject(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
-	std::optional<int> highestStackSlot(const ILInstr* call) const;
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	bool passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const;
 	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed);

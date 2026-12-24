@@ -69,7 +69,7 @@ std::optional<DartCall> CallWriter::StaticCall(CallInstr* call, Consumed& consum
 	if (fn->Name() != "__unknown_function__") {
 		const auto& func = dart::Function::Handle(fn->Ptr());
 		if (func.IsFactory())
-			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
+			return constructorCall(*fn, call, code.FirstArgumentConstant(call), consumed);
 		isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
 			return std::nullopt;

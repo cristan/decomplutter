@@ -65,6 +65,23 @@ SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) con
 	return held != reaching.registerAtCall.end() ? held->second : nullptr;
 }
 
+SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
+	if (kPassesArgumentsInRegisters)
+		return ArgumentIn(call, A64::Register::R1);
+	const auto slot = SlotOfFirstStackArgument(call);
+	if (!slot)
+		return nullptr;
+	const auto [storeAddr, reg] = reaching.stackArgumentAtCall.at({ call->Start(), *slot });
+	return ValueReadAt(storeAddr, A64::Register::Value{ reg });
+}
+
+const VarValue* FunctionInstructions::FirstArgumentConstant(const ILInstr* call) const {
+	if (kPassesArgumentsInRegisters)
+		return ConstantReadAt(call->Start(), A64::Register::R1);
+	const auto slot = SlotOfFirstStackArgument(call);
+	return slot ? StackArgumentConstant(call, *slot) : nullptr;
+}
+
 std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation) const {
 	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
 	std::set<std::pair<uint64_t, int>> storeTargets;
@@ -108,6 +125,9 @@ const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call,
 		return nullptr;
 	const auto [storeAddr, reg] = store->second;
 	static const VarNull null;
+	static const VarInteger zero(0, VarValue::NativeInt);
+	if (A64::Register::Value{ reg } == A64::Register::ZR)
+		return &zero;
 	return A64::Register::Value{ reg } == A64::NULL_REG ? &null : ConstantReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
@@ -188,6 +208,16 @@ bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
 		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return visited.insert(pred).second && storesArgumentBefore(pred, cfg.BlockEnd(pred)); });
 	};
 	return storesArgumentBefore(BlockOf(call->Start()), call->Start());
+}
+
+std::optional<int> FunctionInstructions::SlotOfFirstStackArgument(const ILInstr* call) const {
+	const auto afterLast = reaching.stackArgumentAtCall.lower_bound({ call->Start() + 1, 0 });
+	if (afterLast == reaching.stackArgumentAtCall.begin() || std::prev(afterLast)->first.first != call->Start())
+		return std::nullopt;
+	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(ConstantReadAt(call->Start(), A64::Register::R4)));
+	const bool hasTypeArguments = !descriptor.IsNull() && dart::ArgumentsDescriptor(descriptor).TypeArgsLen() > 0;
+	const int slot = std::prev(afterLast)->first.second - (hasTypeArguments ? 1 : 0);
+	return reaching.stackArgumentAtCall.contains({ call->Start(), slot }) ? std::optional(slot) : std::nullopt;
 }
 
 size_t FunctionInstructions::indexOf(uint64_t addr) const {

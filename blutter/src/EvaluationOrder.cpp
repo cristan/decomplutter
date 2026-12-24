@@ -135,5 +135,5 @@ bool EvaluationOrder::isEvaluatedFirst(const SsaValue* value, uint64_t addr) con
 		return !readValues.empty() && readValues.front() == value;
 	}
 	auto* call = code.InstructionOfKindAt<CallInstr>(addr, ILInstr::Call);
-	return call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub() && code.ArgumentIn(call, A64::Register::R1) == value;
+	return call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub() && code.FirstArgument(call) == value;
 }

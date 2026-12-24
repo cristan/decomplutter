@@ -185,7 +185,7 @@ std::vector<SsaValue*> UnwrittenCode::valuesReadBy(ILInstr* il) const {
 		values.push_back(use->second);
 	if (il->Kind() == ILInstr::Call) {
 		auto* callee = static_cast<CallInstr*>(il)->GetFunction();
-		SsaValue* receiver = callee->IsStub() || callee->AsFunction()->IsStatic() ? nullptr : code.ArgumentIn(il, A64::Register::R1);
+		SsaValue* receiver = callee->IsStub() || callee->AsFunction()->IsStatic() ? nullptr : code.FirstArgument(il);
 		if (receiver != nullptr)
 			values.push_back(receiver);
 	}
