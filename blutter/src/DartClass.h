@@ -98,6 +98,8 @@ public:
 		const DartClass* cls;
 		// Empty for an unnamed one, like RegExp's.
 		std::string name;
+		// The argument that selects the private constructor, such as `growable: false` for `_List.of`, or empty when it needs none.
+		std::string addedArgument;
 	};
 	const PublicFactory* PublicFactoryFor(const std::string& constructorName) const;
 	std::vector<DartFunction*>& Functions() { return functions; };

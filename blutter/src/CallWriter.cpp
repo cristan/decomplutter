@@ -313,6 +313,13 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 	auto passed = arguments.ArgumentsOf(fn, call, consumed);
 	if (passed)
 		passed->typeArguments.clear();
+	if (publicFactory != nullptr && !publicFactory->addedArgument.empty()) {
+		if (!passed)
+			passed = CallArguments::PassedArguments{ .arguments = { literal(std::string(UnknownArguments)) } };
+		auto& written = passed->arguments;
+		const bool endsWithUnknown = !written.empty() && HasUnknownArguments(written.back().text);
+		written.insert(written.end() - (endsWithUnknown ? 1 : 0), literal(publicFactory->addedArgument));
+	}
 	const auto className = names.ClassName(cls, consumed);
 	return DartCall{ .text = className + typesText + (constructorName.empty() ? "" : "." + constructorName) + CallArguments::Text(passed), .namedClass = &cls,
 		.createdType = className + typesText };

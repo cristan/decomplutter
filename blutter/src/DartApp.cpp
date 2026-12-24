@@ -1044,7 +1044,8 @@ void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 		return std::pair{ constructor.substr(0, dot), dot == std::string::npos ? "" : constructor.substr(dot + 1) };
 	};
 	std::ifstream file(path);
-	for (std::string libraryUrl, privateConstructor, publicFactory; std::getline(file, libraryUrl, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory);) {
+	for (std::string libraryUrl, privateConstructor, publicFactory, addedArgument;
+		std::getline(file, libraryUrl, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory, '\t') && std::getline(file, addedArgument);) {
 		const auto library = std::ranges::find(libs, libraryUrl, &DartLibrary::url);
 		// dart/ can't import a public class from the SDK's private libraries.
 		if (library == libs.end() || libraryUrl.starts_with("dart:_"))
@@ -1054,7 +1055,7 @@ void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 		const auto privateCls = std::ranges::find((*library)->classes, privateName, &DartClass::Name);
 		const auto publicCls = std::ranges::find((*library)->classes, publicName, &DartClass::Name);
 		if (privateCls != (*library)->classes.end() && publicCls != (*library)->classes.end() && (*publicCls)->NumTypeParameters() == (*privateCls)->NumTypeParameters())
-			(*privateCls)->publicFactoryOfConstructor.emplace(privateConstructorName, DartClass::PublicFactory{ *publicCls, factoryName });
+			(*privateCls)->publicFactoryOfConstructor.emplace(privateConstructorName, DartClass::PublicFactory{ *publicCls, factoryName, addedArgument });
 	}
 }
 

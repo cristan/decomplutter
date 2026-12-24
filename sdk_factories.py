@@ -5,6 +5,9 @@ import os
 import re
 
 FACTORY = re.compile(r'\bfactory\s+([A-Z]\w*)(\.\w+)?\s*\(')
+REDIRECT = re.compile(r'\s*=\s*(_\w+)\s*(<[^;]*>)?\s*(\.\w+)?\s*;')
+PRIVATE_CALL = re.compile(r'\s*(?:new\s+)?(_\w+)\s*(<[^(;]*>)?\s*(\.\w+)?\s*\(')
+CHOICE = re.compile(r'\s*=>\s*(\w+)\s*\?')
 
 
 def closing_bracket(text: str, start: int) -> int:
@@ -36,16 +39,16 @@ def parameter_names(params: str) -> tuple[list[str], list[str]]:
         if ch == ',' and depth == 0:
             declaration = current.split('=')[0].strip()
             if declaration:
-                kind.append(re.findall(r'\w+', declaration)[-1])
+                kind.append(re.findall(r'\w+', re.sub(r'(?<=\w)\([^()]*\)\??$', '', declaration))[-1])
             current = ''
         else:
             current += ch
     return positional, named
 
 
-def forwards_parameters(params: str, arguments: str) -> bool:
+def forwards_parameters(params: str, arguments: str, chosen_by: str | None) -> bool:
     positional, named = parameter_names(params)
-    expected = positional + [f'{name}: {name}' for name in named]
+    expected = positional + [f'{name}: {name}' for name in named if name != chosen_by]
     passed = [argument.strip() for argument in arguments[1:-1].split(',') if argument.strip()]
     return passed == expected
 
@@ -58,33 +61,43 @@ def type_parameters(source: str, class_name: str, before: int) -> str:
     return '<' + ', '.join(re.findall(r'(?:^|,)\s*(\w+)', declarations[-1].group(1)[1:-1])) + '>'
 
 
-def forwarding_factories(source: str) -> dict[str, str]:
-    """Returns, for each private constructor that a factory of the Dart source is the same as, that factory, such as `RegExp` for `_RegExp`.
-    The factory passes the private one its own type parameters, if any."""
+def private_constructors(params: str, body: str) -> list[tuple[re.Match, str]]:
+    """Returns the private constructors that a factory only passes its parameters to, each with the argument that chooses it, such as `growable: false`."""
+    if redirect := REDIRECT.match(body):
+        return [(redirect, '')]
+    choice = CHOICE.match(body)
+    chosen_by = choice.group(1) if choice else None
+    default = re.search(rf'\bbool\s+{chosen_by}\s*=\s*(true|false)\b', params) if choice else None
+    start = re.match(r'\s*(?:=>|\{\s*return\b)', body) if choice is None else choice if default else None
+    if start is None:
+        return []
+    constructors = []
+    position = start.end()
+    for value, end in (('true', ':'), ('false', ';')) if choice else (('', ';'),):
+        call = PRIVATE_CALL.match(body, position)
+        if call is None:
+            return []
+        arguments_end = closing_bracket(body, call.end() - 1) + 1
+        if not body[arguments_end:].lstrip().startswith(end):
+            return []
+        position = body.index(end, arguments_end) + 1
+        if forwards_parameters(params, body[call.end() - 1:arguments_end], chosen_by):
+            constructors.append((call, f'{chosen_by}: {value}' if choice and value != default.group(1) else ''))
+    return constructors
+
+
+def forwarding_factories(source: str) -> dict[str, tuple[str, str]]:
+    """Maps private constructors to the public factory that only passes them its parameters, with the argument that chooses them: `_List.of` to `List.of` and `growable: false`."""
     factories = {}
     for match in FACTORY.finditer(source):
         class_name, constructor_name = match.group(1), match.group(2) or ''
         if constructor_name.startswith('._'):
             continue
-        params_end = closing_bracket(source, match.end() - 1)
-        params = source[match.end() - 1:params_end + 1]
-        rest = source[params_end + 1:params_end + 2000]
-        redirect = re.match(r'\s*=\s*(_\w+)\s*(<[^;]*>)?\s*(\.\w+)?\s*;', rest)
-        call = re.match(r'\s*(?:=>\s*|\{\s*return\s+)(?:new\s+)?(_\w+)\s*(<[^(;]*>)?\s*(\.\w+)?\s*\(', rest)
-        if redirect:
-            private_class, types, private_constructor = redirect.groups()
-        elif call:
-            private_class, types, private_constructor = call.groups()
-            arguments_start = params_end + 1 + call.end() - 1
-            arguments_end = closing_bracket(source, arguments_start)
-            if not re.match(r'\s*;', source[arguments_end + 1:arguments_end + 20]) \
-                    or not forwards_parameters(params, source[arguments_start:arguments_end + 1]):
-                continue
-        else:
-            continue
-        if types is not None and re.sub(r'\s', '', types) != re.sub(r'\s', '', type_parameters(source, class_name, match.start())):
-            continue
-        factories[private_class + (private_constructor or '')] = class_name + constructor_name
+        params_end = closing_bracket(source, match.end() - 1) + 1
+        for private, added_argument in private_constructors(source[match.end() - 1:params_end], source[params_end:params_end + 2000]):
+            private_class, types, private_constructor = private.groups()
+            if types is None or re.sub(r'\s', '', types) == re.sub(r'\s', '', type_parameters(source, class_name, match.start())):
+                factories[private_class + (private_constructor or '')] = class_name + constructor_name, added_argument
     return factories
 
 
@@ -107,11 +120,11 @@ def vm_library_files(sdk_lib_dir: str) -> dict[str, list[str]]:
     return files_of_library
 
 
-def sdk_forwarding_factories(sdk_lib_dir: str) -> list[tuple[str, str, str]]:
-    """Returns the library, the private constructor and the public factory that is the same as it, such as `('dart:core', '_RegExp', 'RegExp')`."""
+def sdk_forwarding_factories(sdk_lib_dir: str) -> list[tuple[str, str, str, str]]:
+    """Returns the library, private constructor, public factory and added argument of each, such as `('dart:core', '_List.of', 'List.of', 'growable: false')`."""
     factories = []
     for library, files in vm_library_files(sdk_lib_dir).items():
         for path in files:
             with open(path, encoding='utf-8', errors='replace') as f:
-                factories += [(library, private, public) for private, public in forwarding_factories(f.read()).items()]
+                factories += [(library, private, *factory_and_argument) for private, factory_and_argument in forwarding_factories(f.read()).items()]
     return sorted(factories)

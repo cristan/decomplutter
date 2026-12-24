@@ -55,6 +55,8 @@ public:
 		const auto& cls = writtenClass(constructor, sourceCall);
 		const auto className = writeClassName(cls, consumed);
 		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
+		if (publicFactory != nullptr && !publicFactory->addedArgument.empty())
+			arguments += (arguments == "" ? "" : ", ") + publicFactory->addedArgument;
 		const auto constructorName = publicFactory != nullptr ? publicFactory->name : sourceCall ? sourceCall->constructorName : "";
 		const auto calledConstructor = sourceCall ? className + *typesText + (constructorName.empty() ? "" : "." + constructorName) : constructor.WithTypeArguments(className, *typesText);
 		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = &cls,
