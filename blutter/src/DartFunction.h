@@ -82,13 +82,8 @@ public:
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
 
-	// A public factory of the SDK that is the same as this private constructor, as it only passes it its own parameters, such as `RegExp` for `_RegExp`.
-	struct PublicFactory {
-		const DartClass* cls;
-		// Empty for an unnamed one, like RegExp's.
-		std::string name;
-	};
-	const std::optional<PublicFactory>& PublicFactoryCallingIt() const { return publicFactory; }
+	// Returns the part of a constructor's name after its class, such as `of` for `List.of`, which is empty for an unnamed one.
+	std::string ConstructorName() const;
 
 	bool OnlyReturnsNull() const;
 	const std::vector<const DartClass*>& OverridingClasses() const { return overridingClasses; }
@@ -108,7 +103,6 @@ private:
 	bool is_async;
 	bool is_extension_instance_getter = false;
 	std::vector<const DartClass*> overridingClasses;
-	std::optional<PublicFactory> publicFactory;
 
 	uint64_t payload_addr; // the start of whole function data (most of them are same as entry point)
 	uint64_t morphic_addr; // Monomorphic entry point (used for check class id before normal entry point)

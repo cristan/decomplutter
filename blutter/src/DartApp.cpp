@@ -1039,27 +1039,22 @@ void DartApp::loadSelectorOffsets(const dart::DispatchTable& table)
 
 void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 {
-	std::map<std::pair<std::string, std::string>, std::string> publicFactoryOf;
+	const auto classAndConstructor = [](const std::string& constructor) {
+		const auto dot = constructor.find('.');
+		return std::pair{ constructor.substr(0, dot), dot == std::string::npos ? "" : constructor.substr(dot + 1) };
+	};
 	std::ifstream file(path);
-	for (std::string library, privateConstructor, publicFactory; std::getline(file, library, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory);)
-		publicFactoryOf.emplace(std::pair{ library, privateConstructor }, publicFactory);
-	for (const auto* dartLib : libs) {
-		if (!dartLib->isInternal)
+	for (std::string libraryUrl, privateConstructor, publicFactory; std::getline(file, libraryUrl, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory);) {
+		const auto library = std::ranges::find(libs, libraryUrl, &DartLibrary::url);
+		// dart/ can't import a public class from the SDK's private libraries.
+		if (library == libs.end() || libraryUrl.starts_with("dart:_"))
 			continue;
-		for (auto* dartCls : dartLib->classes)
-			for (auto* dartFn : dartCls->Functions()) {
-				const auto publicFactory = publicFactoryOf.find({ dartLib->url, dartFn->Name() });
-				if (dartFn->Ptr() == dart::Function::null() || publicFactory == publicFactoryOf.end())
-					continue;
-				const auto& func = dart::Function::Handle(dartFn->Ptr());
-				if (!func.IsGenerativeConstructor() && !func.IsFactory())
-					continue;
-				const auto dot = publicFactory->second.find('.');
-				const auto className = publicFactory->second.substr(0, dot);
-				const auto publicCls = std::ranges::find(dartLib->classes, className, &DartClass::Name);
-				if (publicCls != dartLib->classes.end() && (*publicCls)->NumTypeParameters() == dartCls->NumTypeParameters())
-					dartFn->publicFactory = DartFunction::PublicFactory{ *publicCls, dot == std::string::npos ? "" : publicFactory->second.substr(dot + 1) };
-			}
+		const auto [privateName, privateConstructorName] = classAndConstructor(privateConstructor);
+		const auto [publicName, factoryName] = classAndConstructor(publicFactory);
+		const auto privateCls = std::ranges::find((*library)->classes, privateName, &DartClass::Name);
+		const auto publicCls = std::ranges::find((*library)->classes, publicName, &DartClass::Name);
+		if (privateCls != (*library)->classes.end() && publicCls != (*library)->classes.end() && (*publicCls)->NumTypeParameters() == (*privateCls)->NumTypeParameters())
+			(*privateCls)->publicFactoryOfConstructor.emplace(privateConstructorName, DartClass::PublicFactory{ *publicCls, factoryName });
 	}
 }
 

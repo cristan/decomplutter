@@ -24,7 +24,7 @@ public:
 
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
 		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
 		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
 	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
@@ -52,9 +52,12 @@ public:
 		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), consumed, constructor.cls->FirstTypeParameterIndex()) : "";
 		if (!typesText)
 			return std::nullopt;
-		const auto className = writeClassName(*constructor.cls, consumed);
-		const auto calledConstructor = sourceCall ? className + *typesText + (sourceCall->constructorName.empty() ? "" : "." + sourceCall->constructorName) : constructor.WithTypeArguments(className, *typesText);
-		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = constructor.cls,
+		const auto& cls = writtenClass(constructor, sourceCall);
+		const auto className = writeClassName(cls, consumed);
+		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
+		const auto constructorName = publicFactory != nullptr ? publicFactory->name : sourceCall ? sourceCall->constructorName : "";
+		const auto calledConstructor = sourceCall ? className + *typesText + (constructorName.empty() ? "" : "." + constructorName) : constructor.WithTypeArguments(className, *typesText);
+		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = &cls,
 			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className + *typesText };
 	}
 
@@ -84,6 +87,15 @@ private:
 	std::map<int32_t, FieldStore> storeOfField;
 	std::optional<SourceConstructorCall> sourceCall;
 	std::string unsetFieldNames;
+
+	static const DartClass::PublicFactory* publicFactoryFor(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
+		return sourceCall && sourceCall->isExact ? constructor.cls->PublicFactoryFor(sourceCall->constructorName) : nullptr;
+	}
+
+	static const DartClass& writtenClass(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
+		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
+		return publicFactory != nullptr ? *publicFactory->cls : *constructor.cls;
+	}
 
 	std::optional<Expression> fieldValue(int32_t offset, const ValueWriter& writeValue, Consumed& consumed) const {
 		const auto store = storeOfField.find(offset);

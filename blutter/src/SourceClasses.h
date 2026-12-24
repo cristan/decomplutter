@@ -84,6 +84,8 @@ struct SourceConstructorCall {
 	};
 	std::string constructorName;
 	std::vector<Argument> arguments;
+	// Whether the constructor gives every field its value.
+	bool isExact = true;
 };
 
 // Has `field_c: value` for a field that no parameter is known to set.

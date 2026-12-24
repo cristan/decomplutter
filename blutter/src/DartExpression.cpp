@@ -91,8 +91,10 @@ std::string callResultName(DartFunction& callee) {
 	if (callee.Name() == "__unknown_function__")
 		return callResultName(std::format("fn_{:#x}", callee.Address()));
 	const auto& func = dart::Function::Handle(callee.Ptr());
-	if (func.IsFactory())
-		return newObjectName((callee.PublicFactoryCallingIt() ? *callee.PublicFactoryCallingIt()->cls : callee.Class()).Name());
+	if (func.IsFactory()) {
+		const auto* publicFactory = callee.Class().PublicFactoryFor(callee.ConstructorName());
+		return newObjectName((publicFactory != nullptr ? *publicFactory->cls : callee.Class()).Name());
+	}
 	const auto member = func.is_extension_member() ? extensionMember(callee.Name()) : std::nullopt;
 	return callResultName(member ? member->name : callee.Name());
 }

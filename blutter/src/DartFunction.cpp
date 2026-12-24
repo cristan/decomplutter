@@ -165,6 +165,11 @@ void DartFunction::SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data)
 	analyzedData = std::move(data);
 }
 
+std::string DartFunction::ConstructorName() const
+{
+	return name.substr(std::min(cls.Name().size() + 1, name.size()));
+}
+
 bool DartFunction::OnlyReturnsNull() const
 {
 	constexpr uint32_t moveNullToR0 = 0xaa0003e0 | (dart::NULL_REG << 16);

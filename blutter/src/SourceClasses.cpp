@@ -40,8 +40,6 @@ std::vector<const DartClass*> withSuperclasses(const DartClass& cls) {
 
 struct ConstructorFit {
 	SourceConstructorCall call;
-	// Whether the constructor gives every field its value.
-	bool isExact = true;
 	int parametersWithValue = 0;
 };
 
@@ -59,7 +57,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 			if (index >= constructor.fieldValues.size())
 				return std::nullopt;
 			if (offsets.empty()) {
-				fit.isExact = false;
+				fit.call.isExact = false;
 				continue;
 			}
 			const auto offset = offsets[i];
@@ -73,7 +71,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 				: !expected.empty() && expected == value.constantText)
 				explainedOffsets.insert(offset);
 			else
-				fit.isExact &= value.constantText != kNull;
+				fit.call.isExact &= value.constantText != kNull;
 		}
 	}
 	if (index != constructor.fieldValues.size() || explainedOffsets.empty())
@@ -85,7 +83,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 		if (field == fieldOfParameter.end()) {
 			if (parameter.isRequired && !parameter.isNamed)
 				return std::nullopt;
-			fit.isExact &= !parameter.isRequired;
+			fit.call.isExact &= !parameter.isRequired;
 			continue;
 		}
 		const auto& [offset, value] = field->second;
@@ -102,7 +100,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 	}
 	for (const auto& [offset, value] : valueOfField)
 		if (!explainedOffsets.contains(offset) && value.constantText != kNull) {
-			fit.isExact = false;
+			fit.call.isExact = false;
 			fit.call.arguments.push_back({ std::format("field_{:x}", offset), offset });
 		}
 	return fit;
@@ -232,9 +230,9 @@ std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls,
 		if (isConstant && !constructor.isConst)
 			continue;
 		auto fit = fitOf(constructor, cls, valueOfField);
-		if (!fit || (!fit->isExact && !constructor.name.empty()))
+		if (!fit || (!fit->call.isExact && !constructor.name.empty()))
 			continue;
-		if (!best || (fit->isExact && !best->isExact) || (fit->isExact == best->isExact && simplicity(*fit) < simplicity(*best)))
+		if (!best || (fit->call.isExact && !best->call.isExact) || (fit->call.isExact == best->call.isExact && simplicity(*fit) < simplicity(*best)))
 			best = std::move(fit);
 	}
 	return best ? std::optional(std::move(best->call)) : std::nullopt;

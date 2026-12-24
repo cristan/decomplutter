@@ -296,6 +296,12 @@ bool DartClass::IsSubclassOf(const DartClass& other) const
 	return false;
 }
 
+const DartClass::PublicFactory* DartClass::PublicFactoryFor(const std::string& constructorName) const
+{
+	const auto factory = publicFactoryOfConstructor.find(constructorName);
+	return factory != publicFactoryOfConstructor.end() ? &factory->second : nullptr;
+}
+
 bool DartClass::HasOwnVersionOf(const DartFunction& method) const
 {
 	return this != &method.Class() && !method.Class().IsSubclassOf(*this) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });

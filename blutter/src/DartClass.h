@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -92,6 +93,13 @@ public:
 	const SourceClass::Field* SourceField(int32_t offset) const;
 	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
+	// A public factory of the SDK that only passes its parameters to a private constructor, such as `RegExp` for `_RegExp`.
+	struct PublicFactory {
+		const DartClass* cls;
+		// Empty for an unnamed one, like RegExp's.
+		std::string name;
+	};
+	const PublicFactory* PublicFactoryFor(const std::string& constructorName) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
 	bool IsSubclassOf(const DartClass& other) const;
@@ -137,6 +145,7 @@ private:
 	const SourceClass* sourceClass = nullptr;
 	std::vector<int32_t> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;
+	std::map<std::string, PublicFactory> publicFactoryOfConstructor;
 	std::vector<DartFunction*> functions;
 
 	friend class DartApp;

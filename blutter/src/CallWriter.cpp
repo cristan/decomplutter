@@ -295,9 +295,9 @@ std::optional<DartCall> CallWriter::toListCall(SsaValue* iterable, bool growable
 // A private constructor of the SDK is written as the public factory that only calls it, such as `RegExp(...)` for `_RegExp(...)`.
 std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed) {
 	const auto& objectCls = fn.Class();
-	const auto& publicFactory = fn.PublicFactoryCallingIt();
-	const auto& cls = publicFactory ? *publicFactory->cls : objectCls;
-	const auto constructorName = publicFactory ? publicFactory->name : fn.Name().substr(std::min(objectCls.Name().size() + 1, fn.Name().size()));
+	const auto* publicFactory = objectCls.PublicFactoryFor(fn.ConstructorName());
+	const auto& cls = publicFactory != nullptr ? *publicFactory->cls : objectCls;
+	const auto constructorName = publicFactory != nullptr ? publicFactory->name : fn.ConstructorName();
 	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || names.IsPrivateToOtherLibrary(constructorName, cls.Library()))
 		return std::nullopt;
 	std::string typesText;
