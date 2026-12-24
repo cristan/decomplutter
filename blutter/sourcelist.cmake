@@ -82,6 +82,8 @@ set(SRCS
     FunctionCfg.h
     FunctionInstructions.cpp
     FunctionInstructions.h
+    FunctionStatements.cpp
+    FunctionStatements.h
     FunctionValues.cpp
     FunctionValues.h
     InheritedSignature.cpp
