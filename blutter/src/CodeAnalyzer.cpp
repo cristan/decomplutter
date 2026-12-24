@@ -112,7 +112,7 @@ bool IsArgumentsDescriptor(const dart::Array& array)
 	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
 		return false;
 	for (intptr_t i = 0; i < 4; i++)
-		if (!array.At(i).IsSmi())
+		if (array.At(i).IsHeapObject())
 			return false;
 	return true;
 }

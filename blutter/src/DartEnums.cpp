@@ -77,7 +77,7 @@ std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dar
 	auto& instance = dart::Instance::Handle();
 	for (const auto constant : constants) {
 		instance = constant;
-		const auto index = dart::Integer::Cast(dart::Object::Handle(instance.GetField(indexField))).Value();
+		const auto index = dart::Smi::Cast(dart::Object::Handle(instance.GetField(indexField))).Value();
 		std::string declaration = dart::String::Cast(dart::Object::Handle(instance.GetField(nameField))).ToCString();
 		std::string arguments;
 		for (const auto dartField : ownFields) {

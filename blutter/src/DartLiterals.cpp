@@ -103,7 +103,7 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 	if (value.IsNull())
 		return "null";
 	if (value.IsInteger())
-		return std::to_string(dart::Integer::Cast(value).Value());
+		return value.ToCString();
 	if (value.IsBool())
 		return dart::Bool::Cast(value).value() ? "true" : "false";
 	if (!value.IsString())
