@@ -16,11 +16,10 @@ mkdir -p "$workDir/outputs" "$workDir/comparison" "$workDir/after-checkout"
 mainCheckout=$(dirname "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
 head=$(git -C "$checkout" rev-parse HEAD)
 
-# Apps on one line run one after another: they need the same blutter executable, which the first one builds.
+# Apps on one line need the same blutter executable. The first one builds it, then the others run at the same time.
 appLines=(
-	"aves/aves-1.15.14-obfuscated-arm64v8.apk"
 	"localsend/LocalSend-1.18.1-android-arm64v8.apk localsend/LocalSend-1.18.1-obfuscated-arm64v8.apk"
-	"testapp/testapp.apk testapp/testapp-obfuscated.apk testapp/testapp-split-debug-info.apk"
+	"testapp/testapp.apk aves/aves-1.15.14-obfuscated-arm64v8.apk testapp/testapp-obfuscated.apk testapp/testapp-split-debug-info.apk"
 )
 presentAppLines=()
 for appLine in "${appLines[@]}"; do
@@ -71,7 +70,10 @@ find "$workDir/outputs" -mindepth 1 -maxdepth 1 ! -name "$(basename "$(readlink 
 
 sides=before
 [ "$(readlink "$workDir/before")" = "$(readlink "$workDir/after")" ] || sides="before after"
-for side in $sides; do printf "$side %s\n" "${presentAppLines[@]}"; done | xargs -P 3 -L 1 bash -c 'run_apps "$@"' _
+for side in $sides; do printf "$side %s\n" "${presentAppLines[@]}"; done | xargs -P 2 -L 1 bash -c '
+	run_apps "$1" "$2"
+	for apk in "${@:3}"; do run_apps "$1" "$apk" & done
+	wait' _
 
 compare() {
 	local name=$1
