@@ -286,6 +286,8 @@ size_t FunctionInstructions::indexOf(uint64_t addr) const {
 }
 
 const MachineInstr* FunctionInstructions::LastWriteOfRegister(A64::Register reg, uint64_t addr) const {
+	if (reg == A64::Register::ZR)
+		return nullptr;
 	std::map<int, const MachineInstr*> writeReachingBlock;
 	return lastWriteOfRegister(reg, BlockOf(addr), indexOf(addr), writeReachingBlock);
 }
