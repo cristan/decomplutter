@@ -43,7 +43,7 @@ run_apps() {
 		rm -rf "$output" "$output.errors"
 		if ! python3 "$workDir/$side-checkout/blutter.py" "$appsDir/$apk" "$output" > "$output.log" 2>&1; then
 			echo "FAIL blutter on $name, see $output.log"
-		elif [ "$workDir/before/$name.errors" -nt "$appsDir/$apk" ] && git diff --no-index --quiet "$workDir/before/$name/dart" "$output/dart"; then
+		elif [ "$workDir/before/$name.errors" -nt "$appsDir/$apk" ] && git diff --no-index --quiet -I'^[[:space:]]*//' "$workDir/before/$name/dart" "$output/dart"; then
 			cp "$workDir/before/$name.errors" "$output.errors"
 		else
 			# `dart analyze` only reuses its cache for files at the same path,
