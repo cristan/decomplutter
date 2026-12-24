@@ -68,7 +68,7 @@ private:
 std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
-// or null when the instruction doesn't allocate an object, when the object's class has no FieldsConstructor, when a store to it is in another block, or when something uses it before its last store.
+// or null when that can't be written as one expression.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,

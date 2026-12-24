@@ -19,8 +19,8 @@ public:
 		SsaValue* value;
 	};
 
-	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, std::map<int32_t, FieldStore> storeOfField, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), storeOfField(std::move(storeOfField)) {}
+	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, const std::set<uint64_t>& instructionAddrs)
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(constructor.cls->Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)) {}
 
 	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
@@ -39,9 +39,12 @@ public:
 			arguments += (arguments == "" ? "" : ", ") + *name + ": " + value->text;
 			passedFields.insert(offset);
 		}
+		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), consumed) : "";
+		if (!typesText)
+			return std::nullopt;
 		const auto className = writeClassName(*constructor.cls, consumed);
-		return DartCall{ .text = className + constructor.name.substr(constructor.cls->Name().size()) + "(" + arguments + ")", .namedClass = constructor.cls,
-			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className };
+		return DartCall{ .text = constructor.WithTypeArguments(className, *typesText) + "(" + arguments + ")", .namedClass = constructor.cls,
+			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className + *typesText };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
@@ -54,6 +57,8 @@ public:
 
 private:
 	const FieldsConstructor& constructor;
+	// Null when the class isn't generic.
+	const VarValue* typeArguments;
 	// The stores that set the fields, by the fields' offsets.
 	std::map<int32_t, FieldStore> storeOfField;
 };
@@ -65,6 +70,10 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	const auto constructor = callee != nullptr ? fieldsConstructorOfClassId.find(callee->ReturnType()) : fieldsConstructorOfClassId.end();
 	if (constructor == fieldsConstructorOfClassId.end())
 		return nullptr;
+	const bool isGeneric = constructor->second.cls->NumTypeParameters() != 0;
+	const auto* typeArguments = isGeneric ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }) : nullptr;
+	if (isGeneric && typeArguments == nullptr)
+		return nullptr;
 	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(il));
 	if (!initialized)
 		return nullptr;
@@ -75,7 +84,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 			continue;
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
 	}
-	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, std::move(storeOfField), initialized->instructionAddrs);
+	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), initialized->instructionAddrs);
 }
 
 SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {

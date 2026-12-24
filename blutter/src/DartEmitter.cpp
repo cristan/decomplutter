@@ -78,6 +78,10 @@ static bool needsNoStatement(ILInstr* il) {
 	}
 }
 
+std::string FieldsConstructor::WithTypeArguments(const std::string& className, const std::string& typeArguments) const {
+	return className + typeArguments + name.substr(cls->Name().size());
+}
+
 std::string UnimplementedStatement(uint64_t fnAddr) {
 	return std::format("throw UnimplementedError('decompiled: {:#x}');", fnAddr);
 }

@@ -57,6 +57,9 @@ struct EmitterStats {
 struct FieldsConstructor {
 	const DartClass* cls;
 	std::string name;
+
+	// Returns the name with the type arguments, such as `ValueKey<String>.fromFields`, in code that names the class className.
+	std::string WithTypeArguments(const std::string& className, const std::string& typeArguments) const;
 };
 
 // A call of a class's FieldsConstructor, with the offsets of the fields it passes.

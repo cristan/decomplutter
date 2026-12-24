@@ -4,6 +4,7 @@
 #include "DartSignature.h"
 #include "ExprDag.h"
 #include "DartEmitter.h"
+#include "DartExpression.h"
 #include "Util.h"
 #include "VarValue.h"
 #include "DartTypes.h"
@@ -132,6 +133,15 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
 		return std::nullopt;
 	DartCode creation{ .namedClasses = { dartCls } };
+	std::string typesText;
+	if (dartCls->NumTypeParameters() != 0) {
+		Consumed typesConsumed;
+		const auto text = TypeArgumentsText(obj.GetTypeArguments(), dartCls->NumTypeParameters(), *app.TypeDb(), typesConsumed);
+		if (!text)
+			return std::nullopt;
+		typesText = *text;
+		creation.namedClasses.merge(typesConsumed.namedClasses);
+	}
 	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
 	const auto bitmap = dartCls->UnboxedFieldsBitmap();
 	std::string arguments;
@@ -164,7 +174,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 			return std::nullopt;
 		arguments += std::format("{}{}: {}", arguments.empty() ? "" : ", ", *name, *value);
 	}
-	creation.text = std::format("{}{}({})", isInsideConstant ? "" : "const ", constructor->second.name, arguments);
+	creation.text = std::format("{}{}({})", isInsideConstant ? "" : "const ", constructor->second.WithTypeArguments(dartCls->Name(), typesText), arguments);
 	return creation;
 }
 
@@ -269,13 +279,13 @@ DartCode typeOfConstantValues(const DartField& dartField)
 
 #ifndef NO_CODE_ANALYSIS
 // Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
-// For now, leaves out generic classes, whose type arguments aren't written.
+// For now, leaves out generic classes whose objects also hold type arguments of a superclass.
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
 		for (auto* dartCls : dartLib->classes)
-			if (dartCls->NumTypeParameters() == 0 && Util::IsDartIdentifier(dartCls->Name()))
+			if ((dartCls->NumTypeParameters() == 0 || dartCls->NumTypeArguments() == dartCls->NumTypeParameters()) && Util::IsDartIdentifier(dartCls->Name()))
 				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
 	}
 	return constructors;
