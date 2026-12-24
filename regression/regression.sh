@@ -11,7 +11,7 @@ dart --version > /dev/null || exit 1
 checkout=$(cd "$1" && pwd)
 export appsDir=$(cd "$2" && pwd)
 export workDir=$appsDir/.regression/$(basename "$checkout")
-mkdir -p "$workDir/outputs" "$workDir/comparison" "$workDir/after-checkout"
+mkdir -p "$workDir/outputs" "$workDir/comparison" "$workDir/after-checkout" "$workDir"/analyzed/{before,after}
 [ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$workDir/lock" "$0" "$checkout" "$appsDir"
 mainCheckout=$(dirname "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
 head=$(git -C "$checkout" rev-parse HEAD)
@@ -34,7 +34,7 @@ done
 source_hash() { (cd "$1" && find blutter scripts ./*.py -type f | sort | xargs shasum | shasum | cut -c1-12); }
 
 run_apps() {
-	local side=$1 apk name output
+	local side=$1 apk name output analyzed
 	shift
 	for apk in "$@"; do
 		name=$(basename "$apk" .apk)
@@ -46,7 +46,12 @@ run_apps() {
 		elif [ "$workDir/before/$name.errors" -nt "$appsDir/$apk" ] && git diff --no-index --quiet "$workDir/before/$name/dart" "$output/dart"; then
 			cp "$workDir/before/$name.errors" "$output.errors"
 		else
-			(cd "$output/dart" && dart analyze . 2>&1 | grep '^  error' | sed -E 's/^  error - [^ ]+:[0-9]+:[0-9]+ - //' | sort > "$output.errors.partial")
+			# `dart analyze` only reuses its cache for files at the same path,
+			# and $output is in a new folder for each source version.
+			analyzed=$workDir/analyzed/$side/$name
+			rm -rf "$analyzed"
+			cp -R "$output/dart" "$analyzed"
+			(cd "$analyzed" && dart analyze . 2>&1 | grep '^  error' | sed -E 's/^  error - [^ ]+:[0-9]+:[0-9]+ - //' | sort > "$output.errors.partial")
 			mv "$output.errors.partial" "$output.errors"
 		fi
 	done
