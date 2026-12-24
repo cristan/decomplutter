@@ -176,50 +176,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	if (cfg.HasLoop())
 		unwrittenKinds.insert("loop");
 
-	std::unordered_map<int, uint64_t> retAddrOfBlock;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::Return) {
-			const int block = code.BlockOf(il->Start());
-			if (block >= 0)
-				retAddrOfBlock[block] = il->Start();
-		}
-
-	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
-	for (const auto& [block, retAddr] : retAddrOfBlock) {
-		const auto returnValue = reaching.returnOf.find(retAddr);
-		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
-			continue;
-		Consumed objectConsumed;
-		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			consumed.merge(objectConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
-			continue;
-		}
-		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			consumed.merge(objectConsumed);
-			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral });
-			continue;
-		}
-		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
-		const bool isRecordOrRecordField = returnValue->second->kind == SsaValue::Record || returnValue->second->kind == SsaValue::RecordField;
-		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
-			continue;
-		const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
-			return code.InstructionAt(addr)->Kind() == ILInstr::LoadField || code.InstructionAt(addr)->Kind() == ILInstr::LoadStaticField;
-		});
-		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
-		int& tally = isRecordOrRecordField ? stats.emittedRecord : isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
-		consumed.merge(objectConsumed);
-		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally });
-	}
-
-	BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, names, callAt, storeAt, retAddrOfBlock,
-		computedReturnOfBlock, consumed, values, stats);
+	BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, functionStatements, stats);
 	const auto blocksWithUnwrittenCondition = emitter.writeConditions();
-
-	for (const auto& [retAddr, returnValue] : reaching.returnOf)
-		if (values.ResultVariable(returnValue))
-			consumed.results.insert(returnValue);
 	functionStatements.DeclareResults();
 
 	const auto isWritable = [&](SsaValue* value) {
@@ -264,7 +222,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::nullopt;
 	if (!statements) {
 		for (const auto& [retAddr, returnValue] : reaching.returnOf)
-			if (!isGenerativeConstructor && !computedReturnOfBlock.contains(code.BlockOf(retAddr)) && !ReturnsInD0(cfg, machineInstrs, retAddr)) {
+			if (!isGenerativeConstructor && !emitter.ComputesReturnOf(code.BlockOf(retAddr)) && !ReturnsInD0(cfg, machineInstrs, retAddr)) {
 				const auto& kinds = unwrittenCode.KindsOf(returnValue);
 				unwrittenKinds.insert(kinds.begin(), kinds.end());
 			}

@@ -2,6 +2,7 @@
 #include "BodyEmitter.h"
 #include "DartNames.h"
 #include "FunctionInstructions.h"
+#include "FunctionStatements.h"
 #include "FunctionValues.h"
 #include "il.h"
 #include <algorithm>
@@ -18,16 +19,51 @@ DartText returnStatement(const DartText& value) {
 
 }  // namespace
 
-BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params,
-	bool isRecovered, bool isGenerativeConstructor, const DartNames& names,
-	const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, DartText>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
-	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, Consumed& consumed, FunctionValues& values, EmitterStats& stats)
+BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
 	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
-	isGenerativeConstructor(isGenerativeConstructor), names(names), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
-	computedReturnOfBlock(computedReturnOfBlock), consumed(consumed), values(values), stats(stats), immediatelyDominatedBlocks(blocks.size()) {
+	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()),
+	consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), stats(stats), immediatelyDominatedBlocks(blocks.size()) {
 	for (const int block : cfg.PostOrder() | std::views::reverse)
 		if (block != 0)
 			immediatelyDominatedBlocks[cfg.Idom()[block]].push_back(block);
+	computeReturns();
+}
+
+void BodyEmitter::computeReturns() {
+	for (const auto& il : code.All())
+		if (il->Kind() == ILInstr::Return) {
+			const int block = code.BlockOf(il->Start());
+			if (block >= 0)
+				retAddrOfBlock[block] = il->Start();
+		}
+
+	for (const auto& [block, retAddr] : retAddrOfBlock) {
+		const auto returnValue = reaching.returnOf.find(retAddr);
+		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
+			continue;
+		Consumed objectConsumed;
+		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			consumed.merge(objectConsumed);
+			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure });
+			continue;
+		}
+		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
+			consumed.merge(objectConsumed);
+			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral });
+			continue;
+		}
+		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
+		const bool isRecordOrRecordField = returnValue->second->kind == SsaValue::Record || returnValue->second->kind == SsaValue::RecordField;
+		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
+			continue;
+		const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
+			return code.InstructionAt(addr)->Kind() == ILInstr::LoadField || code.InstructionAt(addr)->Kind() == ILInstr::LoadStaticField;
+		});
+		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
+		int& tally = isRecordOrRecordField ? stats.emittedRecord : isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
+		consumed.merge(objectConsumed);
+		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally });
+	}
 }
 
 std::set<int> BodyEmitter::writeConditions() {
@@ -45,6 +81,9 @@ std::set<int> BodyEmitter::writeConditions() {
 				unwritten.insert(block);
 		}
 	}
+	for (const auto& [retAddr, returnValue] : reaching.returnOf)
+		if (values.ResultVariable(returnValue))
+			consumed.results.insert(returnValue);
 	return unwritten;
 }
 

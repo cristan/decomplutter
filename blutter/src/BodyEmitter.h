@@ -15,6 +15,7 @@
 
 class DartNames;
 class FunctionInstructions;
+class FunctionStatements;
 class FunctionValues;
 
 inline const DartText ReturnWithoutValue = "return;";
@@ -29,13 +30,10 @@ struct ComputedReturn {
 // It follows Norman Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow" (2022).
 class BodyEmitter {
 public:
-	BodyEmitter(const FunctionInstructions& code, FnParams& params,
-		bool isRecovered, bool isGenerativeConstructor, const DartNames& names,
-		const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, DartText>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
-		const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, Consumed& consumed, FunctionValues& values, EmitterStats& stats);
+	BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats);
 
 	// Writes the conditions of if statements, and returns the blocks whose condition can't be written.
-	// Adds what conditions and join variables use to consumed.
+	// Adds what conditions, join variables and returns use to consumed.
 	std::set<int> writeConditions();
 
 	// Returns the instruction that sets the flags the block's branch tests, or the branch itself when that instruction isn't known.
@@ -43,6 +41,7 @@ public:
 
 	std::optional<std::vector<DartStatement>> Statements();
 
+	bool ComputesReturnOf(int block) const { return computedReturnOfBlock.contains(block); }
 	bool WroteBranch() const { return !conditionOfBlock.empty(); }
 
 private:
@@ -56,16 +55,17 @@ private:
 	const DartNames& names;
 	const std::map<uint64_t, DartCall>& callAt;
 	const std::map<uint64_t, DartText>& storeAt;
-	const std::unordered_map<int, uint64_t>& retAddrOfBlock;
-	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock;
 	Consumed& consumed;
 	FunctionValues& values;
 	EmitterStats& stats;
 	// The blocks that each block is the immediate dominator of, in reverse postorder.
 	std::vector<std::vector<int>> immediatelyDominatedBlocks;
+	std::unordered_map<int, uint64_t> retAddrOfBlock;
+	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
 	std::map<int, Condition> conditionOfBlock;
 	bool allReturnsWritten = true;
 
+	void computeReturns();
 	void addJoinedValuesOfAssignments();
 	std::vector<SsaValue*> joinedValuesWhere(const std::function<bool(int block)>& predicate) const;
 	bool needsIfStatement(int block) const;
