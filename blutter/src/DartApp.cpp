@@ -712,7 +712,7 @@ void DartApp::findFunctionInHeap()
 				throw std::runtime_error("not allocate stub for user class");
 			}
 			const auto cid = (uint32_t)dart::Class::Cast(obj).id();
-			auto astub = new DartAllocateStub(code_ptr, ep_offset, code.Size(), cid, classes[cid]->name);
+			auto astub = new DartAllocateStub(code_ptr, ep_offset, code.Size(), cid, classes[cid]->name, dart::Class::Cast(obj).NumTypeArguments() != 0);
 			stubs[ep_offset] = astub;
 		}
 		else if (obj.IsAbstractType()) {

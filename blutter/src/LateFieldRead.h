@@ -15,6 +15,8 @@ struct LateFieldRead {
 	uint64_t end;
 };
 
+bool RunsLateFieldInitializer(ILInstr* il);
+
 std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code, SsaValue* value);
 
 // Right before the call to the stub, the code loads the field's Field object.

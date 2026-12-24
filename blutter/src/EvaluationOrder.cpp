@@ -27,6 +27,8 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 			}
 			if (!computed.empty())
 				continue;
+			if (RunsLateFieldInitializer(code.InstructionAt(readAddr)))
+				continue;
 			const auto* operation = operations.Containing(readAddr);
 			addrs.push_back(operation != nullptr ? operation->StatementAddr() : readAddr);
 		}

@@ -19,8 +19,7 @@ std::optional<LateFieldRead> lateFieldReadWithInitializer(const FunctionInstruct
 			return std::nullopt;
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
 			load = il;
-		else if (IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
-			|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub"))
+		else if (RunsLateFieldInitializer(il))
 			stubCall = il;
 	}
 	if (load == nullptr || stubCall == nullptr)
@@ -54,6 +53,11 @@ std::optional<LateFieldRead> lateFieldReadWithoutInitializer(const FunctionInstr
 }
 
 }  // namespace
+
+bool RunsLateFieldInitializer(ILInstr* il) {
+	return IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
+		|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub");
+}
 
 std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code, SsaValue* value) {
 	if (auto read = lateFieldReadWithInitializer(code, value))

@@ -249,6 +249,15 @@ private:
 		recordUse(addr, regName(reg), value);
 		reaching.useOf[{ addr, reg }] = value;
 	}
+
+	void useStubArguments(ILInstr* il, int block, uint64_t addr) {
+		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+		if (callee == nullptr || !callee->IsStub())
+			return;
+		if (const auto argumentRegisters = callee->AsStub()->ArgumentRegisters())
+			for (const auto reg : *argumentRegisters)
+				useRegister((int)reg, block, addr);
+	}
 	void recordRegistersAtCall(int maxArguments, int block, uint64_t addr) {
 		for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxArguments)) {
 			const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
@@ -537,6 +546,7 @@ private:
 		case ILInstr::TestType: {
 			useRegister((int)TestTypeInstr::instanceReg, block, addr);
 			useRegister((int)dart::TypeTestABI::kInstantiatorTypeArgumentsReg, block, addr);
+			useRegister((int)dart::TypeTestABI::kFunctionTypeArgumentsReg, block, addr);
 			clobberTypeTestRegisters(block, addr);
 			break;
 		}
@@ -586,15 +596,12 @@ private:
 		case ILInstr::Call:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
+			useStubArguments(il, block, addr);
 			if (callsSubtypeTestCacheStub(il)) {
 				clobberTypeTestRegisters(block, addr);
 				defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
 				break;
 			}
-			if (IsCallTo(il, "AllocateArrayStub"))
-				useRegister(2, block, addr);   // the element count, as a Smi
-			if (allocatesClosure(il))
-				useRegister((int)A64::Register{ dart::AllocateClosureABI::kContextReg }, block, addr);
 			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee != nullptr && !callee->IsStub()) {
 				auto* fn = callee->AsFunction();
 				if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
@@ -623,7 +630,7 @@ private:
 				else
 					recordRegistersAtCall(arguments.maxInCpuRegisters, block, addr);
 			}
-			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || IsAwait(il) || IsThrow(il))
+			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 				useRegister(0, block, addr);
 			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
 				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)

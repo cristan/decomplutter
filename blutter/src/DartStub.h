@@ -1,6 +1,9 @@
 #pragma once
+#include <optional>
 #include <string>
+#include <vector>
 #include "DartFnBase.h"
+#include "Disassembler.h"
 #include <vm/stub_code_list.h>
 
 class DartStub : public DartFnBase
@@ -41,6 +44,8 @@ public:
 		return name.find("WriteBarrier") != std::string::npos || name.find("SharedWith") != std::string::npos;
 	}
 	bool ThrowsError() const { return name.find("ErrorSharedWith") != std::string::npos; }
+	// Returns the general-purpose registers that the stub takes its arguments in, or nothing when they aren't known.
+	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const;
 	bool IsSubtypeTestCache() const { return name.starts_with("Subtype") && name.ends_with("TestCache"); }
 
 	// some stub might contain multiple of duplicated stubs
@@ -61,8 +66,8 @@ public:
 //   and call AllocateObjectParameterizedStub if there is a type parameter
 class DartAllocateStub : public DartStub {
 public:
-	DartAllocateStub(const dart::CodePtr ptr, uint64_t addr, int64_t size, uint32_t cid, std::string name) :
-		DartStub(ptr, AllocateUserObjectStub, addr, size, std::move(name)), cid(cid) {}
+	DartAllocateStub(const dart::CodePtr ptr, uint64_t addr, int64_t size, uint32_t cid, std::string name, bool isGeneric) :
+		DartStub(ptr, AllocateUserObjectStub, addr, size, std::move(name)), cid(cid), isGeneric(isGeneric) {}
 	DartAllocateStub() = delete;
 	DartAllocateStub(const DartAllocateStub&) = delete;
 	DartAllocateStub(DartAllocateStub&&) = delete;
@@ -71,9 +76,13 @@ public:
 	//virtual std::string Name() const { return "Allocate" + name + "Stub"; }
 	virtual std::string FullName() const { return "Allocate" + name + "Stub"; }
 	virtual uint32_t ReturnType() const { return cid; }
+	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const {
+		return isGeneric ? std::vector{ A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } } : std::vector<A64::Register>{};
+	}
 
 private:
 	const uint32_t cid; // class id
+	const bool isGeneric;
 };
 
 // TypeTestStub
@@ -88,4 +97,5 @@ public:
 
 	//virtual std::string Name() const { return "IsType_" + name + "_Stub"; }
 	virtual std::string FullName() const { return "IsType_" + name + "_Stub"; }
+	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const { return std::nullopt; }
 };
