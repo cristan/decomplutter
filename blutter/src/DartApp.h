@@ -49,6 +49,8 @@ public:
 	// An entry that runs code of a method that blutter has no Function object of gets a target without a name,
 	// with the function blutter registered for the code as its method. Returns nothing when there is no such function either.
 	const std::optional<std::vector<DispatchTarget>>& DispatchTargetsAt(int64_t offset) const;
+	// Returns the types that an object has exactly when its class id is in the range, the most specific one first.
+	std::vector<const DartClass*> TypesOfClassIds(int64_t firstId, int64_t lastId) const;
 	static bool UnrelatedMethodsOftenShare(int64_t dispatchOffset);
 	// Returns the methods that a dispatch table call with the offset can reach.
 	// Returns none when the method called likely lost its name.
@@ -69,6 +71,7 @@ private:
 	DartLibrary* addLibraryClass(const dart::Library& library, const dart::Class& cls);
 	DartLibrary* addLibrary(const dart::Library& library);
 	void loadFromClassTable(dart::IsolateGroup* ig);
+	void countClassesOfTypes();
 	void loadStubs(dart::ObjectStore* store);
 	DartClass& findOrAddClassOf(const dart::Function& func);
 	DartFunction* addFunctionNoCheck(const dart::Function& func);
@@ -102,6 +105,7 @@ private:
 	// some class might be null
 	std::vector<DartClass*> classes;
 	std::vector<DartClass*> topClasses;
+	std::unordered_map<const DartClass*, size_t> concreteClassCountOfType;
 	std::unordered_map<uint64_t, DartFunction*> functions;
 	// Functions of libraries that dart/ writes, by their Function object, that `functions` lacks because another function has their address.
 	std::map<intptr_t, DartFunction*> functionsAtTakenAddresses;

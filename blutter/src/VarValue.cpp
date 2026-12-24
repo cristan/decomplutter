@@ -19,6 +19,12 @@ std::string VarStorage::Name()
 	}
 }
 
+std::optional<int64_t> Immediate(const VarValue* constant)
+{
+	const auto* integer = constant != nullptr && constant->RawTypeId() == dart::kIntegerCid ? static_cast<const VarInteger*>(constant) : nullptr;
+	return integer != nullptr && integer->intTypeId == VarValue::NativeInt ? std::optional(integer->val) : std::nullopt;
+}
+
 std::string VarArray::ToString()
 {
 	const auto& arr = dart::Array::Handle(ptr);

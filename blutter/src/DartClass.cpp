@@ -276,6 +276,18 @@ DartClass* DartClass::ExtendedClass() const
 	return superclass;
 }
 
+std::vector<const DartClass*> DartClass::TypesOfObjects() const
+{
+	std::vector<const DartClass*> types{ this };
+	for (size_t i = 0; i < types.size(); ++i) {
+		const auto* type = types[i];
+		std::vector<const DartClass*> supertypes{ type->superCls, type->mixin };
+		supertypes.insert(supertypes.end(), type->interfaces.begin(), type->interfaces.end());
+		std::ranges::copy_if(supertypes, std::back_inserter(types), [&](const DartClass* supertype) { return supertype != nullptr && std::ranges::find(types, supertype) == types.end(); });
+	}
+	return types;
+}
+
 bool DartClass::isSubclassOf(const DartClass& other) const
 {
 	for (const DartClass* cls = superCls; cls != nullptr; cls = cls->superCls)

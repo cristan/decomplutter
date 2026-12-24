@@ -53,15 +53,23 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	case ILInstr::LoadInt32:
 		add(readAddr, static_cast<LoadInt32Instr*>(il)->dstReg);
 		break;
-	case ILInstr::BinaryOp:
-		if (static_cast<BinaryOpInstr*>(il)->mayNegateBool())
-			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
+	case ILInstr::LoadClassId:
+		add(readAddr, static_cast<LoadClassIdInstr*>(il)->cidReg);
 		break;
+	case ILInstr::BinaryOp:
+		if (static_cast<BinaryOpInstr*>(il)->mayNegateBool()) {
+			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
+			break;
+		}
+		[[fallthrough]];
 	case ILInstr::Select:
 	case ILInstr::Compare:
 		for (const auto& reader : code.InstructionsBetween(readAddr, code.Cfg().BlockEnd(code.BlockOf(readAddr)))) {
 			auto* select = reader->Kind() == ILInstr::Select ? static_cast<SelectInstr*>(reader.get()) : nullptr;
-			if (select != nullptr && (select == il || code.CompareReadBy(select) == il) && !code.IsNestedSelect(select))
+			if (select == nullptr || code.IsNestedSelect(select))
+				continue;
+			const auto classIdTest = code.ClassIdTestReadBy(select, select->cc);
+			if (select == il || code.CompareReadBy(select) == il || (classIdTest && classIdTest->classIdReader == il))
 				add(select->Start(), select->dstReg);
 		}
 		break;

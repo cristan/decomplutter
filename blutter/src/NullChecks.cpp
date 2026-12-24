@@ -48,7 +48,6 @@ std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value) con
 					addrs.push_back(callAndSlot.first);
 			break;
 		case ILInstr::LoadField:
-		case ILInstr::LoadClassId:
 			if (const auto loaded = reaching.defOf.lower_bound({ use, 0 }); loaded != reaching.defOf.end() && loaded->first.first == use)
 				std::ranges::copy(addrsWhereDartReads(loaded->second), std::back_inserter(addrs));
 			break;

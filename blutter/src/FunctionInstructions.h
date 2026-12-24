@@ -27,6 +27,15 @@ struct EqualityBranch {
 	uint64_t targetWhereEqual;
 };
 
+// Whether an object's class id is in a range, such as the ids of int's classes for `x is int`.
+struct ClassIdTest {
+	const LoadClassIdInstr* load;
+	const ILInstr* classIdReader;
+	int64_t firstId;
+	int64_t lastId;
+	bool holdsOutsideRange;
+};
+
 struct NullCheck {
 	SsaValue* value;
 	uint64_t compareAddr;
@@ -83,9 +92,7 @@ public:
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;
 	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
 	const VarValue* StackArgumentConstant(const ILInstr* call, int slot) const;
-	// Returns the int that the instruction right before the compare, in its block, loads into the register as an immediate,
-	// such as r17 in `r17 = 1000000; cmp r2, r17`.
-	std::optional<int64_t> IntLoadedBefore(CompareInstr* compare, A64::Register reg) const;
+	std::optional<int64_t> ImmediateReadAt(uint64_t addr, const CompareInstr::Operand& operand) const;
 
 	std::span<const std::unique_ptr<ILInstr>> InstructionsBetween(uint64_t start, uint64_t end) const;
 	std::span<const std::unique_ptr<ILInstr>> InstructionsIn(int block) const { return InstructionsBetween(blocks[block].startAddr, cfg.BlockEnd(block)); }
@@ -108,6 +115,8 @@ public:
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
 	CompareInstr* CompareReadBy(const ILInstr* il) const;
+	LoadClassIdInstr* ClassIdLoadReadAt(uint64_t addr, A64::Register reg) const;
+	std::optional<ClassIdTest> ClassIdTestReadBy(const ILInstr* il, arm64_cc cc) const;
 	bool IsNestedSelect(const SelectInstr* select) const;
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;

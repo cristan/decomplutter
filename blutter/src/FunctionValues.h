@@ -18,6 +18,7 @@ class EvaluationOrder;
 class FunctionCfg;
 class FunctionContexts;
 class FunctionInstructions;
+struct ClassIdTest;
 struct LateFieldRead;
 class NullChecks;
 
@@ -60,7 +61,7 @@ struct NamedResult {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
@@ -118,6 +119,7 @@ private:
 	const dart::FunctionType& signature;
 	bool isRecovered;
 	const DartClass* thisClass;
+	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
@@ -133,6 +135,7 @@ private:
 
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
+	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);

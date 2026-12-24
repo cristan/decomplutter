@@ -131,17 +131,6 @@ const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call,
 	return A64::Register::Value{ reg } == A64::NULL_REG ? &null : ConstantReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
-std::optional<int64_t> FunctionInstructions::IntLoadedBefore(CompareInstr* compare, A64::Register reg) const {
-	const auto it = std::ranges::find_if(il_insns, [&](const auto& il) { return il.get() == compare; });
-	if (it == il_insns.begin() || BlockOf((*std::prev(it))->Start()) != BlockOf(compare->Start()))
-		return std::nullopt;
-	const auto load = (*std::prev(it))->GetRegisterLoad();
-	if (load.reg != reg || load.value == nullptr || load.value->RawTypeId() != dart::kIntegerCid
-		|| static_cast<VarInteger*>(load.value)->intTypeId != VarValue::NativeInt)
-		return std::nullopt;
-	return static_cast<VarInteger*>(load.value)->val;
-}
-
 std::span<const std::unique_ptr<ILInstr>> FunctionInstructions::InstructionsBetween(uint64_t start, uint64_t end) const {
 	const auto firstFrom = [&](uint64_t addr) { return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); }); };
 	return { firstFrom(start), firstFrom(end) };
@@ -351,6 +340,43 @@ CompareInstr* FunctionInstructions::CompareReadBy(const ILInstr* il) const {
 	const auto before = std::span(machineInstrs).subspan(0, indexOf(il->Start())).subspan(firstIndexOfBlock[BlockOf(il->Start())]) | std::views::reverse;
 	const auto setsFlags = std::ranges::find_if(before, &MachineInstr::writesFlags);
 	return setsFlags != before.end() ? InstructionOfKindAt<CompareInstr>(setsFlags->addr, ILInstr::Compare) : nullptr;
+}
+
+std::optional<int64_t> FunctionInstructions::ImmediateReadAt(uint64_t addr, const CompareInstr::Operand& operand) const {
+	if (operand.kind == CompareInstr::Operand::Imm)
+		return operand.imm;
+	return Immediate(ConstantReadAt(addr, operand.reg));
+}
+
+LoadClassIdInstr* FunctionInstructions::ClassIdLoadReadAt(uint64_t addr, A64::Register reg) const {
+	const SsaValue* value = ValueReadAt(addr, reg);
+	ILInstr* load = value != nullptr ? DefinitionOf(value) : nullptr;
+	return load != nullptr && load->Kind() == ILInstr::LoadClassId ? static_cast<LoadClassIdInstr*>(load) : nullptr;
+}
+
+std::optional<ClassIdTest> FunctionInstructions::ClassIdTestReadBy(const ILInstr* il, arm64_cc cc) const {
+	const CompareInstr* compare = CompareReadBy(il);
+	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || compare->width != 8)
+		return std::nullopt;
+	if (cc == ARM64_CC_EQ || cc == ARM64_CC_NE) {
+		const auto* load = ClassIdLoadReadAt(compare->Start(), compare->lhs.reg);
+		const auto classId = load != nullptr ? ImmediateReadAt(compare->Start(), compare->rhs) : std::nullopt;
+		return classId ? std::optional(ClassIdTest{ load, compare, *classId, *classId, cc == ARM64_CC_NE }) : std::nullopt;
+	}
+	if (cc != ARM64_CC_LS && cc != ARM64_CC_HI)
+		return std::nullopt;
+	// An unsigned comparison after subtracting the first class id of a range tests both its ends.
+	const MachineInstr* write = LastWriteOfRegister(compare->lhs.reg, compare->Start());
+	const auto* subtraction = write != nullptr ? InstructionOfKindAt<BinaryOpInstr>(write->addr, ILInstr::BinaryOp) : nullptr;
+	if (subtraction == nullptr || (subtraction->op != BinaryOpInstr::Op::Sub && subtraction->op != BinaryOpInstr::Op::Add))
+		return std::nullopt;
+	const auto* load = ClassIdLoadReadAt(subtraction->Start(), subtraction->lhs.reg);
+	const auto offset = load != nullptr ? ImmediateReadAt(subtraction->Start(), subtraction->rhs) : std::nullopt;
+	const auto lastOffset = offset ? ImmediateReadAt(compare->Start(), compare->rhs) : std::nullopt;
+	if (!lastOffset)
+		return std::nullopt;
+	const int64_t firstId = subtraction->op == BinaryOpInstr::Op::Sub ? *offset : -*offset;
+	return ClassIdTest{ load, subtraction, firstId, firstId + *lastOffset, cc == ARM64_CC_HI };
 }
 
 bool FunctionInstructions::IsNestedSelect(const SelectInstr* select) const {

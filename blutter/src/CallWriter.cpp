@@ -114,7 +114,7 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn->Class();
-	if (field && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+	if (field && !readsClassIdOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(code, receiver->value) });
 	const auto text = isGetter ? operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() : memberCallText(call, receiver->expression, fn->Name(), passed);
 	if (!text)
@@ -124,11 +124,8 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 }
 
 std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call, Consumed& consumed) {
-	SsaValue* classId = code.ValueReadAt(call->Start(), A64::Register::R0);
-	if (classId->kind != SsaValue::Def)
-		return std::nullopt;
-	auto* load = code.InstructionOfKindAt<LoadClassIdInstr>(classId->defAddr, ILInstr::LoadClassId);
-	if (load == nullptr || (int)load->cidReg != classId->var.reg)
+	const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
+	if (load == nullptr)
 		return std::nullopt;
 	const auto member = dispatchedMember(call);
 	const auto receiver = member ? values.ObjectAt(load->Start(), load->objReg, consumed) : std::nullopt;
@@ -250,4 +247,11 @@ std::optional<int32_t> CallWriter::droppedFieldOfThis(const SsaValue* value) {
 		return std::nullopt;
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 	return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
+}
+
+bool CallWriter::readsClassIdOf(int32_t droppedField) {
+	return std::ranges::any_of(code.All(), [&](const auto& il) {
+		const auto* object = il->Kind() == ILInstr::LoadClassId ? code.ValueReadAt(il->Start(), static_cast<LoadClassIdInstr*>(il.get())->objReg) : nullptr;
+		return object != nullptr && droppedFieldOfThis(object) == droppedField;
+	});
 }

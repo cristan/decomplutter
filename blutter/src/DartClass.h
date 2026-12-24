@@ -46,6 +46,8 @@ public:
 	bool IsMadeForMixin() const;
 	// Returns the superclass, without the classes that the compiler made for a `with` in between.
 	DartClass* ExtendedClass() const;
+	// Returns the class and the classes that it extends, mixes in or implements, the nearest first.
+	std::vector<const DartClass*> TypesOfObjects() const;
 
 	DartType* DeclarationType() { return declarationType; }
 

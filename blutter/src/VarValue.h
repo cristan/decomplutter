@@ -95,6 +95,9 @@ struct VarInteger : public VarValue {
 	int64_t val;
 };
 
+// Returns the int that the code loads as an immediate, or nothing for another constant.
+std::optional<int64_t> Immediate(const VarValue* constant);
+
 struct VarDouble : public VarValue {
 	explicit VarDouble(double val) : VarValue(dart::kDoubleCid, true), val(val) {}
 	virtual std::string ToString() { return std::to_string(val); }

@@ -46,14 +46,9 @@ std::string commonType(const std::vector<std::optional<std::string>>& types) {
 	return *nonNullTypes.begin() + (hasNull ? "?" : "");
 }
 
-std::optional<int64_t> immediate(const VarValue* value) {
-	const bool isImmediate = value != nullptr && value->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(value)->intTypeId == VarValue::NativeInt;
-	return isImmediate ? std::optional(static_cast<const VarInteger*>(value)->val) : std::nullopt;
-}
-
 // A Smi is loaded as twice its value.
 bool mayBeSmi(const VarValue* value) {
-	const int64_t loaded = immediate(value).value_or(0);
+	const int64_t loaded = Immediate(value).value_or(0);
 	return loaded != 0 && loaded % 2 == 0;
 }
 
@@ -65,10 +60,10 @@ bool mayMakeSmi(ILInstr* il) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
-	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -172,6 +167,9 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
 	CompareInstr* compare = code.CompareReadBy(il);
 	const auto op = signedOperators.find(cc);
+	if (const auto test = code.ClassIdTestReadBy(il, cc))
+		if (auto condition = typeTest(*test, consumed))
+			return condition;
 	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
 		return std::nullopt;
 	if (compare->rhs.IsNull()) {
@@ -190,13 +188,24 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
 	}
 	const auto lhs = UnboxedIntAt(compare->Start(), compare->lhs.reg, consumed);
-	auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional<DartText>(std::to_string(compare->rhs.imm)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
-	if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
-		if (const auto loaded = code.IntLoadedBefore(compare, compare->rhs.reg))
-			rhs = std::to_string(*loaded);
+	const auto immediate = code.ImmediateReadAt(compare->Start(), compare->rhs);
+	const auto rhs = immediate ? std::optional<DartText>(std::to_string(*immediate)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
 	if (!lhs || !rhs)
 		return std::nullopt;
 	return comparison(*lhs, op->second, *rhs);
+}
+
+std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {
+	auto types = typesOfClassIds(test.firstId, test.lastId);
+	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
+	const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(type->Name(), type->Library()); });
+	const auto object = types.empty() ? std::nullopt : ObjectAt(test.load->Start(), test.load->objReg, consumed);
+	if (!object)
+		return std::nullopt;
+	const auto objectText = operandText(*object, kRelationalPrecedence + 1);
+	const auto typeName = names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed);
+	const Condition isOfType{ objectText + " is " + typeName, objectText + " is! " + typeName };
+	return test.holdsOutsideRange ? isOfType.Negated() : isOfType;
 }
 
 // Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
@@ -255,7 +264,7 @@ std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Con
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	const auto* value = code.ValueReadAt(addr, reg);
-	const auto number = immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
+	const auto number = Immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
 	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
 }
 

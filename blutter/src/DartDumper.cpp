@@ -610,6 +610,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		auto contexts = contextsOf(code, dartFn, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		result.namedArgNumbers = contexts.CapturedArgNumbers();
+		const std::function<std::vector<const DartClass*>(int64_t, int64_t)> typesOfClassIds = [&](int64_t firstId, int64_t lastId) { return app.TypesOfClassIds(firstId, lastId); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
 		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
 		const std::function<const std::set<DispatchedMember>&(int64_t)> dispatchedMembersAt = [&](int64_t offset) -> const auto& { return app.DispatchedMembersAt(offset); };
@@ -617,7 +618,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const auto functionStatements = [&](bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersAt, context.argumentsOfDispatchCall,
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersAt, context.argumentsOfDispatchCall, typesOfClassIds,
 				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, operations, describesUnwritableValues);
 		};
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
