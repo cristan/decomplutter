@@ -72,6 +72,9 @@ public:
 	std::optional<Expression> ComputedValue(ILInstr* il, Consumed& consumed);
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	// Returns the Dart of the unboxed int the register holds at the address.
+	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	std::optional<Condition> ConditionOfLastCompare(int block, arm64_cc cc, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
@@ -130,6 +133,7 @@ private:
 
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
+	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);

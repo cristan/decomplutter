@@ -16,12 +16,6 @@ DartText returnStatement(const DartText& value) {
 	return "return " + value + ";";
 }
 
-Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
-	static const std::unordered_map<std::string, std::string> opposite{
-		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
-	return { lhs + " " + op + " " + rhs, lhs + " " + opposite.at(op) + " " + rhs };
-}
-
 }  // namespace
 
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params,
@@ -202,7 +196,7 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 			const auto number = values.ObjectAt(branch->Start(), branch->reg, consumed);
 			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op, "0")) : std::nullopt;
 		}
-		const auto value = intAt(branch->Start(), branch->reg);
+		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, consumed);
 		return value ? std::optional(comparison(*value, op, "0")) : std::nullopt;
 	}
 	case Form::Tbz:
@@ -219,7 +213,7 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 			return branch->form == Form::Tbz ? isTrue : isTrue.Negated();
 		}
 		// Bit 63 is the sign of a 64-bit int.
-		const auto value = intAt(branch->Start(), branch->reg);
+		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, consumed);
 		if (branch->width != 8 || branch->bit != 63 || !value)
 			return std::nullopt;
 		return comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0");
@@ -228,60 +222,9 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 		// A resolved condition reads the flags of the block's last compare.
 		if (!condition.resolved)
 			return std::nullopt;
-		return conditionOfLastCompare(block, branch->cc);
+		return values.ConditionOfLastCompare(block, branch->cc, consumed);
 	}
 	return std::nullopt;
-}
-
-std::optional<Condition> BodyEmitter::conditionOfLastCompare(int block, arm64_cc cc) {
-	static const std::unordered_map<arm64_cc, std::string> signedOperators{
-		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
-	CompareInstr* compare = code.LastCompareIn(block);
-	const auto op = signedOperators.find(cc);
-	if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
-		return std::nullopt;
-	if (compare->rhs.IsNull()) {
-		const auto value = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
-	}
-	if (compare->width != 8) {
-		if (cc != ARM64_CC_EQ && cc != ARM64_CC_NE)
-			return std::nullopt;
-		if (compare->rhs.kind == CompareInstr::Operand::Imm) {
-			// A small int is stored as twice its value.
-			const auto number = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string(compare->rhs.imm / 2))) : std::nullopt;
-		}
-		const auto isSame = conditionOfSameObject(compare);
-		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
-	}
-	const auto lhs = intAt(compare->Start(), compare->lhs.reg);
-	auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional<DartText>(std::to_string(compare->rhs.imm)) : intAt(compare->Start(), compare->rhs.reg);
-	if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
-		if (const auto loaded = code.IntLoadedBefore(compare, compare->rhs.reg))
-			rhs = std::to_string(*loaded);
-	if (!lhs || !rhs)
-		return std::nullopt;
-	return comparison(*lhs, op->second, *rhs);
-}
-
-// Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
-std::optional<Condition> BodyEmitter::conditionOfSameObject(CompareInstr* compare) {
-	const auto lhs = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-	const auto rhs = values.ObjectAt(compare->Start(), compare->rhs.reg, consumed);
-	if (!lhs || !rhs)
-		return std::nullopt;
-	if (lhs->equalsOnlyItself || rhs->equalsOnlyItself)
-		return comparison(operandText(*lhs, kEqualityPrecedence + 1), "==", operandText(*rhs, kEqualityPrecedence + 1));
-	const auto identical = "identical(" + lhs->text + ", " + rhs->text + ")";
-	return Condition{ identical, "!" + identical };
-}
-
-// Returns the Dart of the unboxed int the register holds at the address.
-std::optional<DartText> BodyEmitter::intAt(uint64_t addr, A64::Register reg) {
-	SsaValue* value = code.ValueReadAt(addr, reg);
-	const auto number = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
-	return number ? std::optional(operandText(*number, kRelationalPrecedence + 1)) : std::nullopt;
 }
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {

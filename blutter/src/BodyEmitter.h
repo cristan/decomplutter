@@ -19,14 +19,6 @@ class FunctionValues;
 
 inline const DartText ReturnWithoutValue = "return;";
 
-// A Dart condition and its opposite, such as `arg0 < 0` and `arg0 >= 0`.
-struct Condition {
-	DartText text;
-	DartText opposite;
-
-	Condition Negated() const { return { opposite, text }; }
-};
-
 // The Dart of a value a function returns that it computes, and the tally of EmitterStats that counts it.
 struct ComputedReturn {
 	DartText text;
@@ -84,8 +76,5 @@ private:
 	void writeJump(int from, int to, std::vector<DartStatement>& out);
 	std::vector<DartStatement> statementsOf(int block) const;
 	std::optional<Condition> takenCondition(int block);
-	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc);
-	std::optional<Condition> conditionOfSameObject(CompareInstr* compare);
-	std::optional<DartText> intAt(uint64_t addr, A64::Register reg);
 	void writeReturn(int block, std::vector<DartStatement>& out);
 };

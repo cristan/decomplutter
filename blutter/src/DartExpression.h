@@ -38,6 +38,16 @@ DartText operandText(const Expression& operand, int precedence);
 
 Expression literal(std::string text);
 
+// A Dart condition and its opposite, such as `arg0 < 0` and `arg0 >= 0`.
+struct Condition {
+	DartText text;
+	DartText opposite;
+
+	Condition Negated() const { return { opposite, text }; }
+};
+
+Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs);
+
 // What the expressions written as Dart take from a function's code:
 // the instructions they stand for, the results of calls they read from variables,
 // the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables, functions and classes they name.

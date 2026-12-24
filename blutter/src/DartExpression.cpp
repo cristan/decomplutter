@@ -17,6 +17,12 @@ Expression literal(std::string text) {
 	return { std::move(text), precedence };
 }
 
+Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
+	static const std::unordered_map<std::string, std::string> opposite{
+		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
+	return { lhs + " " + op + " " + rhs, lhs + " " + opposite.at(op) + " " + rhs };
+}
+
 void Consumed::add(const ReturnValueRender& render) {
 	namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
 	if (render.argNumber)

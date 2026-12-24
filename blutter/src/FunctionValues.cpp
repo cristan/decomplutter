@@ -164,6 +164,56 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 }
 
+std::optional<Condition> FunctionValues::ConditionOfLastCompare(int block, arm64_cc cc, Consumed& consumed) {
+	static const std::unordered_map<arm64_cc, std::string> signedOperators{
+		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
+	CompareInstr* compare = code.LastCompareIn(block);
+	const auto op = signedOperators.find(cc);
+	if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
+		return std::nullopt;
+	if (compare->rhs.IsNull()) {
+		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
+	}
+	if (compare->width != 8) {
+		if (cc != ARM64_CC_EQ && cc != ARM64_CC_NE)
+			return std::nullopt;
+		if (compare->rhs.kind == CompareInstr::Operand::Imm) {
+			// A small int is stored as twice its value.
+			const auto number = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string(compare->rhs.imm / 2))) : std::nullopt;
+		}
+		const auto isSame = conditionOfSameObject(compare, consumed);
+		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
+	}
+	const auto lhs = UnboxedIntAt(compare->Start(), compare->lhs.reg, consumed);
+	auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional<DartText>(std::to_string(compare->rhs.imm)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
+	if (!rhs && compare->rhs.kind == CompareInstr::Operand::Reg)
+		if (const auto loaded = code.IntLoadedBefore(compare, compare->rhs.reg))
+			rhs = std::to_string(*loaded);
+	if (!lhs || !rhs)
+		return std::nullopt;
+	return comparison(*lhs, op->second, *rhs);
+}
+
+// Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
+std::optional<Condition> FunctionValues::conditionOfSameObject(CompareInstr* compare, Consumed& consumed) {
+	const auto lhs = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+	const auto rhs = ObjectAt(compare->Start(), compare->rhs.reg, consumed);
+	if (!lhs || !rhs)
+		return std::nullopt;
+	if (lhs->equalsOnlyItself || rhs->equalsOnlyItself)
+		return comparison(operandText(*lhs, kEqualityPrecedence + 1), "==", operandText(*rhs, kEqualityPrecedence + 1));
+	const auto identical = "identical(" + lhs->text + ", " + rhs->text + ")";
+	return Condition{ identical, "!" + identical };
+}
+
+std::optional<DartText> FunctionValues::UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
+	SsaValue* value = code.ValueReadAt(addr, reg);
+	const auto number = value != nullptr ? ObjectValue(value, consumed) : std::nullopt;
+	return number ? std::optional(operandText(*number, kRelationalPrecedence + 1)) : std::nullopt;
+}
+
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	if (reg == A64::Register::ZR)
 		return literal("0");
