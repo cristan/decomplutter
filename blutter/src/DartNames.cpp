@@ -36,7 +36,7 @@ std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, in
 }
 
 bool DartNames::HasUsableName(const DartField& field) const {
-	const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == WrittenFieldName(field); });
+	const bool isHidden = field.cls.IsTopClass() && params.KnownNames().contains(WrittenFieldName(field));
 	return !isHidden && Util::IsDartIdentifier(field.Name());
 }
 

@@ -210,7 +210,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			call.text = typeCheck->Cast({ call.text, precedence }, consumed);
 			consumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
 		}
-		values.AddNamedResult(result, addr, suggestedName, call.createdType);
+		values.AddNamedResult(result, addr, typeCheck != nullptr ? typeCheck->NameOr(suggestedName) : suggestedName, call.createdType);
 		callAt.emplace(addr, std::move(call));
 	};
 	for (const auto& il : il_insns) {

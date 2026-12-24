@@ -98,23 +98,29 @@ std::string namelessTypeParameters(int count)
 	return count == 0 ? "" : "<" + names + ">";
 }
 
-std::string dynamicParameters(int count)
+std::string nameOfArg(DartFunction& dartFn, int number)
+{
+	const auto* analyzed = dartFn.GetAnalyzedData();
+	return analyzed != nullptr ? analyzed->params.NameOfArg(number) : FnParams{}.NameOfArg(number);
+}
+
+std::string dynamicParameters(int count, DartFunction& dartFn)
 {
 	std::string params;
 	for (int i = 0; i < count; ++i)
-		params += std::format("{}dynamic arg{}", i == 0 ? "" : ", ", i);
+		params += std::format("{}dynamic {}", i == 0 ? "" : ", ", nameOfArg(dartFn, i));
 	return params;
 }
 
 // Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
-std::string parametersWithoutType(int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
+std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
 {
 	int paramCount = registerParamCount;
 	if (!namedArgNumbers.empty())
 		paramCount = std::max(paramCount, *namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
-	return std::format("[{}]{}", dynamicParameters(paramCount), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
+	return std::format("[{}]{}", dynamicParameters(paramCount, dartFn), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
 }
 
 std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, const std::vector<DartCode>& defaultValueSuffixes)
@@ -136,7 +142,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 			param.name.empty() ? params.ArgName(i) : param.name, defaultValueSuffixes[i].text), { optional, defaultValueSuffixes[i] });
 	}
 	const int fixedCountUpToLastUsed = fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1;
-	const auto fixed = dynamicParameters(declaredFixedCount.value_or(fixedCountUpToLastUsed));
+	const auto fixed = dynamicParameters(declaredFixedCount.value_or(fixedCountUpToLastUsed), dartFn);
 	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
 		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
@@ -242,12 +248,12 @@ ParametersInRegisters explicitParameters(DartFunction& dartFn)
 	return registers ? ParametersInRegisters{ (int)registers->size(), !PossibleFurtherArgumentRegisters(dartFn).empty() } : ParametersInRegisters{ 0, true };
 }
 
-std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig)
+std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn)
 {
 	std::vector<std::string> names;
 	for (intptr_t i = sig.num_implicit_parameters(); i < sig.NumParameters(); i++) {
 		const bool isNamed = i >= sig.num_fixed_parameters() && !sig.HasOptionalPositionalParameters();
-		names.push_back(isNamed ? dart::String::Handle(sig.ParameterNameAt(i)).ToCString() : std::format("arg{}", names.size()));
+		names.push_back(isNamed ? dart::String::Handle(sig.ParameterNameAt(i)).ToCString() : nameOfArg(dartFn, (int)names.size()));
 	}
 	return names;
 }
@@ -282,7 +288,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
 		const int paramCount = argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
-		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes).value_or(DartCode{ parametersWithoutType(paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
+		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
 		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
@@ -340,9 +346,9 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
 	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes) : std::nullopt;
-	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? "dynamic arg0"
-		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters())
-		: parametersWithoutType(inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
+		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters(), dartFn)
+		: parametersWithoutType(dartFn, inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();
@@ -351,7 +357,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		// like for the `Map<K, V>?` parameters of package:collection's `MapEquality<K, V>.equals`,
 		// so there `Object?` can stand for any type.
 		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
-		const auto names = explicitParameterNames(sig);
+		const auto names = explicitParameterNames(sig, dartFn);
 		const auto defaultValueSuffixAt = [&](int position) -> DartCode {
 			for (size_t i = 0; i < defaultValueSuffixes.size(); ++i) {
 				const auto& param = dartFn.GetAnalyzedData()->params.params[i];
@@ -437,9 +443,9 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		if (const auto op = dartOperator(name)) {
 			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
 			if (sig.IsNull() && name == "[]=")
-				return DartCode{ "void operator []=(dynamic arg0, dynamic arg1)" };
+				return DartCode{ std::format("void operator []=({})", dynamicParameters(2, dartFn)) };
 			if (sig.IsNull())
-				params = DartCode{ name == "unary-" || name == "~" ? "" : "dynamic arg0" };
+				params = DartCode{ dynamicParameters(name == "unary-" || name == "~" ? 0 : 1, dartFn) };
 			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
 		}
 		if (!Util::IsDartIdentifier(name))

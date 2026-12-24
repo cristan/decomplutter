@@ -439,8 +439,8 @@ static std::set<std::string> namesInClosures(const DartFunction* dartFn, Decompi
 			if (!visited.insert(closure).second)
 				continue;
 			names.insert(name);
-			const auto* closureFn = const_cast<DartFnBase*>(closure)->AsFunction();
-			for (const auto& parameterName : explicitParameterNames(signatureOf(*closureFn)))
+			auto* closureFn = const_cast<DartFnBase*>(closure)->AsFunction();
+			for (const auto& parameterName : explicitParameterNames(signatureOf(*closureFn), *closureFn))
 				names.insert(parameterName);
 			addNamesIn(closureFn);
 		}
@@ -492,6 +492,47 @@ void DartDumper::readContexts(DartFunction* dartFn, const Captures& captures, De
 	const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
 	auto contexts = contextsOf(code, dartFn, captures, context);
 	read(code, contexts);
+}
+
+// A function checks its own parameters before it calls or stores anything, except for storing the ones that closures capture.
+// Later checks can be from inlined functions.
+static bool isOwnParameterCheck(const FunctionInstructions& code, const TestTypeInstr* test)
+{
+	const A64::Register typeArgumentsReg{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg };
+	const auto* constant = code.ConstantReadAt(test->Start(), typeArgumentsReg);
+	const auto* typeArguments = code.ValueReadAt(test->Start(), typeArgumentsReg);
+	const auto* load = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr;
+	const auto* owner = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	const bool isOfReceiver = owner != nullptr && owner->kind == SsaValue::Param && owner->paramIndex == 0;
+	if (!isOfReceiver && (constant == nullptr || constant->RawTypeId() != dart::kNullCid))
+		return false;
+	return !code.AnyInstructionBetween(code.All().front()->Start(), test->Start(), [&](ILInstr* il) {
+		const auto* object = il->Kind() == ILInstr::StoreField ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg) : nullptr;
+		const bool capturesParameter = object != nullptr && object->kind == SsaValue::Def && IsCallTo(code.InstructionAt(object->defAddr), "AllocateContextStub");
+		return callsOrStoresField(il) && !capturesParameter;
+	});
+}
+
+void DartDumper::nameCheckedParameters(const DecompilationContext& context)
+{
+	const auto namesValue = [](const auto& il) { return il->Kind() == ILInstr::TestType && Util::IsDartIdentifier(static_cast<const TestTypeInstr*>(il.get())->valueName); };
+	for (auto* dartFn : app.AllFunctions()) {
+		auto* analyzed = dartFn->GetAnalyzedData();
+		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, namesValue))
+			continue;
+		auto& params = analyzed->params;
+		const auto cfg = FunctionCfg::Build(*analyzed);
+		const auto ssa = BuildSsaAnnotations(cfg, analyzed->machineInstrs, analyzed->il_insns, params, stackParams(dartFn, context).offsetOfParam, dartFn->Name() == "__unknown_function__",
+			context.unboxedRecordReturns, dartFn);
+		const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
+		for (const auto& il : analyzed->il_insns | std::views::filter(namesValue)) {
+			const SsaValue* value = code.ValueReadAt(il->Start(), TestTypeInstr::instanceReg);
+			const auto number = value != nullptr && value->kind == SsaValue::Param ? params.ArgNumber(value->paramIndex) : std::nullopt;
+			const auto& name = static_cast<const TestTypeInstr*>(il.get())->valueName;
+			if (number && isOwnParameterCheck(code, static_cast<const TestTypeInstr*>(il.get())) && !params.KnownNames().contains(name))
+				params.checkedNameOfArg.try_emplace(*number, name);
+		}
+	}
 }
 
 // Returns what the closure and the closures it creates store to contexts, which is unknown for code of the SDK or Flutter.
@@ -730,6 +771,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.unboxedRecordReturns = unboxedRecordReturns();
 	findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
+	nameCheckedParameters(context);
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);

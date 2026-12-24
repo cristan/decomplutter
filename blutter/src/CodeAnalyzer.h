@@ -3,6 +3,7 @@
 #include "il.h"
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <set>
 
@@ -108,13 +109,25 @@ struct FnParams {
 	// and those before them in kCpuRegistersForArgs or kFpuRegistersForArgs, as Dart gives the arguments the registers of each in order.
 	std::vector<A64::Register> ArgumentRegisters() const;
 	// Returns the name of the parameter at this index for callers that don't use the parameter's own name.
-	// For a parameter with a position, the name is argN with N that position, or the implicit parameter's name.
-	// Otherwise it's argN with N the index, except for a parameter without a paramReg of a function with an implicitParamName:
+	// For a parameter with a position, the name is NameOfArg(N) with N that position, or the implicit parameter's name.
+	// Otherwise it's NameOfArg(N) with N the index, except for a parameter without a paramReg of a function with an implicitParamName:
 	// index 0 is the implicit parameter, and N is one less than the index, which is the parameter's place among the explicit ones
 	// when the index is its place in the declaration, as it is for stack slots.
 	std::string ArgName(int index) const {
 		const auto number = ArgNumber(index);
-		return number ? "arg" + std::to_string(*number) : *implicitParamName;
+		return number ? NameOfArg(*number) : *implicitParamName;
+	}
+	std::string NameOfArg(int number) const {
+		const auto checked = checkedNameOfArg.find(number);
+		return checked != checkedNameOfArg.end() ? checked->second : "arg" + std::to_string(number);
+	}
+	std::set<std::string> KnownNames() const {
+		std::set<std::string> names;
+		for (const auto& param : params)
+			names.insert(param.name);
+		for (const auto& [number, name] : checkedNameOfArg)
+			names.insert(name);
+		return names;
 	}
 	std::optional<int> ArgNumber(int index) const {
 		if (index < NumParam() && params[index].position)
@@ -132,6 +145,8 @@ struct FnParams {
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
 	std::optional<std::string> implicitParamName;
 	bool isNamedParam{ false };
+	// The names that replace argN because a type check gives them, by N.
+	std::map<int, std::string> checkedNameOfArg;
 	std::vector<FnParamInfo> params;
 };
 

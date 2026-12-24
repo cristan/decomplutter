@@ -336,8 +336,7 @@ bool FunctionContexts::mayLeadTo(SsaValue* context, SsaValue* allocation) {
 
 void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosures) {
 	auto takenNames = namesInClosures;
-	for (const auto& param : analyzed.params.params)
-		takenNames.insert(param.name);
+	takenNames.merge(analyzed.params.KnownNames());
 	for (const auto& variable : std::views::values(captures.variables))
 		takenNames.insert(variable.name);
 	for (const auto& il : code.All()) {

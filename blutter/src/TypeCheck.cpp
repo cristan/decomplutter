@@ -4,6 +4,7 @@
 #include "Operation.h"
 #include "DartClass.h"
 #include "DartTypes.h"
+#include "Util.h"
 #include "il.h"
 #include <algorithm>
 
@@ -13,6 +14,10 @@ TypeCheck::TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typ
 std::optional<DartCall> TypeCheck::Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const {
 	const auto valueText = writeValue(test->Start(), TestTypeInstr::instanceReg, consumed);
 	return valueText ? std::optional(DartCall{ Cast(*valueText, consumed) }) : std::nullopt;
+}
+
+std::string TypeCheck::NameOr(const std::string& otherName) const {
+	return Util::IsDartIdentifier(test->valueName) ? test->valueName : otherName;
 }
 
 DartText TypeCheck::Cast(const Expression& valueText, Consumed& consumed) const {

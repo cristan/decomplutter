@@ -246,7 +246,7 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
 	std::vector<std::string> fixedNames;
 	for (int i = 0; i < explicitFixedCount; ++i)
-		fixedNames.push_back(std::format("arg{}", i));
+		fixedNames.push_back(params.NameOfArg(i));
 	for (int i = 0; i < params.NumParam(); ++i) {
 		const auto name = params.ArgName(i);
 		const bool isFixedName = std::ranges::find(fixedNames, name) != fixedNames.end();

@@ -53,8 +53,7 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
 	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), takenNames(contexts.VariableNames()) {
-	for (const auto& param : params.params)
-		takenNames.insert(param.name);
+	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
 	for (const auto& il : il_insns)
@@ -354,7 +353,8 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 			variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
 			assignedTypes.push_back(createdOrLiteralType(operand));
 		}
-		variable.name = takeName("value", takenNames);
+		const auto* typeCheck = operations.TypeCheckOf(value);
+		variable.name = takeName(typeCheck != nullptr ? typeCheck->NameOr("value") : "value", takenNames);
 		variable.type = commonType(assignedTypes);
 		joinVariables.emplace(value, std::move(variable));
 	}

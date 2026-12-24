@@ -60,6 +60,8 @@ public:
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override;
 	std::vector<SsaValue*> ReadValues() const override { return { value }; }
 
+	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
+	std::string NameOr(const std::string& otherName) const;
 	DartText Cast(const Expression& valueText, Consumed& consumed) const;
 
 private:
