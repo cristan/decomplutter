@@ -158,7 +158,7 @@ std::optional<std::string> dartOperator(const std::string& name)
 // which the compiler names like `JStaticMethodId|constructor#_`, or `_AxisSize|constructor#` without a name of its own.
 bool isExtensionTypeConstructor(const dart::Function& func)
 {
-	return func.is_extension_type_member() && std::string(dart::String::Handle(func.name()).ToCString()).find("|constructor#") != std::string::npos;
+	return IsExtensionTypeMember(func) && std::string(dart::String::Handle(func.name()).ToCString()).find("|constructor#") != std::string::npos;
 }
 
 // Returns whether the first line that dartSignature writes for a function can declare type parameters:
@@ -175,7 +175,7 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 		return !isNamedAfterItsClass(dartFn);
 	if (func.kind() != dart::UntaggedFunction::kRegularFunction || isExtensionTypeConstructor(func))
 		return false;
-	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
+	const auto member = func.is_extension_member() || IsExtensionTypeMember(func) ? extensionMember(dartFn.Name()) : std::nullopt;
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
@@ -403,7 +403,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	while (outermost->ParentFunction() != nullptr)
 		outermost = outermost->ParentFunction();
 	const bool isWrittenInCreators = dart::Function::Handle(zone, outermost->Ptr()).kind() == dart::UntaggedFunction::kClosureFunction;
-	const auto member = func.is_extension_member() || func.is_extension_type_member() ? extensionMember(dartFn.Name()) : std::nullopt;
+	const auto member = func.is_extension_member() || IsExtensionTypeMember(func) ? extensionMember(dartFn.Name()) : std::nullopt;
 	if (func.is_extension_member() && !member)
 		return std::nullopt;
 	DartTypeScope scope{ isWrittenInCreators ? nullptr : &dartFn.Class() };

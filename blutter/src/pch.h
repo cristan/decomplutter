@@ -8,6 +8,7 @@
 #define PCH_H
 
 // add headers that you want to pre-compile here
+#include <array>
 #include <string>
 #include <format>
 #include <vector>
@@ -113,5 +114,27 @@ namespace dart {
 	constexpr intptr_t kUntaggedObjectClassIdTagPos = dart::UntaggedObject::kClassIdTagPos;
 #  define DartGetRecordType(record) record.GetRecordType()
 #endif
+
+// Dart 3.4 is the first to pass arguments in registers.
+#ifdef NO_REGISTER_ARGUMENTS
+constexpr bool kPassesArgumentsInRegisters = false;
+namespace dart {
+	struct DartCallingConvention {
+		static constexpr std::array<Register, 0> kCpuRegistersForArgs{};
+		static constexpr std::array<FpuRegister, 0> kFpuRegistersForArgs{};
+	};
+};
+#else
+constexpr bool kPassesArgumentsInRegisters = true;
+#endif
+
+// Dart 3.3 added extension types.
+template <typename Function>
+bool IsExtensionTypeMember(const Function& func) {
+	if constexpr (requires { func.is_extension_type_member(); })
+		return func.is_extension_type_member();
+	else
+		return false;
+}
 
 #endif //PCH_H

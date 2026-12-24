@@ -183,7 +183,7 @@ std::optional<std::string> extensionHeader(const DartFunction& dartFn)
 	if (dartFn.Ptr() == dart::Function::null())
 		return std::nullopt;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
-	if (!func.is_extension_member() && !func.is_extension_type_member())
+	if (!func.is_extension_member() && !IsExtensionTypeMember(func))
 		return std::nullopt;
 	const auto member = extensionMember(dartFn.Name());
 	if (!member)

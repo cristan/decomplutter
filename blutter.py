@@ -120,6 +120,13 @@ def find_compat_macro(dart_version: str, no_analysis: bool):
         if mm.find(b'build_generic_method_extractor_code)') == -1:
             macros.append('-DNO_METHOD_EXTRACTOR_STUB=1')
 
+    # [vm/compiler] Pass arguments in registers
+    # https://github.com/dart-lang/sdk/commit/2dae577c676a16afe99f9a7058de51ef381b983f
+    with open(os.path.join(vm_path, 'constants_arm64.h'), 'rb') as f:
+        mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
+        if mm.find(b'struct DartCallingConvention') == -1:
+            macros.append('-DNO_REGISTER_ARGUMENTS=1')
+
     with open(os.path.join(vm_path, 'object.h'), 'rb') as f:
         mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
         # [vm] Refactor access to Integer value
