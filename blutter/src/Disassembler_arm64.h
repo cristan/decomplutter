@@ -342,7 +342,7 @@ public:
 	}
 
 	AsmIterator(AsmIterator& rhs, int64_t addr) : insnStart(rhs.insnStart), insnEnd(rhs.insnEnd) {
-		const auto offset = (addr - rhs.insn->address) / 4;
+		const auto offset = (addr - (int64_t)rhs.insn->address) / 4;
 		insn = rhs.insn + offset;
 		dummyInsnEnd.id = 0;
 		dummyInsnEnd.address = rhs.dummyInsnEnd.address;
