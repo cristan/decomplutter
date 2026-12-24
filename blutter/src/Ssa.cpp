@@ -8,7 +8,6 @@
 #include <cstdint>
 #include <map>
 #include <ranges>
-#include <regex>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -66,11 +65,10 @@ Var SlotVar(int offset) {
 // Whether il calls a SubtypeNTestCache stub. Such a stub follows TypeTestABI: it returns its result
 // in kSubtypeTestCacheResultReg, and TypeTestABI declares kNonPreservedAbiRegisters as the registers it may change.
 bool callsSubtypeTestCacheStub(ILInstr* il) {
-	static const std::regex stubNames(R"(Subtype\dTestCacheStub)");
 	if (il->Kind() != ILInstr::Call)
 		return false;
 	auto* fn = static_cast<CallInstr*>(il)->GetFunction();
-	return fn != nullptr && std::regex_match(fn->FullName(), stubNames);
+	return fn != nullptr && fn->IsStub() && fn->AsStub()->IsSubtypeTestCache();
 }
 
 class SsaBuilder {

@@ -5,7 +5,6 @@
 #include "il.h"
 #include <algorithm>
 #include <ranges>
-#include <regex>
 #include <unordered_map>
 
 namespace {
@@ -34,11 +33,10 @@ TermKind classify(const MachineInstr& instr) {
 
 // Whether the instruction calls a shared stub that throws an error and never returns, e.g. RangeErrorSharedWithoutFPURegsStub.
 bool callsThrowingStub(const MachineInstr& instr, DartApp& app) {
-	static const std::regex throwingStubNames(R"(\w+ErrorSharedWith(out)?FPURegsStub)");
 	if ((instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR) || instr.branchTarget == 0)
 		return false;
-	const auto* stub = app.GetFunction(instr.branchTarget);
-	return stub != nullptr && stub->IsStub() && std::regex_match(stub->FullName(), throwingStubNames);
+	auto* callee = app.GetFunction(instr.branchTarget);
+	return callee != nullptr && callee->IsStub() && callee->AsStub()->ThrowsError();
 }
 
 // Whether reg was produced by a class-id load earlier in the block, which marks an

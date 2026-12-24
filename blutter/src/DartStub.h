@@ -40,6 +40,8 @@ public:
 	bool KeepsRegisters() const {
 		return name.find("WriteBarrier") != std::string::npos || name.find("SharedWith") != std::string::npos;
 	}
+	bool ThrowsError() const { return name.find("ErrorSharedWith") != std::string::npos; }
+	bool IsSubtypeTestCache() const { return name.starts_with("Subtype") && name.ends_with("TestCache"); }
 
 	// some stub might contain multiple of duplicated stubs
 	// this functionality is needed only for DartStub (no subclasses)
