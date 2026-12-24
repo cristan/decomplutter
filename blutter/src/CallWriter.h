@@ -11,6 +11,7 @@
 class CallInstr;
 class ClosureCallInstr;
 class DartNames;
+class EvaluationOrder;
 class FunctionInstructions;
 class FunctionValues;
 class GdtCallInstr;
@@ -20,9 +21,9 @@ class CallWriter {
 public:
 	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt,
 		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-		const DartNames& names, FunctionValues& values, CallArguments& arguments)
+		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
 		: code(code), thisClass(thisClass), dispatchedMembersAt(dispatchedMembersAt), dispatchTargetsAt(dispatchTargetsAt),
-		names(names), values(values), arguments(arguments) {}
+		names(names), order(order), values(values), arguments(arguments) {}
 
 	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
 	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
@@ -31,7 +32,7 @@ public:
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
 
-	// Returns the Dart of a direct call to an instance method or getter, such as `(arg0 / 1000.0).toStringAsFixed(1)` or `arg0.isFirst`.
+	// Returns the Dart of a direct call to an instance method, getter or setter, such as `(arg0 / 1000.0).toStringAsFixed(1)`, `arg0.isFirst` or `arg0.text = arg1`.
 	// The receiver comes in r1.
 	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed);
 
@@ -51,10 +52,11 @@ private:
 	const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt;
 	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
 	const DartNames& names;
+	const EvaluationOrder& order;
 	FunctionValues& values;
 	CallArguments& arguments;
 
-	std::optional<DartText> memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
+	std::optional<DartText> memberCallText(const ILInstr* call, const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed);

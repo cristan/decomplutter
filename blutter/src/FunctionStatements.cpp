@@ -16,7 +16,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParam
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, bool describesUnwritableValues)
 	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts), nullChecks(code, order),
 	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, describesUnwritableValues),
-	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, values, arguments) {
+	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, order, values, arguments) {
 	writeCalls();
 	writeStores();
 }

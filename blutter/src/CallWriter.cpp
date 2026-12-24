@@ -2,6 +2,7 @@
 #include "CallWriter.h"
 #include "CallArguments.h"
 #include "DartNames.h"
+#include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "DartClass.h"
@@ -93,7 +94,7 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 	auto* fn = static_cast<DartFunction*>(callee);
 	const auto& func = dart::Function::Handle(fn->Ptr());
 	const bool isGetter = func.IsGetterFunction();
-	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || func.is_static() || func.is_extension_member())
+	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter && !func.IsSetterFunction()) || func.is_static() || func.is_extension_member())
 		return std::nullopt;
 	// A call that passes an arguments descriptor to a getter is meant for another function, whose equal code the compiler merged with the getter's.
 	if (isGetter && arguments.ArgumentsDescriptor(call) != dart::Array::null())
@@ -112,7 +113,7 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 	const auto& calleeClass = fn->Class();
 	if (field && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(code, receiver->value) });
-	const auto text = isGetter ? operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() : memberCallText(receiver->expression, fn->Name(), passed);
+	const auto text = isGetter ? operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() : memberCallText(call, receiver->expression, fn->Name(), passed);
 	if (!text)
 		return std::nullopt;
 	consumed.merge(receiverConsumed);
@@ -133,13 +134,23 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 	if (member->isGetterOrTearOff)
 		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name, member->name };
 	const auto passed = arguments.DispatchArguments(call, code.ValueReadAt(load->Start(), load->objReg), consumed);
-	const auto text = memberCallText(*receiver, member->name, passed);
+	const auto text = memberCallText(call, *receiver, member->name, passed);
 	return text ? std::optional(CallText{ *text, member->name }) : std::nullopt;
 }
 
-std::optional<DartText> CallWriter::memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {
+std::optional<DartText> CallWriter::memberCallText(const ILInstr* call, const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {
 	if (Util::IsDartIdentifier(name))
 		return operandText(receiver, kPrimaryPrecedence) + "." + name + CallArguments::Text(passed);
+	const auto assignedName = name.substr(0, name.size() - 1);
+	if (name.ends_with('=') && Util::IsDartIdentifier(assignedName)) {
+		const SsaValue* result = code.ResultOfCallAt(call->Start());
+		const bool usesResult = !order.UseAddrs(result).empty() || std::ranges::count(result->users, nullptr, &SsaValue::replacedBy) != 0;
+		// A call with a result or an arguments descriptor is meant for a method,
+		// whose equal code the compiler merged with the setter's.
+		if (usesResult || arguments.ArgumentsDescriptor(call) != dart::Array::null() || !passed || passed->arguments.size() != 1)
+			return std::nullopt;
+		return operandText(receiver, kPrimaryPrecedence) + "." + assignedName + " = " + passed->arguments[0].text;
+	}
 	const auto known = kOperators.find(name);
 	if (known == kOperators.end() || !passed || (int)passed->arguments.size() != known->second.argumentCount)
 		return std::nullopt;
