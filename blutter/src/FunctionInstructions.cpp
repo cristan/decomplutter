@@ -128,8 +128,11 @@ std::span<const std::unique_ptr<ILInstr>> FunctionInstructions::InstructionsBetw
 }
 
 // Returns which blocks the block reaches, itself included, following the edges to its successors, or to its predecessors when not forward.
-std::vector<bool> FunctionInstructions::reachedBlocks(int start, bool forward) const {
-	std::vector<bool> reached(blocks.size());
+const std::vector<bool>& FunctionInstructions::reachedBlocks(int start, bool forward) const {
+	const auto [known, isNew] = blocksReachedFrom.try_emplace({ start, forward }, blocks.size());
+	auto& reached = known->second;
+	if (!isNew)
+		return reached;
 	reached[start] = true;
 	for (std::vector<int> pending{ start }; !pending.empty(); ) {
 		const int block = pending.back();
@@ -146,8 +149,8 @@ std::vector<bool> FunctionInstructions::reachedBlocks(int start, bool forward) c
 bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const {
 	const int fromBlock = BlockOf(from);
 	const int toBlock = BlockOf(to);
-	const auto isAfterFrom = reachedBlocks(fromBlock, true);
-	const auto isBeforeTo = reachedBlocks(toBlock, false);
+	const auto& isAfterFrom = reachedBlocks(fromBlock, true);
+	const auto& isBeforeTo = reachedBlocks(toBlock, false);
 	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) {
 		return isAfterFrom[block] && isBeforeTo[block] && std::ranges::any_of(InstructionsIn(block), [&](const auto& il) {
 			return (block != fromBlock || il->Start() > from) && (block != toBlock || il->Start() < to) && predicate(il.get());

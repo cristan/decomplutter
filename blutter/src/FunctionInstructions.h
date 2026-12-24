@@ -114,8 +114,9 @@ private:
 	std::unordered_map<uint64_t, ILInstr*> ilAt;
 	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
 	std::vector<size_t> firstIndexOfBlock;
+	mutable std::map<std::pair<int, bool>, std::vector<bool>> blocksReachedFrom;
 
-	std::vector<bool> reachedBlocks(int start, bool forward) const;
+	const std::vector<bool>& reachedBlocks(int start, bool forward) const;
 	size_t indexOf(uint64_t addr) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
 };
