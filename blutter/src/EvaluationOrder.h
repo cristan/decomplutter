@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 class FunctionContexts;
@@ -15,8 +16,7 @@ struct SsaValue;
 // Where a function uses its values, and what may run before that.
 class EvaluationOrder {
 public:
-	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts)
-		: code(code), operations(operations), contexts(contexts) {}
+	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts);
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
@@ -36,6 +36,7 @@ private:
 	const FunctionInstructions& code;
 	const Operations& operations;
 	FunctionContexts& contexts;
+	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOfValue;
 
 	bool mayChangeFields(ILInstr* il) const;
 	bool isEvaluatedFirst(const SsaValue* value, uint64_t addr) const;

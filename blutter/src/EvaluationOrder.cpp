@@ -8,23 +8,29 @@
 #include <algorithm>
 #include <iterator>
 
+EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts)
+	: code(code), operations(operations), contexts(contexts) {
+	for (const auto& [read, value] : code.Reaching().useOf)
+		readAddrsOfValue[value].push_back(read.first);
+}
+
 std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	std::vector<uint64_t> addrs;
 	const auto& reaching = code.Reaching();
-	for (const auto& [use, usedValue] : reaching.useOf)
-		if (usedValue == value) {
-			if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(use.first, ILInstr::BoxInt64)) {
+	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
+		for (const uint64_t readAddr : readAddrs->second) {
+			if (auto* box = code.InstructionOfKindAt<BoxInt64Instr>(readAddr, ILInstr::BoxInt64)) {
 				std::ranges::copy(UseAddrs(reaching.defOf.at({ box->Start(), (int)box->objReg })), std::back_inserter(addrs));
 				continue;
 			}
-			auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(use.first, ILInstr::LoadInt32);
+			auto* unbox = code.InstructionOfKindAt<LoadInt32Instr>(readAddr, ILInstr::LoadInt32);
 			const auto unboxed = unbox != nullptr ? reaching.defOf.find({ unbox->Start(), (int)unbox->dstReg }) : reaching.defOf.end();
 			if (unboxed != reaching.defOf.end()) {
 				std::ranges::copy(UseAddrs(unboxed->second), std::back_inserter(addrs));
 				continue;
 			}
-			const auto* operation = operations.Containing(use.first);
-			addrs.push_back(operation != nullptr ? operation->StatementAddr() : use.first);
+			const auto* operation = operations.Containing(readAddr);
+			addrs.push_back(operation != nullptr ? operation->StatementAddr() : readAddr);
 		}
 	for (const auto& [use, usedValue] : reaching.registerAtCall)
 		if (usedValue == value)
