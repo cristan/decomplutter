@@ -375,6 +375,20 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 	return result;
 }
 
+struct FunctionAnalysis {
+	const FunctionCfg cfg;
+	const StackParams stackParameters;
+	const SsaAnnotations ssa;
+	const FunctionInstructions code;
+
+	FunctionAnalysis(AnalyzedFnData& analyzed, const DecompilationContext& context)
+		: cfg(FunctionCfg::Build(analyzed)),
+		stackParameters(stackParams(&analyzed.dartFn, context)),
+		ssa(BuildSsaAnnotations(cfg, analyzed.machineInstrs, analyzed.il_insns, analyzed.params, stackParameters.offsetOfParam,
+			analyzed.dartFn.Name() == "__unknown_function__", context.unboxedRecordReturns, &analyzed.dartFn)),
+		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
+};
+
 void printDecompilationStats(const std::vector<std::string>& exprContradictions, const EmitterStats& emitStats)
 {
 	std::cerr << std::format("expression invariants: {} contradictions\n", exprContradictions.size());
@@ -457,23 +471,24 @@ const std::unordered_multimap<const DartFnBase*, Captures>& DartDumper::captures
 	const auto& captures = capturesOf(creator, context);
 	const DartClass* cls = captures.cls != nullptr ? captures.cls : classOfReceiver(*creator);
 	std::unordered_multimap<const DartFnBase*, Captures> created;
-	readContexts(creator, captures, context, [&](const FunctionInstructions& code, FunctionContexts& contexts) {
-		for (const auto& il : code.All()) {
-			if (!allocatesClosure(il.get()))
-				continue;
-			const auto* function = code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
-			if (function == nullptr) {
-				created.clear();
-				return;
-			}
-			Captures atCreation{ cls };
-			SsaValue* closureContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
-			if (cls != nullptr)
-				atCreation.pathsToThis = contexts.PathsToThis(closureContext);
-			atCreation.variables = contexts.VariablesIn(closureContext);
-			created.emplace(static_cast<const VarFunctionObject*>(function)->fn, std::move(atCreation));
+	const FunctionAnalysis analysis(*creator->GetAnalyzedData(), context);
+	const auto& code = analysis.code;
+	auto contexts = contextsOf(code, creator, captures, context);
+	for (const auto& il : code.All()) {
+		if (!allocatesClosure(il.get()))
+			continue;
+		const auto* function = code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
+		if (function == nullptr) {
+			created.clear();
+			break;
 		}
-	});
+		Captures atCreation{ cls };
+		SsaValue* closureContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
+		if (cls != nullptr)
+			atCreation.pathsToThis = contexts.PathsToThis(closureContext);
+		atCreation.variables = contexts.VariablesIn(closureContext);
+		created.emplace(static_cast<const VarFunctionObject*>(function)->fn, std::move(atCreation));
+	}
 	return context.capturesOfCreatedClosures.insert_or_assign(creator, std::move(created)).first->second;
 }
 
@@ -481,17 +496,6 @@ FunctionContexts DartDumper::contextsOf(const FunctionInstructions& code, DartFu
 {
 	return FunctionContexts(code, *dartFn->GetAnalyzedData(), dartFn->Name() == "__unknown_function__", captures, namesInClosures(dartFn, context),
 		[&](const DartFnBase* closure) { return contextWrites(closure, context); });
-}
-
-void DartDumper::readContexts(DartFunction* dartFn, const Captures& captures, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read)
-{
-	auto* analyzed = dartFn->GetAnalyzedData();
-	const auto cfg = FunctionCfg::Build(*analyzed);
-	const auto ssa = BuildSsaAnnotations(cfg, analyzed->machineInstrs, analyzed->il_insns, analyzed->params, stackParams(dartFn, context).offsetOfParam, dartFn->Name() == "__unknown_function__",
-		context.unboxedRecordReturns, dartFn);
-	const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
-	auto contexts = contextsOf(code, dartFn, captures, context);
-	read(code, contexts);
 }
 
 // A function checks its own parameters before it calls or stores anything, except for storing the ones that closures capture.
@@ -522,10 +526,8 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, namesValue))
 			continue;
 		auto& params = analyzed->params;
-		const auto cfg = FunctionCfg::Build(*analyzed);
-		const auto ssa = BuildSsaAnnotations(cfg, analyzed->machineInstrs, analyzed->il_insns, params, stackParams(dartFn, context).offsetOfParam, dartFn->Name() == "__unknown_function__",
-			context.unboxedRecordReturns, dartFn);
-		const FunctionInstructions code(cfg, analyzed->il_insns, analyzed->machineInstrs, ssa.reaching);
+		const FunctionAnalysis analysis(*analyzed, context);
+		const auto& code = analysis.code;
 		for (const auto& il : analyzed->il_insns | std::views::filter(namesValue)) {
 			const SsaValue* value = code.ValueReadAt(il->Start(), TestTypeInstr::instanceReg);
 			const auto number = value != nullptr && value->kind == SsaValue::Param ? params.ArgNumber(value->paramIndex) : std::nullopt;
@@ -561,7 +563,7 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	if (!isNew || closure == nullptr || closure->IsStub())
 		return writes;
 	if (auto* dartFn = const_cast<DartFnBase*>(closure)->AsFunction(); dartFn->GetAnalyzedData() != nullptr)
-		readContexts(dartFn, {}, context, [&](const FunctionInstructions&, FunctionContexts& contexts) { writes = contexts.Writes(); });
+		writes = contextsOf(FunctionAnalysis(*dartFn->GetAnalyzedData(), context).code, dartFn, {}, context).Writes();
 	return writes;
 }
 
@@ -612,14 +614,13 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
-		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
-		const auto stack = stackParams(dartFn, context);
-		argumentCountsFromCallers.onStack = stack.countFromCallers;
+		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
+		const auto& ssa = analysis.ssa;
+		const auto& code = analysis.code;
+		argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
-		const auto ssa = BuildSsaAnnotations(cfg, machineInstrs, il_insns, dartFn->GetAnalyzedData()->params, stack.offsetOfParam, isRecovered, context.unboxedRecordReturns, dartFn);
 		const uint64_t fnAddr = asmTexts.empty() ? 0 : asmTexts.front().addr;
-		const FunctionInstructions code(cfg, il_insns, machineInstrs, ssa.reaching);
 		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered, fnAddr, context.exprContradictions);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
@@ -645,7 +646,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (decompiledBody)
 			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
 		inferredType = inferredReturnType(code, machineInstrs, dartFn->GetAnalyzedData()->params, *app.TypeDb());
-		const auto branchConds = cfg.RecoveredConditions();
+		const auto branchConds = analysis.cfg.RecoveredConditions();
 		const auto literalOf = [&](ILInstr* il) -> std::string {
 			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);
 			return created ? "  // => " + *created : std::string();

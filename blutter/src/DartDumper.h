@@ -1,7 +1,6 @@
 #pragma once
 #include "DartApp.h"
 #include <filesystem>
-#include <functional>
 #include <set>
 #include <unordered_map>
 
@@ -46,7 +45,6 @@ private:
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
-	void readContexts(DartFunction* dartFn, const Captures& captures, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
