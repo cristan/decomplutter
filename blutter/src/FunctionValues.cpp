@@ -46,13 +46,30 @@ std::string commonType(const std::vector<std::optional<std::string>>& types) {
 	return *nonNullTypes.begin() + (hasNull ? "?" : "");
 }
 
+std::optional<int64_t> immediate(const VarValue* value) {
+	const bool isImmediate = value != nullptr && value->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(value)->intTypeId == VarValue::NativeInt;
+	return isImmediate ? std::optional(static_cast<const VarInteger*>(value)->val) : std::nullopt;
+}
+
+// A Smi is loaded as twice its value.
+bool mayBeSmi(const VarValue* value) {
+	const int64_t loaded = immediate(value).value_or(0);
+	return loaded != 0 && loaded % 2 == 0;
+}
+
+bool mayMakeSmiOrNegateBool(ILInstr* il) {
+	auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(il) : nullptr;
+	return binary != nullptr && binary->rhs.kind == CompareInstr::Operand::Imm
+		&& ((binary->op == BinaryOpInstr::Op::Shl && binary->rhs.imm == dart::kSmiTagSize) || (binary->op == BinaryOpInstr::Op::Xor && binary->rhs.imm == dart::kBoolValueMask));
+}
+
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks)
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
-	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), takenNames(contexts.VariableNames()) {
+	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -68,6 +85,108 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 }
 
 std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
+	if (!describesUnwritableValues)
+		return writableValue(value, consumed);
+	Consumed valueConsumed;
+	if (auto object = writableValue(value, valueConsumed)) {
+		consumed.merge(valueConsumed);
+		return object;
+	}
+	return describedValue(value, consumed);
+}
+
+Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
+	ILInstr* il = code.DefinitionOf(value);
+	auto* constant = il != nullptr ? il->GetRegisterLoad().value : nullptr;
+	if (constant != nullptr && !mayBeSmi(constant))
+		return literal(constant->ToString());
+	const auto useAddrs = order.UseAddrs(value);
+	if (il != nullptr && useAddrs.size() == 1 && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0
+		&& (!mayMakeSmiOrNegateBool(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
+		Consumed valueConsumed;
+		const auto mayChange = [&](uint64_t addr) {
+			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(addr, ILInstr::LoadField);
+			return load != nullptr ? order.MayChangeBefore(useAddrs[0], load)
+				: code.InstructionAt(addr)->Kind() == ILInstr::LoadArrayElement && code.AnyInstructionBetween(addr, useAddrs[0], [](ILInstr* between) { return callsOrStoresField(between) || between->Kind() == ILInstr::StoreArrayElement; });
+		};
+		valueConsumed.instructions.insert(il->Start());
+		if (auto computed = ComputedValue(il, valueConsumed); computed && std::ranges::none_of(valueConsumed.instructions, mayChange)) {
+			consumed.merge(valueConsumed);
+			return *computed;
+		}
+	}
+	return { SsaName(value, params, isRecovered), value->kind == SsaValue::Phi ? 0 : kPrimaryPrecedence };
+}
+
+std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& consumed) {
+	const auto operandAt = [&](const CompareInstr::Operand& operand) {
+		return operand.kind == CompareInstr::Operand::Reg ? calculationOperand(il->Start(), operand.reg, consumed) : literal(operand.Name());
+	};
+	switch (il->Kind()) {
+	case ILInstr::BinaryOp: {
+		using Op = BinaryOpInstr::Op;
+		static const std::unordered_map<Op, int> precedences{ { Op::Add, kAdditivePrecedence }, { Op::Sub, kAdditivePrecedence }, { Op::Mul, kMultiplicativePrecedence }, { Op::SDiv, kMultiplicativePrecedence },
+			{ Op::And, kBitwiseAndPrecedence }, { Op::Or, kBitwiseOrPrecedence }, { Op::Xor, kBitwiseXorPrecedence }, { Op::Shl, kShiftPrecedence }, { Op::LShr, kShiftPrecedence }, { Op::AShr, kShiftPrecedence } };
+		auto* binary = static_cast<BinaryOpInstr*>(il);
+		const auto lhs = operandAt(binary->lhs);
+		const auto rhs = operandAt(binary->rhs);
+		if (!lhs || !rhs)
+			return std::nullopt;
+		if (binary->op == Op::UDiv)
+			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
+		const int precedence = precedences.at(binary->op);
+		return Expression{ operandText(*lhs, precedence) + " " + binary->infixOperator() + " " + operandText(*rhs, precedence + 1), precedence };
+	}
+	case ILInstr::UnaryOp: {
+		auto* unary = static_cast<UnaryOpInstr*>(il);
+		const auto operand = calculationOperand(il->Start(), unary->srcReg, consumed);
+		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrefixPrecedence), kPrefixPrecedence }) : std::nullopt;
+	}
+	case ILInstr::Select: {
+		auto* select = static_cast<SelectInstr*>(il);
+		const auto condition = std::format("({}) ? ", conditionCodeName(select->cc));
+		if (select->form != SelectInstr::Form::Csel)
+			return Expression{ condition + (select->form == SelectInstr::Form::Cset ? "1 : 0" : "-1 : 0"), 0 };
+		const auto trueValue = operandAt(select->trueVal);
+		const auto falseValue = operandAt(select->falseVal);
+		return trueValue && falseValue ? std::optional(Expression{ condition + trueValue->text + " : " + falseValue->text, 0 }) : std::nullopt;
+	}
+	case ILInstr::LoadField: {
+		const auto loaded = reaching.defOf.find({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg });
+		return loaded != reaching.defOf.end() ? fieldRead(loaded->second, il->Start(), consumed) : std::nullopt;
+	}
+	case ILInstr::LoadArrayElement: {
+		auto* load = static_cast<LoadArrayElementInstr*>(il);
+		return arrayElement(il->Start(), load->arrReg, load->idx, consumed);
+	}
+	default:
+		return std::nullopt;
+	}
+}
+
+std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
+	if (reg == A64::Register::ZR)
+		return literal("0");
+	const auto* value = code.ValueReadAt(addr, reg);
+	const auto number = immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
+	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
+}
+
+std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed) {
+	const auto arrayText = ObjectAt(addr, array, consumed);
+	const auto indexText = index.kind == VarStorage::Register ? calculationOperand(addr, index.reg, consumed) : literal(index.Name());
+	if (!arrayText || !indexText)
+		return std::nullopt;
+	return Expression{ operandText(*arrayText, kPrimaryPrecedence) + "[" + indexText->text + "]", kPrimaryPrecedence };
+}
+
+std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, consumed);
+	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
+}
+
+std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consumed& consumed) {
 	const bool isNullChecked = nullChecks.IsChecked(value);
 	const bool isCheckedWhereRead = isNullChecked && nullChecks.IsCheckedWhereRead(value);
 	if (isNullChecked && !isCheckedWhereRead && !isInPromotableVariable(value))
@@ -234,7 +353,8 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 	VarValue* constant = code.ConstantReadAt(addr, reg);
 	if (auto expression = tearOffOrObject(constant, consumed))
 		return expression;
-	return expressionOf(RenderConstant(constant), consumed);
+	auto expression = expressionOf(RenderConstant(constant), consumed);
+	return expression || constant == nullptr || !describesUnwritableValues || mayBeSmi(constant) ? expression : literal(constant->ToString());
 }
 
 const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
@@ -327,7 +447,7 @@ std::optional<Expression> FunctionValues::recordLiteral(const SsaValue& record, 
 
 // Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
 std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed& consumed) {
-	if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block))
+	if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block) || describesUnwritableValues)
 		return std::nullopt;
 	if (!joinVariables.contains(value)) {
 		JoinVariable variable;
@@ -425,7 +545,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	// A `String` or list keeps its length where objects of other classes keep their fields.
-	if (object == nullptr || (!isThis(object) && (load->isKnownSmi || isRecordParameter(object))))
+	if (object == nullptr || (!isThis(object) && !describesUnwritableValues && (load->isKnownSmi || isRecordParameter(object))))
 		return std::nullopt;
 	auto field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
 	if (!field)
@@ -436,13 +556,13 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 
 std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
 	const bool isOfThis = isThis(object);
-	if (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object))
+	if (!describesUnwritableValues && (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object)))
 		return std::nullopt;
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
 	if (!objectText)
 		return std::nullopt;
 	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
-	return objectText->text + "." + name.value_or(fieldNameFromOffset(offset));
+	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
 std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {

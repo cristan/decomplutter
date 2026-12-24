@@ -39,6 +39,9 @@ struct SsaValue {
 // Returns the value itself, or the one that replaced it when the SSA found it to be a trivial phi.
 SsaValue* finalReplacement(SsaValue* value);
 
+// Returns the name that the assembly gives the value, such as `v@0x43efe4` for the result of the instruction at that address.
+std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecovered);
+
 // Outlives Build() so a later pass can read the reaching definition behind a register use.
 // pool owns every SsaValue; the maps point into it, keyed by (instruction address, register).
 struct SsaReachingDefs {
@@ -63,7 +66,6 @@ struct SsaAnnotations {
 	std::unordered_map<uint64_t, std::string> asmHint;
 	// Printed as its own comment line before the first line of the block that starts here.
 	std::unordered_map<uint64_t, std::string> phiHeader;
-	std::unordered_map<const SsaValue*, std::string> nameOfReadValue;
 	SsaReachingDefs reaching;
 };
 

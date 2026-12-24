@@ -69,8 +69,6 @@ set(SRCS
     ElfHelper.h
     EvaluationOrder.cpp
     EvaluationOrder.h
-    ExprDag.cpp
-    ExprDag.h
     FilledArray.cpp
     FilledArray.h
     FlutterClasses.cpp

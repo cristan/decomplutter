@@ -4,17 +4,17 @@
 #include "DartFunction.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
-#include "Operation.h"
 #include "il.h"
+#include <sstream>
 #include <utility>
 
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable, const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations)
-	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), order(code, operations, contexts), nullChecks(code, order),
-	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks),
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, bool describesUnwritableValues)
+	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts), nullChecks(code, order),
+	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, describesUnwritableValues),
 	arguments(code, params, stackArgumentCount, names, values), calls(code, thisClass, getterOrOperatorNameOfSelector, dispatchTargetsAt, names, values, arguments) {
 	writeCalls();
 	writeStores();
@@ -54,7 +54,7 @@ void FunctionStatements::writeCalls() {
 				if (operation->Result() == nullptr) {
 					consumed.merge(operationConsumed);
 					consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
-					callAt.emplace(il->Start(), std::move(*written));
+					callAt.emplace(describesUnwritableValues ? *operation->InstructionAddrs().rbegin() : il->Start(), std::move(*written));
 					continue;
 				}
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
@@ -169,11 +169,15 @@ void FunctionStatements::writeStores() {
 		Consumed storeConsumed;
 		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
 		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(code.ValueReadAt(fieldStore->Start(), fieldStore->objReg));
-		const auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
+		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
+		if (describesUnwritableValues && (!store || *store == DartText()))
+			store = fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
+				: il->Kind() == ILInstr::StoreArrayElement ? values.ArrayStore(static_cast<StoreArrayElementInstr*>(il.get()), storeConsumed)
+				: std::nullopt;
 		if (!store)
 			continue;
 		consumed.merge(storeConsumed);
@@ -182,4 +186,38 @@ void FunctionStatements::writeStores() {
 		else
 			storeAt.emplace(il->Start(), *store);
 	}
+}
+
+void FunctionStatements::DeclareResults() {
+	for (SsaValue* result : consumed.results)
+		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
+	std::erase_if(callAt, [&](const auto& entry) { return changedFieldReads.contains(entry.first) && !entry.second.resultVariable; });
+}
+
+std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments() {
+	std::unordered_map<uint64_t, std::string> comments;
+	const auto textOf = [&](const DartText& dart) {
+		std::istringstream lines(dart.WithClosures(nameOfClosure));
+		std::string text;
+		for (std::string line; std::getline(lines, line); )
+			text += (text.empty() ? "" : " ") + line.substr(std::min(line.find_first_not_of(' '), line.size()));
+		return text;
+	};
+	for (const auto& il : code.All()) {
+		Consumed valueConsumed;
+		const auto value = values.ComputedValue(il.get(), valueConsumed);
+		const bool isCalculation = il->Kind() == ILInstr::BinaryOp || il->Kind() == ILInstr::UnaryOp;
+		if (!value || (isCalculation && valueConsumed.instructions.empty() && valueConsumed.results.empty()))
+			continue;
+		comments.emplace(il->Start(), textOf(value->text));
+		consumed.results.merge(valueConsumed.results);
+	}
+	DeclareResults();
+	for (const auto& [addr, call] : callAt) {
+		const auto text = textOf(call.text);
+		comments.insert_or_assign(addr, call.resultVariable == text ? text : textOf(withResultVariable(call)));
+	}
+	for (const auto& [addr, store] : storeAt)
+		comments.insert_or_assign(addr, textOf(store));
+	return comments;
 }

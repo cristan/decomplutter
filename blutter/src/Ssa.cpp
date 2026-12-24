@@ -693,41 +693,10 @@ private:
 		}
 	}
 
-	std::string paramName(int index) {
-		if (index >= 0 && index < params.NumParam() && !(isRecovered && index < params.numFixedParam)) {
-			const auto& name = params[index].name;
-			if (!name.empty() && name != "_")
-				return name;
-		}
-		return params.ArgName(index);
-	}
-	std::string nameOf(SsaValue* value) {
-		value = resolve(value);
-		if (!value)
-			return "?";
-		switch (value->kind) {
-		case SsaValue::Param:
-			return paramName(value->paramIndex);
-		case SsaValue::Phi:
-			return std::format("phi@{:#x} {}", value->defAddr, value->var.slot ? slotName(value->var.offset) : regName(value->var.reg));
-		case SsaValue::Clobbered:
-			return std::format("clob@{:#x}", value->defAddr);
-		case SsaValue::LiveIn:
-			return value->var.slot ? "in" + slotName(value->var.offset) : "in@" + regName(value->var.reg);
-		case SsaValue::Def:
-		case SsaValue::Record:
-			return std::format("v@{:#x}", value->defAddr);
-		case SsaValue::RecordField:
-			return nameOf(value->operands[0]) + "." + value->operands[0]->fieldNames[value->var.reg];
-		}
-		return "?";
-	}
-
 	SsaAnnotations render() {
 		SsaAnnotations out;
 		for (const auto& use : useRecords) {
-			const auto& name = out.nameOfReadValue.try_emplace(resolve(use.value), nameOf(use.value)).first->second;
-			const std::string piece = use.label + "=" + name;
+			const std::string piece = use.label + "=" + SsaName(resolve(use.value), params, isRecovered);
 			auto& hints = addrsOfIlLines.contains(use.addr) ? out.ilHint : out.asmHint;
 			std::string& line = hints[use.addr];
 			line += line.empty() ? "  ; ssa " + piece : ", " + piece;
@@ -755,8 +724,8 @@ private:
 			for (SsaValue* phi : survivors) {
 				std::string operands;
 				for (size_t i = 0; i < phi->operands.size(); ++i)
-					operands += (i ? ", " : "") + nameOf(phi->operands[i]);
-				header += std::format("    // {} = phi({})\n", nameOf(phi), operands);
+					operands += (i ? ", " : "") + SsaName(resolve(phi->operands[i]), params, isRecovered);
+				header += std::format("    // {} = phi({})\n", SsaName(phi, params, isRecovered), operands);
 			}
 			if (!header.empty())
 				out.phiHeader[(*blocks)[block].startAddr] = header;
@@ -862,6 +831,25 @@ SsaValue* finalReplacement(SsaValue* value) {
 	while (value->replacedBy != nullptr)
 		value = value->replacedBy;
 	return value;
+}
+
+std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecovered) {
+	const auto registerOrSlotName = [&] { return value->var.slot ? slotName(value->var.offset) : regName(value->var.reg); };
+	switch (value->kind) {
+	case SsaValue::Param:
+		return params.OwnName(value->paramIndex, isRecovered).value_or(params.ArgName(value->paramIndex));
+	case SsaValue::Phi:
+		return std::format("phi@{:#x} {}", value->defAddr, registerOrSlotName());
+	case SsaValue::Clobbered:
+		return std::format("clob@{:#x}", value->defAddr);
+	case SsaValue::LiveIn:
+		return (value->var.slot ? "in" : "in@") + registerOrSlotName();
+	case SsaValue::Def:
+	case SsaValue::Record:
+		return std::format("v@{:#x}", value->defAddr);
+	case SsaValue::RecordField:
+		return SsaName(value->operands[0], params, isRecovered) + "." + value->operands[0]->fieldNames[value->var.reg];
+	}
 }
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,

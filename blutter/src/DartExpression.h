@@ -22,6 +22,10 @@ struct Expression {
 
 constexpr int kEqualityPrecedence = 7;
 constexpr int kRelationalPrecedence = 8;
+constexpr int kBitwiseOrPrecedence = 9;
+constexpr int kBitwiseXorPrecedence = 10;
+constexpr int kBitwiseAndPrecedence = 11;
+constexpr int kShiftPrecedence = 12;
 constexpr int kAdditivePrecedence = 13;
 constexpr int kMultiplicativePrecedence = 14;
 constexpr int kPrefixPrecedence = 15;
@@ -83,6 +87,9 @@ struct DartCall {
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.
 	std::optional<std::string> createdType;
 };
+
+// Returns the call, with the declaration of the variable that keeps its result, if any.
+DartText withResultVariable(const DartCall& call);
 
 // Returns the name without the characters before its first letter, such as `startTimer` for `_startTimer`.
 std::string fromFirstLetter(const std::string& name);

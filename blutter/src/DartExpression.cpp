@@ -42,6 +42,10 @@ std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArgument
 		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, consumed);
 }
 
+DartText withResultVariable(const DartCall& call) {
+	return call.resultVariable ? "final " + *call.resultVariable + " = " + call.text + call.ifNullSuffix : call.text;
+}
+
 std::string fromFirstLetter(const std::string& name) {
 	return { std::ranges::find_if(name, [](unsigned char ch) { return std::isalpha(ch); }), name.end() };
 }

@@ -117,6 +117,11 @@ struct FnParams {
 		const auto number = ArgNumber(index);
 		return number ? NameOfArg(*number) : *implicitParamName;
 	}
+	// Returns the name that the app keeps for the parameter, if any.
+	std::optional<std::string> OwnName(int index, bool isRecovered) const {
+		const bool mayHaveName = index < NumParam() && !(isRecovered && index < numFixedParam);
+		return mayHaveName && !params[index].name.empty() && params[index].name != "_" ? std::optional(params[index].name) : std::nullopt;
+	}
 	std::string NameOfArg(int number) const {
 		const auto checked = checkedNameOfArg.find(number);
 		return checked != checkedNameOfArg.end() ? checked->second : "arg" + std::to_string(number);

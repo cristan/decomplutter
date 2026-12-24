@@ -117,6 +117,7 @@ private:
 	mutable std::map<std::pair<int, bool>, std::vector<bool>> blocksReachedFrom;
 
 	const std::vector<bool>& reachedBlocks(int start, bool forward) const;
+	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
 };

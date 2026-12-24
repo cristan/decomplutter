@@ -64,7 +64,7 @@ bool EvaluationOrder::ReachesAnyBeforeFieldChange(uint64_t from, const std::vect
 // Stores to contexts only change captured variables.
 bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
 	const auto variable = contexts.VariableAt(load);
-	if (variable && variable->isFinal)
+	if (addr == load->Start() || (variable && variable->isFinal))
 		return false;
 	return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
 		if (il->Kind() != ILInstr::StoreField)

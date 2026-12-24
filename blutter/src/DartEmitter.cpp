@@ -157,19 +157,16 @@ bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machin
 	return returnsInD0(cfg.BlockOf(retAddr), retAddr, false);
 }
 
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs,
-	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
-	FunctionContexts& contexts, EmitterStats& stats) {
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
+	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
 	const auto& cfg = code.Cfg();
 	const auto& il_insns = code.All();
 	const auto& reaching = code.Reaching();
-	if (cfg.IsIrreducible()) {
-		++stats.rejectIrreducible;
-		return std::nullopt;
-	}
+	const auto& callAt = functionStatements.CallAt();
+	const auto& storeAt = functionStatements.StoreAt();
+	const auto& names = functionStatements.Names();
+	auto& values = functionStatements.Values();
+	auto& consumed = functionStatements.ConsumedByStatements();
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
 			++stats.rejectUnreachableCode;
@@ -178,14 +175,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	std::set<std::string> unwrittenKinds;
 	if (cfg.HasLoop())
 		unwrittenKinds.insert("loop");
-	const auto operations = FindOperations(code, params, isRecovered, fieldsConstructorOfClassId, thisClass, contexts);
-	FunctionStatements functionStatements(code, params, signature, isRecovered, thisClass, libraryOfPrivateNames, isNameable, getterOrOperatorNameOfSelector,
-		staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, nameOfClosure, contexts, operations);
-	auto& callAt = functionStatements.callAt;
-	const auto& storeAt = functionStatements.storeAt;
-	const auto& names = functionStatements.names;
-	auto& values = functionStatements.values;
-	auto& consumed = functionStatements.consumed;
 
 	std::unordered_map<int, uint64_t> retAddrOfBlock;
 	for (const auto& il : il_insns)
@@ -228,13 +217,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		computedReturnOfBlock, consumed, values, stats);
 	const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 
-	std::set<SsaValue*> declaredResults = consumed.results;
 	for (const auto& [retAddr, returnValue] : reaching.returnOf)
 		if (values.ResultVariable(returnValue))
-			declaredResults.insert(returnValue);
-	for (SsaValue* result : declaredResults)
-		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
-	std::erase_if(callAt, [&](const auto& entry) { return functionStatements.changedFieldReads.contains(entry.first) && !entry.second.resultVariable; });
+			consumed.results.insert(returnValue);
+	functionStatements.DeclareResults();
 
 	const auto isWritable = [&](SsaValue* value) {
 		Consumed ignored;

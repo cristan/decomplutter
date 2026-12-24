@@ -10,10 +10,11 @@
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
 #include "Ssa.h"
-#include "ExprDag.h"
+#include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "CapturedThis.h"
 #include "FunctionInstructions.h"
+#include "FunctionStatements.h"
 #include "Operation.h"
 #include "il.h"
 #include "Util.h"
@@ -571,7 +572,7 @@ static std::optional<std::string> createdLiteral(const FunctionInstructions& cod
 	auto* call = static_cast<CallInstr*>(il);
 	const ValueWriter writeName = [&](uint64_t addr, A64::Register reg, Consumed&) -> std::optional<Expression> {
 		if (SsaValue* value = code.ValueReadAt(addr, reg))
-			return literal(ssa.nameOfReadValue.at(value));
+			return literal(SsaName(value, params, isRecovered));
 		auto* constant = code.ConstantReadAt(addr, reg);
 		return constant != nullptr ? std::optional(literal(constant->ToString())) : std::nullopt;
 	};
@@ -614,24 +615,34 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
 		// as dart/ has no file for its library to declare a public name in.
-		const auto isNameable = [&](const DartClass& dartCls) {
+		const std::function<bool(const DartClass&)> isNameable = [&](const DartClass& dartCls) {
 			const bool isPrivateClassOfSdkOrFlutter = dartCls.Name().starts_with('_') && dartCls.Library().isInternal;
 			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
 				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
-		const auto constantObject = [&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); };
+		const std::function<ReturnValueRender(const VarInstance&)> constantObject = [&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); };
 		result.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
 		const auto& captures = capturesOf(dartFn, context);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
 		auto contexts = contextsOf(code, dartFn, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		result.namedArgNumbers = contexts.CapturedArgNumbers();
+		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
+		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
+		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
+		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
+			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
+		const auto functionStatements = [&](bool describesUnwritableValues) {
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, context.getterOrOperatorNameOfSelector,
+				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, operations, describesUnwritableValues);
+		};
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
-		result.decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered,
-			isGenerativeConstructor, libraryOfPrivateNames, thisClass, isNameable, context.getterOrOperatorNameOfSelector, context.fieldsConstructorOfClassId,
-			[&](uint32_t offset) { return app.StaticFieldAt(offset); }, [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); },
-			[&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; },
-			constantObject, context.closureNamesOfFunction[dartFn], contexts, context.emitStats);
+		if (analysis.cfg.IsIrreducible())
+			++context.emitStats.rejectIrreducible;
+		else {
+			auto statements = functionStatements(false);
+			result.decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, context.emitStats);
+		}
 		if (result.decompiledBody)
 			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 		result.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
@@ -639,7 +650,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (result.declaration && result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments))
 			return result;
 
-		const auto expressions = BuildExpressions(code, dartFn->GetAnalyzedData()->params, isRecovered);
+		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(true).AssemblyComments();
 		const auto branchConds = analysis.cfg.RecoveredConditions();
 		const auto literalOf = [&](ILInstr* il) -> std::string {
 			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);
@@ -650,8 +661,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			return it != branchConds.end() ? "  ; " + it->second : std::string();
 		};
 		const auto exprOf = [&](uint64_t a) -> std::string {
-			const auto it = expressions.find(a);
-			return it != expressions.end() ? "  ;; " + it->second : std::string();
+			const auto it = comments.find(a);
+			return it != comments.end() ? "  ;; " + it->second : std::string();
 		};
 		const auto ssaIlOf = [&](uint64_t a) -> std::string {
 			const auto it = ssa.ilHint.find(a);

@@ -22,8 +22,9 @@ class DartFunction;
 struct DispatchTarget;
 class DartLibrary;
 class FunctionCfg;
-class FunctionContexts;
 class FunctionInstructions;
+class FunctionStatements;
+class Operations;
 struct MachineInstr;
 struct FnParams;
 struct ReturnValueRender;
@@ -103,15 +104,8 @@ struct DecompiledBody {
 
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
-// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
-// where the private names of its own library don't work.
-// nameOfClosure has the names by which the function can refer to the closures written inside it.
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs,
-	FnParams& params, const dart::FunctionType& signature, bool isRecovered, bool isGenerativeConstructor, const DartLibrary* libraryOfPrivateNames, const DartClass* thisClass, const std::function<bool(const DartClass&)>& isNameable,
-	const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
-	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject, const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure,
-	FunctionContexts& contexts, EmitterStats& stats);
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
+	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
 
 // Returns whether the function may return an unboxed double at retAddr, which it does in d0 instead of r0.
 bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);

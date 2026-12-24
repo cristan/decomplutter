@@ -194,8 +194,6 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, Consumed
 }
 
 std::optional<Expression> CallArguments::closureArgument(ClosureCallInstr* call, int slot, Consumed& consumed) {
-	if (auto argument = stackArgument(call, slot, consumed))
-		return argument;
 	const auto store = code.Reaching().stackArgumentAtCall.find({ call->Start(), slot });
 	if (store == code.Reaching().stackArgumentAtCall.end())
 		return std::nullopt;
@@ -211,7 +209,7 @@ std::optional<Expression> CallArguments::closureArgument(ClosureCallInstr* call,
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	auto* shift = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
 	if (shift == nullptr || shift->op != BinaryOpInstr::Op::Shl || shift->rhs.kind != CompareInstr::Operand::Imm || shift->rhs.imm != dart::kSmiTagSize)
-		return std::nullopt;
+		return stackArgument(call, slot, consumed);
 	SsaValue* number = code.ValueReadAt(shift->Start(), shift->lhs.reg);
 	return number != nullptr ? argumentValue(number, consumed) : std::nullopt;
 }

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Operation.h"
 #include "FunctionInstructions.h"
+#include <ranges>
 
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed) {
 	if (element.render.grounded) {
@@ -40,15 +41,20 @@ const TypeCheck* Operations::TypeCheckOf(const SsaValue* value) const {
 Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const DartClass* thisClass, FunctionContexts& contexts) {
 	Operations operations;
+	const auto isReachable = [&](const auto& il) {
+		const int block = code.BlockOf(il->Start());
+		return block >= 0 && code.Cfg().Idom()[block] != -1;
+	};
+	auto reachable = code.All() | std::views::filter(isReachable);
 	std::set<uint64_t> constructedAllocations;
-	for (const auto& il : code.All())
+	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
 			if (SsaValue* object = ConstructedObject(code, call))
 				constructedAllocations.insert(object->defAddr);
-	for (const auto& il : code.All())
+	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
 			operations.Add(std::move(creation));
-	for (const auto& il : code.All())
+	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
 			if (auto lookup = FindMapLookup(code, call))
 				operations.Add(std::move(lookup));
@@ -57,7 +63,7 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
 				operations.Add(std::move(interpolation));
 		}
-	for (const auto& il : code.All())
+	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
 			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
 				operations.AddTypeCheck(std::move(check));

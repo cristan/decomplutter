@@ -61,13 +61,15 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks);
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
 	}
 
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
+	// Returns what the instruction computes or loads, such as `arg0.field_8 & 3`.
+	std::optional<Expression> ComputedValue(ILInstr* il, Consumed& consumed);
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
@@ -75,6 +77,7 @@ public:
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 
 	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
+	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
 	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed);
 	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
@@ -120,10 +123,15 @@ private:
 	const Operations& operations;
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;
+	bool describesUnwritableValues;
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
 
+	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
+	Expression describedValue(SsaValue* value, Consumed& consumed);
+	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
+	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;

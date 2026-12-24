@@ -146,14 +146,30 @@ const std::vector<bool>& FunctionInstructions::reachedBlocks(int start, bool for
 	return reached;
 }
 
+// Returns whether the function can run the block again without running the other one in between.
+bool FunctionInstructions::canRepeatWithout(int block, int other) const {
+	std::vector<bool> reached(blocks.size());
+	for (std::vector<int> pending{ block }; !pending.empty() && !reached[block]; ) {
+		const int current = pending.back();
+		pending.pop_back();
+		for (int next : blocks[current].succs)
+			if (next != other && !reached[next]) {
+				reached[next] = true;
+				pending.push_back(next);
+			}
+	}
+	return reached[block];
+}
+
 bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const {
 	const int fromBlock = BlockOf(from);
 	const int toBlock = BlockOf(to);
 	const auto& isAfterFrom = reachedBlocks(fromBlock, true);
 	const auto& isBeforeTo = reachedBlocks(toBlock, false);
+	const bool toBlockRepeats = canRepeatWithout(toBlock, fromBlock);
 	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) {
 		return isAfterFrom[block] && isBeforeTo[block] && std::ranges::any_of(InstructionsIn(block), [&](const auto& il) {
-			return (block != fromBlock || il->Start() > from) && (block != toBlock || il->Start() < to) && predicate(il.get());
+			return (block != fromBlock || il->Start() > from) && (block != toBlock || toBlockRepeats || il->Start() < to) && predicate(il.get());
 		});
 	});
 }

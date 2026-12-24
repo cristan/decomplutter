@@ -47,13 +47,10 @@ bool isValidUtf8(const std::string& bytes) {
 
 // Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
 ReturnValueRender renderParam(FnParams& params, bool isRecovered, int index) {
-	if (index >= 0 && index < params.NumParam() && !(isRecovered && index < params.numFixedParam)) {
-		const auto& name = params[index].name;
-		if (!name.empty() && name != "_")
-			return { name, true, ReturnValueKind::Param };
-		if (!isRecovered && params.isNamedParam && index >= params.numFixedParam)
-			return { params.ArgName(index), false, ReturnValueKind::Unwritable };
-	}
+	if (const auto name = params.OwnName(index, isRecovered))
+		return { *name, true, ReturnValueKind::Param };
+	if (!isRecovered && params.isNamedParam && index >= params.numFixedParam && index < params.NumParam())
+		return { params.ArgName(index), false, ReturnValueKind::Unwritable };
 	return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 }
 

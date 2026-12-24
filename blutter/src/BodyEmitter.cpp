@@ -22,10 +22,6 @@ Condition comparison(const DartText& lhs, const std::string& op, const DartText&
 	return { lhs + " " + op + " " + rhs, lhs + " " + opposite.at(op) + " " + rhs };
 }
 
-DartText callStatement(const DartCall& call) {
-	return call.resultVariable ? "final " + *call.resultVariable + " = " + call.text + call.ifNullSuffix + ";" : call.text + ";";
-}
-
 }  // namespace
 
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params,
@@ -183,7 +179,7 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 	};
 	std::map<uint64_t, DartText> textAt;
 	for (const auto& [addr, call] : inBlock(callAt))
-		textAt.emplace(addr, callStatement(call));
+		textAt.emplace(addr, withResultVariable(call) + ";");
 	for (const auto& [addr, store] : inBlock(storeAt))
 		textAt.emplace(addr, store + ";");
 	std::vector<DartStatement> statements;
@@ -303,7 +299,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
 		const auto& returnedCall = callAt.at(values.StatementAddr(returnValue));
 		++stats.emittedReturnedCall;
-		if (out.empty() || out.back().text != callStatement(returnedCall)) {
+		if (out.empty() || out.back().text != withResultVariable(returnedCall) + ";") {
 			appendReturn(returnStatement(*resultVariable));
 			return;
 		}
