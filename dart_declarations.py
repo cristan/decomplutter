@@ -504,7 +504,8 @@ class Parser:
         self.take('covariant')
         self.take('final')
         sets_or_passes_on = lambda: self.token.text in ('this', 'super') and self.is_next('.', 1)
-        is_untyped = sets_or_passes_on() or any(self.is_next(end, 1) for end in (',', '=', ')', '}', ']'))
+        is_untyped_function = self.token.kind == 'name' and not self.is_next('Function') and self.is_next('(', 1)
+        is_untyped = is_untyped_function or sets_or_passes_on() or any(self.is_next(end, 1) for end in (',', '=', ')', '}', ']'))
         declared_type = '' if is_untyped else self.type()
         target = None
         if sets_or_passes_on():
@@ -513,9 +514,11 @@ class Parser:
         name = self.name()
         if self.is_next('('):
             start = self.at
-            self.skip_brackets()
-            self.take('?')
-            declared_type = f'{declared_type} Function{self.text_since(start)}'
+            parameters = self.parameters()
+            parameters_text = self.text_since(start)
+            if all(parameter.is_required and not parameter.is_named for parameter in parameters):
+                parameters_text = f"({', '.join(parameter.type or 'dynamic' for parameter in parameters)})"
+            declared_type = f"{declared_type} Function{parameters_text}{'?' if self.take('?') else ''}".lstrip()
         default = self.expression_until(',', '}', ']') if self.take('=') else None
         return Parameter(name, declared_type, target, is_named, is_required, default)
 
