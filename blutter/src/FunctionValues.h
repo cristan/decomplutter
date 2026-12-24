@@ -94,6 +94,7 @@ public:
 	bool NeedsVariable(SsaValue* closure, const DartFunction& fn) const;
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
+	std::optional<std::string> NameOf(SsaValue* value);
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntBox(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }

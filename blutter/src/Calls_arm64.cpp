@@ -243,10 +243,6 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 				INSN_ASSERT(!arrPtr->IsHeapObject());
 				const auto positionalArgCnt = dart::RawSmiValue(dart::Smi::RawCast(arrPtr->DecompressSmi()));
 				INSN_ASSERT(argCnt == positionalArgCnt + namedParamCmt);
-				// TODO: extract parameter name
-				//arrPtr++;
-				//INSN_ASSERT(arrPtr->IsHeapObject());
-				//INSN_ASSERT(arrPtr->Decompress(app.heap_base()).IsRawNull());
 
 				++insn;
 
@@ -257,8 +253,7 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 				const auto ins0_addr = il->Start();
 				fnInfo->RemoveLastIL();
 
-				// TODO: still don't know what information is needed for full analysis
-				return std::make_unique<ClosureCallInstr>(insn.Wrap(ins0_addr));
+				return std::make_unique<ClosureCallInstr>(insn.Wrap(ins0_addr), arr.ptr());
 			}
 		}
 	}

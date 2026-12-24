@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+class ClosureCallInstr;
 class DartFunction;
 class DartNames;
 class FunctionInstructions;
@@ -28,6 +29,8 @@ public:
 	// Like ArgumentPart, but returns nothing when no usable arguments descriptor shows where the arguments are.
 	std::optional<DartText> DescribedArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
+	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
+	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
 	std::optional<Expression> ExtensionGetterReceiver(CallInstr* call, Consumed& consumed);
 	// Returns null when the call doesn't pass one.
 	dart::ArrayPtr ArgumentsDescriptor(const ILInstr* call) const;
@@ -50,8 +53,10 @@ private:
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
+	std::optional<Expression> closureArgument(ClosureCallInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed);
+	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
 	std::optional<DartText> knownArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed);
 };

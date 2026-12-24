@@ -262,7 +262,7 @@ public:
 
 class ClosureCallInstr : public ILInstr {
 public:
-	ClosureCallInstr(AddrRange addrRange) : ILInstr(ClosureCall, addrRange) {}
+	ClosureCallInstr(AddrRange addrRange, dart::ArrayPtr argumentsDescriptor) : ILInstr(ClosureCall, addrRange), argumentsDescriptor(argumentsDescriptor) {}
 	ClosureCallInstr() = delete;
 	ClosureCallInstr(ClosureCallInstr&&) = delete;
 	ClosureCallInstr& operator=(const ClosureCallInstr&) = delete;
@@ -270,6 +270,8 @@ public:
 	virtual std::string ToString() {
 		return "ClosureCall";
 	}
+
+	dart::ArrayPtr argumentsDescriptor;
 };
 
 class DecompressPointerInstr : public ILInstr {

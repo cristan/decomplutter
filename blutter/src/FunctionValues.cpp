@@ -234,6 +234,17 @@ std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {
 	return variable;
 }
 
+std::optional<std::string> FunctionValues::NameOf(SsaValue* value) {
+	if (const auto variable = ResultVariable(value))
+		return variable;
+	if (const auto read = FindLateFieldRead(code, value))
+		return FieldReadBy(code, *read).Name();
+	if (const auto name = variableNameForFieldValue(value))
+		return name;
+	Consumed ignored;
+	return paramText(value, ignored);
+}
+
 std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	if (reg == A64::NULL_REG)
 		return literal("null");

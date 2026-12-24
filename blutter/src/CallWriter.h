@@ -10,6 +10,7 @@
 
 class CallArguments;
 class CallInstr;
+class ClosureCallInstr;
 class DartNames;
 class FunctionInstructions;
 class FunctionValues;
@@ -43,7 +44,7 @@ public:
 	// The receiver comes in r1.
 	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed);
 
-	struct DispatchCallText {
+	struct CallText {
 		DartText text;
 		std::string calleeName;
 	};
@@ -51,7 +52,8 @@ public:
 	// Returns the Dart of a call through the dispatch table, such as `arg0.hashCode` or `arg0 == arg1`,
 	// on the object the call's class id was loaded from.
 	// A binary operator's second operand is the last argument, which is in the stack slot at SP.
-	std::optional<DispatchCallText> DispatchCall(GdtCallInstr* call, Consumed& consumed);
+	std::optional<CallText> DispatchCall(GdtCallInstr* call, Consumed& consumed);
+	std::optional<CallText> ClosureCall(ClosureCallInstr* call, Consumed& consumed);
 
 private:
 	const FunctionInstructions& code;

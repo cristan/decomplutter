@@ -122,7 +122,7 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 	return DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() + argumentText };
 }
 
-std::optional<CallWriter::DispatchCallText> CallWriter::DispatchCall(GdtCallInstr* call, Consumed& consumed) {
+std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call, Consumed& consumed) {
 	SsaValue* classId = code.ValueReadAt(call->Start(), A64::Register::R0);
 	if (classId->kind != SsaValue::Def)
 		return std::nullopt;
@@ -138,13 +138,13 @@ std::optional<CallWriter::DispatchCallText> CallWriter::DispatchCall(GdtCallInst
 		const auto argumentText = target != nullptr ? arguments.DescribedArgumentPart(*target->registeredFunction, call, consumed) : std::nullopt;
 		if (!argumentText)
 			return std::nullopt;
-		return DispatchCallText{ operandText(*receiver, kPrimaryPrecedence) + "." + target->name + *argumentText, target->name };
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + target->name + *argumentText, target->name };
 	}
 	const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
 	if (name == getterOrOperatorNameOfSelector.end())
 		return std::nullopt;
 	if (Util::IsDartIdentifier(name->second))
-		return DispatchCallText{ operandText(*receiver, kPrimaryPrecedence) + "." + name->second, name->second };
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + name->second, name->second };
 	const auto binaryOperator = kBinaryOperators.find(name->second);
 	const auto& reaching = code.Reaching();
 	const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
@@ -157,7 +157,15 @@ std::optional<CallWriter::DispatchCallText> CallWriter::DispatchCall(GdtCallInst
 	if (!operand)
 		return std::nullopt;
 	const int operandPrecedence = binaryOperator->second.precedence + 1;
-	return DispatchCallText{ operandText(*receiver, operandPrecedence) + " " + name->second + " " + operandText(*operand, operandPrecedence), name->second };
+	return CallText{ operandText(*receiver, operandPrecedence) + " " + name->second + " " + operandText(*operand, operandPrecedence), name->second };
+}
+
+std::optional<CallWriter::CallText> CallWriter::ClosureCall(ClosureCallInstr* call, Consumed& consumed) {
+	const auto closure = values.ObjectAt(call->Start(), A64::Register::R0, consumed);
+	if (!closure)
+		return std::nullopt;
+	const auto name = values.NameOf(code.ValueReadAt(call->Start(), A64::Register::R0));
+	return CallText{ operandText(*closure, kPrimaryPrecedence) + arguments.ClosureArgumentPart(call, consumed), name.value_or("closure") };
 }
 
 // Returns the Dart of a call to a member of an extension as dart/ declares it:

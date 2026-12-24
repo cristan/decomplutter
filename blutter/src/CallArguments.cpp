@@ -32,6 +32,22 @@ std::optional<std::string> oddImmediate(const FunctionInstructions& code, SsaVal
 	return std::to_string(static_cast<VarInteger*>(load.value)->val);
 }
 
+std::optional<Expression> withName(const std::string& name, std::optional<Expression> argument) {
+	if (argument && !name.empty())
+		argument->text = name + ": " + argument->text;
+	return argument;
+}
+
+std::optional<DartText> inParentheses(const std::vector<std::optional<Expression>>& arguments) {
+	DartText text;
+	for (const auto& argument : arguments) {
+		if (!argument)
+			return std::nullopt;
+		text += (text == "" ? "" : ", ") + argument->text;
+	}
+	return "(" + text + ")";
+}
+
 }  // namespace
 
 DartText CallArguments::ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) {
@@ -54,7 +70,23 @@ std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunct
 	return expression ? std::optional(Receiver{ std::move(*expression), value }) : std::nullopt;
 }
 
+DartText CallArguments::ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed) {
+	const auto described = *argumentsInDescriptor(call);
+	Consumed argumentsConsumed;
+	const auto typesText = typeArgumentPart(call, described, argumentsConsumed);
+	std::vector<std::optional<Expression>> arguments;
+	for (int i = 1; i < described.count; ++i)
+		arguments.push_back(withName(described.names[i], closureArgument(call, described.count - 1 - i, argumentsConsumed)));
+	const auto text = inParentheses(arguments);
+	if (!text)
+		return std::format("({})", UnknownArguments);
+	consumed.merge(argumentsConsumed);
+	return typesText + *text;
+}
+
 dart::ArrayPtr CallArguments::ArgumentsDescriptor(const ILInstr* call) const {
+	if (call->Kind() == ILInstr::ClosureCall)
+		return static_cast<const ClosureCallInstr*>(call)->argumentsDescriptor;
 	return ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4));
 }
 
@@ -162,27 +194,50 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, Consumed
 	return std::nullopt;
 }
 
+std::optional<Expression> CallArguments::closureArgument(ClosureCallInstr* call, int slot, Consumed& consumed) {
+	if (auto argument = stackArgument(call, slot, consumed))
+		return argument;
+	const auto store = code.Reaching().stackArgumentAtCall.find({ call->Start(), slot });
+	if (store == code.Reaching().stackArgumentAtCall.end())
+		return std::nullopt;
+	const auto [storeAddr, regNumber] = store->second;
+	const A64::Register reg = A64::Register::Value{ regNumber };
+	if (reg == A64::Register::ZR)
+		return literal("0");
+	// A small int is passed as a Smi, which is twice its value.
+	const auto* constant = code.ConstantReadAt(storeAddr, reg);
+	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt)
+		return literal(std::to_string(static_cast<const VarInteger*>(constant)->val >> dart::kSmiTagSize));
+	SsaValue* value = code.ValueReadAt(storeAddr, reg);
+	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	auto* shift = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
+	if (shift == nullptr || shift->op != BinaryOpInstr::Op::Shl || shift->rhs.kind != CompareInstr::Operand::Imm || shift->rhs.imm != dart::kSmiTagSize)
+		return std::nullopt;
+	SsaValue* number = code.ValueReadAt(shift->Start(), shift->lhs.reg);
+	return number != nullptr ? argumentValue(number, consumed) : std::nullopt;
+}
+
+std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
+	if (described.typeArgumentCount == 0)
+		return "";
+	const auto* typeArguments = code.StackArgumentConstant(call, described.stackCount);
+	Consumed typesConsumed;
+	const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described.typeArgumentCount, typesConsumed) : std::nullopt;
+	if (!text || !names.AreNameable(typesConsumed.namedClasses))
+		return std::string(UnknownTypeArguments);
+	consumed.merge(typesConsumed);
+	return *text;
+}
+
 std::optional<DartText> CallArguments::knownArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
 	std::string typesText;
 	std::vector<std::optional<Expression>> arguments;
 	const int implicitCount = implicitArgumentCount(fn);
 	if (const auto described = writableDescribedArguments(fn, call)) {
-		if (described->typeArgumentCount != 0) {
-			const auto* typeArguments = code.StackArgumentConstant(call, described->stackCount);
-			Consumed typesConsumed;
-			const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described->typeArgumentCount, typesConsumed) : std::nullopt;
-			const bool isWritable = text && names.AreNameable(typesConsumed.namedClasses);
-			typesText = isWritable ? *text : UnknownTypeArguments;
-			if (isWritable)
-				argumentsConsumed.merge(typesConsumed);
-		}
-		for (int i = implicitCount; i < described->count; ++i) {
-			auto argument = describedArgument(call, *described, i, argumentsConsumed);
-			if (argument && !described->names[i].empty())
-				argument->text = described->names[i] + ": " + argument->text;
-			arguments.push_back(argument);
-		}
+		typesText = typeArgumentPart(call, *described, argumentsConsumed);
+		for (int i = implicitCount; i < described->count; ++i)
+			arguments.push_back(withName(described->names[i], describedArgument(call, *described, i, argumentsConsumed)));
 	}
 	else if (const auto registers = explicitArgumentRegisters(fn, call)) {
 		for (const auto reg : *registers) {
@@ -197,12 +252,9 @@ std::optional<DartText> CallArguments::knownArgumentPart(DartFunction& fn, ILIns
 	else {
 		return std::nullopt;
 	}
-	DartText text;
-	for (const auto& argument : arguments) {
-		if (!argument)
-			return std::nullopt;
-		text += (text == "" ? "" : ", ") + argument->text;
-	}
+	const auto text = inParentheses(arguments);
+	if (!text)
+		return std::nullopt;
 	consumed.merge(argumentsConsumed);
-	return typesText + "(" + text + ")";
+	return typesText + *text;
 }

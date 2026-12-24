@@ -213,6 +213,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		values.AddNamedResult(result, addr, typeCheck != nullptr ? typeCheck->NameOr(suggestedName) : suggestedName, call.createdType);
 		callAt.emplace(addr, std::move(call));
 	};
+	const auto addCall = [&](uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName) {
+		SsaValue* result = code.ResultOfCallAt(addr);
+		if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
+			call.ifNullSuffix = replacement->ifNullSuffix;
+			result = replacement->result;
+		}
+		consumed.merge(callConsumed);
+		addStatementWithResult(addr, std::move(call), result, suggestedName);
+	};
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
 		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()))
@@ -245,6 +254,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName),
 					binaryOperator != kBinaryOperators.end() ? binaryOperator->second.precedence : kPrimaryPrecedence);
 			}
+			continue;
+		}
+		if (il->Kind() == ILInstr::ClosureCall) {
+			Consumed callConsumed;
+			if (const auto closureCall = calls.ClosureCall(static_cast<ClosureCallInstr*>(il.get()), callConsumed))
+				addCall(il->Start(), DartCall{ closureCall->text }, callConsumed, callResultName(closureCall->calleeName));
 			continue;
 		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
@@ -318,15 +333,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		auto dart = calls.StaticCall(call, callConsumed);
 		if (!dart)
 			dart = calls.InstanceCall(call, callConsumed);
-		if (dart) {
-			SsaValue* result = code.ResultOfCallAt(call->Start());
-			if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
-				dart->ifNullSuffix = replacement->ifNullSuffix;
-				result = replacement->result;
-			}
-			consumed.merge(callConsumed);
-			addStatementWithResult(il->Start(), std::move(*dart), result, callResultName(*call->GetFunction()->AsFunction()));
-		}
+		if (dart)
+			addCall(il->Start(), std::move(*dart), callConsumed, callResultName(*call->GetFunction()->AsFunction()));
 	}
 
 	std::map<uint64_t, DartText> storeAt;

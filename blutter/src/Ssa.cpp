@@ -611,7 +611,7 @@ private:
 							reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
 					}
 			}
-			if (il->Kind() == ILInstr::GdtCall || IsAwait(il))
+			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || IsAwait(il))
 				useRegister(0, block, addr);
 			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
 				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)

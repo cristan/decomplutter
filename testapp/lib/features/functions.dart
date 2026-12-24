@@ -108,6 +108,15 @@ T largest<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
 int applyFunction(int Function(int) function, int value) => function(value);
 
 @neverInline
+int? nullableFunctionCall(int Function(int)? function) => function?.call(1);
+
+@neverInline
+String functionCallWithNamedArgument(String Function(int count, {String? other}) plural, int count) => plural(count, other: 'files');
+
+@neverInline
+String functionCallWithTypeArgument(T Function<T>(T) function, String text) => function<String>(text);
+
+@neverInline
 int localFunction(int value) {
   int twice(int x) => x * 2;
   return twice(value) + twice(value + 1);
@@ -155,6 +164,9 @@ void exerciseFunctions() {
   use(firstOf(unknown()));
   use(largest<String>(unknown(), unknown()));
   use(applyFunction(unknown(), unknown()));
+  use(nullableFunctionCall(unknown()));
+  use(functionCallWithNamedArgument(unknown(), unknown()));
+  use(functionCallWithTypeArgument(unknown(), unknown()));
   use(localFunction(unknown()));
   use(arrowFunction(unknown()));
   printMessage(unknown());
