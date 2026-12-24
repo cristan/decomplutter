@@ -38,7 +38,7 @@ bool callsThrowingStub(const MachineInstr& instr, DartApp& app) {
 	if ((instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR) || instr.branchTarget == 0)
 		return false;
 	const auto* stub = app.GetFunction(instr.branchTarget);
-	return stub != nullptr && std::regex_match(stub->FullName(), throwingStubNames);
+	return stub != nullptr && stub->IsStub() && std::regex_match(stub->FullName(), throwingStubNames);
 }
 
 // Whether reg was produced by a class-id load earlier in the block, which marks an
