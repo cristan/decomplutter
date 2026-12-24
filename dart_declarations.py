@@ -367,13 +367,8 @@ class Parser:
         returned_type = ''
         if not self.is_accessor() and not self.is_next('operator') and not self.is_next('(', 1):
             returned_type = self.type()
-        if self.take('operator'):
-            self.skip_until('(')
-            self.parameters()
-            self.skip_body()
-            return True
         accessor = self.name() if self.is_accessor() else ''
-        name = self.name()
+        name = self.operator_name() if self.take('operator') else self.name()
         is_generic = self.is_next('<')
         if is_generic:
             self.type_arguments()
@@ -383,6 +378,12 @@ class Parser:
             self.skip_body()
         scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check))
         return True
+
+    def operator_name(self) -> str:
+        start = self.at
+        self.skip_until('(')
+        name = self.text_since(start)
+        return 'unary-' if name == '-' and self.tokens[self.at + 1].text == ')' else name
 
     def body_returning_variable(self) -> tuple[str, bool]:
         has_block = self.take('{')

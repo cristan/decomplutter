@@ -6,7 +6,7 @@
 
 class DartApp;
 
-// The types and parameter names of a member that a method overrides. A type is missing when Flutter declares none or the method's code can't name it.
+// The types and parameter names of a member that a method overrides. A type is missing when the member declares none or the method's code can't name it.
 struct InheritedSignature {
 	struct Parameter {
 		std::string name;
@@ -16,6 +16,6 @@ struct InheritedSignature {
 	std::vector<Parameter> parameters;
 };
 
-// Returns the signature of the member of Flutter that a method, getter or setter overrides,
+// Returns the signature of the member of Flutter or the Dart SDK that a method, operator, getter or setter overrides,
 // unless that has type parameters or optional or named parameters.
 std::optional<InheritedSignature> signatureInFlutter(const DartFunction& method, DartApp& app, bool isObfuscated);

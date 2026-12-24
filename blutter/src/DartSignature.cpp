@@ -447,9 +447,11 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
 		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters(), dartFn)
 		: parametersWithoutType(dartFn, inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+	bool usesInheritedSignature = false;
 	if (sig.IsNull() && inherited && !withOptionalOnes) {
 		const int knownCount = std::max({ inRegisters.count, argumentCountsFromCallers.onStack.value_or(0) - (int)func.NumImplicitParameters(), namedArgNumbers.empty() ? 0 : *namedArgNumbers.rbegin() + 1 });
-		if (knownCount <= (int)inherited->parameters.size()) {
+		usesInheritedSignature = knownCount <= (int)inherited->parameters.size();
+		if (usesInheritedSignature) {
 			params = inheritedParameters(*inherited, dartFn);
 			// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
 			const auto inheritedType = inherited->returnType.value_or(returnType);
@@ -550,10 +552,10 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		}
 		if (const auto op = dartOperator(name)) {
 			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
-			if (sig.IsNull() && name == "[]=")
-				return DartCode{ std::format("void operator []=({})", dynamicParameters(2, dartFn)) };
-			if (sig.IsNull())
-				params = DartCode{ dynamicParameters(name == "unary-" || name == "~" ? 0 : 1, dartFn) };
+			if (sig.IsNull() && !usesInheritedSignature)
+				params = DartCode{ dynamicParameters(name == "[]=" ? 2 : name == "unary-" || name == "~" ? 0 : 1, dartFn) };
+			if (name == "[]=")
+				return dartCodeOf(std::format("void operator []=({})", params.text), { params });
 			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
 		}
 		if (!Util::IsDartIdentifier(name))
