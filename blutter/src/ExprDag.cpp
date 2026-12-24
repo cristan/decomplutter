@@ -1,22 +1,13 @@
 #include "pch.h"
 #include "ExprDag.h"
 #include "CodeAnalyzer.h"
+#include "DartLiterals.h"
 #include "FunctionInstructions.h"
 #include "Ssa.h"
 #include "il.h"
-#include "Util.h"
 #include "DartClass.h"
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <format>
-#include <functional>
-#include <map>
-#include <optional>
-#include <ranges>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -53,105 +44,6 @@ std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
 }
 
-
-// Dart source is UTF-8 and dart::String::ToCString() already hands back UTF-8, so a valid multi-byte
-// sequence reproduces its code units when passed through verbatim. A malformed sequence has no
-// certain code units; false then gates the string to the fallback.
-bool isValidUtf8(const std::string& bytes) {
-	size_t i = 0;
-	const size_t size = bytes.size();
-	while (i < size) {
-		const unsigned char lead = bytes[i];
-		if (lead < 0x80) {
-			++i;
-			continue;
-		}
-		int length;
-		uint32_t codepoint, lowest;
-		if ((lead & 0xE0) == 0xC0) { length = 2; codepoint = lead & 0x1F; lowest = 0x80; }
-		else if ((lead & 0xF0) == 0xE0) { length = 3; codepoint = lead & 0x0F; lowest = 0x800; }
-		else if ((lead & 0xF8) == 0xF0) { length = 4; codepoint = lead & 0x07; lowest = 0x10000; }
-		else return false;
-		if (i + length > size)
-			return false;
-		for (int k = 1; k < length; ++k) {
-			const unsigned char cont = bytes[i + k];
-			if ((cont & 0xC0) != 0x80)
-				return false;
-			codepoint = (codepoint << 6) | (cont & 0x3F);
-		}
-		if (codepoint < lowest || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF))
-			return false;
-		i += length;
-	}
-	return true;
-}
-
-}  // namespace
-
-std::string renderDartDouble(double val, bool& grounded) {
-	grounded = true;
-	if (std::isnan(val))
-		return "double.nan";
-	if (std::isinf(val))
-		return val < 0 ? "-double.infinity" : "double.infinity";
-	char buf[64];
-	std::snprintf(buf, sizeof(buf), "%.17g", val);
-	std::string text(buf);
-	if (text.find_first_of(".eE") == std::string::npos)
-		text += ".0";
-	const double back = std::strtod(text.c_str(), nullptr);
-	if (std::memcmp(&back, &val, sizeof(double)) != 0)
-		grounded = false;
-	return text;
-}
-
-bool encodeDartString(const std::string& bytes, std::string& out) {
-	if (!isValidUtf8(bytes))
-		return false;
-	out = "\"";
-	for (unsigned char ch : bytes) {
-		switch (ch) {
-		case '\\': out += "\\\\"; break;
-		case '"':  out += "\\\""; break;
-		case '$':  out += "\\$"; break;
-		case '\n': out += "\\n"; break;
-		case '\r': out += "\\r"; break;
-		case '\t': out += "\\t"; break;
-		default:
-			if (ch < 0x20 || ch == 0x7f) {
-				char esc[8];
-				std::snprintf(esc, sizeof(esc), "\\x%02x", ch);
-				out += esc;
-			}
-			else
-				out += (char)ch;   // printable ASCII, or a verified UTF-8 byte
-		}
-	}
-	out += "\"";
-	return true;
-}
-
-std::optional<std::string> DartLiteral(const dart::Object& value) {
-	if (value.IsNull())
-		return "null";
-	if (value.IsInteger())
-		return std::to_string(dart::Integer::Cast(value).Value());
-	if (value.IsBool())
-		return dart::Bool::Cast(value).value() ? "true" : "false";
-	if (!value.IsString())
-		return std::nullopt;
-	const auto& text = dart::String::Cast(value);
-	for (intptr_t i = 0; i < text.Length(); i++)
-		if (text.CharAt(i) == 0)
-			return std::nullopt;
-	std::string literal;
-	if (!encodeDartString(text.ToCString(), literal))
-		return std::nullopt;
-	return literal;
-}
-
-namespace {
 
 bool isCompound(const ExprNode* node) {
 	switch (node->kind) {
@@ -194,252 +86,6 @@ public:
 		for (const auto& ilp : il_insns)
 			annotate(ilp.get(), out);
 		return out;
-	}
-
-	ReturnValueRender renderReturn(SsaValue* value) {
-		value = resolve(value);
-		if (!value)
-			return { "", false, ReturnValueKind::Unwritable };
-		if (value->kind == SsaValue::Param)
-			return renderParam(value->paramIndex);
-		ILInstr* il = code.DefinitionOf(value);
-		if (il == nullptr)
-			return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi
-		if (il->Kind() == ILInstr::LoadValue)
-			return renderLiteral(static_cast<LoadValueInstr*>(il)->GetValue().Value());
-		return { "", false, ReturnValueKind::Unwritable };   // a field read, cast, array load or arithmetic value
-	}
-
-	void collectReturnedValues(SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out) {
-		value = resolve(value);
-		if (!seen.insert(value).second)
-			return;
-		if (value->kind == SsaValue::Phi) {
-			for (SsaValue* operand : value->operands)
-				collectReturnedValues(operand, seen, out);
-			return;
-		}
-		ILInstr* il = defInstrOfValue(value);
-		if (il == nullptr) {
-			out.push_back({ ReturnedValue::Unknown });
-			return;
-		}
-		switch (il->Kind()) {
-		case ILInstr::LoadValue:
-			out.push_back({ ReturnedValue::Constant, static_cast<LoadValueInstr*>(il)->GetValue().Value() });
-			return;
-		case ILInstr::Call:
-			out.push_back({ ReturnedValue::CallResult, nullptr, static_cast<CallInstr*>(il)->GetFunction() });
-			return;
-		case ILInstr::BoxInt64:
-			out.push_back({ ReturnedValue::BoxedOrTaggedInt });
-			return;
-		case ILInstr::Select: {
-			auto* select = static_cast<SelectInstr*>(il);
-			if (select->form != SelectInstr::Form::Csel) {
-				out.push_back({ ReturnedValue::Unknown });
-				return;
-			}
-			for (const auto& operand : { select->trueVal, select->falseVal })
-				collectSelectedValues(select, operand, seen, out);
-			return;
-		}
-		case ILInstr::BinaryOp: {
-			// Shifting left by the tag size is how an untagged int becomes a Smi.
-			auto* op = static_cast<BinaryOpInstr*>(il);
-			const bool tagsSmi = op->op == BinaryOpInstr::Op::Shl && op->rhs.kind == CompareInstr::Operand::Imm && op->rhs.imm == dart::kSmiTagSize;
-			out.push_back({ tagsSmi ? ReturnedValue::BoxedOrTaggedInt : ReturnedValue::Unknown });
-			return;
-		}
-		default:
-			out.push_back({ ReturnedValue::Unknown });
-		}
-	}
-
-	// A select often chooses between constants loaded into scratch registers right before it,
-	// such as `r16 = true; r17 = false; r1 = (eq) ? r16 : r17`, which SSA doesn't track.
-	void collectSelectedValues(SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
-		std::vector<ReturnedValue>& out) {
-		if (operand.kind != CompareInstr::Operand::Reg) {
-			out.push_back({ ReturnedValue::Unknown });
-			return;
-		}
-		if (const auto use = reaching.useOf.find({ select->Start(), (int)operand.reg }); use != reaching.useOf.end()) {
-			collectReturnedValues(use->second, seen, out);
-			return;
-		}
-		auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == select; });
-		while (it != il_insns.begin() && (*std::prev(it))->Kind() == ILInstr::LoadValue) {
-			--it;
-			const auto load = (*it)->GetRegisterLoad();
-			if (load.reg == operand.reg) {
-				out.push_back({ ReturnedValue::Constant, load.value });
-				return;
-			}
-		}
-		out.push_back({ ReturnedValue::Unknown });
-	}
-
-	std::vector<ReturnedValue> returnedValues(SsaValue* value) {
-		std::set<SsaValue*> seen;
-		std::vector<ReturnedValue> out;
-		collectReturnedValues(value, seen, out);
-		return out;
-	}
-
-	std::optional<FilledArray> filledArrayPassedTo(const ILInstr* call) {
-		const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
-		if (argStore == reaching.stackArgumentAtCall.end())
-			return std::nullopt;
-		const auto argUse = reaching.useOf.find(argStore->second);
-		if (argUse == reaching.useOf.end())
-			return std::nullopt;
-		return filledArrayUsedAt(argUse->second, argStore->second.first);
-	}
-
-	std::optional<FilledArray> filledArrayUsedAt(SsaValue* array, uint64_t useAddr) {
-		ILInstr* alloc = defInstrOfValue(array);
-		if (alloc == nullptr || !IsCallTo(alloc, "AllocateArrayStub"))
-			return std::nullopt;
-		const auto length = allocatedLength(alloc);
-		if (!length)
-			return std::nullopt;
-
-		FilledArray filled{ .instructionAddrs = { alloc->Start(), useAddr } };
-		std::map<int, FilledArray::Element> elementAt;
-		for (size_t i = 1; il_insns[i]->Start() != useAddr; ++i) {
-			const auto store = elementStore(il_insns[i].get());
-			if (!store)
-				continue;
-			const uint64_t storeAddr = il_insns[i]->Start();
-			const auto target = reaching.useOf.find({ storeAddr, (int)store->arrReg });
-			if (target == reaching.useOf.end() || target->second != array)
-				continue;
-			if (!elementAt.emplace(store->index, storedElement(storeAddr, store->valReg, il_insns[i - 1].get())).second)
-				return std::nullopt;
-			filled.instructionAddrs.insert(storeAddr);
-		}
-		for (const auto& [use, usedValue] : reaching.useOf)
-			if (usedValue == array && !filled.instructionAddrs.contains(use.first))
-				return std::nullopt;
-		if ((int64_t)elementAt.size() != *length || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length - 1)
-			return std::nullopt;
-		for (auto& element : elementAt | std::views::values)
-			filled.elements.push_back(std::move(element));
-		return filled;
-	}
-
-private:
-	ILInstr* defInstrOfValue(SsaValue* value) {
-		value = resolve(value);
-		return value ? code.DefinitionOf(value) : nullptr;
-	}
-
-	// The element count AllocateArray is called with: a Smi constant in r2.
-	std::optional<int64_t> allocatedLength(ILInstr* alloc) {
-		const auto lengthUse = reaching.useOf.find({ alloc->Start(), 2 });
-		if (lengthUse == reaching.useOf.end())
-			return std::nullopt;
-		ILInstr* load = defInstrOfValue(lengthUse->second);
-		if (load == nullptr || load->Kind() != ILInstr::LoadValue)
-			return std::nullopt;
-		VarValue* smi = static_cast<LoadValueInstr*>(load)->GetValue().Value();
-		if (smi == nullptr || !smi->HasValue() || smi->RawTypeId() != dart::kIntegerCid)
-			return std::nullopt;
-		const int64_t raw = static_cast<VarInteger*>(smi)->val;
-		if (raw <= 0 || (raw & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) != 0)
-			return std::nullopt;
-		return raw >> dart::kSmiTagSize;
-	}
-
-	struct ElementStore {
-		A64::Register arrReg;
-		int64_t index;
-		A64::Register valReg;
-	};
-
-	// Returns the array element that the instruction stores in if its object is an array, which the caller has to check.
-	// A store at a constant index is often analyzed as one to a field.
-	static std::optional<ElementStore> elementStore(ILInstr* il) {
-		if (il->Kind() == ILInstr::StoreArrayElement) {
-			auto* store = static_cast<StoreArrayElementInstr*>(il);
-			if (store->idx.kind == VarStorage::SmallImm)
-				return ElementStore{ store->arrReg, store->idx.offset, store->valReg };
-		}
-		if (il->Kind() == ILInstr::StoreField) {
-			auto* store = static_cast<StoreFieldInstr*>(il);
-			const int64_t dataOffset = (int64_t)store->offset + dart::kHeapObjectTag - dart::Array::data_offset();
-			if (dataOffset >= 0)
-				return ElementStore{ store->objReg, dataOffset / dart::kCompressedWordSize, store->valReg };
-		}
-		return std::nullopt;
-	}
-
-	// A value in a scratch register the SSA does not track is known only when precedingInstr, the
-	// instruction right before the store, loaded it.
-	FilledArray::Element storedElement(uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
-		if (valReg == A64::NULL_REG)
-			return { storeAddr, valReg, nullptr, { "null", true, ReturnValueKind::Literal } };
-		if (valReg == A64::Register::ZR)
-			return { storeAddr, valReg, nullptr, { "0", true, ReturnValueKind::Literal } };
-		if (const auto use = reaching.useOf.find({ storeAddr, (int)valReg }); use != reaching.useOf.end()) {
-			const auto* def = defInstrOfValue(use->second);
-			const auto smi = def != nullptr ? smiLiteral(def->GetRegisterLoad().value) : std::nullopt;
-			return { storeAddr, valReg, use->second, smi ? *smi : renderReturn(use->second) };
-		}
-		const auto load = precedingInstr->GetRegisterLoad();
-		VarValue* constant = load.reg.IsSet() && load.reg == valReg ? load.value : nullptr;
-		const auto smi = smiLiteral(constant);
-		return { storeAddr, valReg, nullptr, smi ? *smi : renderLiteral(constant) };
-	}
-
-	// Returns the Dart of an int that the code loads as an immediate in its tagged form, which is twice its value.
-	static std::optional<ReturnValueRender> smiLiteral(VarValue* value) {
-		if (value == nullptr || value->RawTypeId() != dart::kIntegerCid || static_cast<VarInteger*>(value)->intTypeId != VarValue::NativeInt)
-			return std::nullopt;
-		return ReturnValueRender{ std::to_string(static_cast<VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
-	}
-
-public:
-	static ReturnValueRender renderLiteral(VarValue* value) {
-		if (!value || !value->HasValue())
-			return { "", false, ReturnValueKind::Unwritable };
-		switch (value->RawTypeId()) {
-		case dart::kNullCid:
-			return { "null", true, ReturnValueKind::Literal };   // VarNull renders "Null"
-		case dart::kBoolCid:
-			return { value->ToString(), true, ReturnValueKind::Literal, {}, true };
-		case dart::kIntegerCid:
-			// A NativeInt is an immediate the code loads. A function returning an unboxed int loads the int itself,
-			// and one returning a boxed int loads its tagged form, twice its value, so the immediate alone doesn't give the int.
-			if (static_cast<VarInteger*>(value)->intTypeId == VarValue::NativeInt)
-				return { "", false, ReturnValueKind::Unwritable };
-			return { value->ToString(), true, ReturnValueKind::Literal };
-		case dart::kDoubleCid: {
-			bool grounded;
-			std::string text = renderDartDouble(static_cast<VarDouble*>(value)->val, grounded);
-			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::Double };
-		}
-		case dart::kInstanceCid: {
-			auto* instance = static_cast<VarInstance*>(value);
-			const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
-				&& Util::IsDartIdentifier(instance->enumValueName);
-			return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls }, true }
-				: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
-		}
-		case VarValue::DartConstant: {
-			auto* constant = static_cast<VarConstant*>(value);
-			return { constant->text, true, ReturnValueKind::Literal, constant->namedClasses };
-		}
-		case dart::kStringCid: {
-			auto* str = static_cast<VarString*>(value);
-			std::string text;
-			const bool grounded = !str->truncated && encodeDartString(str->str, text);
-			return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::StringLiteral };
-		}
-		default:
-			return { "", false, ReturnValueKind::Unwritable };
-		}
 	}
 
 private:
@@ -503,7 +149,7 @@ private:
 		switch (value->kind) {
 		case SsaValue::Param:
 			node->kind = ExprNode::Leaf;
-			node->text = renderParam(value->paramIndex).text;
+			node->text = RenderReturnValue(code, params, isRecovered, value).text;
 			break;
 		case SsaValue::Clobbered:
 			node->text = std::format("clob@{:#x}", value->defAddr);
@@ -517,18 +163,6 @@ private:
 			break;
 		}
 		return node;
-	}
-
-	// Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
-	ReturnValueRender renderParam(int index) {
-		if (index >= 0 && index < params.NumParam() && !(isRecovered && index < params.numFixedParam)) {
-			const auto& name = params[index].name;
-			if (!name.empty() && name != "_")
-				return { name, true, ReturnValueKind::Param };
-			if (!isRecovered && params.isNamedParam && index >= params.numFixedParam)
-				return { params.ArgName(index), false, ReturnValueKind::Unwritable };
-		}
-		return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 	}
 
 	ExprNode* nodeForValue(SsaValue* value) {
@@ -1018,24 +652,4 @@ private:
 
 std::unordered_map<uint64_t, std::string> BuildExpressions(const FunctionInstructions& code, FnParams& params, bool isRecovered) {
 	return ExprDag(code, params, isRecovered).Run();
-}
-
-ReturnValueRender RenderConstant(VarValue* constant) {
-	return ExprDag::renderLiteral(constant);
-}
-
-ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
-	return ExprDag(code, params, isRecovered).renderReturn(returnValue);
-}
-
-std::vector<ReturnedValue> ReturnedValues(const FunctionInstructions& code, FnParams& params, SsaValue* value) {
-	return ExprDag(code, params, false).returnedValues(value);
-}
-
-std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call) {
-	return ExprDag(code, params, isRecovered).filledArrayPassedTo(call);
-}
-
-std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
-	return ExprDag(code, params, isRecovered).filledArrayUsedAt(array, useAddr);
 }

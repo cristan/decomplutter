@@ -2,7 +2,7 @@
 #include "DartApp.h"
 #include "ElfHelper.h"
 #include "DartLoader.h"
-#include "ExprDag.h"
+#include "DartLiterals.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/field_table.h>
 #include <vm/stub_code.h>

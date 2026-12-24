@@ -3,7 +3,7 @@
 #include "DartCode.h"
 #include "CodeAnalyzer.h"
 #include "FunctionInstructions.h"
-#include "ExprDag.h"
+#include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "il.h"
 #include "Util.h"
@@ -14,6 +14,96 @@
 #include <optional>
 
 namespace {
+
+// What produced a value a function returns, as far as it shows the value's type:
+// a constant, the result of a direct call, or an int the function boxed or tagged itself.
+struct ReturnedValue {
+	enum Kind { Constant, CallResult, BoxedOrTaggedInt, Unknown } kind;
+	VarValue* constant = nullptr;
+	DartFnBase* callee = nullptr;
+};
+
+void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
+	std::vector<ReturnedValue>& out);
+
+void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out) {
+	value = finalReplacement(value);
+	if (!seen.insert(value).second)
+		return;
+	if (value->kind == SsaValue::Phi) {
+		for (SsaValue* operand : value->operands)
+			collectReturnedValues(code, operand, seen, out);
+		return;
+	}
+	ILInstr* il = code.DefinitionOf(value);
+	if (il == nullptr) {
+		out.push_back({ ReturnedValue::Unknown });
+		return;
+	}
+	switch (il->Kind()) {
+	case ILInstr::LoadValue:
+		out.push_back({ ReturnedValue::Constant, static_cast<LoadValueInstr*>(il)->GetValue().Value() });
+		return;
+	case ILInstr::Call:
+		out.push_back({ ReturnedValue::CallResult, nullptr, static_cast<CallInstr*>(il)->GetFunction() });
+		return;
+	case ILInstr::BoxInt64:
+		out.push_back({ ReturnedValue::BoxedOrTaggedInt });
+		return;
+	case ILInstr::Select: {
+		auto* select = static_cast<SelectInstr*>(il);
+		if (select->form != SelectInstr::Form::Csel) {
+			out.push_back({ ReturnedValue::Unknown });
+			return;
+		}
+		for (const auto& operand : { select->trueVal, select->falseVal })
+			collectSelectedValues(code, select, operand, seen, out);
+		return;
+	}
+	case ILInstr::BinaryOp: {
+		// Shifting left by the tag size is how an untagged int becomes a Smi.
+		auto* op = static_cast<BinaryOpInstr*>(il);
+		const bool tagsSmi = op->op == BinaryOpInstr::Op::Shl && op->rhs.kind == CompareInstr::Operand::Imm && op->rhs.imm == dart::kSmiTagSize;
+		out.push_back({ tagsSmi ? ReturnedValue::BoxedOrTaggedInt : ReturnedValue::Unknown });
+		return;
+	}
+	default:
+		out.push_back({ ReturnedValue::Unknown });
+	}
+}
+
+// A select often chooses between constants loaded into scratch registers right before it,
+// such as `r16 = true; r17 = false; r1 = (eq) ? r16 : r17`, which SSA doesn't track.
+void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
+	std::vector<ReturnedValue>& out) {
+	if (operand.kind != CompareInstr::Operand::Reg) {
+		out.push_back({ ReturnedValue::Unknown });
+		return;
+	}
+	if (SsaValue* value = code.ValueReadAt(select->Start(), operand.reg)) {
+		collectReturnedValues(code, value, seen, out);
+		return;
+	}
+	const auto& il_insns = code.All();
+	auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == select; });
+	while (it != il_insns.begin() && (*std::prev(it))->Kind() == ILInstr::LoadValue) {
+		--it;
+		const auto load = (*it)->GetRegisterLoad();
+		if (load.reg == operand.reg) {
+			out.push_back({ ReturnedValue::Constant, load.value });
+			return;
+		}
+	}
+	out.push_back({ ReturnedValue::Unknown });
+}
+
+// Returns what can produce value, following phis, and selects between two registers, to every value that flows into it.
+std::vector<ReturnedValue> returnedValues(const FunctionInstructions& code, SsaValue* value) {
+	std::set<SsaValue*> seen;
+	std::vector<ReturnedValue> out;
+	collectReturnedValues(code, value, seen, out);
+	return out;
+}
 
 // Returns the Dart type of what produced a returned value, such as `String` for a string literal,
 // or nothing when that doesn't show a type.
@@ -162,7 +252,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 
 // Returns the type of the values a function returns, nullable when one of them is null,
 // or for an async function, the Future type that its InitAsync sets up.
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, DartTypeDb& typeDb)
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
 {
 	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
 	std::set<uint64_t> callAddrs;
@@ -195,7 +285,7 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, con
 		const auto returnValue = code.Reaching().returnOf.find(il->Start());
 		if (returnValue == code.Reaching().returnOf.end())
 			return std::nullopt;
-		for (const auto& returned : ReturnedValues(code, params, returnValue->second)) {
+		for (const auto& returned : returnedValues(code, returnValue->second)) {
 			auto type = returnedValueType(returned, typeDb);
 			if (!type)
 				return std::nullopt;

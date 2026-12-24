@@ -42,6 +42,8 @@ set(SRCS
     DartImports.h
     DartLibrary.cpp
     DartLibrary.h
+    DartLiterals.cpp
+    DartLiterals.h
     DartLoader.cpp
     DartLoader.h
     DartNames.cpp
@@ -69,6 +71,8 @@ set(SRCS
     EvaluationOrder.h
     ExprDag.cpp
     ExprDag.h
+    FilledArray.cpp
+    FilledArray.h
     FlutterClasses.cpp
     FlutterClasses.h
     FridaWriter.cpp

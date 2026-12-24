@@ -2,7 +2,7 @@
 #include "ClassFields.h"
 #include "DartCode.h"
 #include "DartSignature.h"
-#include "ExprDag.h"
+#include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
 #include "FlutterClasses.h"

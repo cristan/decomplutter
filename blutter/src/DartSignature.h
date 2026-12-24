@@ -26,7 +26,7 @@ struct ParametersInRegisters {
 	bool mayHaveMore;
 };
 
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, DartTypeDb& typeDb);
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb);
 bool isNamedAfterItsClass(const DartFunction& dartFn);
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject);

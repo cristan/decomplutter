@@ -639,7 +639,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			constantObject, context.closureNamesOfFunction[dartFn], contexts, context.emitStats);
 		if (decompiledBody)
 			namedArgNumbers.insert(decompiledBody->argNumbers.begin(), decompiledBody->argNumbers.end());
-		inferredType = inferredReturnType(code, machineInstrs, dartFn->GetAnalyzedData()->params, *app.TypeDb());
+		inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
 		const auto branchConds = analysis.cfg.RecoveredConditions();
 		const auto literalOf = [&](ILInstr* il) -> std::string {
 			const auto created = createdLiteral(code, ssa, dartFn->GetAnalyzedData()->params, isRecovered, il);

@@ -2,7 +2,7 @@
 #include "FunctionAnalyzer_arm64.h"
 #include "DartApp.h"
 #include "DartExpression.h"
-#include "ExprDag.h"
+#include "DartLiterals.h"
 
 #ifndef NO_CODE_ANALYSIS
 
