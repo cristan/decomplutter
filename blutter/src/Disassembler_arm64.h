@@ -308,6 +308,27 @@ struct AddrRange {
 	bool Has(uint64_t addr) const { return addr >= start && addr < end; }
 };
 
+struct AsmOperand {
+	explicit AsmOperand(const cs_arm64_op& op) : type{ op.type }, vas{ op.vas }, shift{ op.shift }, ext{ op.ext } {
+		switch (type) {
+		case ARM64_OP_REG: reg = op.reg; break;
+		case ARM64_OP_IMM: imm = op.imm; break;
+		case ARM64_OP_MEM: mem = op.mem; break;
+		case ARM64_OP_FP: fp = op.fp; break;
+		default: break;
+		}
+	}
+
+	arm64_op_type type;
+	arm64_vas vas;
+	decltype(cs_arm64_op::shift) shift;
+	arm64_extender ext;
+	arm64_reg reg{ ARM64_REG_INVALID };
+	int64_t imm{ 0 };
+	arm64_op_mem mem{};
+	double fp{ 0 };
+};
+
 class AsmIterator {
 	cs_insn* insnStart;
 	cs_insn* insnEnd;
@@ -370,6 +391,6 @@ public:
 	unsigned int id() const { return insn->id; }
 	arm64_cc cc() const { return insn->detail->arm64.cc; }
 	bool writeback() const { return insn->detail->arm64.writeback; }
-	cs_arm64_op& ops(int i) const { return insn->detail->arm64.operands[i]; }
+	AsmOperand ops(int i) const { return AsmOperand{ insn->detail->arm64.operands[i] }; }
 	uint8_t op_count() const { return insn->detail->arm64.op_count; }
 };

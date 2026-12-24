@@ -380,7 +380,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 {
 	// check for named parameters case
 	// load the first named parameter name from ArgumentsDescriptor (generated code uses constant for access first named parameter)
-	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).reg) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp >= AOT_ArgumentsDescriptor_first_named_entry_offset - dart::kHeapObjectTag))
+	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).mem.base) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp >= AOT_ArgumentsDescriptor_first_named_entry_offset - dart::kHeapObjectTag))
 		return;
 
 	VarValue valNameParamName(VtNameParamName);
@@ -429,7 +429,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 	// load named parameter value (name or position) from ArgumentsDescriptor with known offset
 	// return -1 if it is not loaded ArgumentsDescriptor
 	const auto loadNamedParamValueKnownOffset = [&](int expectedOffset, VarValue* val) {
-		if (insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).reg) == fnInfo->Vars()->ValArgsDesc() &&
+		if (insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).mem.base) == fnInfo->Vars()->ValArgsDesc() &&
 			insn.ops(1).mem.disp >= AOT_ArgumentsDescriptor_first_named_entry_offset - dart::kHeapObjectTag)
 		{
 			const auto name_offset = AOT_ArgumentsDescriptor_first_named_entry_offset +
@@ -839,7 +839,7 @@ void FunctionAnalyzer::nameRequiredNamedParameters()
 
 void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 {
-	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).reg) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp == AOT_ArgumentsDescriptor_type_args_len_offset - dart::kHeapObjectTag))
+	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).mem.base) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp == AOT_ArgumentsDescriptor_type_args_len_offset - dart::kHeapObjectTag))
 		return;
 
 	const auto typeArgLenReg = ToCapstoneReg(insn.ops(0).reg);
@@ -876,14 +876,14 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 	++insn;
 
 	INSN_ASSERT(insn.id() == ARM64_INS_B);
-	const auto contAddr = insn.ops(0).reg;
+	const auto contAddr = insn.ops(0).imm;
 	++insn;
 
 	// else
 	//   typeArgPos = ArgsDesc->typeArg
 	INSN_ASSERT(insn.address() == loadTypeArgAddr);
 	INSN_ASSERT(insn.id() == ARM64_INS_LDUR);
-	INSN_ASSERT(fnInfo->State()->GetValue(insn.ops(1).reg) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp == AOT_ArgumentsDescriptor_size_offset - dart::kHeapObjectTag);
+	INSN_ASSERT(fnInfo->State()->GetValue(insn.ops(1).mem.base) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp == AOT_ArgumentsDescriptor_size_offset - dart::kHeapObjectTag);
 	const auto sizeReg = ToCapstoneReg(insn.ops(0).reg);
 	fnInfo->State()->ClearRegister(sizeReg);
 	++insn;
