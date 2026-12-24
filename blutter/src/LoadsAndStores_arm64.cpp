@@ -99,8 +99,30 @@ std::unique_ptr<LoadStackSlotInstr> FunctionAnalyzer::processLoadStackSlotInstr(
 	return std::make_unique<LoadStackSlotInstr>(insn.Wrap(ins0_addr), dstReg, slot);
 }
 
+// Assembler::LoadClassIdMayBeSmi and Assembler::LoadTaggedClassIdMayBeSmi start with
+//   cidReg = smiClassId
+//   branchIfSmi(objReg, branchAddr)
+static ILInstr* loadOfSmiClassId(std::span<const std::unique_ptr<ILInstr>> il_insns, A64::Register objReg, A64::Register cidReg, int64_t smiClassId, uint64_t branchAddr)
+{
+	if (il_insns.size() < 2 || il_insns.back()->Kind() != ILInstr::BranchIfSmi || il_insns[il_insns.size() - 2]->Kind() != ILInstr::LoadValue)
+		return nullptr;
+	const auto* branch = static_cast<BranchIfSmiInstr*>(il_insns.back().get());
+	auto* load = static_cast<LoadValueInstr*>(il_insns[il_insns.size() - 2].get());
+	const bool isSmiClassId = load->dstReg == cidReg && load->val.Storage().IsImmediate() && load->val.ValueTypeId() == dart::kIntegerCid
+		&& load->val.Get<VarInteger>()->Value() == smiClassId;
+	return isSmiClassId && branch->objReg == objReg && (uint64_t)branch->branchAddr == branchAddr ? load : nullptr;
+}
+
 std::unique_ptr<LoadClassIdInstr> FunctionAnalyzer::processLoadClassIdInstr(AsmIterator& insn)
 {
+	const auto loadOfClassId = [&](uint64_t startAddr, A64::Register objReg, A64::Register cidReg) {
+		auto& il_insns = fnInfo->il_insns;
+		if (const auto* smiClassId = loadOfSmiClassId(il_insns, objReg, cidReg, dart::kSmiCid, insn.address())) {
+			startAddr = smiClassId->Start();
+			il_insns.resize(il_insns.size() - 2);
+		}
+		return std::make_unique<LoadClassIdInstr>(insn.Wrap(startAddr), objReg, cidReg);
+	};
 	if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == -1 && kUntaggedObjectClassIdTagPos == 12) {
 		// 0x21cb10: ldur  x1, [x0, #-1]  ; load object tag
 		const auto objReg = A64::Register{ insn.ops(1).mem.base };
@@ -117,7 +139,7 @@ std::unique_ptr<LoadClassIdInstr> FunctionAnalyzer::processLoadClassIdInstr(AsmI
 		INSN_ASSERT(insn.ops(3).imm == dart::UntaggedObject::kClassIdTagSize);
 		++insn;
 
-		return std::make_unique<LoadClassIdInstr>(insn.Wrap(ins0_addr), objReg, A64::Register{cidReg});
+		return loadOfClassId(ins0_addr, objReg, A64::Register{ cidReg });
 	}
 	else if (insn.id() == ARM64_INS_LDURH && insn.ops(1).mem.disp == 1 && kUntaggedObjectClassIdTagPos == 16) {
 		// https://github.com/dart-lang/sdk/commit/9182d5e5359988703a2b8a88c238f47a5295e18c
@@ -127,7 +149,7 @@ std::unique_ptr<LoadClassIdInstr> FunctionAnalyzer::processLoadClassIdInstr(AsmI
 		const auto ins0_addr = insn.address();
 		++insn;
 
-		return std::make_unique<LoadClassIdInstr>(insn.Wrap(ins0_addr), objReg, A64::Register{cidReg});
+		return loadOfClassId(ins0_addr, objReg, A64::Register{ cidReg });
 	}
 	return nullptr;
 }
@@ -139,36 +161,20 @@ std::unique_ptr<LoadTaggedClassIdMayBeSmiInstr> FunctionAnalyzer::processLoadTag
 	//   cidReg = LoadClassIdInstr(objReg)
 	//   lsl  cidReg, cidReg, #1
 	// branchAddr:
-	auto& il = fnInfo->il_insns.back();
-	if (insn.id() == ARM64_INS_LSL && insn.ops(0).reg == insn.ops(1).reg && insn.ops(2).imm == dart::kSmiTagSize && il->Kind() == ILInstr::LoadClassId && fnInfo->il_insns.size() >= 3) {
-		auto il_loadClassId = reinterpret_cast<LoadClassIdInstr*>(il.get());
-		if (il_loadClassId->cidReg == A64::Register{ insn.ops(0).reg }) {
-			auto& il2 = fnInfo->il_insns[fnInfo->il_insns.size() - 2];
-			if (il2->Kind() == ILInstr::BranchIfSmi) {
-				auto il_branchIfSmi = reinterpret_cast<BranchIfSmiInstr*>(il2.get());
-				if (il_branchIfSmi->objReg != il_loadClassId->objReg)
-					return nullptr;
-				auto& il3 = fnInfo->il_insns[fnInfo->il_insns.size() - 3];
-				if (il3->Kind() != ILInstr::LoadValue)
-					return nullptr;
-				auto il_loadImm = reinterpret_cast<LoadValueInstr*>(il3.get());
-				if (il_loadImm->dstReg != il_loadClassId->cidReg)
-					return nullptr;
-				if (!il_loadImm->val.Storage().IsImmediate())
-					return nullptr;
-				if (il_loadImm->val.ValueTypeId() != dart::kIntegerCid)
-					return nullptr;
-				if (il_loadImm->val.Get<VarInteger>()->Value() != dart::Smi::RawValue(dart::kSmiCid))
-					return nullptr;
-
-				++insn;
-				auto il_new = std::make_unique<LoadTaggedClassIdMayBeSmiInstr>(insn.Wrap(il_loadImm->Start()), il_loadClassId->cidReg, il_loadClassId->objReg);
-				fnInfo->il_insns.resize(fnInfo->il_insns.size() - 3);
-				return std::move(il_new);
-			}
-		}
-	}
-	return nullptr;
+	auto& il_insns = fnInfo->il_insns;
+	if (insn.id() != ARM64_INS_LSL || insn.ops(0).reg != insn.ops(1).reg || insn.ops(2).imm != dart::kSmiTagSize || il_insns.back()->Kind() != ILInstr::LoadClassId)
+		return nullptr;
+	const auto* loadClassId = static_cast<LoadClassIdInstr*>(il_insns.back().get());
+	const auto objReg = loadClassId->objReg;
+	const auto cidReg = loadClassId->cidReg;
+	const auto* smiClassId = cidReg == A64::Register{ insn.ops(0).reg }
+		? loadOfSmiClassId(std::span(il_insns).first(il_insns.size() - 1), objReg, cidReg, dart::Smi::RawValue(dart::kSmiCid), insn.address() + 4) : nullptr;
+	if (smiClassId == nullptr)
+		return nullptr;
+	const auto startAddr = smiClassId->Start();
+	++insn;
+	il_insns.resize(il_insns.size() - 3);
+	return std::make_unique<LoadTaggedClassIdMayBeSmiInstr>(insn.Wrap(startAddr), cidReg, objReg);
 }
 
 std::unique_ptr<LoadInt32Instr> FunctionAnalyzer::processLoadInt32FromBoxOrSmiInstrFromSrcReg(AsmIterator& insn, A64::Register expectedSrcReg)
