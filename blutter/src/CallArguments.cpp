@@ -91,6 +91,11 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 }
 
 std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed) {
+	if (passesOperandsOnStack(fn, call)) {
+		const int slot = *highestStackSlot(call);
+		auto expression = stackObject(call, slot, consumed);
+		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, slot) }) : std::nullopt;
+	}
 	const auto described = writableDescribedArguments(fn, call);
 	// When a call to a function that wasn't analyzed stores arguments on the stack,
 	// only an arguments descriptor shows where the receiver is.
@@ -219,6 +224,11 @@ SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
 	return code.ValueReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
+bool CallArguments::passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const {
+	const auto known = kOperators.find(fn.Name());
+	return known != kOperators.end() && ArgumentsDescriptor(call) == dart::Array::null() && highestStackSlot(call) == known->second.argumentCount;
+}
+
 // Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
 std::optional<Expression> CallArguments::stackArgument(ILInstr* call, int slot, Consumed& consumed) {
 	const auto& storeOfArgument = code.Reaching().stackArgumentAtCall;
@@ -271,12 +281,16 @@ std::string CallArguments::typeArgumentPart(const ILInstr* call, const Described
 	return *text;
 }
 
-std::optional<CallArguments::PassedArguments> CallArguments::argumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
+std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
 	std::string typesText;
 	std::vector<std::optional<Expression>> arguments;
 	const int implicitCount = implicitArgumentCount(fn);
-	if (const auto described = writableDescribedArguments(fn, call)) {
+	if (passesOperandsOnStack(fn, call)) {
+		for (int slot = *highestStackSlot(call) - 1; slot >= 0; --slot)
+			arguments.push_back(stackObject(call, slot, argumentsConsumed));
+	}
+	else if (const auto described = writableDescribedArguments(fn, call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
 		for (int i = implicitCount; i < described->count; ++i)
 			arguments.push_back(withName(described->names[i], describedArgument(call, *described, i, argumentsConsumed)));

@@ -3,7 +3,6 @@
 #include "DartExpression.h"
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -16,15 +15,6 @@ class FunctionInstructions;
 class FunctionValues;
 class GdtCallInstr;
 struct DispatchedMember;
-
-struct BinaryOperator {
-	int precedence;
-	std::string resultNamePrefix;
-};
-
-inline const std::map<std::string, BinaryOperator> kBinaryOperators = {
-	{ "==", { kEqualityPrecedence, "equals" } },
-};
 
 class CallWriter {
 public:
@@ -64,6 +54,7 @@ private:
 	FunctionValues& values;
 	CallArguments& arguments;
 
+	std::optional<DartText> memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed);

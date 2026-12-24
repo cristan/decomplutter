@@ -61,5 +61,5 @@ private:
 	void writeCalls();
 	void writeStores();
 	void addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence);
-	void addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName);
+	void addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName, int precedence = kPrimaryPrecedence);
 };

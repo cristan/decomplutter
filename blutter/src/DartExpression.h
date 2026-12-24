@@ -2,6 +2,7 @@
 #include "DartEmitter.h"
 #include "DartText.h"
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -20,6 +21,7 @@ struct Expression {
 	bool equalsOnlyItself = false;
 };
 
+constexpr int kAssignmentPrecedence = 1;
 constexpr int kEqualityPrecedence = 7;
 constexpr int kRelationalPrecedence = 8;
 constexpr int kBitwiseOrPrecedence = 9;
@@ -98,6 +100,13 @@ std::string capitalized(std::string name);
 
 std::string newObjectName(const std::string& className);
 
+struct Operator {
+	int precedence;
+	std::string resultNamePrefix;
+	int argumentCount = 1;
+};
+extern const std::map<std::string, Operator> kOperators;
+int callPrecedence(const std::string& calleeName);
 std::string callResultName(const std::string& calleeName);
 std::string callResultName(DartFunction& callee);
 

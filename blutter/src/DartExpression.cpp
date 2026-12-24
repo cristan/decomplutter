@@ -59,8 +59,26 @@ std::string newObjectName(const std::string& className) {
 	return "new" + capitalized(fromFirstLetter(className));
 }
 
+const std::map<std::string, Operator> kOperators = {
+	{ "[]", { kPrimaryPrecedence, "element" } }, { "[]=", { kAssignmentPrecedence, "assigned", 2 } },
+	{ "==", { kEqualityPrecedence, "equals" } },
+	{ "<", { kRelationalPrecedence, "isLess" } }, { "<=", { kRelationalPrecedence, "isAtMost" } },
+	{ ">", { kRelationalPrecedence, "isGreater" } }, { ">=", { kRelationalPrecedence, "isAtLeast" } },
+	{ "|", { kBitwiseOrPrecedence, "or" } }, { "^", { kBitwiseXorPrecedence, "xor" } }, { "&", { kBitwiseAndPrecedence, "and" } },
+	{ "<<", { kShiftPrecedence, "shift" } }, { ">>", { kShiftPrecedence, "shift" } }, { ">>>", { kShiftPrecedence, "shift" } },
+	{ "+", { kAdditivePrecedence, "plus" } }, { "-", { kAdditivePrecedence, "minus" } },
+	{ "*", { kMultiplicativePrecedence, "times" } }, { "/", { kMultiplicativePrecedence, "divide" } },
+	{ "~/", { kMultiplicativePrecedence, "divide" } }, { "%", { kMultiplicativePrecedence, "modulo" } },
+};
+
+int callPrecedence(const std::string& calleeName) {
+	const auto known = kOperators.find(calleeName);
+	return known != kOperators.end() ? known->second.precedence : kPrimaryPrecedence;
+}
+
 std::string callResultName(const std::string& calleeName) {
-	return fromFirstLetter(calleeName) + "Result";
+	const auto known = kOperators.find(calleeName);
+	return (known != kOperators.end() ? known->second.resultNamePrefix : fromFirstLetter(calleeName)) + "Result";
 }
 
 std::string callResultName(DartFunction& callee) {

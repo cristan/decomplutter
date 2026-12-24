@@ -33,14 +33,14 @@ void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, Ss
 	callAt.emplace(addr, std::move(call));
 }
 
-void FunctionStatements::addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName) {
+void FunctionStatements::addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName, int precedence) {
 	SsaValue* result = code.ResultOfCallAt(addr);
 	if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
 		call.ifNullSuffix = replacement->ifNullSuffix;
 		result = replacement->result;
 	}
 	consumed.merge(callConsumed);
-	addStatementWithResult(addr, std::move(call), result, suggestedName);
+	addStatementWithResult(addr, std::move(call), result, suggestedName, precedence);
 }
 
 void FunctionStatements::writeCalls() {
@@ -72,10 +72,8 @@ void FunctionStatements::writeCalls() {
 			Consumed callConsumed;
 			if (const auto dispatchCall = calls.DispatchCall(call, callConsumed)) {
 				consumed.merge(callConsumed);
-				const auto binaryOperator = kBinaryOperators.find(dispatchCall->calleeName);
 				addStatementWithResult(il->Start(), DartCall{ dispatchCall->text }, code.ResultOfCallAt(call->Start()),
-					callResultName(binaryOperator != kBinaryOperators.end() ? binaryOperator->second.resultNamePrefix : dispatchCall->calleeName),
-					binaryOperator != kBinaryOperators.end() ? binaryOperator->second.precedence : kPrimaryPrecedence);
+					callResultName(dispatchCall->calleeName), callPrecedence(dispatchCall->calleeName));
 			}
 			continue;
 		}
@@ -165,7 +163,7 @@ void FunctionStatements::writeCalls() {
 		if (!dart)
 			dart = calls.InstanceCall(call, callConsumed);
 		if (dart)
-			addCall(il->Start(), std::move(*dart), callConsumed, callResultName(*call->GetFunction()->AsFunction()));
+			addCall(il->Start(), std::move(*dart), callConsumed, callResultName(*call->GetFunction()->AsFunction()), callPrecedence(call->GetFunction()->Name()));
 	}
 }
 

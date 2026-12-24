@@ -93,7 +93,7 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 	auto* fn = static_cast<DartFunction*>(callee);
 	const auto& func = dart::Function::Handle(fn->Ptr());
 	const bool isGetter = func.IsGetterFunction();
-	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || func.is_static() || func.is_extension_member() || !Util::IsDartIdentifier(fn->Name()))
+	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || func.is_static() || func.is_extension_member())
 		return std::nullopt;
 	// A call that passes an arguments descriptor to a getter is meant for another function, whose equal code the compiler merged with the getter's.
 	if (isGetter && arguments.ArgumentsDescriptor(call) != dart::Array::null())
@@ -105,15 +105,18 @@ std::optional<DartCall> CallWriter::InstanceCall(CallInstr* call, Consumed& cons
 	auto receiver = arguments.InstanceReceiver(*fn, call, receiverConsumed);
 	if (!receiver)
 		return std::nullopt;
-	const auto argumentText = isGetter ? DartText() : arguments.ArgumentPart(*fn, call, consumed);
-	consumed.merge(receiverConsumed);
+	const auto passed = isGetter ? std::nullopt : arguments.ArgumentsOf(*fn, call, consumed);
 	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->Overrides(*fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn->Class();
 	if (field && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(code, receiver->value) });
-	return DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() + argumentText };
+	const auto text = isGetter ? operandText(receiver->expression, kPrimaryPrecedence) + "." + fn->Name() : memberCallText(receiver->expression, fn->Name(), passed);
+	if (!text)
+		return std::nullopt;
+	consumed.merge(receiverConsumed);
+	return DartCall{ *text };
 }
 
 std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call, Consumed& consumed) {
@@ -130,13 +133,23 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 	if (member->isGetterOrTearOff)
 		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name, member->name };
 	const auto passed = arguments.DispatchArguments(call, code.ValueReadAt(load->Start(), load->objReg), consumed);
-	if (Util::IsDartIdentifier(member->name))
-		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name + CallArguments::Text(passed), member->name };
-	const auto binaryOperator = kBinaryOperators.find(member->name);
-	if (binaryOperator == kBinaryOperators.end() || !passed || passed->arguments.size() != 1)
+	const auto text = memberCallText(*receiver, member->name, passed);
+	return text ? std::optional(CallText{ *text, member->name }) : std::nullopt;
+}
+
+std::optional<DartText> CallWriter::memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {
+	if (Util::IsDartIdentifier(name))
+		return operandText(receiver, kPrimaryPrecedence) + "." + name + CallArguments::Text(passed);
+	const auto known = kOperators.find(name);
+	if (known == kOperators.end() || !passed || (int)passed->arguments.size() != known->second.argumentCount)
 		return std::nullopt;
-	const int operandPrecedence = binaryOperator->second.precedence + 1;
-	return CallText{ operandText(*receiver, operandPrecedence) + " " + member->name + " " + operandText(passed->arguments[0], operandPrecedence), member->name };
+	if (name == "[]")
+		return operandText(receiver, kPrimaryPrecedence) + "[" + passed->arguments[0].text + "]";
+	if (name == "[]=")
+		return operandText(receiver, kPrimaryPrecedence) + "[" + passed->arguments[0].text + "] = " + passed->arguments[1].text;
+	const int precedence = known->second.precedence;
+	const bool isLeftAssociative = precedence > kRelationalPrecedence;
+	return operandText(receiver, isLeftAssociative ? precedence : precedence + 1) + " " + name + " " + operandText(passed->arguments[0], precedence + 1);
 }
 
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {

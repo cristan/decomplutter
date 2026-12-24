@@ -34,7 +34,8 @@ public:
 
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
 	static DartText Text(const std::optional<PassedArguments>& passed);
-	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(argumentsOf(fn, call, consumed)); }
+	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(ArgumentsOf(fn, call, consumed)); }
+	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, SsaValue* receiver, Consumed& consumed);
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
@@ -66,8 +67,8 @@ private:
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	std::optional<int> highestStackSlot(const ILInstr* call) const;
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
+	bool passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const;
 	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed);
-	std::optional<PassedArguments> argumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
 };
