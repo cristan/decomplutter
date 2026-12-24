@@ -796,11 +796,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
 				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
 			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls), isObfuscated);
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			if (dartClass.header) {
 				classes.declaredClasses.insert(dartCls);
-				if (!mixins.contains(dartCls) && classHierarchy(*dartCls, *app.TypeDb(), isObfuscated).superclass)
+				if (!mixins.contains(dartCls) && !classHierarchy(*dartCls, *app.TypeDb()).superclasses.empty())
 					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
 			}
 			if (enumLines)

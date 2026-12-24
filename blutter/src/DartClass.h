@@ -40,6 +40,8 @@ public:
 	DartClass* Parent() const { return superCls; }
 	// Returns the mixin of a class that the compiler made for a `with`, or of a `class A = B with C`, or null for other classes.
 	const DartClass* Mixin() const { return mixin; }
+	// Returns whether the compiler made the class for a `with`, or for an `on` with more than one type.
+	bool CombinesClasses() const;
 	// Returns whether the compiler made the class for a `with`.
 	bool IsMadeForMixin() const;
 	// Returns the superclass, without the classes that the compiler made for a `with` in between.

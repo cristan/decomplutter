@@ -256,11 +256,16 @@ DartField* DartClass::FindField(intptr_t offset)
 	return *it;
 }
 
-bool DartClass::IsMadeForMixin() const
+bool DartClass::CombinesClasses() const
 {
 	// Dart 3.11 and later have a library for those of the app. In older apps that aren't obfuscated,
 	// they are named after what they combine, like `_ScreenshotState&State&TickerProviderStateMixin`.
-	return mixin != nullptr && (lib.url == "dart:mixin_deduplication" || name.find('&') != std::string::npos);
+	return lib.url == "dart:mixin_deduplication" || name.find('&') != std::string::npos;
+}
+
+bool DartClass::IsMadeForMixin() const
+{
+	return mixin != nullptr && CombinesClasses();
 }
 
 DartClass* DartClass::ExtendedClass() const
@@ -291,22 +296,9 @@ std::string DartClass::FullNameWithPackage() const
 
 void DartClass::PrintHead(std::ostream& of)
 {
-	if (superCls == NULL)
-		of << std::format("\n// class id: {}, size: {:#x}\n", id, size);
-	else
-		of << std::format("\n// class id: {}, size: {:#x}, field offset: {:#x}\n", id, size, superCls->size);
 	if (superCls == NULL) {
 		of << std::format("class {};\n", name.c_str());
 		return;
-	}
-
-	if (is_const_constructor || is_transformed_mixin) {
-		of << "//   ";
-		if (is_const_constructor)
-			of << "const constructor, ";
-		if (is_transformed_mixin)
-			of << "transformed mixin,";
-		of << "\n";
 	}
 
 	std::string cls_prefix;
