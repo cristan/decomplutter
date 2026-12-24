@@ -55,7 +55,7 @@ public:
 	// A reachable cycle that is entered other than through a dominating header. The SSA
 	// construction declines such functions because its fill schedule yields minimal SSA
 	// only for reducible control flow.
-	bool IsIrreducible() const;
+	bool IsIrreducible() const { return isIrreducible; }
 
 	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to.
 	bool IsSlowPath(int block) const { return slowPaths.contains(block); }
@@ -87,12 +87,14 @@ public:
 private:
 	FunctionCfg() = default;
 	void ComputeIpdom();
+	bool hasIrreducibleCycle() const;
 
 	std::vector<CfgBlock> blocks;
 	uint64_t end = 0;
 	std::vector<int> idom;
 	std::vector<int> ipdom;
 	std::vector<int> postorder;
+	bool isIrreducible = false;
 	std::unordered_set<int> slowPaths;
 	std::unordered_set<int> throwingStubCallBlocks;
 	std::unordered_set<uint64_t> skippableAddrs;

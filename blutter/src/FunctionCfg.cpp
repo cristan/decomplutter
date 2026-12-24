@@ -10,7 +10,7 @@
 
 namespace {
 
-enum class TermKind { None, Jump, CondBranch, Return, IndirectJump, Trap };
+enum class TermKind { None, Jump, CondBranch, Return, IndirectJump, Trap, ThrowingStubCall };
 
 TermKind classify(const MachineInstr& instr) {
 	switch (instr.id) {
@@ -167,14 +167,61 @@ BranchCondition recoverCondition(ConditionalBranchInstr* br, const std::vector<M
 	return out;
 }
 
-int intersect(int finger1, int finger2, const std::vector<int>& postorder, const std::vector<int>& idom) {
-	while (finger1 != finger2) {
-		while (postorder[finger1] < postorder[finger2])
-			finger1 = idom[finger1];
-		while (postorder[finger2] < postorder[finger1])
-			finger2 = idom[finger2];
+struct DominatorTree {
+	std::vector<int> postorder;
+	std::vector<int> immediateDominators;
+};
+
+// Keith D. Cooper, Timothy J. Harvey and Ken Kennedy, "A Simple, Fast Dominance Algorithm" (2001).
+DominatorTree dominatorTree(const std::vector<CfgBlock>& nodes, int root) {
+	DominatorTree tree{ {}, std::vector<int>(nodes.size(), -1) };
+	auto& [postorder, idom] = tree;
+	std::vector<int> positionInPostorder(nodes.size(), -1);
+	std::vector<bool> seen(nodes.size(), false);
+	std::vector<std::pair<int, size_t>> stack{ { root, 0 } };
+	seen[root] = true;
+	while (!stack.empty()) {
+		const int node = stack.back().first;
+		if (stack.back().second < nodes[node].succs.size()) {
+			const int succ = nodes[node].succs[stack.back().second++];
+			if (!seen[succ]) {
+				seen[succ] = true;
+				stack.push_back({ succ, 0 });
+			}
+		}
+		else {
+			positionInPostorder[node] = (int)postorder.size();
+			postorder.push_back(node);
+			stack.pop_back();
+		}
 	}
-	return finger1;
+
+	const auto intersect = [&](int finger1, int finger2) {
+		while (finger1 != finger2) {
+			while (positionInPostorder[finger1] < positionInPostorder[finger2])
+				finger1 = idom[finger1];
+			while (positionInPostorder[finger2] < positionInPostorder[finger1])
+				finger2 = idom[finger2];
+		}
+		return finger1;
+	};
+	idom[root] = root;
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const int node : postorder | std::views::reverse) {
+			if (node == root)
+				continue;
+			int newIdom = -1;
+			for (int pred : nodes[node].preds)
+				if (idom[pred] != -1)
+					newIdom = newIdom == -1 ? pred : intersect(pred, newIdom);
+			if (newIdom != -1 && idom[node] != newIdom) {
+				idom[node] = newIdom;
+				changed = true;
+			}
+		}
+	}
+	return tree;
 }
 
 } // namespace
@@ -219,7 +266,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	std::vector<TermKind> term(n, TermKind::None);
 	for (size_t i = 0; i < n; ++i)
 		if (!addrsOfBranchesWithoutEdge.contains(instrs[i].addr))
-			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::Trap : classify(instrs[i]);
+			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::ThrowingStubCall : classify(instrs[i]);
 
 	std::vector<uint64_t> leaders{ firstAddr };
 	leaders.insert(leaders.end(), slowPathAddrs.begin(), slowPathAddrs.end());
@@ -257,8 +304,6 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			return it != blockOfAddr.end() ? it->second : -1;
 		};
 
-		if (callsThrowingStub(instrs[lastInstrIdx], fnData.app))
-			cfg.throwingStubCallBlocks.insert(i);
 		switch (term[lastInstrIdx]) {
 		case TermKind::Jump:
 			addEdge(targetBlock());
@@ -271,6 +316,9 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		case TermKind::IndirectJump:
 		case TermKind::Trap:
 			break;
+		case TermKind::ThrowingStubCall:
+			cfg.throwingStubCallBlocks.insert(i);
+			break;
 		case TermKind::None:
 			addEdge(fallthrough);
 			break;
@@ -281,53 +329,10 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		for (int succ : cfg.blocks[i].succs)
 			cfg.blocks[succ].preds.push_back(i);
 
-	const int numBlocks = (int)cfg.blocks.size();
-	std::vector<int> postorderOf(numBlocks, -1);
-	std::vector<int> postorder;
-	{
-		std::vector<bool> seen(numBlocks, false);
-		std::vector<std::pair<int, size_t>> stack{ { 0, 0 } };
-		seen[0] = true;
-		while (!stack.empty()) {
-			const int block = stack.back().first;
-			if (stack.back().second < cfg.blocks[block].succs.size()) {
-				const int succ = cfg.blocks[block].succs[stack.back().second++];
-				if (!seen[succ]) {
-					seen[succ] = true;
-					stack.push_back({ succ, 0 });
-				}
-			}
-			else {
-				postorderOf[block] = (int)postorder.size();
-				postorder.push_back(block);
-				stack.pop_back();
-			}
-		}
-	}
-
-	cfg.idom.assign(numBlocks, -1);
-	cfg.idom[0] = 0;
-	bool changed = true;
-	while (changed) {
-		changed = false;
-		for (auto it = postorder.rbegin(); it != postorder.rend(); ++it) {
-			const int block = *it;
-			if (block == 0)
-				continue;
-			int newIdom = -1;
-			for (int pred : cfg.blocks[block].preds) {
-				if (cfg.idom[pred] == -1)
-					continue;
-				newIdom = (newIdom == -1) ? pred : intersect(pred, newIdom, postorderOf, cfg.idom);
-			}
-			if (newIdom != -1 && cfg.idom[block] != newIdom) {
-				cfg.idom[block] = newIdom;
-				changed = true;
-			}
-		}
-	}
-
-	cfg.postorder = std::move(postorder);
+	auto tree = dominatorTree(cfg.blocks, 0);
+	cfg.idom = std::move(tree.immediateDominators);
+	cfg.postorder = std::move(tree.postorder);
+	cfg.isIrreducible = cfg.hasIrreducibleCycle();
 
 	cfg.ComputeIpdom();
 
@@ -350,80 +355,29 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 }
 
 // Post-dominators are dominators on the reversed graph with one virtual sink the exits flow
-// into. This reimplements the Cooper-Harvey-Kennedy postorder DFS and iterative fixpoint on the
-// reversed edges, sharing only intersect(); the sink is internal and maps to -1 at the result,
-// so a conditional whose arms never rejoin reads -1.
+// into. The sink is internal and maps to -1 at the result, so a conditional whose arms never rejoin reads -1.
 void FunctionCfg::ComputeIpdom() {
 	const int numBlocks = (int)blocks.size();
 	const int sink = numBlocks;
 	const auto reachable = [&](int block) { return idom[block] != -1; };
 
-	// Reverse-graph predecessors used by the intersect: a block's forward successors, and the
-	// sink for every exit (a reachable block with no successor).
-	std::vector<std::vector<int>> predsRev(numBlocks + 1);
-	// Reverse-graph successors used by the DFS: a block's forward predecessors, and every exit
-	// from the sink.
-	std::vector<std::vector<int>> succsRev(numBlocks + 1);
+	// The edges lead from a block to its forward predecessors, and from the sink to every exit (a reachable block with no successor).
+	std::vector<CfgBlock> reversed(numBlocks + 1);
+	const auto addReversedEdge = [&](int from, int to) {
+		reversed[from].succs.push_back(to);
+		reversed[to].preds.push_back(from);
+	};
 	for (int block = 0; block < numBlocks; ++block) {
 		if (!reachable(block))
 			continue;
-		if (blocks[block].succs.empty()) {
-			predsRev[block].push_back(sink);
-			succsRev[sink].push_back(block);
-		}
-		for (int succ : blocks[block].succs) {
-			if (reachable(succ)) {
-				predsRev[block].push_back(succ);
-				succsRev[succ].push_back(block);
-			}
-		}
+		if (blocks[block].succs.empty())
+			addReversedEdge(sink, block);
+		for (int succ : blocks[block].succs)
+			if (reachable(succ))
+				addReversedEdge(succ, block);
 	}
 
-	std::vector<int> postRev(numBlocks + 1, -1);
-	std::vector<int> orderRev;
-	{
-		std::vector<bool> seen(numBlocks + 1, false);
-		std::vector<std::pair<int, size_t>> stack{ { sink, 0 } };
-		seen[sink] = true;
-		while (!stack.empty()) {
-			const int node = stack.back().first;
-			if (stack.back().second < succsRev[node].size()) {
-				const int next = succsRev[node][stack.back().second++];
-				if (!seen[next]) {
-					seen[next] = true;
-					stack.push_back({ next, 0 });
-				}
-			}
-			else {
-				postRev[node] = (int)orderRev.size();
-				orderRev.push_back(node);
-				stack.pop_back();
-			}
-		}
-	}
-
-	std::vector<int> idomRev(numBlocks + 1, -1);
-	idomRev[sink] = sink;
-	bool changed = true;
-	while (changed) {
-		changed = false;
-		for (auto it = orderRev.rbegin(); it != orderRev.rend(); ++it) {
-			const int node = *it;
-			if (node == sink)
-				continue;
-			int newIdom = -1;
-			for (int pred : predsRev[node]) {
-				if (idomRev[pred] == -1)
-					continue;
-				newIdom = (newIdom == -1) ? pred : intersect(pred, newIdom, postRev, idomRev);
-			}
-			if (newIdom != -1 && idomRev[node] != newIdom) {
-				idomRev[node] = newIdom;
-				changed = true;
-			}
-		}
-	}
-
+	const auto idomRev = dominatorTree(reversed, sink).immediateDominators;
 	ipdom.assign(numBlocks, -1);
 	for (int block = 0; block < numBlocks; ++block) {
 		if (idomRev[block] != -1 && idomRev[block] != sink)
@@ -494,35 +448,15 @@ bool FunctionCfg::HasLoop() const {
 	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) { return IsLoopHeader(block); });
 }
 
-// Reducible iff the edges that remain after dropping the back edges form a DAG. A back
-// edge is u->v with Dominates(v, u). A cycle among the remaining forward edges is entered
-// other than through a dominating header, which is irreducibility.
-bool FunctionCfg::IsIrreducible() const {
-	const int numBlocks = (int)blocks.size();
-	std::vector<int> state(numBlocks, 0); // 0 unvisited, 1 on the DFS stack, 2 finished
-	for (int root = 0; root < numBlocks; ++root) {
-		if (idom[root] == -1 || state[root] != 0)
-			continue;
-		std::vector<std::pair<int, size_t>> stack{ { root, 0 } };
-		state[root] = 1;
-		while (!stack.empty()) {
-			const int block = stack.back().first;
-			if (stack.back().second < blocks[block].succs.size()) {
-				const int succ = blocks[block].succs[stack.back().second++];
-				if (idom[succ] == -1 || Dominates(succ, block))
-					continue;
-				if (state[succ] == 1)
-					return true;
-				if (state[succ] == 0) {
-					state[succ] = 1;
-					stack.push_back({ succ, 0 });
-				}
-			}
-			else {
-				state[block] = 2;
-				stack.pop_back();
-			}
-		}
-	}
-	return false;
+// Each cycle has an edge to a block at or after its source in postorder.
+// The graph is irreducible if that block doesn't dominate the source.
+bool FunctionCfg::hasIrreducibleCycle() const {
+	std::vector<int> positionInPostorder(blocks.size());
+	for (int i = 0; i < (int)postorder.size(); ++i)
+		positionInPostorder[postorder[i]] = i;
+	return std::ranges::any_of(postorder, [&](int block) {
+		return std::ranges::any_of(blocks[block].succs, [&](int succ) {
+			return positionInPostorder[succ] >= positionInPostorder[block] && !Dominates(succ, block);
+		});
+	});
 }
