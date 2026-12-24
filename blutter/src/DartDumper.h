@@ -48,6 +48,7 @@ private:
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
 	void readContexts(DartFunction* dartFn, const Captures& captures, DecompilationContext& context, const std::function<void(const FunctionInstructions&, FunctionContexts&)>& read);
 	void nameCheckedParameters(const DecompilationContext& context);
+	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
 	std::optional<std::vector<std::string>> dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants);

@@ -70,7 +70,12 @@ class Field:
 @dataclass
 class Function:
     name: str
+    # 'get' or 'set' for a getter or setter, and '' for others.
+    accessor: str
     is_static: bool
+    is_generic: bool
+    type: str
+    parameters: list[Parameter]
 
 
 @dataclass
@@ -344,21 +349,22 @@ class Parser:
     def function(self, scope: Declaration | Library) -> bool:
         self.take('external')
         is_static = self.take('static')
+        returned_type = ''
         if not self.is_accessor() and not self.is_next('operator') and not self.is_next('(', 1):
-            self.type()
+            returned_type = self.type()
         if self.take('operator'):
             self.skip_until('(')
             self.parameters()
             self.skip_body()
             return True
-        is_getter = self.is_accessor() and self.name() == 'get'
+        accessor = self.name() if self.is_accessor() else ''
         name = self.name()
-        if self.is_next('<'):
+        is_generic = self.is_next('<')
+        if is_generic:
             self.type_arguments()
-        if not is_getter:
-            self.parameters()
+        parameters = self.parameters() if accessor != 'get' else []
         self.skip_body()
-        scope.functions.append(Function(name, is_static))
+        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters))
         return True
 
     def is_accessor(self) -> bool:

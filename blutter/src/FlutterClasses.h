@@ -20,6 +20,16 @@ struct FlutterClass {
 		// Whether every constructor sets it to something other than null.
 		bool alwaysHoldsObject;
 	};
+	struct MethodParameter {
+		std::string name;
+		std::string type;
+	};
+	struct Method {
+		// Whether it has no type parameters, and no parameters that are optional or named.
+		bool hasFixedParameters;
+		std::string returnType;
+		std::vector<MethodParameter> parameters;
+	};
 	struct Parameter {
 		std::string name;
 		bool isNamed;
@@ -34,6 +44,10 @@ struct FlutterClass {
 		std::vector<std::string> fieldValues;
 	};
 	std::vector<Field> fields;
+	// The instance methods, getters and setters, by their name, which ends in `=` for a setter.
+	std::map<std::string, Method> methods;
+	// The library of each name in the types of the methods, which is empty for one that isn't a class of Flutter.
+	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;
 };
 

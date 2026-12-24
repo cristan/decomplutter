@@ -113,6 +113,7 @@ std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor
 std::map<std::pair<std::string, std::string>, FlutterClass> readFlutterClasses(const std::filesystem::path& path) {
 	std::map<std::pair<std::string, std::string>, FlutterClass> classes;
 	FlutterClass* cls = nullptr;
+	FlutterClass::Method* method = nullptr;
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line);) {
 		std::vector<std::string> parts;
@@ -123,6 +124,12 @@ std::map<std::pair<std::string, std::string>, FlutterClass> readFlutterClasses(c
 			cls = &classes[{ parts[1], parts[2] }];
 		else if (parts[0] == "field")
 			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty() });
+		else if (parts[0] == "method")
+			method = &(cls->methods[parts[1]] = { !parts[3].empty(), parts[2] });
+		else if (parts[0] == "argument")
+			method->parameters.push_back({ parts[1], parts[2] });
+		else if (parts[0] == "type")
+			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")
 			cls->constructors.push_back({ parts[1], parts[2] == "const" });
 		else if (parts[0] == "parameter")

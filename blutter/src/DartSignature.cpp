@@ -112,6 +112,16 @@ std::string dynamicParameters(int count, DartFunction& dartFn)
 	return params;
 }
 
+DartCode inheritedParameters(const InheritedSignature& inherited, DartFunction& dartFn)
+{
+	DartCode params;
+	for (size_t i = 0; i < inherited.parameters.size(); ++i) {
+		const auto type = inherited.parameters[i].type.value_or(DartCode{});
+		params = dartCodeOf(std::format("{}{}{}{}{}", params.text, i == 0 ? "" : ", ", type.text, type.text.empty() ? "" : " ", nameOfArg(dartFn, (int)i)), { params, type });
+	}
+	return params;
+}
+
 // Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
 std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
 {
@@ -283,7 +293,7 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
 	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
-	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, DartTypeDb& typeDb)
+	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
 {
 	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
@@ -349,6 +359,13 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
 		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters(), dartFn)
 		: parametersWithoutType(dartFn, inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+	if (sig.IsNull() && inherited && !withOptionalOnes) {
+		const int knownCount = std::max({ inRegisters.count, argumentCountsFromCallers.onStack.value_or(0) - (int)func.NumImplicitParameters(), namedArgNumbers.empty() ? 0 : *namedArgNumbers.rbegin() + 1 });
+		if (knownCount <= (int)inherited->parameters.size()) {
+			params = inheritedParameters(*inherited, dartFn);
+			returnType = inherited->returnType.value_or(returnType);
+		}
+	}
 	if (!sig.IsNull()) {
 		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
 		const auto numImplicit = sig.num_implicit_parameters();

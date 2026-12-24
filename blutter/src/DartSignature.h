@@ -1,5 +1,6 @@
 #pragma once
 #include "DartCode.h"
+#include "InheritedSignature.h"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -39,4 +40,4 @@ ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn);
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
 	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
-	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, DartTypeDb& typeDb);
+	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);

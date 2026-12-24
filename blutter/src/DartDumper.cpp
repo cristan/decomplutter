@@ -535,6 +535,19 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 	}
 }
 
+void DartDumper::nameInheritedParameters(bool isObfuscated)
+{
+	for (auto* dartFn : app.AllFunctions()) {
+		const auto inherited = dartFn->GetAnalyzedData() != nullptr ? signatureInFlutter(*dartFn, app, isObfuscated) : std::nullopt;
+		if (!inherited)
+			continue;
+		auto& params = dartFn->GetAnalyzedData()->params;
+		for (int number = 0; number < (int)inherited->parameters.size(); ++number)
+			if (const auto& name = inherited->parameters[number].name; !params.KnownNames().contains(name))
+				params.checkedNameOfArg.try_emplace(number, name);
+	}
+}
+
 // Returns what the closure and the closures it creates store to contexts, which is unknown for code of the SDK or Flutter.
 ContextWrites DartDumper::contextWrites(const DartFnBase* closure, DecompilationContext& context)
 {
@@ -772,6 +785,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
 	nameCheckedParameters(context);
+	nameInheritedParameters(isObfuscated);
 	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
@@ -839,7 +853,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				const auto signature = (classHeader || isClosure) && dartFn->Size() > 0
 					? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
 						selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, code.defaultValueSuffixes,
-						closureName(*dartFn, numberedNameOfClosure), *app.TypeDb()) : std::nullopt;
+						closureName(*dartFn, numberedNameOfClosure), signatureInFlutter(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
 				if (!signature && dartFn->Size() > 0) {
 					dartClass.functionsWithoutDart.push_back(dartFn);
 					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);

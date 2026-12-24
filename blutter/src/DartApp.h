@@ -29,6 +29,8 @@ public:
 	void LoadSdkFactories(const std::filesystem::path& path);
 	// Links the classes of Flutter to their declarations in its source, from the file that flutter_source.py writes.
 	void LoadFlutterClasses(const std::filesystem::path& path);
+	// An empty URL stands for all public libraries of the Dart SDK. Returns null unless exactly one class has the name.
+	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uintptr_t heap_base() const { return heap_base_; }
@@ -113,6 +115,7 @@ private:
 	mutable std::unordered_map<int64_t, std::set<std::string>> dispatchMethodNamesAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, FlutterClass> flutterClasses;
+	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
 
 	// the dart Bulit-in type class id
 	intptr_t dartIntCid;

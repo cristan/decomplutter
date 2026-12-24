@@ -53,17 +53,20 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 	return !library.url.starts_with("dart:_") && hasSourceName(dartCls, isObfuscated);
 }
 
+// An obfuscated app can have classes with the same name in different libraries.
+bool isNameableIn(const DartLibrary& library, const DartClass& named, bool isObfuscated)
+{
+	return &named.Library() == &library || (isNameableOutsideItsLibrary(named, isObfuscated)
+		&& std::ranges::find(library.classes, named.Name(), &DartClass::Name) == library.classes.end());
+}
+
 // Returns what a class extends, mixes in and implements, such as `ScrollPositionWithSingleContext`, nothing and `PageMetrics`
 // for the extended_image package's _PagePosition.
 // Leaves out Object, what the class's library can't name, and the type arguments when the library can't name one of them.
 // For now, also leaves out the classes after `on` when a mixin has more than one.
 ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb, bool isObfuscated)
 {
-	// An obfuscated app can have classes with the same name in different libraries.
-	const auto hasNameOfOwnClass = [&](const DartClass& named) { return std::ranges::find(dartCls.Library().classes, named.Name(), &DartClass::Name) != dartCls.Library().classes.end(); };
-	const auto isNameable = [&](const DartClass* named) {
-		return &named->Library() == &dartCls.Library() || (isNameableOutsideItsLibrary(*named, isObfuscated) && !hasNameOfOwnClass(*named));
-	};
+	const auto isNameable = [&](const DartClass* named) { return isNameableIn(dartCls.Library(), *named, isObfuscated); };
 	// For `extends A with B, C` the compiler makes a class that extends A and adds B, and one that extends that and adds C.
 	// Those have the same type parameters as the class they are made for, or none.
 	const auto* cls = &dartCls;
