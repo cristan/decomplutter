@@ -254,8 +254,6 @@ std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Con
 }
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
-	if (reg == A64::Register::ZR)
-		return literal("0");
 	const auto* value = code.ValueReadAt(addr, reg);
 	const auto number = immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
 	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
@@ -436,6 +434,8 @@ std::optional<std::string> FunctionValues::NameOf(SsaValue* value) {
 std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	if (reg == A64::NULL_REG)
 		return literal("null");
+	if (reg == A64::Register::ZR)
+		return literal("0");
 	if (SsaValue* value = code.ValueReadAt(addr, reg))
 		return ObjectValue(value, consumed);
 	// The code often loads a constant into a scratch register, which the SSA doesn't track.
