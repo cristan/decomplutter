@@ -26,7 +26,7 @@ bool NullChecks::ConsumeCheckOfResult(SsaValue* result, uint64_t statementAddr, 
 	const auto checks = checksOf.find(result);
 	if (checks == checksOf.end() || checks->second.size() != 1)
 		return false;
-	if (!reachesAnyBeforeFieldChange(statementAddr, { checks->second.front().compareAddr }))
+	if (!order.ReachesAnyBeforeFieldChange(statementAddr, { checks->second.front().compareAddr }))
 		return false;
 	Consume(result, consumed);
 	checksOf.erase(checks);
@@ -82,23 +82,10 @@ bool NullChecks::isReadOnlyAfterChecks(SsaValue* value) const {
 	});
 }
 
-bool NullChecks::reachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const {
-	std::set<int> visited;
-	for (std::optional<int> block = code.BlockOf(from); block && visited.insert(*block).second; ) {
-		if (std::ranges::any_of(addrs, [&](uint64_t addr) { return code.BlockOf(addr) == *block && !order.MayChangeFieldsBetween(from, addr); }))
-			return true;
-		auto next = code.Cfg().Blocks()[*block].succs;
-		std::erase_if(next, [&](int succ) { return code.Cfg().EndsInThrowingStubCall(succ); });
-		const int join = code.Cfg().Ipdom()[*block];
-		block = next.size() == 1 ? std::optional(next.front()) : join != -1 ? std::optional(join) : std::nullopt;
-	}
-	return false;
-}
-
 bool NullChecks::IsCheckedWhereRead(SsaValue* value) const {
 	auto* load = code.FieldLoadOf(value);
 	if (!isReadOnlyAfterChecks(value) || (load != nullptr && order.MayChangeBeforeRead(value, load, std::nullopt)))
 		return false;
 	const auto addrs = addrsWhereDartReadsOutsideChecks(value);
-	return std::ranges::all_of(checksOf.at(value), [&](const NullCheck& check) { return reachesAnyBeforeFieldChange(check.compareAddr, addrs); });
+	return std::ranges::all_of(checksOf.at(value), [&](const NullCheck& check) { return order.ReachesAnyBeforeFieldChange(check.compareAddr, addrs); });
 }

@@ -61,7 +61,7 @@ class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, NullChecks& nullChecks);
+		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
@@ -85,7 +85,7 @@ public:
 	std::optional<DartText> VariableDeclarations(ILInstr* il) const;
 	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
 	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
-	// Returns the read of a field that something may change before the code uses the value, if that read can be written.
+	// Returns the read of a field whose type the code checks, or that something may change before the code uses the value, if that read can be written.
 	std::optional<CheckedReadStatement> ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed);
 
 	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
@@ -118,6 +118,7 @@ private:
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	FunctionContexts& contexts;
 	const DartNames& names;
+	const Operations& operations;
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;
 	std::set<std::string> takenNames;

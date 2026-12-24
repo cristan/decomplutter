@@ -12,11 +12,8 @@ namespace {
 std::string kindOfStub(const DartStub& stub) {
 	if (stub.kind == DartStub::AllocateUserObjectStub)
 		return "object creation";
-	if (stub.kind == DartStub::TypeCheckStub)
-		return "type check";
 	// The first part that the stub's name has counts: `InstantiateTypeNonNullableClassTypeParameter` also has `Null`.
 	static const std::vector<std::pair<std::string, std::string>> kindOfNamePart{
-		{ "TypeTest", "type check" },
 		{ "Subtype", "type check" },
 		{ "InstanceOf", "type check" },
 		{ "InstantiateType", "generic type argument" },
@@ -116,9 +113,6 @@ std::string UnwrittenCode::kindOfUnknown(const MachineInstr& instr) const {
 			return "dynamic call";
 		if (const auto* load = code.LastWriteOfRegister(A64::Register::LR, instr.addr); load != nullptr && load->id == ARM64_INS_LDP)
 			return kindOfUnknown(*load);
-		const auto* cache = code.ConstantReadAt(instr.addr, A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg });
-		if (cache != nullptr && cache->RawTypeId() == dart::kNullCid && static_cast<const VarNull*>(cache)->typeCheckedValueName)
-			return "type check";
 	}
 	return std::format("unrecognized instruction `{}`", GetCsInstructionName((arm64_insn)instr.id));
 }
@@ -158,7 +152,7 @@ std::set<std::string> UnwrittenCode::KindsOf(ILInstr* il) {
 		const auto& kindsBehindValue = KindsOf(value);
 		kinds.insert(kindsBehindValue.begin(), kindsBehindValue.end());
 	}
-	ILInstr* named = operation != nullptr ? code.InstructionAt(*operation->InstructionAddrs().begin()) : il;
+	ILInstr* named = operation != nullptr && il->Kind() != ILInstr::TestType ? code.InstructionAt(*operation->InstructionAddrs().begin()) : il;
 	if (kinds.empty() && !passesValueOn(named))
 		kinds.insert(kindOf(named));
 	return kinds;

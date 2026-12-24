@@ -93,6 +93,7 @@ set(SRCS
     Ssa.cpp
     Ssa.h
     StringInterpolation.cpp
+    TypeCheck.cpp
     UnwrittenCode.cpp
     UnwrittenCode.h
     Util.cpp

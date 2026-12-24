@@ -69,7 +69,7 @@ struct VarValue {
 struct VarNull : public VarValue {
 	explicit VarNull(std::optional<std::string> typeCheckedValueName = std::nullopt) : VarValue(dart::kNullCid, true), typeCheckedValueName(std::move(typeCheckedValueName)) {}
 	virtual std::string ToString() {
-		return typeCheckedValueName ? std::format("Null, the cache of the type check of {}", Util::UnescapeWithQuote(typeCheckedValueName->c_str())) : "Null";
+		return "Null";
 	}
 
 	// When this is the cache of a type check, the name the TypeError it throws gives the value it checks,

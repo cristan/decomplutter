@@ -60,6 +60,7 @@ static bool needsNoStatement(ILInstr* il) {
 	case ILInstr::UnaryOp:
 	// A branch becomes an if statement, is part of an expression or makes no difference, or the function isn't written as Dart.
 	case ILInstr::ConditionalBranch:
+	case ILInstr::BranchIfSmi:
 		return true;
 	case ILInstr::LoadValue:
 		// A real LoadValueInstr defines a register; StoreObjectPoolInstr shares this kind but writes
@@ -182,11 +183,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	std::set<std::string> unwrittenKinds;
 	if (cfg.HasLoop())
 		unwrittenKinds.insert("loop");
-	const auto operations = FindOperations(code, params, isRecovered, fieldsConstructorOfClassId);
+	const auto operations = FindOperations(code, params, isRecovered, fieldsConstructorOfClassId, thisClass, contexts);
 	const EvaluationOrder order(code, operations, contexts);
 	NullChecks nullChecks(code, order);
 	const DartNames names(params, libraryOfPrivateNames, isNameable);
-	FunctionValues values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, order, nullChecks);
+	FunctionValues values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks);
 	CallArguments arguments(code, params, stackArgumentCount, names, values);
 	CallWriter calls(code, thisClass, getterOrOperatorNameOfSelector, dispatchTargetsAt, names, values, arguments);
 	Consumed consumed;
@@ -203,7 +204,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	std::set<uint64_t> changedFieldReads;
 	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence) {
 		if (call.ifNullSuffix == DartText() && nullChecks.ConsumeCheckOfResult(result, addr, consumed))
-			call.text = operandText({ call.text, precedence }, kPrimaryPrecedence) + "!";
+			call = { .text = operandText({ call.text, std::exchange(precedence, kPrimaryPrecedence) }, kPrimaryPrecedence) + "!" };
+		const auto* typeCheck = operations.TypeCheckOf(result);
+		if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
+			call.text = typeCheck->Cast({ call.text, precedence }, consumed);
+			consumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
+		}
 		values.AddNamedResult(result, addr, suggestedName, call.createdType);
 		callAt.emplace(addr, std::move(call));
 	};
@@ -214,6 +220,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
 			if (auto written = operation->Write(values.ObjectValueWriter(), [&](const DartClass& cls, Consumed& classConsumed) { return names.ClassName(cls, classConsumed); }, operationConsumed)) {
+				if (operation->Result() == nullptr) {
+					consumed.merge(operationConsumed);
+					consumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
+					callAt.emplace(il->Start(), std::move(*written));
+					continue;
+				}
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
 				if (replacement)
 					written->ifNullSuffix = replacement->ifNullSuffix;
@@ -240,7 +252,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			auto read = values.LateFieldReadStatement(il.get(), readConsumed);
 			if (!read && il->Kind() == ILInstr::LoadField) {
 				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il.get()), readConsumed);
-				if (read)
+				if (read && operations.TypeCheckOf(read->value) == nullptr)
 					changedFieldReads.insert(il->Start());
 			}
 			if (read) {

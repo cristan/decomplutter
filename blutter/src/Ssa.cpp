@@ -303,6 +303,11 @@ private:
 		for (int reg = 0; reg <= 14; ++reg)
 			clobberRegister(reg, block, addr);
 	}
+	void clobberTypeTestRegisters(int block, uint64_t addr) {
+		for (int reg = 0; reg <= 14; ++reg)
+			if (dart::TypeTestABI::kNonPreservedAbiRegisters & (1 << reg))
+				clobberRegister(reg, block, addr);
+	}
 	void clobberRegister(int reg, int block, uint64_t addr) {
 		writeVariable(RegVar(reg), block, newClobbered(RegVar(reg), block, addr));
 	}
@@ -524,8 +529,9 @@ private:
 			break;
 		}
 		case ILInstr::TestType: {
-			auto* test = static_cast<TestTypeInstr*>(il);
-			useRegister((int)test->srcReg, block, addr);
+			useRegister((int)TestTypeInstr::instanceReg, block, addr);
+			useRegister((int)dart::TypeTestABI::kInstantiatorTypeArgumentsReg, block, addr);
+			clobberTypeTestRegisters(block, addr);
 			break;
 		}
 		case ILInstr::BranchIfSmi: {
@@ -575,9 +581,7 @@ private:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
 			if (callsSubtypeTestCacheStub(il)) {
-				for (int reg = 0; reg <= 14; ++reg)
-					if (dart::TypeTestABI::kNonPreservedAbiRegisters & (1 << reg))
-						clobberRegister(reg, block, addr);
+				clobberTypeTestRegisters(block, addr);
 				defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
 				break;
 			}

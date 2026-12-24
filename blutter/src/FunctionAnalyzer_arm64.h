@@ -104,7 +104,7 @@ public:
 	std::unique_ptr<CallInstr> processCallThroughLrInstr(AsmIterator& insn);
 	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
 	std::unique_ptr<ReturnInstr> processReturnInstr(AsmIterator& insn);
-	std::unique_ptr<TestTypeInstr> processInstanceofNoTypeArgumentInstr(AsmIterator& insn);
+	std::unique_ptr<TestTypeInstr> processTestTypeInstr(AsmIterator& insn);
 	std::unique_ptr<BranchIfSmiInstr> processBranchIfSmiInstr(AsmIterator& insn);
 	std::unique_ptr<LoadClassIdInstr> processLoadClassIdInstr(AsmIterator& insn);
 	std::unique_ptr<BoxInt64Instr> processBoxInt64Instr(AsmIterator& insn);

@@ -21,6 +21,7 @@ struct Expression {
 };
 
 constexpr int kEqualityPrecedence = 7;
+constexpr int kRelationalPrecedence = 8;
 constexpr int kAdditivePrecedence = 13;
 constexpr int kMultiplicativePrecedence = 14;
 constexpr int kPrefixPrecedence = 15;

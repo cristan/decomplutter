@@ -13,6 +13,8 @@
 class CallInstr;
 class FunctionInstructions;
 class ILInstr;
+class TestTypeInstr;
+class FunctionContexts;
 
 // Returns the Dart of the value that the instruction at addr reads from reg, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(uint64_t addr, A64::Register reg, Consumed& consumed)>;
@@ -50,17 +52,38 @@ private:
 	std::string suggestedName;
 };
 
+// A type check of an `as`, or one that Dart does itself for a covariant parameter or a `dynamic` value.
+class TypeCheck : public Operation {
+public:
+	TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs);
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override;
+	std::vector<SsaValue*> ReadValues() const override { return { value }; }
+
+	DartText Cast(const Expression& valueText, Consumed& consumed) const;
+
+private:
+	const TestTypeInstr* test;
+	SsaValue* value;
+	std::string typeText;
+	std::set<const DartClass*> namedClasses;
+};
+
 // The operations found in a function.
 class Operations {
 public:
 	void Add(std::unique_ptr<Operation> operation);
+	void AddTypeCheck(std::unique_ptr<TypeCheck> check);
 	// Returns the operation that is written at the address, or null.
 	const Operation* WrittenAt(uint64_t addr) const;
 	// Returns the operation that the instruction at the address is part of, or null.
 	const Operation* Containing(uint64_t addr) const;
+	// Returns the first check of the value's type, or null.
+	const TypeCheck* TypeCheckOf(const SsaValue* value) const;
 
 private:
 	std::unordered_map<uint64_t, std::shared_ptr<const Operation>> operationOfInstruction;
+	std::unordered_map<const SsaValue*, const TypeCheck*> typeCheckOfValue;
 };
 
 // Returns the map lookup that the call is part of, such as `AppConfig.config["theme"]`,
@@ -79,7 +102,11 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
-Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+// Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
+std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
+
+Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+	const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
 // The classes differ when the compiler inlined the constructor of a subclass, which leaves the call of the superclass's constructor.

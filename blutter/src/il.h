@@ -804,20 +804,21 @@ public:
 
 class TestTypeInstr : public ILInstr {
 public:
-	TestTypeInstr(AddrRange addrRange, A64::Register srcReg, std::string typeName)
-		: ILInstr(TestType, addrRange), srcReg(srcReg), typeName(std::move(typeName)) {}
+	TestTypeInstr(AddrRange addrRange, const DartAbstractType& type, std::string valueName)
+		: ILInstr(TestType, addrRange), type(type), valueName(std::move(valueName)) {}
 	TestTypeInstr() = delete;
 	TestTypeInstr(TestTypeInstr&&) = delete;
 	TestTypeInstr& operator=(const TestTypeInstr&) = delete;
 
-	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg }; }
-
 	virtual std::string ToString() {
-		return std::format("{} as {}", srcReg.Name(), typeName);
+		return std::format("{} as {}{}", instanceReg.Name(), type.ToString(), valueName.empty() ? "" : "  // " + Util::UnescapeWithQuote(valueName.c_str()));
 	}
 
-	A64::Register srcReg;
-	std::string typeName;
+	static constexpr A64::Register instanceReg{ dart::TypeTestABI::kInstanceReg };
+	const DartAbstractType& type;
+	// The name that the TypeError gives the value, such as a parameter's or field's name.
+	// Empty for a cast.
+	std::string valueName;
 };
 
 // A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a

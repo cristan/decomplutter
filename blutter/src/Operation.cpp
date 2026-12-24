@@ -27,7 +27,18 @@ const Operation* Operations::Containing(uint64_t addr) const {
 	return operation != operationOfInstruction.end() ? operation->second.get() : nullptr;
 }
 
-Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+void Operations::AddTypeCheck(std::unique_ptr<TypeCheck> check) {
+	typeCheckOfValue.emplace(check->ReadValues().front(), check.get());
+	Add(std::move(check));
+}
+
+const TypeCheck* Operations::TypeCheckOf(const SsaValue* value) const {
+	const auto check = typeCheckOfValue.find(value);
+	return check != typeCheckOfValue.end() ? check->second : nullptr;
+}
+
+Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+	const DartClass* thisClass, FunctionContexts& contexts) {
 	Operations operations;
 	std::set<uint64_t> constructedAllocations;
 	for (const auto& il : code.All())
@@ -46,5 +57,9 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
 				operations.Add(std::move(interpolation));
 		}
+	for (const auto& il : code.All())
+		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
+			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
+				operations.AddTypeCheck(std::move(check));
 	return operations;
 }

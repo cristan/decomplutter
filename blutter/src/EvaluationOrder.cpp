@@ -42,6 +42,19 @@ bool EvaluationOrder::MayChangeFieldsBetween(uint64_t from, uint64_t to) const {
 	});
 }
 
+bool EvaluationOrder::ReachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const {
+	std::set<int> visited;
+	for (std::optional<int> block = code.BlockOf(from); block && visited.insert(*block).second; ) {
+		if (std::ranges::any_of(addrs, [&](uint64_t addr) { return code.BlockOf(addr) == *block && !MayChangeFieldsBetween(from, addr); }))
+			return true;
+		auto next = code.Cfg().Blocks()[*block].succs;
+		std::erase_if(next, [&](int succ) { return code.Cfg().EndsInThrowingStubCall(succ); });
+		const int join = code.Cfg().Ipdom()[*block];
+		block = next.size() == 1 ? std::optional(next.front()) : join != -1 ? std::optional(join) : std::nullopt;
+	}
+	return false;
+}
+
 // Stores to contexts only change captured variables.
 bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
 	const auto variable = contexts.VariableAt(load);

@@ -60,6 +60,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processCheckStackOverflowInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallLeafRuntime,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallThroughLrInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processTestTypeInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processObjectPoolInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadValueNoObjectPoolInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDecompressPointerInstr,
@@ -70,7 +71,6 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processReturnInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processGdtCallInstr,
-	(AsmMatcherFn) &FunctionAnalyzer::processInstanceofNoTypeArgumentInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processBranchIfSmiInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadClassIdInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processBoxInt64Instr,
@@ -278,119 +278,60 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 	return nullptr;
 }
 
-std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processInstanceofNoTypeArgumentInstr(AsmIterator& insn)
+static const DartAbstractType* typeIn(const VarValue& value)
 {
-	// cannot find where the compiler generate setting kInstanceReg, kInstantiatorTypeArgumentsReg and kFunctionTypeArgumentsReg code
-	// FlowGraphCompiler::GenerateInstanceOf()
-	// - FlowGraphCompiler::GenerateInlineInstanceof()
-	//   - FlowGraphCompiler::GenerateInstantiatedTypeNoArgumentsTest()
+	switch (value.RawTypeId()) {
+	case dart::kTypeCid: return &static_cast<const VarType&>(value).type;
+#ifdef HAS_RECORD_TYPE
+	case dart::kRecordTypeCid: return &static_cast<const VarRecordType&>(value).recordType;
+#endif
+	case dart::kFunctionTypeCid: return &static_cast<const VarFunctionType&>(value).fnType;
+	case dart::kTypeParameterCid: return &static_cast<const VarTypeParameter&>(value).typeParam;
+	default: return nullptr;
+	}
+}
+
+std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processTestTypeInstr(AsmIterator& insn)
+{
+	// FlowGraphCompiler::GenerateTTSCall()
+	// 0x295a44: ldr  x8, [x27, #0x718]  (PP+0x718 - Type: int)
+	// 0x295a48: add  x3, x27, #9, lsl #12  (PP+0x9db0 - Null)
+	// 0x295a4c: ldr  x3, [x3, #0xdb0]
+	// 0x295a50: bl  #0x3022fc  # IsType_int_Stub
+	//   or, when the type's own stub is only known at run time
+	// 0xbd76c8: add  x8, x27, #0x22, lsl #12  (PP+0x221b8 - TypeParameter: X0)
+	// 0xbd76cc: ldr  x8, [x8, #0x1b8]
+	// 0xbd76d0: ldur  x9, [x4, #7]
+	// 0xbd76d4: add  x3, x27, #0x86, lsl #12  (PP+0x86270 - Null)
+	// 0xbd76d8: ldr  x3, [x3, #0x270]
+	// 0xbd76dc: blr  x9
 	InsnMarker marker(insn);
-	const auto srcReg = [&] {
-		if (insn.id() == ARM64_INS_MOV && insn.ops(0).reg == ToCapstoneReg(dart::TypeTestABI::kInstanceReg)) {
-			const auto srcReg = insn.ops(1).reg;
-			++insn;
-			if (insn.id() == ARM64_INS_MOV && insn.ops(0).reg == ToCapstoneReg(dart::TypeTestABI::kInstantiatorTypeArgumentsReg) && insn.ops(1).reg == CSREG_DART_NULL) {
-				++insn;
-				if (insn.id() == ARM64_INS_MOV && insn.ops(0).reg == ToCapstoneReg(dart::TypeTestABI::kFunctionTypeArgumentsReg) && insn.ops(1).reg == CSREG_DART_NULL) {
-					++insn;
-					return srcReg;
-				}
-			}
-		}
-		return ARM64_REG_INVALID;
-	}();
+	const auto typeLoad = getObjectPoolInstruction(insn);
+	if (typeLoad.dstReg != A64::Register{ dart::TypeTestABI::kDstTypeReg } || typeLoad.isWrite)
+		return nullptr;
+	const auto* type = typeIn(*typeLoad.item.Value());
+	if (type == nullptr)
+		return nullptr;
 
-	if (srcReg != ARM64_REG_INVALID) {
-		// ; branchIfSmi()
-		// 0x295a2c: tbz  w0, #0, #0x295a54
-		// ; LoadClassId()
-		// 0x295a30: ldur  x4, [x0, #-1]
-		// 0x295a34: ubfx  x4, x4, #0xc, #0x14
-		// 0x295a38: sub  x4, x4, #0x3c
-		// 0x295a3c: cmp  x4, #1
-		// 0x295a40: b.ls  #0x295a54
-		// 0x295a44: ldr  x8, [x27, #0x718]  (PP+0x718 - Type: int)
-		// 0x295a48: add  x3, x27, #9, lsl #12  (PP+0x9db0 - Null)
-		// 0x295a4c: ldr  x3, [x3, #0xdb0]
-		// 0x295a50: bl  #0x3022fc  # IsType_int_Stub
-		const auto ilBranch = processBranchIfSmiInstr(insn);
-		// TODO: there might be check for NULL here
-		if (!ilBranch)
-			return nullptr;
-		INSN_ASSERT(ilBranch->objReg == A64::Register{ dart::TypeTestABI::kInstanceReg });
-		const auto done_addr = ilBranch->branchAddr;
-
-		// int and num type are extracted for quick check. other object just use stub for checking.
-		intptr_t typeCheckCid = 0;
-		const auto ilLoadCid = processLoadClassIdInstr(insn);
-		if (ilLoadCid) {
-			INSN_ASSERT(ilLoadCid->objReg == A64::Register{ dart::TypeTestABI::kInstanceReg });
-			INSN_ASSERT(ilLoadCid->cidReg == A64::Register{ dart::TypeTestABI::kScratchReg });
-
-			INSN_ASSERT(insn.id() == ARM64_INS_SUB);
-			INSN_ASSERT(insn.ops(0).reg == ToCapstoneReg(dart::TypeTestABI::kScratchReg));
-			INSN_ASSERT(insn.ops(1).reg == ToCapstoneReg(dart::TypeTestABI::kScratchReg));
-			INSN_ASSERT(insn.ops(2).imm == dart::kSmiCid); // kMintCid is always be kSmiCid+1
-			++insn;
-
-			INSN_ASSERT(insn.id() == ARM64_INS_CMP);
-			INSN_ASSERT(insn.ops(0).reg == ToCapstoneReg(dart::TypeTestABI::kScratchReg));
-			INSN_ASSERT(insn.ops(1).imm == 1 || insn.ops(1).imm == 2); // must be kSmiCid or kMintCid or kDoubleCid
-			typeCheckCid = insn.ops(1).imm == 1 ? app.DartIntCid() : dart::kNumberCid;
-			++insn;
-
-			INSN_ASSERT(insn.IsBranch(ARM64_CC_LS));
-			INSN_ASSERT(insn.ops(0).imm == done_addr);
-			++insn;
-		}
-
-		// kDstTypeReg from PP
-		const auto objPoolInstr = getObjectPoolInstruction(insn);
-		INSN_ASSERT(objPoolInstr.dstReg == A64::Register{ dart::TypeTestABI::kDstTypeReg });
-		INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kTypeCid);
-		const auto vtype = objPoolInstr.item.Get<VarType>();
-		INSN_ASSERT(typeCheckCid == 0 || typeCheckCid == vtype->type.Class().Id());
-
-		auto test_ep_reg = ARM64_REG_INVALID;
-		if (insn.id() == ARM64_INS_LDUR) {
-			INSN_ASSERT(insn.ops(1).mem.base == ToCapstoneReg(dart::TypeTestABI::kDstTypeReg));
-			INSN_ASSERT(insn.ops(1).mem.disp == AOT_AbstractType_type_test_stub_entry_point_offset - dart::kHeapObjectTag);
-			test_ep_reg = insn.ops(0).reg;
-			++insn;
-		}
-
-		// kSubtypeTestCacheReg from PP
-		const auto objPoolInstr2 = getObjectPoolInstruction(insn);
-		INSN_ASSERT(objPoolInstr2.dstReg == A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg });
-		INSN_ASSERT(objPoolInstr2.item.Value()->RawTypeId() == dart::kNullCid);
-
-		if (test_ep_reg == ARM64_REG_INVALID) {
-			INSN_ASSERT(insn.id() == ARM64_INS_BL);
-			auto dartFn = app.GetFunction(insn.ops(0).imm);
-			auto dartStub = dartFn->AsStub();
-			auto typeName = dartStub->Name();
-			if (typeCheckCid == app.DartIntCid()) {
-				INSN_ASSERT(dartStub->kind == DartStub::TypeCheckStub);
-				INSN_ASSERT(typeName == "int" || typeName == "int?");
-			}
-			else { // typeCheckCid == dart::kNumberCid || typeCheckCid == 0 (object)
-				INSN_ASSERT(typeName == vtype->ToString() || dartStub->kind == DartStub::DefaultTypeTestStub || dartStub->kind == DartStub::DefaultNullableTypeTestStub);
-			}
-			setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
-			++insn;
-		}
-		else {
-			INSN_ASSERT(insn.id() == ARM64_INS_BLR);
-			INSN_ASSERT(insn.ops(0).reg == test_ep_reg);
-			++insn;
-		}
-
-		INSN_ASSERT(insn.address() == done_addr);
-
-		return std::make_unique<TestTypeInstr>(insn.Wrap(marker.Take()), A64::Register{srcReg}, objPoolInstr.item.Get<VarType>()->ToString());
+	auto stubReg = ARM64_REG_INVALID;
+	if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_AbstractType_type_test_stub_entry_point_offset - dart::kHeapObjectTag) {
+		stubReg = insn.ops(0).reg;
+		++insn;
 	}
 
-	return nullptr;
+	const auto cacheLoad = getObjectPoolInstruction(insn);
+	if (cacheLoad.dstReg != A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg } || cacheLoad.item.ValueTypeId() != dart::kNullCid)
+		return nullptr;
+
+	if (stubReg != ARM64_REG_INVALID) {
+		INSN_ASSERT(insn.id() == ARM64_INS_BLR && insn.ops(0).reg == stubReg);
+		++insn;
+	}
+	else if (!processCallThroughLrInstr(insn) && !processCallInstr(insn)) {
+		return nullptr;
+	}
+	const auto& name = cacheLoad.item.Get<VarNull>()->typeCheckedValueName;
+	return std::make_unique<TestTypeInstr>(insn.Wrap(marker.Take()), *type, name && *name != " in type cast" ? *name : "");
 }
 
 std::unique_ptr<BranchIfSmiInstr> FunctionAnalyzer::processBranchIfSmiInstr(AsmIterator& insn)

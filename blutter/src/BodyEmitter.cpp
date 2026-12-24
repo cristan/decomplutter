@@ -99,9 +99,11 @@ std::vector<SsaValue*> BodyEmitter::joinedValuesWhere(const std::function<bool(i
 // That isn't the case for a branch that is part of an expression or of one instruction,
 // such as the Smi test of an unboxing that skips its Mint load, or the slow path of an allocation.
 bool BodyEmitter::needsIfStatement(int block) const {
+	if (isConsumedBranch(block))
+		return false;
 	const int join = cfg.Ipdom()[block];
 	if (join == -1)
-		return !isConsumedBranch(block);
+		return true;
 	const auto choosesJoinedValue = [&](int target) {
 		return std::ranges::any_of(consumed.joinedValues, [&](const SsaValue* value) { return value->block == target; });
 	};
@@ -121,7 +123,7 @@ bool BodyEmitter::needsIfStatement(int block) const {
 }
 
 bool BodyEmitter::isConsumedBranch(int block) const {
-	return blocks[block].branch && consumed.instructions.contains(blocks[block].branch->terminatorAddr);
+	return consumed.instructions.contains(cfg.BlockEnd(block) - dart::Instr::kInstrSize);
 }
 
 // Appends the code of the block and of those it dominates.
@@ -163,8 +165,8 @@ void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out
 		out.push_back(std::move(ifStatement));
 		return;
 	}
-	// The branch of a check that throws, such as the null check of `!`, jumps to the code that throws.
-	writeJump(block, cfg.Ipdom()[block] != -1 ? cfg.Ipdom()[block] : notTaken, out);
+	// A null check branches to the code that throws, and a type check branches past its call.
+	writeJump(block, isConsumedBranch(block) ? notTaken : cfg.Ipdom()[block], out);
 }
 
 void BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {

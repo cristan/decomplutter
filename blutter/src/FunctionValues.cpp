@@ -50,9 +50,9 @@ std::string commonType(const std::vector<std::optional<std::string>>& types) {
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, NullChecks& nullChecks)
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
-	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), order(order), nullChecks(nullChecks), takenNames(contexts.VariableNames()) {
+	staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), takenNames(contexts.VariableNames()) {
 	for (const auto& param : params.params)
 		takenNames.insert(param.name);
 	for (const auto& name : std::views::values(nameOfClosure))
@@ -215,8 +215,11 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 
 std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed) {
 	const auto def = reaching.defOf.find({ load->Start(), (int)load->dstReg });
+	if (def == reaching.defOf.end())
+		return std::nullopt;
 	Consumed ignored;
-	if (def == reaching.defOf.end() || nullChecks.IsChecked(def->second) || fieldRead(def->second, std::nullopt, ignored))
+	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !contexts.VariableAt(load);
+	if (!isTypeChecked && (nullChecks.IsChecked(def->second) || fieldRead(def->second, std::nullopt, ignored)))
 		return std::nullopt;
 	auto field = fieldRead(def->second, load->Start(), consumed);
 	return field ? std::optional(CheckedReadStatement{ std::move(field->text), def->second, variableNameForFieldValue(def->second) }) : std::nullopt;

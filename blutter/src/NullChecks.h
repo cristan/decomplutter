@@ -31,5 +31,4 @@ private:
 	std::vector<uint64_t> addrsWhereDartReads(const SsaValue* value) const;
 	std::vector<uint64_t> addrsWhereDartReadsOutsideChecks(SsaValue* value) const;
 	bool isReadOnlyAfterChecks(SsaValue* value) const;
-	bool reachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const;
 };
