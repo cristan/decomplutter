@@ -196,6 +196,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		}
 
 	std::map<uint64_t, DartCall> callAt;
+	std::set<uint64_t> changedFieldReads;
 	const auto addStatementWithResult = [&](uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence) {
 		if (call.ifNullSuffix == DartText() && nullChecks.ConsumeCheckOfResult(result, addr, consumed))
 			call.text = operandText({ call.text, precedence }, kPrimaryPrecedence) + "!";
@@ -232,7 +233,13 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
 			Consumed readConsumed;
-			if (const auto read = values.LateFieldReadStatement(il.get(), readConsumed)) {
+			auto read = values.LateFieldReadStatement(il.get(), readConsumed);
+			if (!read && il->Kind() == ILInstr::LoadField) {
+				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il.get()), readConsumed);
+				if (read)
+					changedFieldReads.insert(il->Start());
+			}
+			if (read) {
 				consumed.merge(readConsumed);
 				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, *read->suggestedName);
 			}
@@ -367,6 +374,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			declaredResults.insert(returnValue);
 	for (SsaValue* result : declaredResults)
 		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
+	std::erase_if(callAt, [&](const auto& entry) { return changedFieldReads.contains(entry.first) && !entry.second.resultVariable; });
 
 	const auto isWritable = [&](SsaValue* value) {
 		Consumed ignored;

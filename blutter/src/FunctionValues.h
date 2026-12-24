@@ -85,6 +85,8 @@ public:
 	std::optional<DartText> VariableDeclarations(ILInstr* il) const;
 	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
 	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
+	// Returns the read of a field that something may change before the code uses the value, if that read can be written.
+	std::optional<CheckedReadStatement> ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed);
 
 	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
 	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType = std::nullopt);

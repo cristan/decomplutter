@@ -213,6 +213,15 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).Name()) }) : std::nullopt;
 }
 
+std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed) {
+	const auto def = reaching.defOf.find({ load->Start(), (int)load->dstReg });
+	Consumed ignored;
+	if (def == reaching.defOf.end() || nullChecks.IsChecked(def->second) || fieldRead(def->second, std::nullopt, ignored))
+		return std::nullopt;
+	auto field = fieldRead(def->second, load->Start(), consumed);
+	return field ? std::optional(CheckedReadStatement{ std::move(field->text), def->second, variableNameForFieldValue(def->second) }) : std::nullopt;
+}
+
 std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {
 	const auto result = namedResults.find(withoutIntBox(value));
 	if (result == namedResults.end())
