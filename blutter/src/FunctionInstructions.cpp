@@ -59,10 +59,10 @@ SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
 }
 
 SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
-	const bool recordsArgumentUses = call->Kind() == ILInstr::GdtCall || ArgumentRegistersOf(*static_cast<CallInstr*>(call)->GetFunction()->AsFunction()).has_value();
-	const auto& values = recordsArgumentUses ? reaching.useOf : reaching.registerAtCall;
-	const auto it = values.find({ call->Start(), (int)reg });
-	return it != values.end() ? it->second : nullptr;
+	if (SsaValue* value = ValueReadAt(call->Start(), reg))
+		return value;
+	const auto held = reaching.registerAtCall.find({ call->Start(), (int)reg });
+	return held != reaching.registerAtCall.end() ? held->second : nullptr;
 }
 
 std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation) const {
@@ -240,11 +240,15 @@ const MachineInstr* FunctionInstructions::lastWriteOfRegister(A64::Register reg,
 }
 
 bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const {
+	const bool isDispatchCall = call->Kind() == ILInstr::GdtCall;
 	const size_t blockStart = firstIndexOfBlock[BlockOf(call->Start())];
 	for (size_t index = indexOf(call->Start()); index > blockStart; ) {
 		const auto& instr = machineInstrs[--index];
+		const auto* il = InstructionAt(instr.addr);
+		if (isDispatchCall && il != nullptr && (il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi))
+			return false;
 		if (instr.writes[reg])
-			return !instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG];
+			return isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG]);
 		if (instr.reads[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
 			return false;
 	}

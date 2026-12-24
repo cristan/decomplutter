@@ -92,8 +92,12 @@ struct FnParamInfo {
 
 struct ArgumentsInRegisters {
 	std::set<int> writtenCpuRegisterIndexes;
+	std::set<int> writtenFpuRegisterIndexes;
 	int maxInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
 	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
+
+	int MinInCpuRegisters() const { return writtenCpuRegisterIndexes.empty() ? 0 : *writtenCpuRegisterIndexes.rbegin() + 1; }
+	std::optional<std::vector<A64::Register>> KnownRegisters() const;
 };
 
 struct FnParams {

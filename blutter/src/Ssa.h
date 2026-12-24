@@ -10,6 +10,7 @@
 class DartFnBase;
 class FunctionCfg;
 class ILInstr;
+struct ArgumentsInRegisters;
 struct MachineInstr;
 struct FnParams;
 
@@ -80,4 +81,4 @@ struct UnboxedRecordReturns {
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn);
+	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn);

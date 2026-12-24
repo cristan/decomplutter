@@ -165,25 +165,30 @@ const std::optional<std::vector<DispatchTarget>>& DartApp::DispatchTargetsAt(int
 			if (registeredFunction == nullptr)
 				return dispatchTargetsAtOffset.emplace(offset, std::nullopt).first->second;
 			if (checked.insert(registeredFunction->Ptr().untag()).second)
-				targets.push_back({ registeredFunction->Ptr(), "", registeredFunction });
+				targets.push_back({ registeredFunction->Ptr(), "" });
 			continue;
 		}
 		for (const auto methodPtr : methods->second) {
 			const auto& method = dart::Function::Handle(methodPtr);
 			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
-			targets.push_back({ methodPtr, method.UserVisibleNameCString(), registeredFunction });
+			targets.push_back({ methodPtr, method.UserVisibleNameCString() });
 		}
 	}
 	return dispatchTargetsAtOffset.emplace(offset, std::move(targets)).first->second;
 }
 
-const std::set<std::string>& DartApp::DispatchMethodNamesAt(int64_t offset) const
+// The selector at offset 0 is `==`, which every class has.
+bool DartApp::UnrelatedMethodsOftenShare(int64_t dispatchOffset)
 {
-	const auto [known, isNew] = dispatchMethodNamesAtOffset.try_emplace(offset);
-	// Unrelated methods share the small offsets, so a call there can reach one without a name. At 0 is `==`, which every class has.
-	const auto largestSmallOffset = dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
-	if (!isNew || (offset != 0 && offset <= largestSmallOffset && !DispatchTargetsAt(offset)))
+	return dispatchOffset != 0 && dispatchOffset <= dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
+}
+
+const std::set<DispatchedMember>& DartApp::DispatchedMembersAt(int64_t offset) const
+{
+	const auto [known, isNew] = dispatchedMembersAtOffset.try_emplace(offset);
+	// A call at an offset that unrelated methods share can reach one without a name.
+	if (!isNew || (UnrelatedMethodsOftenShare(offset) && !DispatchTargetsAt(offset)))
 		return known->second;
 	std::unordered_set<const dart::UntaggedFunction*> checked;
 	for (const auto* receiverClass : classes) {
@@ -199,7 +204,7 @@ const std::set<std::string>& DartApp::DispatchMethodNamesAt(int64_t offset) cons
 				|| !selectorFitsOffset(method, offset) || selectorFitsOtherOffset(method, offset))
 				continue;
 			const bool isGetterOrTearOff = method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor();
-			known->second.insert((isGetterOrTearOff ? "get " : "") + std::string(method.UserVisibleNameCString()));
+			known->second.insert({ method.UserVisibleNameCString(), isGetterOrTearOff });
 		}
 	}
 	return known->second;

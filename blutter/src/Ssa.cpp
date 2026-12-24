@@ -76,9 +76,9 @@ public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 		const std::map<int, int>& stackParamOffsets, bool isRecovered,
-		const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn)
+		const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn)
 		: cfg(cfg), machineInstrs(machineInstrs), il_insns(il_insns), params(params),
-		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), unboxedRecordReturns(unboxedRecordReturns), dartFn(dartFn) {}
+		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), unboxedRecordReturns(unboxedRecordReturns), argumentsOfDispatchCall(argumentsOfDispatchCall), dartFn(dartFn) {}
 
 	SsaAnnotations Build();
 
@@ -90,6 +90,7 @@ private:
 	const std::map<int, int>& stackParamOffsets;
 	bool isRecovered;
 	const UnboxedRecordReturns& unboxedRecordReturns;
+	const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall;
 	const DartFnBase* dartFn;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
@@ -247,6 +248,13 @@ private:
 		SsaValue* value = readVariable(RegVar(reg), block);
 		recordUse(addr, regName(reg), value);
 		reaching.useOf[{ addr, reg }] = value;
+	}
+	void recordRegistersAtCall(int maxArguments, int block, uint64_t addr) {
+		for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxArguments)) {
+			const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
+			if (!column.empty() && column[block] != nullptr)
+				reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
+		}
 	}
 	void defineRegister(int reg, int block, uint64_t addr) {
 		if (isSsaReg(reg)) {
@@ -603,11 +611,15 @@ private:
 						reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
 					}
 				else
-					for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs) {
-						const auto& column = currentDef[RegVar((int)A64::Register{ argReg })];
-						if (!column.empty() && column[block] != nullptr)
-							reaching.registerAtCall[{ addr, (int)A64::Register{ argReg } }] = resolve(column[block]);
-					}
+					recordRegistersAtCall((int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+			}
+			if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
+				const auto& arguments = argumentsOfDispatchCall.at(addr);
+				if (const auto argumentRegisters = arguments.KnownRegisters())
+					for (const auto reg : *argumentRegisters)
+						useRegister((int)reg, block, addr);
+				else
+					recordRegistersAtCall(arguments.maxInCpuRegisters, block, addr);
 			}
 			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || IsAwait(il))
 				useRegister(0, block, addr);
@@ -853,6 +865,6 @@ std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecove
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
 	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const UnboxedRecordReturns& unboxedRecordReturns, const DartFnBase* dartFn) {
-	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, unboxedRecordReturns, dartFn).Build();
+	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn) {
+	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, unboxedRecordReturns, argumentsOfDispatchCall, dartFn).Build();
 }

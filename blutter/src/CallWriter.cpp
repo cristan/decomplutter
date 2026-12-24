@@ -33,14 +33,14 @@ bool mayHaveOptionalOrTypeParameters(const DispatchTarget& target, const dart::A
 
 // An offset can hold the methods of unrelated selectors, such as String.contains and LocalSend's runFix.
 // The methods of one selector have one name, but one of them can have optional parameters that another doesn't.
-const DispatchTarget* targetTakingArguments(const std::vector<DispatchTarget>& targets, const dart::ArgumentsDescriptor& arguments) {
+std::optional<std::string> nameOfTargetTakingArguments(const std::vector<DispatchTarget>& targets, const dart::ArgumentsDescriptor& arguments) {
 	std::set<std::string> takingNames, namesWithDescriptor;
 	for (const auto& target : targets) {
 		const bool takes = mayTakeArguments(target, arguments);
 		const bool withDescriptor = mayHaveOptionalOrTypeParameters(target, arguments);
 		if (target.name.empty()) {
 			if (takes && withDescriptor)
-				return nullptr;
+				return std::nullopt;
 			continue;
 		}
 		if (takes)
@@ -49,13 +49,7 @@ const DispatchTarget* targetTakingArguments(const std::vector<DispatchTarget>& t
 			namesWithDescriptor.insert(target.name);
 	}
 	std::erase_if(takingNames, [&](const std::string& name) { return !namesWithDescriptor.contains(name); });
-	if (takingNames.size() != 1)
-		return nullptr;
-	// Arguments are written for the parameters of the function blutter registered for the code, which must be the method itself.
-	const auto writable = std::ranges::find_if(targets, [&](const DispatchTarget& target) {
-		return target.name == *takingNames.begin() && target.registeredFunction != nullptr && target.registeredFunction->Ptr() == target.method && mayTakeArguments(target, arguments);
-	});
-	return writable != targets.end() ? &*writable : nullptr;
+	return takingNames.size() == 1 ? std::optional(*takingNames.begin()) : std::nullopt;
 }
 
 bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value) {
@@ -129,35 +123,32 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 	auto* load = code.InstructionOfKindAt<LoadClassIdInstr>(classId->defAddr, ILInstr::LoadClassId);
 	if (load == nullptr || (int)load->cidReg != classId->var.reg)
 		return std::nullopt;
-	const auto receiver = values.ObjectAt(load->Start(), load->objReg, consumed);
+	const auto member = dispatchedMember(call);
+	const auto receiver = member ? values.ObjectAt(load->Start(), load->objReg, consumed) : std::nullopt;
 	if (!receiver)
 		return std::nullopt;
-	if (const auto& descriptor = dart::Array::Handle(arguments.ArgumentsDescriptor(call)); !descriptor.IsNull()) {
-		const auto targets = dispatchTargetsAt(call->Offset());
-		const auto* target = targets ? targetTakingArguments(*targets, dart::ArgumentsDescriptor(descriptor)) : nullptr;
-		const auto argumentText = target != nullptr ? arguments.DescribedArgumentPart(*target->registeredFunction, call, consumed) : std::nullopt;
-		if (!argumentText)
-			return std::nullopt;
-		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + target->name + *argumentText, target->name };
-	}
-	const auto name = getterOrOperatorNameOfSelector.find(call->Offset());
-	if (name == getterOrOperatorNameOfSelector.end())
-		return std::nullopt;
-	if (Util::IsDartIdentifier(name->second))
-		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + name->second, name->second };
-	const auto binaryOperator = kBinaryOperators.find(name->second);
-	const auto& reaching = code.Reaching();
-	const auto argumentStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
-	if (binaryOperator == kBinaryOperators.end() || argumentStore == reaching.stackArgumentAtCall.end())
-		return std::nullopt;
-	SsaValue* argument = code.ValueReadAt(argumentStore->second.first, A64::Register::Value{ argumentStore->second.second });
-	if (argument == nullptr)
-		return std::nullopt;
-	const auto operand = values.ObjectValue(argument, consumed);
-	if (!operand)
+	if (member->isGetterOrTearOff)
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name, member->name };
+	const auto passed = arguments.DispatchArguments(call, code.ValueReadAt(load->Start(), load->objReg), consumed);
+	if (Util::IsDartIdentifier(member->name))
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name + CallArguments::Text(passed), member->name };
+	const auto binaryOperator = kBinaryOperators.find(member->name);
+	if (binaryOperator == kBinaryOperators.end() || !passed || passed->arguments.size() != 1)
 		return std::nullopt;
 	const int operandPrecedence = binaryOperator->second.precedence + 1;
-	return CallText{ operandText(*receiver, operandPrecedence) + " " + name->second + " " + operandText(*operand, operandPrecedence), name->second };
+	return CallText{ operandText(*receiver, operandPrecedence) + " " + member->name + " " + operandText(passed->arguments[0], operandPrecedence), member->name };
+}
+
+std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {
+	const auto& members = dispatchedMembersAt(call->Offset());
+	if (members.empty())
+		return DispatchedMember{ std::format("method_{}{:x}", call->Offset() < 0 ? "minus_" : "", std::abs(call->Offset())) };
+	if (members.size() == 1)
+		return *members.begin();
+	const auto& descriptor = dart::Array::Handle(arguments.ArgumentsDescriptor(call));
+	const auto& targets = dispatchTargetsAt(call->Offset());
+	const auto name = !descriptor.IsNull() && targets ? nameOfTargetTakingArguments(*targets, dart::ArgumentsDescriptor(descriptor)) : std::nullopt;
+	return name ? std::optional(DispatchedMember{ *name }) : std::nullopt;
 }
 
 std::optional<CallWriter::CallText> CallWriter::ClosureCall(ClosureCallInstr* call, Consumed& consumed) {

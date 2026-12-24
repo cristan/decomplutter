@@ -9,13 +9,14 @@
 #include <utility>
 
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable, const std::unordered_map<int64_t, std::string>& getterOrOperatorNameOfSelector,
+	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
+	const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, bool describesUnwritableValues)
 	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts), nullChecks(code, order),
 	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, describesUnwritableValues),
-	arguments(code, params, stackArgumentCount, names, values), calls(code, thisClass, getterOrOperatorNameOfSelector, dispatchTargetsAt, names, values, arguments) {
+	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, values, arguments) {
 	writeCalls();
 	writeStores();
 }

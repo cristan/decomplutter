@@ -4,9 +4,11 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 class ClosureCallInstr;
+class GdtCallInstr;
 class DartFunction;
 class DartNames;
 class FunctionInstructions;
@@ -21,13 +23,19 @@ public:
 		SsaValue* value;
 	};
 
-	CallArguments(const FunctionInstructions& code, const FnParams& params, const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const DartNames& names, FunctionValues& values)
-		: code(code), params(params), stackArgumentCount(stackArgumentCount), names(names), values(values) {}
+	struct PassedArguments {
+		std::string typeArguments;
+		std::vector<Expression> arguments;
+	};
+
+	CallArguments(const FunctionInstructions& code, const FnParams& params, const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount,
+		const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartNames& names, FunctionValues& values)
+		: code(code), params(params), stackArgumentCount(stackArgumentCount), argumentsOfDispatchCall(argumentsOfDispatchCall), names(names), values(values) {}
 
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
-	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed);
-	// Like ArgumentPart, but returns nothing when no usable arguments descriptor shows where the arguments are.
-	std::optional<DartText> DescribedArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed);
+	static DartText Text(const std::optional<PassedArguments>& passed);
+	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(argumentsOf(fn, call, consumed)); }
+	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, SsaValue* receiver, Consumed& consumed);
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
 	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
@@ -47,16 +55,19 @@ private:
 	const FunctionInstructions& code;
 	const FnParams& params;
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount;
+	const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall;
 	const DartNames& names;
 	FunctionValues& values;
 
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
-	std::optional<Expression> closureArgument(ClosureCallInstr* call, int slot, Consumed& consumed);
+	std::optional<Expression> stackObject(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
+	std::optional<int> highestStackSlot(const ILInstr* call) const;
+	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed);
+	std::optional<PassedArguments> argumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
-	std::optional<DartText> knownArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed);
 };

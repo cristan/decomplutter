@@ -339,7 +339,7 @@ struct DecompilationContext {
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
 	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;
-	std::unordered_map<int64_t, std::string> getterOrOperatorNameOfSelector;
+	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
@@ -387,7 +387,7 @@ struct FunctionAnalysis {
 		: cfg(FunctionCfg::Build(analyzed)),
 		stackParameters(stackParams(&analyzed.dartFn, context)),
 		ssa(BuildSsaAnnotations(cfg, analyzed.machineInstrs, analyzed.il_insns, analyzed.params, stackParameters.offsetOfParam,
-			analyzed.dartFn.Name() == "__unknown_function__", context.unboxedRecordReturns, &analyzed.dartFn)),
+			analyzed.dartFn.Name() == "__unknown_function__", context.unboxedRecordReturns, context.argumentsOfDispatchCall, &analyzed.dartFn)),
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
 
@@ -599,11 +599,12 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		result.namedArgNumbers = contexts.CapturedArgNumbers();
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
 		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
+		const std::function<const std::set<DispatchedMember>&(int64_t)> dispatchedMembersAt = [&](int64_t offset) -> const auto& { return app.DispatchedMembersAt(offset); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const auto functionStatements = [&](bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, context.getterOrOperatorNameOfSelector,
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersAt, context.argumentsOfDispatchCall,
 				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, operations, describesUnwritableValues);
 		};
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
@@ -641,10 +642,10 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto methodNamesOf = [&](ILInstr* il) -> std::string {
 			if (il->Kind() != ILInstr::GdtCall)
 				return {};
-			const auto& names = app.DispatchMethodNamesAt(static_cast<GdtCallInstr*>(il)->Offset());
+			const auto& members = app.DispatchedMembersAt(static_cast<GdtCallInstr*>(il)->Offset());
 			std::string text;
-			for (const auto& name : names)
-				text += (!text.empty() ? ", `" : names.size() > 1 ? "  // calls one of `" : "  // calls `") + name + "`";
+			for (const auto& member : members)
+				text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);
 			return text;
 		};
 		const auto variableOf = [&](ILInstr* il) -> std::string {
@@ -760,11 +761,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			context.anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
 	context.unboxedRecordReturns = unboxedRecordReturns();
-	findRegisterParametersFromCalls();
+	context.argumentsOfDispatchCall = findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
 	nameCheckedParameters(context);
 	nameInheritedParameters(isObfuscated);
-	context.getterOrOperatorNameOfSelector = dispatchGetterAndOperatorNames();
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)

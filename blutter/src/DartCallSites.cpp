@@ -8,7 +8,6 @@
 #include "CodeAnalyzer.h"
 #include "il.h"
 #include "Ssa.h"
-#include "Util.h"
 #include "DartApp.h"
 #include <ranges>
 #include <map>
@@ -135,61 +134,97 @@ static void addRegisterParameters(DartFunction& dartFn)
 	}
 }
 
-// A direct call sets the register of each parameter that comes in one, even if the function doesn't read it.
-void DartDumper::findRegisterParametersFromCalls()
+static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)
+{
+	std::set<std::pair<int, int>> rangesWithoutDoubles;
+	for (const auto* call : callsAtOffset)
+		if (call->maxInFpuRegisters == 0)
+			rangesWithoutDoubles.insert({ call->MinInCpuRegisters(), call->maxInCpuRegisters });
+	for (auto* call : callsAtOffset) {
+		const bool passesArgumentsOnStack = call->maxInCpuRegisters == 0;
+		const auto mayPassAsMany = [&](const std::pair<int, int>& range) { return passesArgumentsOnStack || (range.first <= call->maxInCpuRegisters && call->MinInCpuRegisters() <= range.second); };
+		if (call->writtenFpuRegisterIndexes.empty() && std::ranges::any_of(rangesWithoutDoubles, mayPassAsMany))
+			call->maxInFpuRegisters = 0;
+	}
+	std::set<int> counts;
+	for (const auto* call : callsAtOffset)
+		if (const auto registers = call->KnownRegisters())
+			counts.insert((int)registers->size());
+	for (auto* call : callsAtOffset) {
+		const auto first = counts.lower_bound(call->MinInCpuRegisters());
+		if (first == counts.end() || *first > call->maxInCpuRegisters || (std::next(first) != counts.end() && *std::next(first) <= call->maxInCpuRegisters))
+			continue;
+		call->writtenCpuRegisterIndexes.insert(*first - 1);
+		call->maxInCpuRegisters = *first;
+	}
+}
+
+// A call sets the register of each parameter that comes in one, even if the function doesn't read it.
+std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParametersFromCalls()
 {
 	struct HeldArgument {
-		DartFunction* caller;
-		DartFunction* callee;
+		const ArgumentsInRegisters& ofCaller;
+		ArgumentsInRegisters& passed;
 		int index;
 		int ArgumentsInRegisters::* maxArguments;
 	};
-	const auto lowerMaxArguments = [](DartFunction* dartFn, int ArgumentsInRegisters::* maxArguments, int count) {
-		int& max = dartFn->ArgumentsFromCallers().*maxArguments;
-		return std::exchange(max, std::min(max, count)) > count;
+	const auto lowerMaxArguments = [](ArgumentsInRegisters& arguments, int ArgumentsInRegisters::* maxArguments, int count) {
+		return std::exchange(arguments.*maxArguments, std::min(arguments.*maxArguments, count)) > count;
 	};
+	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
+	std::unordered_map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
 	std::vector<HeldArgument> heldSinceEntry;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
 		if (dartFn->Ptr() != dart::Function::null() && takesArgumentsOnStack(*dartFn)) {
-			lowerMaxArguments(dartFn, &ArgumentsInRegisters::maxInCpuRegisters, 0);
-			lowerMaxArguments(dartFn, &ArgumentsInRegisters::maxInFpuRegisters, 0);
+			lowerMaxArguments(dartFn->ArgumentsFromCallers(), &ArgumentsInRegisters::maxInCpuRegisters, 0);
+			lowerMaxArguments(dartFn->ArgumentsFromCallers(), &ArgumentsInRegisters::maxInFpuRegisters, 0);
 		}
 		const auto cfg = FunctionCfg::Build(*data);
 		const SsaReachingDefs noReachingDefs;
 		const FunctionInstructions code(cfg, data->il_insns, data->machineInstrs, noReachingDefs);
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
-			if (callee == nullptr || callee->IsStub() || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
+			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
+			if (!isDartCall || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
 				continue;
-			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments) {
+			auto& passed = callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall[il->Start()];
+			if (callee == nullptr) {
+				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
+				passed.writtenCpuRegisterIndexes.insert(0);
+				if (code.HasStackArguments(il.get()))
+					passed.maxInCpuRegisters = 0;
+			}
+			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments, std::set<int>& writtenIndexes) {
 				for (int index = 0; index < (int)std::size(order); ++index) {
 					const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)order[index]) };
-					if (code.IsWrittenOnlyFor(il.get(), reg)) {
-						if (!reg.IsDecimal())
-							callee->AsFunction()->ArgumentsFromCallers().writtenCpuRegisterIndexes.insert(index);
-					}
+					if (code.IsWrittenOnlyFor(il.get(), reg))
+						writtenIndexes.insert(index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))
-						lowerMaxArguments(callee->AsFunction(), maxArguments, index);
+						lowerMaxArguments(passed, maxArguments, index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), false))
-						heldSinceEntry.push_back({ dartFn, callee->AsFunction(), index, maxArguments });
+						heldSinceEntry.push_back({ dartFn->ArgumentsFromCallers(), passed, index, maxArguments });
 				}
 			};
-			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters);
-			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters);
+			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
+			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
 		}
 	}
 	for (bool changed = true; changed; ) {
 		changed = false;
 		for (const auto& held : heldSinceEntry)
-			if (held.caller->ArgumentsFromCallers().*held.maxArguments <= held.index)
-				changed |= lowerMaxArguments(held.callee, held.maxArguments, held.index);
+			if (held.ofCaller.*held.maxArguments <= held.index)
+				changed |= lowerMaxArguments(held.passed, held.maxArguments, held.index);
 	}
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			addRegisterParameters(*dartFn);
+	for (const auto& [offset, calls] : callsAtOffset)
+		if (!DartApp::UnrelatedMethodsOftenShare(offset) || app.DispatchedMembersAt(offset).size() == 1)
+			shareArgumentCounts(calls);
+	return argumentsOfDispatchCall;
 }
 
 // Type arguments, which a call passes in the stack slot above its other arguments, don't count as arguments on the stack.
@@ -254,29 +289,6 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, typeArguments };
 	}
 	return countsOfFunction;
-}
-
-// Returns, by the offset that dispatch table calls add to the class id, the name of the getters or operators at that offset,
-// for each offset where every method is a getter or an operator, and all have one name.
-std::unordered_map<int64_t, std::string> DartDumper::dispatchGetterAndOperatorNames()
-{
-	std::unordered_map<int64_t, std::optional<std::string>> sharedNameOfSelector;
-	for (auto* dartFn : std::views::values(app.functions)) {
-		const auto selector = app.SelectorOffset(*dartFn);
-		if (!selector)
-			continue;
-		const auto kind = dart::Function::Handle(dartFn->Ptr()).kind();
-		const bool isGetter = kind == dart::UntaggedFunction::kGetterFunction || kind == dart::UntaggedFunction::kImplicitGetter;
-		const bool isOperator = kind == dart::UntaggedFunction::kRegularFunction && !Util::IsDartIdentifier(dartFn->Name());
-		const auto name = isGetter || isOperator ? std::optional(dartFn->Name()) : std::nullopt;
-		if (const auto [known, isNew] = sharedNameOfSelector.try_emplace(*selector, name); !isNew && known->second != name)
-			known->second = std::nullopt;
-	}
-	std::unordered_map<int64_t, std::string> names;
-	for (const auto& [selector, name] : sharedNameOfSelector)
-		if (name)
-			names.emplace(selector, *name);
-	return names;
 }
 
 // Returns the highest number of explicit parameters that any method is seen to take in registers,

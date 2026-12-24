@@ -49,9 +49,10 @@ public:
 	// An entry that runs code of a method that blutter has no Function object of gets a target without a name,
 	// with the function blutter registered for the code as its method. Returns nothing when there is no such function either.
 	const std::optional<std::vector<DispatchTarget>>& DispatchTargetsAt(int64_t offset) const;
-	// Returns the names of the methods that a dispatch table call with the offset can reach, with `get` before a getter or tear-off.
+	static bool UnrelatedMethodsOftenShare(int64_t dispatchOffset);
+	// Returns the methods that a dispatch table call with the offset can reach.
 	// Returns none when the method called likely lost its name.
-	const std::set<std::string>& DispatchMethodNamesAt(int64_t offset) const;
+	const std::set<DispatchedMember>& DispatchedMembersAt(int64_t offset) const;
 	// Returns the static field at the offset in the static field table.
 	// One that the app kept no Field object of becomes a top-level variable of the recovered library, named after its offset.
 	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
@@ -112,7 +113,7 @@ private:
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
 	mutable std::unordered_map<int64_t, std::optional<std::vector<DispatchTarget>>> dispatchTargetsAtOffset;
-	mutable std::unordered_map<int64_t, std::set<std::string>> dispatchMethodNamesAtOffset;
+	mutable std::unordered_map<int64_t, std::set<DispatchedMember>> dispatchedMembersAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, FlutterClass> flutterClasses;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;

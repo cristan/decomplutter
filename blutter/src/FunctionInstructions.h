@@ -95,7 +95,8 @@ public:
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
-	// Loads from the stack don't count, as they can bring back a value that the call doesn't take.
+	// A load from the stack counts only between a dispatch table call and its class id load,
+	// as elsewhere it can bring back a value that the call doesn't take.
 	bool IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const;
 	// A Dart call can return a double in v0, unless it returns its result in r0.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;

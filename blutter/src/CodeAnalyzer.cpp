@@ -97,6 +97,16 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 	return registers;
 }
 
+std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters() const
+{
+	if (MinInCpuRegisters() != maxInCpuRegisters || maxInFpuRegisters != 0)
+		return std::nullopt;
+	std::vector<A64::Register> registers;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters))
+		registers.push_back(A64::Register{ reg });
+	return registers;
+}
+
 bool IsArgumentsDescriptor(const dart::Array& array)
 {
 	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
@@ -123,13 +133,7 @@ std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn)
 		return std::vector{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[1] } };
 	if (const auto* analyzed = fn.GetAnalyzedData())
 		return analyzed->params.ArgumentRegisters();
-	const auto& arguments = fn.ArgumentsFromCallers();
-	if (!std::ranges::equal(arguments.writtenCpuRegisterIndexes, std::views::iota(0, arguments.maxInCpuRegisters)) || arguments.maxInFpuRegisters != 0)
-		return std::nullopt;
-	std::vector<A64::Register> registers;
-	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(arguments.maxInCpuRegisters))
-		registers.push_back(A64::Register{ reg });
-	return registers;
+	return fn.ArgumentsFromCallers().KnownRegisters();
 }
 
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn)

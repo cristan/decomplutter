@@ -35,9 +35,8 @@ public:
 private:
 	std::string getPoolObjectDescription(intptr_t offset);
 	UnboxedRecordReturns unboxedRecordReturns();
-	void findRegisterParametersFromCalls();
+	std::unordered_map<uint64_t, ArgumentsInRegisters> findRegisterParametersFromCalls();
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
-	std::unordered_map<int64_t, std::string> dispatchGetterAndOperatorNames();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
