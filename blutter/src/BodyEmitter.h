@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -58,7 +57,6 @@ private:
 	const FunctionInstructions& code;
 	const FunctionCfg& cfg;
 	const std::vector<CfgBlock>& blocks;
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
 	FnParams& params;
 	bool isRecovered;
@@ -86,7 +84,6 @@ private:
 	void writeJump(int from, int to, std::vector<DartStatement>& out);
 	std::vector<DartStatement> statementsOf(int block) const;
 	std::optional<Condition> takenCondition(int block);
-	CompareInstr* lastCompareIn(int block) const;
 	std::optional<Condition> conditionOfLastCompare(int block, arm64_cc cc);
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare);
 	std::optional<std::string> intAt(uint64_t addr, A64::Register reg);

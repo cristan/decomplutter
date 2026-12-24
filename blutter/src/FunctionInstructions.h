@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -83,6 +84,9 @@ public:
 	// such as r17 in `r17 = 1000000; cmp r2, r17`.
 	std::optional<int64_t> IntLoadedBefore(CompareInstr* compare, A64::Register reg) const;
 
+	std::span<const std::unique_ptr<ILInstr>> InstructionsBetween(uint64_t start, uint64_t end) const;
+	std::span<const std::unique_ptr<ILInstr>> InstructionsIn(int block) const { return InstructionsBetween(blocks[block].startAddr, cfg.BlockEnd(block)); }
+
 	// Returns whether an instruction for which the predicate holds can run between the two addresses.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;
@@ -96,6 +100,7 @@ public:
 	// A Dart call can return a double in v0, unless it returns its result in r0.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
+	CompareInstr* LastCompareIn(int block) const;
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;

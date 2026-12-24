@@ -541,9 +541,8 @@ std::optional<DartText> FunctionValues::lateFieldText(const LateFieldRead& read,
 	else {
 		text = *names.StaticFieldName(field, false, consumed);
 	}
-	for (const auto& il : il_insns)
-		if (il->Start() >= read.load->Start() && il->Start() < read.end)
-			consumed.instructions.insert(il->Start());
+	for (const auto& il : code.InstructionsBetween(read.load->Start(), read.end))
+		consumed.instructions.insert(il->Start());
 	consumed.instructions.insert(read.stubCall->Start());
 	return text;
 }

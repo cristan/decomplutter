@@ -122,6 +122,11 @@ std::optional<int64_t> FunctionInstructions::IntLoadedBefore(CompareInstr* compa
 	return static_cast<VarInteger*>(load.value)->val;
 }
 
+std::span<const std::unique_ptr<ILInstr>> FunctionInstructions::InstructionsBetween(uint64_t start, uint64_t end) const {
+	const auto firstFrom = [&](uint64_t addr) { return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); }); };
+	return { firstFrom(start), firstFrom(end) };
+}
+
 // Returns which blocks the block reaches, itself included, following the edges to its successors, or to its predecessors when not forward.
 std::vector<bool> FunctionInstructions::reachedBlocks(int start, bool forward) const {
 	std::vector<bool> reached(blocks.size());
@@ -143,19 +148,17 @@ bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, con
 	const int toBlock = BlockOf(to);
 	const auto isAfterFrom = reachedBlocks(fromBlock, true);
 	const auto isBeforeTo = reachedBlocks(toBlock, false);
-	return std::ranges::any_of(il_insns, [&](const auto& il) {
-		if (!predicate(il.get()))
-			return false;
-		const int block = BlockOf(il->Start());
-		return isAfterFrom[block] && isBeforeTo[block] && (block != fromBlock || il->Start() > from) && (block != toBlock || il->Start() < to);
+	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) {
+		return isAfterFrom[block] && isBeforeTo[block] && std::ranges::any_of(InstructionsIn(block), [&](const auto& il) {
+			return (block != fromBlock || il->Start() > from) && (block != toBlock || il->Start() < to) && predicate(il.get());
+		});
 	});
 }
 
 bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
-	const auto firstFrom = [&](uint64_t addr) { return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); }); };
 	std::set<int> visited;
 	const std::function<bool(int, uint64_t)> storesArgumentBefore = [&](int block, uint64_t addr) {
-		for (const auto& il : std::ranges::subrange(firstFrom(blocks[block].startAddr), firstFrom(addr)) | std::views::reverse) {
+		for (const auto& il : InstructionsBetween(blocks[block].startAddr, addr) | std::views::reverse) {
 			if (il->Kind() == ILInstr::MoveArgument)
 				return true;
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
@@ -290,17 +293,21 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 	return mayHoldValue(BlockOf(addr), indexOf(addr));
 }
 
+CompareInstr* FunctionInstructions::LastCompareIn(int block) const {
+	const auto instructions = InstructionsIn(block) | std::views::reverse;
+	const auto compare = std::ranges::find_if(instructions, [](const auto& il) { return il->Kind() == ILInstr::Compare; });
+	return compare != instructions.end() ? static_cast<CompareInstr*>(compare->get()) : nullptr;
+}
+
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
 	const auto& condition = blocks[block].branch;
 	if (!condition || !condition->resolved)
 		return std::nullopt;
-	const auto branchIt = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Start() == condition->terminatorAddr; });
-	auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
+	auto* branch = static_cast<ConditionalBranchInstr*>(InstructionAt(condition->terminatorAddr));
 	if (branch->form != ConditionalBranchInstr::Form::Flags || (branch->cc != ARM64_CC_EQ && branch->cc != ARM64_CC_NE))
 		return std::nullopt;
 	// A resolved condition reads the flags of the block's last compare.
-	const auto compareIt = std::find_if(std::make_reverse_iterator(branchIt), il_insns.rend(), [](const auto& il) { return il->Kind() == ILInstr::Compare; });
-	auto* compare = static_cast<CompareInstr*>(compareIt->get());
+	CompareInstr* compare = LastCompareIn(block);
 	if (compare->op != CompareInstr::Op::Cmp)
 		return std::nullopt;
 	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
@@ -314,10 +321,11 @@ std::optional<NullCheck> FunctionInstructions::NullCheckAtEndOf(int block) const
 	const int errorBlock = BlockOf(branch->targetWhereEqual);
 	if (value == nullptr || blocks[errorBlock].preds != std::vector{ block })
 		return std::nullopt;
-	const auto throwingCall = std::ranges::find_if(il_insns, [&](const auto& il) {
-		return BlockOf(il->Start()) == errorBlock && (IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub"));
+	const auto errorInstructions = InstructionsIn(errorBlock);
+	const auto throwingCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
+		return IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub");
 	});
-	if (throwingCall == il_insns.end())
+	if (throwingCall == errorInstructions.end())
 		return std::nullopt;
 	return NullCheck{ value, branch->compare->Start(), { branch->compare->Start(), blocks[block].branch->terminatorAddr, (*throwingCall)->Start() } };
 }

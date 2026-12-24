@@ -32,7 +32,7 @@ BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params,
 	bool isRecovered, bool isGenerativeConstructor, const DartNames& names,
 	const std::map<uint64_t, DartCall>& callAt, const std::map<uint64_t, DartText>& storeAt, const std::unordered_map<int, uint64_t>& retAddrOfBlock,
 	const std::unordered_map<int, ComputedReturn>& computedReturnOfBlock, Consumed& consumed, FunctionValues& values, EmitterStats& stats)
-	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), il_insns(code.All()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
+	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
 	isGenerativeConstructor(isGenerativeConstructor), names(names), callAt(callAt), storeAt(storeAt), retAddrOfBlock(retAddrOfBlock),
 	computedReturnOfBlock(computedReturnOfBlock), consumed(consumed), values(values), stats(stats), immediatelyDominatedBlocks(blocks.size()) {
 	for (const int block : cfg.PostOrder() | std::views::reverse)
@@ -59,17 +59,14 @@ std::set<int> BodyEmitter::writeConditions() {
 }
 
 ILInstr* BodyEmitter::ConditionInstruction(int block) const {
-	ILInstr* branch = nullptr;
-	ILInstr* beforeBranch = nullptr;
-	for (const auto& il : il_insns)
-		if (il->Start() >= blocks[block].startAddr && il->Start() < cfg.BlockEnd(block))
-			beforeBranch = std::exchange(branch, il.get());
+	const auto instructions = code.InstructionsIn(block);
+	ILInstr* branch = instructions.back().get();
 	if (branch->Kind() != ILInstr::ConditionalBranch || static_cast<ConditionalBranchInstr*>(branch)->form != ConditionalBranchInstr::Form::Flags)
 		return branch;
 	if (blocks[block].branch->resolved)
-		return lastCompareIn(block);
-	const bool isUnmodeledCompare = beforeBranch != nullptr && beforeBranch->Kind() == ILInstr::Unknown;
-	return isUnmodeledCompare ? beforeBranch : branch;
+		return code.LastCompareIn(block);
+	const bool isUnmodeledCompare = instructions.size() > 1 && instructions[instructions.size() - 2]->Kind() == ILInstr::Unknown;
+	return isUnmodeledCompare ? instructions[instructions.size() - 2].get() : branch;
 }
 
 std::optional<std::vector<DartStatement>> BodyEmitter::Statements() {
@@ -237,18 +234,10 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 	return std::nullopt;
 }
 
-CompareInstr* BodyEmitter::lastCompareIn(int block) const {
-	CompareInstr* compare = nullptr;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::Compare && il->Start() >= blocks[block].startAddr && il->Start() < cfg.BlockEnd(block))
-			compare = static_cast<CompareInstr*>(il.get());
-	return compare;
-}
-
 std::optional<Condition> BodyEmitter::conditionOfLastCompare(int block, arm64_cc cc) {
 	static const std::unordered_map<arm64_cc, std::string> signedOperators{
 		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
-	CompareInstr* compare = lastCompareIn(block);
+	CompareInstr* compare = code.LastCompareIn(block);
 	const auto op = signedOperators.find(cc);
 	if (compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
 		return std::nullopt;

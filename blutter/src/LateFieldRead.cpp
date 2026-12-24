@@ -36,19 +36,19 @@ std::optional<LateFieldRead> lateFieldReadWithoutInitializer(const FunctionInstr
 		return std::nullopt;
 	if (load->Kind() != ILInstr::LoadField && load->Kind() != ILInstr::LoadStaticField)
 		return std::nullopt;
-	const auto branchIt = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Start() > load->Start() && il->Kind() == ILInstr::ConditionalBranch; });
-	if (branchIt == code.All().end() || (*std::prev(branchIt))->Kind() != ILInstr::Compare)
+	const auto fromLoad = code.InstructionsBetween(load->Start(), code.Cfg().BlockEnd(code.BlockOf(load->Start())));
+	const auto branchIt = std::ranges::find_if(fromLoad, [](const auto& il) { return il->Kind() == ILInstr::ConditionalBranch; });
+	if (branchIt == fromLoad.end() || (*std::prev(branchIt))->Kind() != ILInstr::Compare)
 		return std::nullopt;
 	auto* compare = static_cast<CompareInstr*>(std::prev(branchIt)->get());
 	if (code.ValueReadAt(compare->Start(), compare->lhs.reg) != value)
 		return std::nullopt;
 	auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
-	const int errorBlock = code.BlockOf(branch->trueTarget);
-	const auto stubCall = std::ranges::find_if(code.All(), [&](const auto& il) {
-		return code.BlockOf(il->Start()) == errorBlock
-			&& (IsCallTo(il.get(), "LateInitializationErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "LateInitializationErrorSharedWithFPURegsStub"));
+	const auto errorInstructions = code.InstructionsIn(code.BlockOf(branch->trueTarget));
+	const auto stubCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
+		return IsCallTo(il.get(), "LateInitializationErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "LateInitializationErrorSharedWithFPURegsStub");
 	});
-	if (stubCall == code.All().end())
+	if (stubCall == errorInstructions.end())
 		return std::nullopt;
 	return LateFieldRead{ load, stubCall->get(), branch->falseTarget };
 }

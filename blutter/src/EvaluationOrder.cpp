@@ -75,9 +75,7 @@ bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr*
 bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const {
 	const auto wouldChangeOrderAt = [&](uint64_t use) {
 		const auto* operation = operations.WrittenAt(use);
-		return std::ranges::any_of(code.All(), [&](const auto& il) {
-			if (il->Start() < read.end || il->Start() >= use)
-				return false;
+		return std::ranges::any_of(code.InstructionsBetween(read.end, use), [&](const auto& il) {
 			const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
 			return (isFieldLoad && !isEvaluatedFirst(value, use))
 				|| (callsOrStoresField(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
