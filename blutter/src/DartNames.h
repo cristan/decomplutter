@@ -27,6 +27,7 @@ public:
 
 	// A parameter hides a top-level variable of the same name.
 	bool HasUsableName(const DartField& field) const;
+	std::string WrittenFieldName(const DartField& field) const;
 	std::string FieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
 	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const;
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
@@ -39,6 +40,4 @@ private:
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;
 	const std::function<bool(const DartClass&)>& isNameable;
-
-	std::string writtenFieldName(const DartField& field) const;
 };

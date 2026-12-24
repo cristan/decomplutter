@@ -35,12 +35,12 @@ std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, in
 }
 
 bool DartNames::HasUsableName(const DartField& field) const {
-	const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == writtenFieldName(field); });
+	const bool isHidden = field.cls.IsTopClass() && std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.name == WrittenFieldName(field); });
 	return !isHidden && Util::IsDartIdentifier(field.Name());
 }
 
 std::string DartNames::FieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
-	const auto name = writtenFieldName(field);
+	const auto name = WrittenFieldName(field);
 	if (name != field.Name())
 		consumed.fieldAccessors.insert({ &field, isSetter });
 	return name;
@@ -70,6 +70,6 @@ std::optional<Expression> DartNames::ConstructorTearOff(const VarValue* constant
 }
 
 // Returns the name by which the code reads or sets the field, which is that of an accessor for a private field of another library.
-std::string DartNames::writtenFieldName(const DartField& field) const {
+std::string DartNames::WrittenFieldName(const DartField& field) const {
 	return &field.cls.Library() == libraryOfPrivateNames ? field.Name() : field.NameInOtherLibraries();
 }

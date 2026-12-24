@@ -60,12 +60,12 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 	for (const auto& il : il_insns)
 		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
 			field != nullptr && field->cls.IsTopClass())
-			takenNames.insert(field->Name());
+			takenNames.insert(names.WrittenFieldName(*field));
 	// The code of a late field read loads the field's Field object.
 	for (const auto& il : il_insns)
 		if (const auto load = il->GetRegisterLoad(); load.value != nullptr && load.value->RawTypeId() == dart::kFieldCid)
 			if (const auto& field = static_cast<VarField*>(load.value)->field; field.cls.IsTopClass())
-				takenNames.insert(field.Name());
+				takenNames.insert(names.WrittenFieldName(field));
 	for (const auto& il : il_insns)
 		if (il->Kind() == ILInstr::Int64ToDouble)
 			if (SsaValue* value = code.ValueReadAt(il->Start(), static_cast<Int64ToDoubleInstr*>(il.get())->srcReg))
