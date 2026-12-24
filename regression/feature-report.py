@@ -12,6 +12,8 @@ import sys
 
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at (0x[0-9a-f]+)$')
 CALL = re.compile(r'^\s*//\s+0x[0-9a-f]+: bl\s+#(0x[0-9a-f]+)\s+; (.*)$')
+DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?:\w+\.)?(\w+)(?:<.*?>)?\(')
+DECLARED_NAME = re.compile(r'\b(?!Function\b)(\w+)(?:<[^>]*>+)?\(')
 
 
 def exercised_features(features_dir):
@@ -41,22 +43,41 @@ def written_functions(dart_dir):
                 if following.startswith(start[1] + '}'):
                     break
             is_dart = not lines[index + 1].lstrip().startswith('//') and f"UnimplementedError('decompiled: {start[2]}')" not in '\n'.join(body)
-            functions[start[2]] = (lines[index + 1].strip(), body, is_dart)
+            functions[start[2]] = (lines[index + 1].strip(), body, is_dart, path.relative_to(dart_dir).as_posix())
     return functions
 
 
-def calls_of_exercise_function(functions, stem):
+def functions_by_name(functions):
+    addresses = collections.defaultdict(list)
+    for address, (header, _, _, path) in functions.items():
+        if declared := DECLARED_NAME.search(header):
+            addresses[declared[1]].append((path, address))
+    return addresses
+
+
+def called_function(declarations, name, calling_path):
+    path, address = min(declarations, key=lambda declaration: declaration[0] != calling_path)
+    library = 'recovered' if path == 'recovered.dart' else f'package:{path}'
+    return address, f'[{library}] ::{"__unknown_function__" if name.startswith("fn_0x") else name}'
+
+
+def calls_of_exercise_function(functions, addresses, stem):
     name = 'exercise' + ''.join(part.capitalize() for part in stem.split('_'))
-    for header, body, _ in functions.values():
-        if re.match(rf'^void {name}\(\)', header):
-            return [(match[1], match[2]) for line in body if (match := CALL.match(line)) and not re.match(r'\w+Stub\b', match[2])]
+    for header, body, is_dart, path in functions.values():
+        if not re.match(rf'^void {name}\(\)', header):
+            continue
+        if is_dart:
+            called_names = [match[1] for line in body if (match := DART_CALL.match(line))]
+            return [called_function(addresses[called], called, path) for called in called_names if called in addresses]
+        return [(match[1], match[2]) for line in body if (match := CALL.match(line)) and not re.match(r'\w+Stub\b', match[2])]
     return []
 
 
 def statuses(dart_dir, features_dir):
     functions = written_functions(dart_dir)
     features = exercised_features(features_dir)
-    calls = {stem: calls_of_exercise_function(functions, stem) for stem in features}
+    addresses = functions_by_name(functions)
+    calls = {stem: calls_of_exercise_function(functions, addresses, stem) for stem in features}
     # Every feature call is made between calls of unknown() and use(), which are the two functions called most.
     helpers = {address for address, _ in collections.Counter(address for stem_calls in calls.values() for address, _ in stem_calls).most_common(2)}
     result = {}
