@@ -71,7 +71,7 @@ const char* GetCsInstructionName(arm64_insn instruction);
 inline constexpr uint32_t GetCsRegSize(arm64_reg reg){
 	if (reg >= ARM64_REG_Q0 && reg <= ARM64_REG_Q31)
 		return 16;
-	if ((reg >= ARM64_REG_W0 && reg <= ARM64_REG_W30) || reg == ARM64_REG_WZR)
+	if ((reg >= ARM64_REG_W0 && reg <= ARM64_REG_W30) || reg == ARM64_REG_WZR || (reg >= ARM64_REG_S0 && reg <= ARM64_REG_S31))
 		return 4;
 	// assume Xnn regsiter
 	return 8;

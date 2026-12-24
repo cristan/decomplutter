@@ -64,3 +64,17 @@ std::optional<std::vector<A64::Register>> DartStub::ArgumentRegisters() const {
 	const auto known = registersOfStub.find(name);
 	return known != registersOfStub.end() ? std::optional(known->second) : std::nullopt;
 }
+
+intptr_t DartStub::CreatedListClassId() const {
+	switch (kind) {
+	case AllocateArrayStub:
+		return dart::kArrayCid;
+	case AllocateGrowableArrayStub:
+		return dart::kGrowableObjectArrayCid;
+#define TYPED_DATA_CASE(name) case Allocate##name##Stub: return dart::kTypedData##name##Cid;
+	CLASS_LIST_TYPED_DATA(TYPED_DATA_CASE)
+#undef TYPED_DATA_CASE
+	default:
+		return dart::kIllegalCid;
+	}
+}

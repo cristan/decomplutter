@@ -483,12 +483,12 @@ const std::unordered_set<uint64_t>& FunctionAnalyzer::branchTargets()
 // any branch, and any instruction that another branch in this function targets
 // all end the walk — reaching the access another way means the allocation did not
 // necessarily happen.
-FunctionAnalyzer::FreshAlloc FunctionAnalyzer::freshAllocation(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg)
+intptr_t FunctionAnalyzer::classIdOfNewList(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg)
 {
 	auto reg = objReg;
 	const uint64_t firstAddr = asm_insns.FirstPtr()->address;
 	if (accessAddr <= firstAddr)
-		return FreshAlloc::None;
+		return dart::kIllegalCid;
 
 	AsmIterator it(insn, accessAddr);
 	for (int step = 0; step < 256 && it.address() > firstAddr; ++step) {
@@ -499,18 +499,11 @@ FunctionAnalyzer::FreshAlloc FunctionAnalyzer::freshAllocation(AsmIterator& insn
 		if ((it.id() == ARM64_INS_BL && it.ops(0).type == ARM64_OP_IMM) || isResolvedCallThroughLr) {
 			// The result of a call, and so of an allocation stub, is always in R0.
 			if (reg != A64::Register::R0)
-				return FreshAlloc::None;
+				return dart::kIllegalCid;
 			const auto fn = app.GetFunction(isResolvedCallThroughLr ? asmText.callAddress : (uint64_t)it.ops(0).imm);
 			if (fn == nullptr || !fn->IsStub())
-				return FreshAlloc::None;
-			switch (reinterpret_cast<DartStub*>(fn)->kind) {
-			case DartStub::AllocateArrayStub:
-				return FreshAlloc::Array;
-			case DartStub::AllocateGrowableArrayStub:
-				return FreshAlloc::GrowableArray;
-			default:
-				return FreshAlloc::None;
-			}
+				return dart::kIllegalCid;
+			return fn->AsStub()->CreatedListClassId();
 		}
 
 		// A branch passed on the way back is a way *out* of this run, not into it:
@@ -521,22 +514,22 @@ FunctionAnalyzer::FreshAlloc FunctionAnalyzer::freshAllocation(AsmIterator& insn
 		// second cannot be fallen through at all.
 		switch (it.id()) {
 		case ARM64_INS_BR: case ARM64_INS_BLR: case ARM64_INS_RET:
-			return FreshAlloc::None;
+			return dart::kIllegalCid;
 		}
 
 		if (it.op_count() >= 1 && it.ops(0).type == ARM64_OP_REG
 			&& A64::Register{ it.ops(0).reg } == reg && writesFirstOperand(it))
 		{
 			if (it.id() != ARM64_INS_MOV || it.op_count() != 2 || it.ops(1).type != ARM64_OP_REG)
-				return FreshAlloc::None;
+				return dart::kIllegalCid;
 			reg = A64::Register{ it.ops(1).reg };
 		}
 
 		if (branchTargets().contains(it.address()))
-			return FreshAlloc::None;
+			return dart::kIllegalCid;
 	}
 
-	return FreshAlloc::None;
+	return dart::kIllegalCid;
 }
 
 // The class id the code has just proved an object to have, when the access at
@@ -832,14 +825,14 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const auto offset = insn.ops(1).mem.disp;
 			const auto accessAddr = insn.address();
 			++insn;
-			const bool isKnownSmi = arrayOp.size == dart::kCompressedWordSize && !decompressesPointer(insn);
+			const bool isKnownSmi = arrayOp.size == dart::kCompressedWordSize && !valReg.IsDecimal() && !decompressesPointer(insn);
 
 			// An allocation stub says what the register holds, where an offset
 			// cannot: only element zero of an Array sits at a distinguishable
 			// offset, and GrowableObjectArray::data sits at that very offset
 			// without being an element at all.
-			const auto fresh = freshAllocation(insn, accessAddr, objReg);
-			if (fresh == FreshAlloc::Array && arrayOp.arrType == ArrayOp::Unknown) {
+			const auto freshCid = classIdOfNewList(insn, accessAddr, objReg);
+			if (freshCid == dart::kArrayCid && arrayOp.arrType == ArrayOp::Unknown) {
 				const int32_t arrayPayload = (int32_t)(dart::Array::data_offset() - dart::kHeapObjectTag);
 				if (offset >= arrayPayload && (offset - arrayPayload) % arrayOp.size == 0) {
 					// The stub wrote this Array's type arguments and length itself,
@@ -856,14 +849,27 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				}
 			}
 
-			if (fresh == FreshAlloc::GrowableArray) {
+			const int32_t typedPayload = (int32_t)(dart::UntaggedTypedData::payload_offset() - dart::kHeapObjectTag);
+			if (dart::IsTypedDataClassId(freshCid) && offset >= typedPayload) {
+				if (dart::TypedDataBase::ElementSizeInBytes(freshCid) != arrayOp.size)
+					return nullptr;
+				auto op = arrayOp;
+				if (op.arrType == ArrayOp::Unknown || op.arrType == ArrayOp::List)
+					op.arrType = ArrayOp::TypedUnknown;
+				const auto idx = VarStorage::NewSmallImm((offset - typedPayload) / op.size);
+				if (op.isLoad)
+					return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
+				return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
+			}
+
+			if (freshCid == dart::kGrowableObjectArrayCid) {
 				// A GrowableObjectArray has no elements of its own: its payload is
 				// the separate array its data field points at, so its own fixed
 				// offsets are fields however much one of them looks like a payload.
 				if (arrayOp.isLoad)
 					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 				processWriteBarrierInstr(insn);
-				return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
+				return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 			}
 
 			if (arrayOp.arrType == ArrayOp::Unknown) {
@@ -880,10 +886,10 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 						if (il_wb->isArray)
 							return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, VarStorage::NewSmallImm(offset), arrayOp);
 						else
-							return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
+							return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 					}
 					else {
-						return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
+						return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 					}
 				}
 			}
@@ -895,7 +901,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				// characters start before either. Computing an index off the
 				// wrong base yields a negative one, which no element access has.
 				const int32_t arrayPayload = (int32_t)(dart::Array::data_offset() - dart::kHeapObjectTag);
-				const int32_t typedPayload = (int32_t)(dart::UntaggedTypedData::payload_offset() - dart::kHeapObjectTag);
 				// OneByteString and TwoByteString share it; the element size
 				// says which of the two this is.
 				const int32_t stringPayload = (int32_t)(dart::OneByteString::data_offset() - dart::kHeapObjectTag);
@@ -932,13 +937,13 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 					// no class-id guard -- proves this object is an Array. A fresh Array allocation
 					// is the one thing that does; without it, report the field that is actually
 					// there, except that the array write barrier on a store still names an element.
-					if (fresh != FreshAlloc::Array) {
+					if (freshCid != dart::kArrayCid) {
 						if (op.isLoad)
 							return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
 						const auto il_wb = processWriteBarrierInstr(insn);
 						if (il_wb && il_wb->isArray)
 							return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, VarStorage::NewSmallImm((offset - arrayPayload) / op.size), op);
-						return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
+						return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 					}
 					payload_offset = arrayPayload;
 				}
@@ -969,7 +974,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 					// rather than invent an element for it.
 					if (op.isLoad)
 						return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
-					return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset);
+					return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 				}
 
 				const auto idx = VarStorage::NewSmallImm((offset - payload_offset) / op.size);

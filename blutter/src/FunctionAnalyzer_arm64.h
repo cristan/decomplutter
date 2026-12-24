@@ -122,10 +122,9 @@ public:
 	std::unique_ptr<SelectInstr> processSelectInstr(AsmIterator& insn);
 	intptr_t guardedClassId(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
 
-	// What an allocation stub put in a register, when the access reading it can
+	// The class of the list that an allocation stub put in a register, when the access reading it can
 	// only have been reached from that allocation.
-	enum class FreshAlloc { None, Array, GrowableArray };
-	FreshAlloc freshAllocation(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
+	intptr_t classIdOfNewList(AsmIterator& insn, uint64_t accessAddr, A64::Register objReg);
 	const std::unordered_set<uint64_t>& branchTargets();
 	std::unordered_set<uint64_t> branchTargetAddrs;
 	bool branchTargetsBuilt{ false };

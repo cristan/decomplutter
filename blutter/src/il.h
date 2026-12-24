@@ -740,8 +740,8 @@ public:
 
 class StoreFieldInstr : public ILInstr {
 public:
-	StoreFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register objReg, uint32_t offset)
-		: ILInstr(StoreField, addrRange), valReg(valReg), objReg(objReg), offset(offset) {}
+	StoreFieldInstr(AddrRange addrRange, A64::Register valReg, A64::Register objReg, uint32_t offset, uint32_t size)
+		: ILInstr(StoreField, addrRange), valReg(valReg), objReg(objReg), offset(offset), size(size) {}
 	StoreFieldInstr() = delete;
 	StoreFieldInstr(StoreFieldInstr&&) = delete;
 	StoreFieldInstr& operator=(const StoreFieldInstr&) = delete;
@@ -755,6 +755,7 @@ public:
 	A64::Register valReg;
 	A64::Register objReg;
 	uint32_t offset;
+	uint32_t size; // in bytes
 };
 
 class LoadStaticFieldInstr : public ILInstr {

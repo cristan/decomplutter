@@ -3,6 +3,7 @@
 #include "CapturedThis.h"
 #include "DartNames.h"
 #include "DartSignature.h"
+#include "DartStub.h"
 #include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
 #include "LateFieldRead.h"
@@ -297,7 +298,7 @@ std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consume
 
 std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, true, consumed) : std::nullopt;
+	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
 	const auto value = field ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(*field + " = " + *value) : std::nullopt;
 }
@@ -653,7 +654,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	std::optional<DartText> field;
 	if (!isLength)
-		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, false, consumed);
+		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, false, consumed);
 	else if (const auto objectText = ObjectValue(object, consumed))
 		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
 	if (!field)
@@ -680,13 +681,27 @@ bool FunctionValues::isLengthRead(const LoadFieldInstr& load) const {
 	});
 }
 
-std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
+std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const {
+	ILInstr* definition = code.DefinitionOf(object);
+	auto* callee = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
+	const auto cid = callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
+	const bool isTypedData = dart::IsTypedDataClassId(cid);
+	if (cid != dart::kArrayCid && !isTypedData)
+		return std::nullopt;
+	const int64_t elementSize = isTypedData ? dart::TypedDataBase::ElementSizeInBytes(cid) : dart::kCompressedWordSize;
+	const int64_t elementsOffset = isTypedData ? dart::UntaggedTypedData::payload_offset() : dart::Array::data_offset();
+	return offset >= elementsOffset && size == elementSize ? std::optional((offset - elementsOffset) / elementSize) : std::nullopt;
+}
+
+std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
 	const bool isOfThis = IsThis(object);
 	if (!describesUnwritableValues && (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object)))
 		return std::nullopt;
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
 	if (!objectText)
 		return std::nullopt;
+	if (const auto index = indexInCreatedList(object, offset, size))
+		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
 	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
