@@ -95,7 +95,7 @@ std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed&
 	auto object = valueBeforeNullCheck(value, std::nullopt, consumed);
 	if (object && isCheckedWhereRead) {
 		nullChecks.Consume(value, consumed);
-		return Expression{ operandText(*object, kPrimaryPrecedence) + "!", kPrimaryPrecedence };
+		return Expression{ operandText(*object, kPrimaryPrecedence) + nullCheckOf(value), kPrimaryPrecedence };
 	}
 	return object;
 }
@@ -146,7 +146,7 @@ std::optional<CheckedReadStatement> FunctionValues::NullCheckStatement(ILInstr* 
 	if (!object)
 		return std::nullopt;
 	consumed.instructions.insert(check->instructionAddrs.begin(), check->instructionAddrs.end());
-	CheckedReadStatement statement{ operandText(*object, kPrimaryPrecedence) + "!", check->value };
+	CheckedReadStatement statement{ operandText(*object, kPrimaryPrecedence) + nullCheckOf(check->value), check->value };
 	if (isInPromotableVariable(check->value))
 		return statement;
 	statement.suggestedName = variableNameForFieldValue(check->value);
@@ -451,7 +451,7 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
 	if (!objectText)
 		return std::nullopt;
-	const auto name = isOfThis ? names.InstanceFieldName(thisClass, offset, isSetter, consumed) : std::nullopt;
+	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
 	return objectText->text + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
@@ -463,8 +463,48 @@ std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaVa
 		return variable->name;
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 	Consumed ignored;
-	const auto name = HoldsThis(load->Start(), load->objReg) ? names.InstanceFieldName(thisClass, offset, false, ignored) : std::nullopt;
+	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+	const auto name = object != nullptr ? names.InstanceFieldName(classWithFieldsOf(object), offset, false, ignored) : std::nullopt;
 	return name ? fromFirstLetter(*name) : fieldNameFromOffset(offset);
+}
+
+// A getter such as State's `widget` already checks its field for null.
+std::string FunctionValues::nullCheckOf(const SsaValue* value) {
+	auto* load = code.FieldLoadOf(value);
+	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	const bool isDoneByGetter = object != nullptr && !contexts.VariableAt(load) && names.IsReadWithNullCheck(classWithFieldsOf(object), (int32_t)load->offset + dart::kHeapObjectTag);
+	return isDoneByGetter ? "" : "!";
+}
+
+// Returns null unless Flutter's source gives the type of the value.
+const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
+	if (value->kind == SsaValue::Param) {
+		const auto number = params.ArgNumber(value->paramIndex);
+		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
+		return found != params.classOfArg.end() ? found->second : nullptr;
+	}
+	if (auto* load = code.FieldLoadOf(value)) {
+		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+		const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
+		const auto* field = cls != nullptr ? cls->FlutterField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
+		return field != nullptr ? field->cls : nullptr;
+	}
+	auto* il = value->kind == SsaValue::Def ? code.InstructionAt(value->defAddr) : nullptr;
+	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	if (callee == nullptr || callee->IsStub())
+		return nullptr;
+	const auto* flutterClass = callee->AsFunction()->Class().Flutter();
+	if (flutterClass == nullptr)
+		return nullptr;
+	const auto method = flutterClass->methods.find(callee->Name());
+	return method != flutterClass->methods.end() ? method->second.returnedClass : nullptr;
+}
+
+const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
+	if (isThis(object))
+		return thisClass;
+	const auto* cls = declaredClassOf(object);
+	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
 }
 
 bool FunctionValues::isKnownClosure(SsaValue* value) const {

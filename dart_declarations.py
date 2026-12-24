@@ -76,6 +76,9 @@ class Function:
     is_generic: bool
     type: str
     parameters: list[Parameter]
+    # The variable whose value it returns without doing anything else, such as `_widget` for `T get widget => _widget!;`.
+    returned_variable: str | None
+    returns_with_null_check: bool
 
 
 @dataclass
@@ -363,9 +366,24 @@ class Parser:
         if is_generic:
             self.type_arguments()
         parameters = self.parameters() if accessor != 'get' else []
-        self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters))
+        returned_variable, returns_with_null_check = self.try_parse(self.body_returning_variable) or (None, False)
+        if returned_variable is None:
+            self.skip_body()
+        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check))
         return True
+
+    def body_returning_variable(self) -> tuple[str, bool]:
+        has_block = self.take('{')
+        while has_block and self.is_next('assert'):
+            self.skip_until(';')
+            self.at += 1
+        self.expect('return' if has_block else '=>')
+        name = self.name()
+        has_null_check = self.take('!')
+        self.expect(';')
+        if has_block:
+            self.expect('}')
+        return name, has_null_check
 
     def is_accessor(self) -> bool:
         return (self.is_next('get') or self.is_next('set')) and self.tokens[self.at + 1].kind == 'name'

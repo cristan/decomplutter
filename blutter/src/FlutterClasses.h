@@ -19,16 +19,25 @@ struct FlutterClass {
 		std::string type;
 		// Whether every constructor sets it to something other than null.
 		bool alwaysHoldsObject;
+		// The getter that only returns the field, if any, such as `widget` for the field `_widget` of State.
+		std::string getter;
+		// Whether that getter returns the field with a null check, such as `T get widget => _widget!;`.
+		bool getterChecksNull;
+		// The app's class for the type, or null when it has none or the type isn't a class of Flutter.
+		const DartClass* cls = nullptr;
 	};
 	struct MethodParameter {
 		std::string name;
 		std::string type;
 	};
 	struct Method {
+		bool isStatic;
 		// Whether it has no type parameters, and no parameters that are optional or named.
 		bool hasFixedParameters;
 		std::string returnType;
 		std::vector<MethodParameter> parameters;
+		// The same for the return type.
+		const DartClass* returnedClass = nullptr;
 	};
 	struct Parameter {
 		std::string name;
@@ -44,9 +53,9 @@ struct FlutterClass {
 		std::vector<std::string> fieldValues;
 	};
 	std::vector<Field> fields;
-	// The instance methods, getters and setters, by their name, which ends in `=` for a setter.
+	// The methods, getters and setters, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
-	// The library of each name in the types of the methods, which is empty for one that isn't a class of Flutter.
+	// The library of each name in the types above, which is empty for one that isn't a class of Flutter.
 	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;
 };

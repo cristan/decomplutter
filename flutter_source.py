@@ -409,13 +409,17 @@ def flutter_classes(checkout_dir: str) -> list[tuple]:
             if not declaration.is_fully_parsed:
                 continue
             lines.append(('class', library.uri, declaration.name))
-            lines += [('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '') for declared in declaration.fields]
-            methods = [function for function in declaration.functions if not function.is_static]
-            for method in methods:
+            # RenderObject declares `parent` before `semanticsParent`, which returns the same field.
+            getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
+            for declared in declaration.fields:
+                getter = getters.get(declared.name)
+                lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
+            for method in declaration.functions:
                 has_fixed_parameters = not method.is_generic and all(parameter.is_required and not parameter.is_named for parameter in method.parameters)
-                lines.append(('method', method.name + ('=' if method.accessor == 'set' else ''), method.type, 'fixed' if has_fixed_parameters else ''))
+                lines.append(('method', method.name + ('=' if method.accessor == 'set' else ''), method.type, 'static' if method.is_static else '', 'fixed' if has_fixed_parameters else ''))
                 lines += [('argument', parameter.name, parameter.type) for parameter in method.parameters]
-            types = [method.type for method in methods] + [parameter.type for method in methods for parameter in method.parameters]
+            types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
+                + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):
                 declared, declaring_library = source.resolve(library, name)
                 lines.append(('type', name, declaring_library.uri if isinstance(declared, Declaration) else ''))

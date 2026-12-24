@@ -141,6 +141,9 @@ private:
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
+	std::string nullCheckOf(const SsaValue* value);
+	const DartClass* declaredClassOf(SsaValue* value);
+	const DartClass* classWithFieldsOf(SsaValue* object);
 	bool isKnownClosure(SsaValue* value) const;
 	bool isRecordParameter(SsaValue* value) const;
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);

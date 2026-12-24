@@ -123,9 +123,9 @@ std::map<std::pair<std::string, std::string>, FlutterClass> readFlutterClasses(c
 		if (parts[0] == "class")
 			cls = &classes[{ parts[1], parts[2] }];
 		else if (parts[0] == "field")
-			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty() });
+			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), parts[4], !parts[5].empty() });
 		else if (parts[0] == "method")
-			method = &(cls->methods[parts[1]] = { !parts[3].empty(), parts[2] });
+			method = &(cls->methods[parts[1]] = { !parts[3].empty(), !parts[4].empty(), parts[2] });
 		else if (parts[0] == "argument")
 			method->parameters.push_back({ parts[1], parts[2] });
 		else if (parts[0] == "type")

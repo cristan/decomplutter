@@ -29,10 +29,29 @@ std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const
 }
 
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
-	for (; cls != nullptr; cls = cls->Parent())
-		if (const auto* field = cls->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
+	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
+		if (const auto* flutterField = declaring->OwnFlutterField(offset))
+			return !isSetter && IsReadByGetter(*flutterField, *cls, *declaring) ? flutterField->getter : flutterField->name;
+		if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
+	}
 	return std::nullopt;
+}
+
+bool DartNames::IsReadByGetter(const FlutterClass::Field& field, const DartClass& cls, const DartClass& declaring) const {
+	if (!field.name.starts_with('_') || field.getter.empty())
+		return false;
+	for (const auto* overriding = &cls; overriding != &declaring; overriding = overriding->Parent())
+		if (std::ranges::any_of(overriding->Functions(), [&](const DartFunction* fn) { return fn->Name() == field.getter; }))
+			return false;
+	return true;
+}
+
+bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const {
+	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent())
+		if (const auto* field = declaring->OwnFlutterField(offset))
+			return field->getterChecksNull && IsReadByGetter(*field, *cls, *declaring);
+	return false;
 }
 
 bool DartNames::HasUsableName(const DartField& field) const {

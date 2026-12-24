@@ -210,11 +210,22 @@ void DartClass::SetFlutterClass(const FlutterClass& flutterCls)
 	offsetsOfFlutterFields = std::move(offsets);
 }
 
+const FlutterClass::Field* DartClass::OwnFlutterField(int32_t offset) const
+{
+	if (flutterClass == nullptr)
+		return nullptr;
+	if (const auto found = std::ranges::find(offsetsOfFlutterFields, offset); found != offsetsOfFlutterFields.end())
+		return &flutterClass->fields[found - offsetsOfFlutterFields.begin()];
+	const auto* known = InstanceField(offset);
+	const auto named = known != nullptr ? std::ranges::find(flutterClass->fields, known->Name(), &FlutterClass::Field::name) : flutterClass->fields.end();
+	return named != flutterClass->fields.end() ? &*named : nullptr;
+}
+
 const FlutterClass::Field* DartClass::FlutterField(int32_t offset) const
 {
 	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
-		if (const auto found = std::ranges::find(cls->offsetsOfFlutterFields, offset); found != cls->offsetsOfFlutterFields.end())
-			return &cls->flutterClass->fields[found - cls->offsetsOfFlutterFields.begin()];
+		if (const auto* field = cls->OwnFlutterField(offset))
+			return field;
 	return nullptr;
 }
 

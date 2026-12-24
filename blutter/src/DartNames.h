@@ -1,5 +1,6 @@
 #pragma once
 #include "DartExpression.h"
+#include "FlutterClasses.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -31,6 +32,8 @@ public:
 	std::string WrittenFieldName(const DartField& field) const;
 	std::string FieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
 	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const;
+	// Returns whether InstanceFieldName gives a getter that checks the field for null, such as State's `widget`.
+	bool IsReadWithNullCheck(const DartClass* cls, int32_t offset) const;
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
 
@@ -41,6 +44,9 @@ public:
 	std::optional<Expression> TearOff(const VarValue* constant, Consumed& consumed) const;
 
 private:
+	// Another library can only read a private field by its getter, which isn't the same when cls or a class between it and declaring overrides it.
+	bool IsReadByGetter(const FlutterClass::Field& field, const DartClass& cls, const DartClass& declaring) const;
+
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;
 	const std::function<bool(const DartClass&)>& isNameable;

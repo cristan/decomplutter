@@ -13,6 +13,7 @@ PRAGMA_WARNING(pop)
 #include <format>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <unordered_set>
 #include <iostream> // for debugging purpose
 
@@ -1007,6 +1008,25 @@ void DartApp::LoadFlutterClasses(const std::filesystem::path& path)
 		const auto& declaring = dartCls->Mixin() != nullptr ? *dartCls->Mixin() : *dartCls;
 		if (const auto flutterClass = flutterClasses.find({ declaring.Library().url, declaring.Name() }); flutterClass != flutterClasses.end())
 			dartCls->SetFlutterClass(flutterClass->second);
+	}
+	for (const auto* dartCls : classes) {
+		if (dartCls == nullptr)
+			continue;
+		if (dartCls->mixin != nullptr)
+			dartCls->mixin->isImplementedByOthers = true;
+		for (auto* interface : dartCls->interfaces)
+			for (; interface != nullptr && !dartCls->isSubclassOf(*interface); interface = interface->superCls)
+				interface->isImplementedByOthers = true;
+	}
+	for (auto& [libraryAndName, flutterClass] : flutterClasses) {
+		const auto classOfObjects = [&](const std::string& type) -> const DartClass* {
+			const auto library = flutterClass.libraryOfType.find(type.substr(0, type.find_first_of("<?")));
+			return library != flutterClass.libraryOfType.end() && type.find(" Function(") == std::string::npos ? FindClass(library->second, library->first) : nullptr;
+		};
+		for (auto& field : flutterClass.fields)
+			field.cls = classOfObjects(field.type);
+		for (auto& method : std::views::values(flutterClass.methods))
+			method.returnedClass = classOfObjects(method.returnType);
 	}
 }
 

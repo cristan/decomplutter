@@ -147,6 +147,8 @@ struct FnParams {
 	bool isNamedParam{ false };
 	// The names that replace argN because a type check gives them, by N.
 	std::map<int, std::string> checkedNameOfArg;
+	// The classes of Flutter that the parameters' types are, by N of argN.
+	std::map<int, const DartClass*> classOfArg;
 	std::vector<FnParamInfo> params;
 };
 

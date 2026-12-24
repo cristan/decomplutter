@@ -83,8 +83,11 @@ public:
 	void SetFlutterClass(const FlutterClass& flutterCls);
 	// Empty when the app has other fields than Flutter's source, as when the compiler dropped one.
 	const std::vector<int32_t>& OffsetsOfFlutterFields() const { return offsetsOfFlutterFields; }
+	const FlutterClass::Field* OwnFlutterField(int32_t offset) const;
 	// Includes the fields of superclasses.
 	const FlutterClass::Field* FlutterField(int32_t offset) const;
+	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
+	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
 	bool Overrides(const DartFunction& method) const;
@@ -127,6 +130,7 @@ private:
 	std::set<int32_t> nullValueOffsets;
 	const FlutterClass* flutterClass = nullptr;
 	std::vector<int32_t> offsetsOfFlutterFields;
+	bool isImplementedByOthers = false;
 	std::vector<DartFunction*> functions;
 
 	friend class DartApp;

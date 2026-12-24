@@ -542,9 +542,13 @@ void DartDumper::nameInheritedParameters(bool isObfuscated)
 		if (!inherited)
 			continue;
 		auto& params = dartFn->GetAnalyzedData()->params;
-		for (int number = 0; number < (int)inherited->parameters.size(); ++number)
-			if (const auto& name = inherited->parameters[number].name; !params.KnownNames().contains(name))
+		for (int number = 0; number < (int)inherited->parameters.size(); ++number) {
+			const auto& [name, type] = inherited->parameters[number];
+			if (!params.KnownNames().contains(name))
 				params.checkedNameOfArg.try_emplace(number, name);
+			if (type && type->namedClasses.size() == 1)
+				params.classOfArg.emplace(number, *type->namedClasses.begin());
+		}
 	}
 }
 

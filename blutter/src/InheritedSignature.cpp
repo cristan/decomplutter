@@ -42,7 +42,7 @@ public:
 			const bool isMadeForStart = sharesTypeParametersWithStart && superclass.IsMadeForMixin();
 			const auto superArguments = isMadeForStart ? typeArguments : typeArgumentsOf(type, superclass, cls, typeArguments, sharesTypeParametersWithStart);
 			if (superclass.Flutter() != nullptr && !superclass.IsMadeForMixin())
-				if (const auto method = superclass.Flutter()->methods.find(name); method != superclass.Flutter()->methods.end())
+				if (const auto method = superclass.Flutter()->methods.find(name); method != superclass.Flutter()->methods.end() && !method->second.isStatic)
 					return FlutterMember{ superclass.Flutter(), &method->second, superArguments };
 			if (auto found = InSupertypesOf(superclass, superArguments, isMadeForStart))
 				return found;
