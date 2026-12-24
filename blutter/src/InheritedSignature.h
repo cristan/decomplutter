@@ -18,4 +18,4 @@ struct InheritedSignature {
 
 // Returns the signature of the member of Flutter or the Dart SDK that a method, operator, getter or setter overrides,
 // unless that has type parameters or optional or named parameters.
-std::optional<InheritedSignature> signatureInFlutter(const DartFunction& method, DartApp& app, bool isObfuscated);
+std::optional<InheritedSignature> overriddenSignature(const DartFunction& method, DartApp& app, bool isObfuscated);

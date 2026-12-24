@@ -15,7 +15,7 @@ namespace {
 // The type argument for each type parameter's name, without those that the method's code can't name.
 using TypeArguments = std::map<std::string, DartCode>;
 
-struct FlutterMember {
+struct SourceMember {
 	const SourceClass* cls;
 	const SourceClass::Method* method;
 	TypeArguments typeArguments;
@@ -25,7 +25,7 @@ class MemberSearch {
 public:
 	MemberSearch(const DartClass& start, const std::string& name, DartTypeDb& typeDb) : start(start), name(name), typeDb(typeDb) {}
 
-	std::optional<FlutterMember> InSupertypesOf(const DartClass& cls, const TypeArguments& typeArguments, bool sharesTypeParametersWithStart) {
+	std::optional<SourceMember> InSupertypesOf(const DartClass& cls, const TypeArguments& typeArguments, bool sharesTypeParametersWithStart) {
 		const auto& vmClass = dart::Class::Handle(cls.Ptr());
 		const auto& interfaces = dart::Array::Handle(vmClass.interfaces());
 		std::vector<dart::TypePtr> supertypes;
@@ -43,7 +43,7 @@ public:
 			const auto superArguments = isMadeForStart ? typeArguments : typeArgumentsOf(type, superclass, cls, typeArguments, sharesTypeParametersWithStart);
 			if (superclass.Source() != nullptr && !superclass.IsMadeForMixin())
 				if (const auto method = superclass.Source()->methods.find(name); method != superclass.Source()->methods.end() && !method->second.isStatic)
-					return FlutterMember{ superclass.Source(), &method->second, superArguments };
+					return SourceMember{ superclass.Source(), &method->second, superArguments };
 			if (auto found = InSupertypesOf(superclass, superArguments, isMadeForStart))
 				return found;
 		}
@@ -75,7 +75,7 @@ private:
 	DartTypeDb& typeDb;
 };
 
-std::optional<DartCode> writtenType(const std::string& type, const FlutterMember& member, const std::function<const DartClass*(const std::string&)>& classNamed) {
+std::optional<DartCode> writtenType(const std::string& type, const SourceMember& member, const std::function<const DartClass*(const std::string&)>& classNamed) {
 	static const std::set<std::string> namesWithoutClass{ "void", "dynamic", "Never" };
 	const auto isInName = [](char ch) { return std::isalnum((unsigned char)ch) || ch == '_' || ch == '$'; };
 	DartCode code;
@@ -106,7 +106,7 @@ std::optional<DartCode> writtenType(const std::string& type, const FlutterMember
 
 }  // namespace
 
-std::optional<InheritedSignature> signatureInFlutter(const DartFunction& method, DartApp& app, bool isObfuscated) {
+std::optional<InheritedSignature> overriddenSignature(const DartFunction& method, DartApp& app, bool isObfuscated) {
 	if (method.Ptr() == dart::Function::null() || method.Name().starts_with('_'))
 		return std::nullopt;
 	const auto& func = dart::Function::Handle(method.Ptr());
@@ -117,14 +117,14 @@ std::optional<InheritedSignature> signatureInFlutter(const DartFunction& method,
 	const auto member = MemberSearch(cls, method.Name(), *app.TypeDb()).InSupertypesOf(cls, {}, true);
 	if (!member || !member->method->hasFixedParameters)
 		return std::nullopt;
-	const auto typeInFlutter = [&](const std::string& type) {
+	const auto typeInSource = [&](const std::string& type) {
 		return writtenType(type, *member, [&](const std::string& name) -> const DartClass* {
 			const auto* dartCls = app.FindClass(member->cls->libraryOfType.at(name), name);
 			return dartCls != nullptr && isNameableIn(cls.Library(), *dartCls, isObfuscated) ? dartCls : nullptr;
 		});
 	};
-	InheritedSignature signature{ typeInFlutter(member->method->returnType) };
+	InheritedSignature signature{ typeInSource(member->method->returnType) };
 	for (const auto& [name, type] : member->method->parameters)
-		signature.parameters.push_back({ name, typeInFlutter(type) });
+		signature.parameters.push_back({ name, typeInSource(type) });
 	return signature;
 }

@@ -553,7 +553,7 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 void DartDumper::nameInheritedParameters(bool isObfuscated)
 {
 	for (auto* dartFn : app.AllFunctions()) {
-		const auto inherited = dartFn->GetAnalyzedData() != nullptr ? signatureInFlutter(*dartFn, app, isObfuscated) : std::nullopt;
+		const auto inherited = dartFn->GetAnalyzedData() != nullptr ? overriddenSignature(*dartFn, app, isObfuscated) : std::nullopt;
 		if (!inherited)
 			continue;
 		auto& params = dartFn->GetAnalyzedData()->params;
@@ -895,7 +895,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 					return (classHeader || isClosure) && dartFn->Size() > 0
 						? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
 							selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, code.defaultValueSuffixes,
-							closureName(*dartFn, numberedNameOfClosure), signatureInFlutter(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
+							closureName(*dartFn, numberedNameOfClosure), overriddenSignature(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
 				};
 #ifndef NO_CODE_ANALYSIS
 				const auto code = functionCode(dartFn, context, declarationOf);
