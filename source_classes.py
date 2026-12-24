@@ -9,7 +9,7 @@ import re
 import struct
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import dart_declarations
 import sdk_factories
@@ -32,6 +32,7 @@ class Argument:
     """The value that a caller passes for a parameter of the constructor, or the fallback of `parameter ?? fallback`."""
     parameter: str
     fallback: object = None
+    type: str = field(default='', compare=False)
 
 
 @dataclass(frozen=True)
@@ -401,6 +402,9 @@ class DartSource:
 
     @staticmethod
     def operate(symbol: str, *operands):
+        for value, other in (operands, operands[::-1]) if symbol == '+' else ():
+            if isinstance(value, Argument) and value.type == 'int' and value.fallback is None and type(other) is int and other == 0:
+                return value
         if any(type(operand) not in (int, float) for operand in operands):
             if symbol == '!' and type(operands[0]) is bool:
                 return not operands[0]
@@ -410,6 +414,26 @@ class DartSource:
         if symbol not in OPERATIONS or (symbol == '/' and operands[1] == 0):
             return UNKNOWN
         return OPERATIONS[symbol](*operands)
+
+
+def constructor_lines(source: DartSource, declaration: Declaration, constructor: Constructor, passed: list[Parameter]) -> list[tuple]:
+    """Returns the lines for calls that pass only the given parameters, or none when the source doesn't show what the constructor creates."""
+    names = {parameter.name: parameter.name.removeprefix('_') if parameter.is_named else parameter.name for parameter in passed}
+    arguments = {parameter.name: Argument(names[parameter.name], type=source.type_of_parameter(declaration, constructor, parameter)) for parameter in passed}
+    created = source.instance(declaration, constructor.name, [arguments[parameter.name] for parameter in passed if not parameter.is_named],
+                              {names[parameter.name]: arguments[parameter.name] for parameter in passed if parameter.is_named})
+    if created is UNKNOWN:
+        return []
+    lines = [('constructor', constructor.name, 'const' if constructor.is_const else '', '' if passed == constructor.parameters else 'some')]
+    fallbacks = {}
+    for value in created.values:
+        if isinstance(value, Argument) and Argument(value.parameter) not in created.values:
+            fallbacks[value.parameter] = value.fallback if fallbacks.get(value.parameter, value.fallback) == value.fallback else UNKNOWN
+    for parameter in passed:
+        default = fallbacks.get(names[parameter.name], source.default_of(declaration, constructor, parameter))
+        lines.append(('parameter', names[parameter.name], 'named' if parameter.is_named else 'positional', 'required' if parameter.is_required else '',
+                      '' if isinstance(default, Argument) else text_of(default)))
+    return lines + [('value', text_of(value)) for value in created.values]
 
 
 def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
@@ -440,21 +464,13 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             for constructor in declaration.constructors.values():
                 if constructor.name.startswith('_'):
                     continue
-                names = {parameter.name: parameter.name.removeprefix('_') if parameter.is_named else parameter.name for parameter in constructor.parameters}
-                created = source.instance(declaration, constructor.name, [Argument(parameter.name) for parameter in constructor.parameters if not parameter.is_named],
-                                          {names[parameter.name]: Argument(names[parameter.name]) for parameter in constructor.parameters if parameter.is_named})
-                if created is UNKNOWN:
-                    continue
-                lines.append(('constructor', constructor.name, 'const' if constructor.is_const else ''))
-                fallbacks = {}
-                for value in created.values:
-                    if isinstance(value, Argument) and Argument(value.parameter) not in created.values:
-                        fallbacks[value.parameter] = value.fallback if fallbacks.get(value.parameter, value.fallback) == value.fallback else UNKNOWN
-                for parameter in constructor.parameters:
-                    default = fallbacks.get(names[parameter.name], source.default_of(declaration, constructor, parameter))
-                    lines.append(('parameter', names[parameter.name], 'named' if parameter.is_named else 'positional', 'required' if parameter.is_required else '',
-                                  '' if isinstance(default, Argument) else text_of(default)))
-                lines += [('value', text_of(value)) for value in created.values]
+                lines_of_constructor = constructor_lines(source, declaration, constructor, constructor.parameters)
+                lines += lines_of_constructor
+                if ('value', '') in lines_of_constructor:
+                    for optional in constructor.parameters:
+                        if optional.is_named and not optional.is_required:
+                            lines_with_optional = constructor_lines(source, declaration, constructor, [parameter for parameter in constructor.parameters if parameter.is_required or parameter is optional])
+                            lines += lines_with_optional if ('value', '') not in lines_with_optional else []
     return lines
 
 

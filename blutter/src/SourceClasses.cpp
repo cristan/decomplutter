@@ -129,7 +129,7 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 		else if (parts[0] == "type")
 			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")
-			cls->constructors.push_back({ parts[1], parts[2] == "const" });
+			cls->constructors.push_back({ parts[1], parts[2] == "const", !parts[3].empty() });
 		else if (parts[0] == "parameter")
 			cls->constructors.back().parameters.push_back({ parts[1], parts[2] == "named", parts[3] == "required", parts[4] });
 		else if (parts[0] == "value")
@@ -230,7 +230,7 @@ std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls,
 		if (isConstant && !constructor.isConst)
 			continue;
 		auto fit = fitOf(constructor, cls, valueOfField);
-		if (!fit || (!fit->call.isExact && !constructor.name.empty()))
+		if (!fit || (!fit->call.isExact && (!constructor.name.empty() || constructor.hasOnlySomeParameters)))
 			continue;
 		if (!best || (fit->call.isExact && !best->call.isExact) || (fit->call.isExact == best->call.isExact && simplicity(*fit) < simplicity(*best)))
 			best = std::move(fit);

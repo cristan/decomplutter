@@ -48,6 +48,8 @@ struct SourceClass {
 	struct Constructor {
 		std::string name;
 		bool isConst;
+		// Whether it stands for the calls that pass only these parameters, such as `Duration(microseconds: n)`, whose field also depends on the other parameters.
+		bool hasOnlySomeParameters;
 		std::vector<Parameter> parameters;
 		// What each field of the object gets, those of the superclass first: a constant or, after `argument `, the name of a parameter.
 		std::vector<std::string> fieldValues;
