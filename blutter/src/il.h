@@ -111,6 +111,7 @@ public:
 	uint64_t Start() const { return addrRange.start; }
 	uint64_t End() const { return addrRange.end; }
 	AddrRange Range() const { return addrRange; }
+	void SetStart(uint64_t addr) { addrRange.start = addr; }
 
 protected:
 	ILInstr(ILKind kind, AddrRange& addrRange) : addrRange(addrRange), kind(kind) {}

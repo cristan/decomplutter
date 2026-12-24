@@ -95,12 +95,18 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		try {
 			auto il = processPrologueParametersInstr(insn, endPrologueAddr);
 			if (il) {
+				auto& loadedValues = fnInfo->Vars()->pending_ils;
+				while (!loadedValues.empty() && loadedValues.front()->Start() == il->Start() && loadedValues.front()->End() < il->End()) {
+					il->SetStart(loadedValues.front()->End());
+					fnInfo->AddIL(std::move(loadedValues.front()));
+					loadedValues.erase(loadedValues.begin());
+				}
 				fnInfo->AddIL(std::move(il));
 				hasPrologue = true;
-				for (auto& pending_il : fnInfo->Vars()->pending_ils) {
-					fnInfo->AddIL(std::move(pending_il));
+				for (auto& loadedValue : loadedValues) {
+					fnInfo->AddIL(std::move(loadedValue));
 				}
-				fnInfo->Vars()->pending_ils.clear();
+				loadedValues.clear();
 			}
 		}
 		catch (InsnException& e) {
@@ -1202,7 +1208,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	// - PrologueBuilder::BuildTypeArgumentsHandling()
 	// this function is only called at prologue state
 	// some variable initialization might be inserted into between prologue instructions.
-	//   these ILs will be appended after Prologue IL even the assembly is before the prologue ends
+	//   these ILs will be appended after Prologue IL even the assembly is before the prologue ends, except for those at its start
 	// Note: with method extractors optmization (since Dart 3.4), arguments might pass via registers (R1, R2, R3).
 	//   now, only see in closure and async method.
 	// since Dart 3.5, compiler does not generate decompress pointer instruction for small int (such as parameter count)
