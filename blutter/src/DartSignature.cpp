@@ -451,7 +451,10 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		const int knownCount = std::max({ inRegisters.count, argumentCountsFromCallers.onStack.value_or(0) - (int)func.NumImplicitParameters(), namedArgNumbers.empty() ? 0 : *namedArgNumbers.rbegin() + 1 });
 		if (knownCount <= (int)inherited->parameters.size()) {
 			params = inheritedParameters(*inherited, dartFn);
-			returnType = inherited->returnType.value_or(returnType);
+			// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
+			const auto inheritedType = inherited->returnType.value_or(returnType);
+			if (!inferredType || (inheritedType.text != "void" && inheritedType.text != "dynamic"))
+				returnType = inheritedType;
 		}
 	}
 	if (!sig.IsNull()) {
