@@ -32,7 +32,7 @@ Expression literal(std::string text);
 
 // What the expressions written as Dart take from a function's code:
 // the instructions they stand for, the results of calls they read from variables,
-// the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables and classes they name.
+// the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables, functions and classes they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
@@ -45,6 +45,7 @@ struct Consumed {
 	// The private classes of other libraries that the expressions name by their typedef.
 	std::set<const DartClass*> aliasedClasses;
 	std::set<const DartFnBase*> capturingClosures;
+	std::set<DartFunction*> namedFunctions;
 
 	void add(const ReturnValueRender& render);
 	void merge(Consumed& other) {
@@ -58,6 +59,7 @@ struct Consumed {
 		fieldValueClasses.merge(other.fieldValueClasses);
 		aliasedClasses.merge(other.aliasedClasses);
 		capturingClosures.merge(other.capturingClosures);
+		namedFunctions.merge(other.namedFunctions);
 	}
 };
 
@@ -65,12 +67,11 @@ struct Consumed {
 // The constant is null when all of them are dynamic.
 std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed);
 
-// The Dart text of a call, the class or top-level function it names, if any,
+// The Dart text of a call, the class of the object it creates, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.
 struct DartCall {
 	DartText text;
 	const DartClass* namedClass = nullptr;
-	DartFunction* namedFunction = nullptr;
 	std::optional<std::string> resultVariable;
 	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
 	DartText ifNullSuffix;

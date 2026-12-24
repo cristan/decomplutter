@@ -71,24 +71,21 @@ std::optional<DartCall> CallWriter::StaticCall(CallInstr* call, Consumed& consum
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return std::nullopt;
 	auto* fn = static_cast<DartFunction*>(call->GetFunction());
-	const auto writeArguments = [&] { return arguments.ArgumentPart(*fn, call, consumed); };
-	if (fn->Name() == "__unknown_function__")
-		return DartCall{ std::format("fn_{:#x}", fn->Address()) + writeArguments(), nullptr, fn };
-	const auto& func = dart::Function::Handle(fn->Ptr());
-	if (func.IsFactory())
-		return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
-	const bool isGetter = func.IsGetterFunction();
-	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
+	bool isGetter = false;
+	if (fn->Name() != "__unknown_function__") {
+		const auto& func = dart::Function::Handle(fn->Ptr());
+		if (func.IsFactory())
+			return constructorCall(*fn, call, code.ConstantReadAt(call->Start(), A64::Register::R1), consumed);
+		isGetter = func.IsGetterFunction();
+		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
+			return std::nullopt;
+		if (func.is_extension_member())
+			return isGetter ? std::nullopt : extensionMemberCall(*fn, call, consumed);
+	}
+	const auto name = names.StaticFunctionName(*fn, consumed);
+	if (!name)
 		return std::nullopt;
-	if (func.is_extension_member())
-		return isGetter ? std::nullopt : extensionMemberCall(*fn, call, consumed);
-	const auto& cls = fn->Class();
-	if (!Util::IsDartIdentifier(fn->Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
-		return std::nullopt;
-	const auto nameAndArguments = isGetter ? DartText(fn->Name()) : fn->Name() + writeArguments();
-	if (cls.IsTopClass())
-		return DartCall{ nameAndArguments, nullptr, fn };
-	return DartCall{ names.ClassName(cls, consumed) + "." + nameAndArguments, &cls };
+	return DartCall{ isGetter ? DartText(*name) : *name + arguments.ArgumentPart(*fn, call, consumed) };
 }
 
 std::optional<DartCall> CallWriter::GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
@@ -174,12 +171,15 @@ std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallIn
 		return std::nullopt;
 	if (names.IsPrivateToOtherLibrary(member->extension, fn.Class().Library()) || names.IsPrivateToOtherLibrary(member->name, fn.Class().Library()))
 		return std::nullopt;
-	if (!isDeclaredAsExtensionGetter(fn))
-		return DartCall{ .text = member->extension + "." + member->name + arguments.ArgumentPart(fn, call, consumed), .namedFunction = &fn };
+	if (!isDeclaredAsExtensionGetter(fn)) {
+		consumed.namedFunctions.insert(&fn);
+		return DartCall{ member->extension + "." + member->name + arguments.ArgumentPart(fn, call, consumed) };
+	}
 	const auto receiver = arguments.ExtensionGetterReceiver(call, consumed);
 	if (!receiver)
 		return std::nullopt;
-	return DartCall{ .text = member->extension + "(" + receiver->text + ")." + member->name, .namedFunction = &fn };
+	consumed.namedFunctions.insert(&fn);
+	return DartCall{ member->extension + "(" + receiver->text + ")." + member->name };
 }
 
 // Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.

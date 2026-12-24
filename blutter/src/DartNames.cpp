@@ -54,6 +54,21 @@ std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bo
 	return field.cls.IsTopClass() ? name : std::format("{}.{}", ClassName(field.cls, consumed), name);
 }
 
+std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consumed& consumed) const {
+	const auto& cls = fn.Class();
+	if (fn.Name() == "__unknown_function__") {
+		consumed.namedFunctions.insert(&fn);
+		return std::format("fn_{:#x}", fn.Address());
+	}
+	if (!Util::IsDartIdentifier(fn.Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
+		return std::nullopt;
+	if (cls.IsTopClass()) {
+		consumed.namedFunctions.insert(&fn);
+		return fn.Name();
+	}
+	return ClassName(cls, consumed) + "." + fn.Name();
+}
+
 std::optional<Expression> DartNames::ConstructorTearOff(const VarValue* constant, Consumed& consumed) const {
 	if (constant == nullptr || constant->RawTypeId() != dart::kClosureCid)
 		return std::nullopt;

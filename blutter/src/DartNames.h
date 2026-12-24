@@ -8,6 +8,7 @@
 
 class DartClass;
 class DartField;
+class DartFunction;
 class DartLibrary;
 struct FnParams;
 struct VarValue;
@@ -32,6 +33,9 @@ public:
 	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const;
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
+
+	// Returns how Dart names a static method or top-level function, such as `Uri.parse` or `runApp`.
+	std::optional<std::string> StaticFunctionName(DartFunction& fn, Consumed& consumed) const;
 
 	// Returns the Dart of a constructor's tear-off that the code loads as a constant, such as `Settings.new` or `Uint8List.fromList`.
 	std::optional<Expression> ConstructorTearOff(const VarValue* constant, Consumed& consumed) const;

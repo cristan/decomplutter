@@ -400,9 +400,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			unwrittenKinds.insert("return of a double");
 
 	DecompiledBody body;
+	body.namedFunctions = consumed.namedFunctions;
 	for (const auto& [addr, call] : callAt) {
-		if (call.namedFunction != nullptr)
-			body.namedFunctions.insert(call.namedFunction);
 		if (call.fieldsConstructorCall)
 			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);
 	}
