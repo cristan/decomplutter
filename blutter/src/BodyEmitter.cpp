@@ -202,14 +202,8 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 	case Form::Tbnz: {
 		// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
 		if (branch->bit == dart::kBoolValueBitPosition) {
-			SsaValue* tested = code.ValueReadAt(branch->Start(), branch->reg);
-			if (tested != nullptr && values.IsKnownInt(tested))
-				return std::nullopt;
-			const auto value = values.ObjectAt(branch->Start(), branch->reg, consumed);
-			if (!value)
-				return std::nullopt;
-			const Condition isTrue{ value->text, "!" + operandText(*value, kPrefixPrecedence) };
-			return branch->form == Form::Tbz ? isTrue : isTrue.Negated();
+			const auto isTrue = values.BoolAt(branch->Start(), branch->reg, consumed);
+			return isTrue && branch->form == Form::Tbnz ? std::optional(isTrue->Negated()) : isTrue;
 		}
 		// Bit 63 is the sign of a 64-bit int.
 		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, consumed);

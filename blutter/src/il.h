@@ -948,6 +948,9 @@ public:
 		return std::format("{} = {} {} {}", dstReg.Name(), lhs.Name(), infixOperator(), rhs.Name());
 	}
 
+	// Flipping the bit in which the addresses of `true` and `false` differ negates a bool.
+	bool mayNegateBool() const { return op == Op::Xor && rhs.kind == CompareInstr::Operand::Imm && rhs.imm == dart::kBoolValueMask; }
+
 	const char* infixOperator() const {
 		switch (op) {
 		case Op::Add: return "+";

@@ -75,6 +75,7 @@ public:
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
+	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
@@ -98,7 +99,6 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
-	bool IsKnownInt(SsaValue* value) const;
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
@@ -135,6 +135,8 @@ private:
 	Expression describedValue(SsaValue* value, Consumed& consumed);
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
+	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
+	bool isKnownInt(SsaValue* value) const;
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);

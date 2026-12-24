@@ -53,6 +53,10 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	case ILInstr::LoadInt32:
 		add(readAddr, static_cast<LoadInt32Instr*>(il)->dstReg);
 		break;
+	case ILInstr::BinaryOp:
+		if (static_cast<BinaryOpInstr*>(il)->mayNegateBool())
+			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
+		break;
 	case ILInstr::Select:
 	case ILInstr::Compare:
 		for (const auto& reader : code.InstructionsBetween(readAddr, code.Cfg().BlockEnd(code.BlockOf(readAddr)))) {

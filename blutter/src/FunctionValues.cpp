@@ -57,10 +57,9 @@ bool mayBeSmi(const VarValue* value) {
 	return loaded != 0 && loaded % 2 == 0;
 }
 
-bool mayMakeSmiOrNegateBool(ILInstr* il) {
+bool mayMakeSmi(ILInstr* il) {
 	auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(il) : nullptr;
-	return binary != nullptr && binary->rhs.kind == CompareInstr::Operand::Imm
-		&& ((binary->op == BinaryOpInstr::Op::Shl && binary->rhs.imm == dart::kSmiTagSize) || (binary->op == BinaryOpInstr::Op::Xor && binary->rhs.imm == dart::kBoolValueMask));
+	return binary != nullptr && binary->op == BinaryOpInstr::Op::Shl && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;
 }
 
 }  // namespace
@@ -102,7 +101,7 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 		return literal(constant->ToString());
 	const auto useAddrs = order.UseAddrs(value);
 	if (il != nullptr && useAddrs.size() == 1 && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0
-		&& (!mayMakeSmiOrNegateBool(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
+		&& (!mayMakeSmi(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
 		Consumed valueConsumed;
 		const auto mayChange = [&](uint64_t addr) {
 			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(addr, ILInstr::LoadField);
@@ -128,6 +127,8 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		static const std::unordered_map<Op, int> precedences{ { Op::Add, kAdditivePrecedence }, { Op::Sub, kAdditivePrecedence }, { Op::Mul, kMultiplicativePrecedence }, { Op::SDiv, kMultiplicativePrecedence },
 			{ Op::And, kBitwiseAndPrecedence }, { Op::Or, kBitwiseOrPrecedence }, { Op::Xor, kBitwiseXorPrecedence }, { Op::Shl, kShiftPrecedence }, { Op::LShr, kShiftPrecedence }, { Op::AShr, kShiftPrecedence } };
 		auto* binary = static_cast<BinaryOpInstr*>(il);
+		if (auto negated = negatedBool(binary, consumed))
+			return negated;
 		const auto lhs = operandAt(binary->lhs);
 		const auto rhs = operandAt(binary->rhs);
 		if (!lhs || !rhs)
@@ -230,6 +231,26 @@ std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Con
 	if (trueValue->text == DartText("false") && falseValue->text == DartText("true"))
 		return Expression{ condition->opposite, kEqualityPrecedence };
 	return Expression{ condition->text + " ? " + trueValue->text + " : " + falseValue->text, kConditionalPrecedence };
+}
+
+std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
+	SsaValue* value = code.ValueReadAt(addr, reg);
+	if (value != nullptr && isKnownInt(value))
+		return std::nullopt;
+	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	if (definition != nullptr && definition->Kind() == ILInstr::BinaryOp && static_cast<BinaryOpInstr*>(definition)->mayNegateBool()) {
+		consumed.instructions.insert(definition->Start());
+		const auto operand = BoolAt(definition->Start(), static_cast<BinaryOpInstr*>(definition)->lhs.reg, consumed);
+		return operand ? std::optional(operand->Negated()) : std::nullopt;
+	}
+	const auto text = ObjectAt(addr, reg, consumed);
+	return text ? std::optional(Condition{ text->text, "!" + operandText(*text, kPrefixPrecedence) }) : std::nullopt;
+}
+
+std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Consumed& consumed) {
+	SsaValue* operand = binary->mayNegateBool() ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
+	const auto value = operand != nullptr && !isKnownInt(operand) ? ObjectValue(operand, consumed) : std::nullopt;
+	return value ? std::optional(Expression{ "!" + operandText(*value, kPrefixPrecedence), kPrefixPrecedence }) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
@@ -462,11 +483,11 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			consumed.instructions.insert(value->defAddr);
 		return number;
 	}
-	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && il->Kind() == ILInstr::Select) {
-		auto selected = selectedValue(static_cast<SelectInstr*>(il), consumed);
-		if (selected)
+	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && (il->Kind() == ILInstr::Select || il->Kind() == ILInstr::BinaryOp)) {
+		auto computed = il->Kind() == ILInstr::Select ? selectedValue(static_cast<SelectInstr*>(il), consumed) : negatedBool(static_cast<BinaryOpInstr*>(il), consumed);
+		if (computed)
 			consumed.instructions.insert(il->Start());
-		return selected;
+		return computed;
 	}
 	if (auto closure = createdClosure(value, consumed))
 		return closure;
@@ -563,7 +584,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::Select || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::Select || kind == ILInstr::BinaryOp || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
 }
@@ -775,7 +796,7 @@ bool FunctionValues::isThis(SsaValue* value) {
 	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
 }
 
-bool FunctionValues::IsKnownInt(SsaValue* value) const {
+bool FunctionValues::isKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
 		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
