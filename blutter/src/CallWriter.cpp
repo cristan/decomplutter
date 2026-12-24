@@ -69,8 +69,11 @@ std::optional<DartCall> CallWriter::StaticCall(CallInstr* call, Consumed& consum
 	bool isGetter = false;
 	if (fn->Name() != "__unknown_function__") {
 		const auto& func = dart::Function::Handle(fn->Ptr());
-		if (func.IsFactory())
-			return constructorCall(*fn, call, code.FirstArgumentConstant(call), consumed);
+		if (func.IsFactory()) {
+			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
+			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
+			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(*fn, call, code.FirstArgumentConstant(call), consumed);
+		}
 		isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
 			return std::nullopt;
@@ -203,6 +206,17 @@ std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallIn
 		return std::nullopt;
 	consumed.namedFunctions.insert(&fn);
 	return DartCall{ member->extension + "(" + receiver->text + ")." + member->name };
+}
+
+// Returns the Dart of a call `List<E>.of(iterable)` that the compiler made from `iterable.toList()`.
+std::optional<DartCall> CallWriter::toListCall(SsaValue* iterable, bool growable, Consumed& consumed) {
+	const auto iterableText = values.ObjectValue(iterable, consumed);
+	if (!iterableText)
+		return std::nullopt;
+	// An app's own toList can call `List.of(this)`, where `this.toList()` would call itself.
+	if (iterableText->text == DartText("this"))
+		return DartCall{ growable ? "List.of(this)" : "List.of(this, growable: false)" };
+	return DartCall{ operandText(*iterableText, kPrimaryPrecedence) + (growable ? ".toList()" : ".toList(growable: false)") };
 }
 
 // Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.

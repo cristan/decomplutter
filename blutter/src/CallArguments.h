@@ -41,6 +41,8 @@ public:
 	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
 	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
 	std::optional<Expression> ExtensionGetterReceiver(CallInstr* call, Consumed& consumed);
+	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
+	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
 	// Returns null when the call doesn't pass one.
 	dart::ArrayPtr ArgumentsDescriptor(const ILInstr* call) const;
 

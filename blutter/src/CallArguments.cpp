@@ -120,6 +120,14 @@ DartText CallArguments::ClosureArgumentPart(ClosureCallInstr* call, Consumed& co
 	return Text(passed);
 }
 
+SsaValue* CallArguments::ObjectWithPassedTypeArguments(CallInstr* call) const {
+	const bool isOnStack = code.Reaching().stackArgumentAtCall.contains({ call->Start(), 1 });
+	SsaValue* typeArguments = isOnStack ? valueInStackSlot(call, 1) : code.ArgumentIn(call, A64::Register::R1);
+	SsaValue* object = isOnStack ? valueInStackSlot(call, 0) : code.ArgumentIn(call, A64::Register::R2);
+	auto* load = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr;
+	return load != nullptr && code.ValueReadAt(load->Start(), load->objReg) == object ? object : nullptr;
+}
+
 dart::ArrayPtr CallArguments::ArgumentsDescriptor(const ILInstr* call) const {
 	if (call->Kind() == ILInstr::ClosureCall)
 		return static_cast<const ClosureCallInstr*>(call)->argumentsDescriptor;
