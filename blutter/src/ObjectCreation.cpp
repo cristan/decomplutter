@@ -48,7 +48,7 @@ public:
 				if (store.reg != A64::NULL_REG && !addArgument(constructor.cls->FieldParameterName(offset), offset))
 					return std::nullopt;
 		}
-		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), consumed) : "";
+		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), consumed, constructor.cls->FirstTypeParameterIndex()) : "";
 		if (!typesText)
 			return std::nullopt;
 		const auto className = writeClassName(*constructor.cls, consumed);

@@ -202,9 +202,9 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 		return std::nullopt;
 	std::string typesText;
 	if (objectCls.NumTypeParameters() != 0) {
-		if (typeArguments == nullptr || objectCls.NumTypeArguments() != objectCls.NumTypeParameters())
+		if (typeArguments == nullptr)
 			return std::nullopt;
-		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed);
+		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed, objectCls.FirstTypeParameterIndex());
 		if (!text)
 			return std::nullopt;
 		typesText = *text;

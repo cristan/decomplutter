@@ -137,7 +137,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 	std::string typesText;
 	if (dartCls->NumTypeParameters() != 0) {
 		Consumed typesConsumed;
-		const auto text = TypeArgumentsText(obj.GetTypeArguments(), dartCls->NumTypeParameters(), *app.TypeDb(), typesConsumed);
+		const auto text = TypeArgumentsText(obj.GetTypeArguments(), dartCls->NumTypeParameters(), *app.TypeDb(), typesConsumed, dartCls->FirstTypeParameterIndex());
 		if (!text)
 			return std::nullopt;
 		typesText = *text;
@@ -292,13 +292,12 @@ DartCode typeOfConstantValues(const DartField& dartField)
 
 #ifndef NO_CODE_ANALYSIS
 // Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
-// For now, leaves out generic classes whose objects also hold type arguments of a superclass.
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
 		for (auto* dartCls : dartLib->classes)
-			if ((dartCls->NumTypeParameters() == 0 || dartCls->NumTypeArguments() == dartCls->NumTypeParameters()) && Util::IsDartIdentifier(dartCls->Name()))
+			if (Util::IsDartIdentifier(dartCls->Name()))
 				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
 	}
 	return constructors;

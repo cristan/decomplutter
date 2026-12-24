@@ -55,8 +55,8 @@ public:
 	std::string FullName() const { return name + typeVectorName; }
 	std::string FullNameWithPackage() const;
 
-	uint32_t NumTypeArguments() const { return num_type_arguments; }
 	uint32_t NumTypeParameters() const { return num_type_parameters; }
+	uint32_t FirstTypeParameterIndex() const { return num_type_arguments - num_type_parameters; }
 	int32_t TypeArgumentsOffset() const { return type_argument_offset; }
 
 	int32_t Size() const { return size; }
