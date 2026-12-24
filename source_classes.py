@@ -48,7 +48,7 @@ class TearOff:
 @dataclass(frozen=True)
 class Instance:
     declaration: Declaration
-    # The values of its fields, in the order of FlutterSource.fields.
+    # The values of its fields, in the order of DartSource.fields.
     values: tuple
 
 
@@ -114,20 +114,20 @@ def text_of(value) -> str:
     return ''
 
 
-class FlutterSource:
-    def __init__(self, sdk_lib_dir: str, checkout_dir: str | None):
+class DartSource:
+    def __init__(self, sdk_lib_dir: str, flutter_dir: str | None):
         """Without the directory with Flutter's source, it has only the libraries of the Dart SDK."""
         self.sdk_files = vm_library_files(sdk_lib_dir)
-        self.checkout_dir = checkout_dir
+        self.flutter_dir = flutter_dir
         self.libraries: dict[str, Library] = {}
 
     def files_of(self, uri: str) -> list[str]:
         if uri in self.sdk_files:
             return self.sdk_files[uri]
-        if self.checkout_dir is not None and uri == 'dart:ui':
-            return [os.path.join(self.checkout_dir, DART_UI_DIR, 'ui.dart')]
-        if self.checkout_dir is not None and uri.startswith('package:flutter/'):
-            return [os.path.join(self.checkout_dir, PACKAGE_DIR, *uri.split('/')[1:])]
+        if self.flutter_dir is not None and uri == 'dart:ui':
+            return [os.path.join(self.flutter_dir, DART_UI_DIR, 'ui.dart')]
+        if self.flutter_dir is not None and uri.startswith('package:flutter/'):
+            return [os.path.join(self.flutter_dir, PACKAGE_DIR, *uri.split('/')[1:])]
         return []
 
     def library(self, uri: str) -> Library | None:
@@ -146,10 +146,10 @@ class FlutterSource:
 
     def all_libraries(self) -> list[Library]:
         uris = list(self.sdk_files)
-        if self.checkout_dir is None:
+        if self.flutter_dir is None:
             return [self.library(uri) for uri in sorted(uris)]
         uris.append('dart:ui')
-        package_dir = os.path.join(self.checkout_dir, PACKAGE_DIR)
+        package_dir = os.path.join(self.flutter_dir, PACKAGE_DIR)
         for directory, _, files in os.walk(package_dir):
             for file in files:
                 if file.endswith('.dart'):
@@ -412,9 +412,9 @@ class FlutterSource:
         return OPERATIONS[symbol](*operands)
 
 
-def flutter_classes(sdk_lib_dir: str, checkout_dir: str | None) -> list[tuple]:
-    """Returns the lines that readFlutterClasses in FlutterClasses.cpp reads, which describe the classes of the source of the Dart SDK and Flutter."""
-    source = FlutterSource(sdk_lib_dir, checkout_dir)
+def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
+    """Returns the lines that readSourceClasses in SourceClasses.cpp reads, which describe the classes of the source of the Dart SDK and Flutter."""
+    source = DartSource(sdk_lib_dir, flutter_dir)
     lines = []
     for library in source.all_libraries():
         for declaration in library.declarations.values():
@@ -459,23 +459,23 @@ def flutter_classes(sdk_lib_dir: str, checkout_dir: str | None) -> list[tuple]:
     return lines
 
 
-def write_flutter_classes(path: str, sdk_lib_dir: str, checkout_dir: str | None) -> None:
+def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -> None:
     with tempfile.TemporaryDirectory(dir=os.path.dirname(path)) as temporary_dir:
         temporary_path = os.path.join(temporary_dir, 'classes.txt')
         with open(temporary_path, 'w', encoding='utf-8') as f:
-            f.writelines('\t'.join(line) + '\n' for line in flutter_classes(sdk_lib_dir, checkout_dir))
+            f.writelines('\t'.join(line) + '\n' for line in source_classes(sdk_lib_dir, flutter_dir))
         os.replace(temporary_path, path)
 
 
-def flutter_classes_file(commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
-    """Returns the path of a file with the lines of flutter_classes, or nothing when the source of the Dart SDK can't be downloaded."""
+def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
+    """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
     for path in (__file__, dart_declarations.__file__, sdk_factories.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
-    path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in commits or []}
+    path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}
     path_without_flutter = os.path.join(directory, f'dart-{dart_info.version}_{version.hexdigest()[:8]}.txt')
-    for path in path_of.values() if commits is not None else [path_without_flutter]:
+    for path in path_of.values() if flutter_commits is not None else [path_without_flutter]:
         if os.path.exists(path):
             return path
     try:
@@ -484,11 +484,11 @@ def flutter_classes_file(commits: list[str] | None, dart_info: DartLibInfo, dire
         print("Without the Dart SDK's source, dart/ has names such as field_c")
         return None
     for commit, path in path_of.items():
-        if checkout_dir := checkout_flutter(commit):
-            write_flutter_classes(path, sdk_lib_dir, checkout_dir)
+        if flutter_dir := checkout_flutter(commit):
+            write_source_classes(path, sdk_lib_dir, flutter_dir)
             return path
-    if commits is not None:
+    if flutter_commits is not None:
         print("Without Flutter's source, dart/ has names such as field_c")
     if not os.path.exists(path_without_flutter):
-        write_flutter_classes(path_without_flutter, sdk_lib_dir, None)
+        write_source_classes(path_without_flutter, sdk_lib_dir, None)
     return path_without_flutter

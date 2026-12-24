@@ -5,7 +5,7 @@
 #include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
-#include "FlutterClasses.h"
+#include "SourceClasses.h"
 #include "Util.h"
 #include "VarValue.h"
 #include "DartTypes.h"
@@ -151,8 +151,8 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 			for (const auto* owner = dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
 				dartField = owner->InstanceField(offset);
 			const auto bits = *reinterpret_cast<uint64_t*>(ptr + offset);
-			const auto* flutterField = dartCls->FlutterField(offset);
-			const auto type = flutterField != nullptr ? flutterField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
+			const auto* sourceField = dartCls->SourceField(offset);
+			const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
 			bool grounded = type == "int";
 			auto text = type == "double" ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
 			return grounded ? std::optional(std::move(text)) : std::nullopt;
@@ -163,14 +163,14 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 	};
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
-	if (const auto flutterCall = flutterConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
-		for (const auto& [name, offset] : flutterCall->arguments) {
+	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
+		for (const auto& [name, offset] : sourceCall->arguments) {
 			const auto value = valueAt(offset);
 			if (!value)
 				return std::nullopt;
 			addArgument(name, *value);
 		}
-		creation.text = std::format("{}{}{}{}{}({})", isInsideConstant ? "" : "const ", dartCls->Name(), typesText, flutterCall->constructorName.empty() ? "" : ".", flutterCall->constructorName, arguments);
+		creation.text = std::format("{}{}{}{}{}({})", isInsideConstant ? "" : "const ", dartCls->Name(), typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
 		return creation;
 	}
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {

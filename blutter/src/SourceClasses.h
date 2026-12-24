@@ -13,7 +13,7 @@ struct FieldsConstructor;
 struct VarValue;
 
 // A class that Flutter or the Dart SDK declares. Equal constants have equal texts, such as `BorderStyle.solid`, and unknown ones an empty text.
-struct FlutterClass {
+struct SourceClass {
 	struct Field {
 		std::string name;
 		std::string type;
@@ -60,8 +60,8 @@ struct FlutterClass {
 	std::vector<Constructor> constructors;
 };
 
-// Reads the file that flutter_source.py writes. The key is the library and name of a class.
-std::map<std::pair<std::string, std::string>, FlutterClass> readFlutterClasses(const std::filesystem::path& path);
+// Reads the file that source_classes.py writes. The key is the library and name of a class.
+std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path);
 
 struct FieldValue {
 	// Empty when the value isn't a known constant.
@@ -72,11 +72,11 @@ struct FieldValue {
 	bool Equals(const FieldValue& other) const { return constantText.empty() ? identity != nullptr && identity == other.identity : constantText == other.constantText; }
 };
 
-std::string flutterConstantText(const dart::Object& value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
-std::string flutterConstantText(const VarValue* value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+std::string sourceConstantText(const dart::Object& value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+std::string sourceConstantText(const VarValue* value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, const DartClass& cls, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 
-struct FlutterConstructorCall {
+struct SourceConstructorCall {
 	struct Argument {
 		// Empty for a positional argument.
 		std::string name;
@@ -88,4 +88,4 @@ struct FlutterConstructorCall {
 
 // Has `field_c: value` for a field that no parameter is known to set.
 // Returns nothing when no constructor fits the values.
-std::optional<FlutterConstructorCall> flutterConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant);
+std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant);

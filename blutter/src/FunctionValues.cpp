@@ -724,18 +724,18 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 	if (auto* load = code.FieldLoadOf(value)) {
 		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 		const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
-		const auto* field = cls != nullptr ? cls->FlutterField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
+		const auto* field = cls != nullptr ? cls->SourceField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 		return field != nullptr ? field->cls : nullptr;
 	}
 	auto* il = code.DefinitionOf(value);
 	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	if (callee == nullptr || callee->IsStub())
 		return nullptr;
-	const auto* flutterClass = callee->AsFunction()->Class().Flutter();
-	if (flutterClass == nullptr)
+	const auto* sourceClass = callee->AsFunction()->Class().Source();
+	if (sourceClass == nullptr)
 		return nullptr;
-	const auto method = flutterClass->methods.find(callee->Name());
-	return method != flutterClass->methods.end() ? method->second.returnedClass : nullptr;
+	const auto method = sourceClass->methods.find(callee->Name());
+	return method != sourceClass->methods.end() ? method->second.returnedClass : nullptr;
 }
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {

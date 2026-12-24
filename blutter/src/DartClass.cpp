@@ -192,39 +192,39 @@ std::vector<int32_t> DartClass::DroppedFieldOffsets() const
 	return offsets;
 }
 
-void DartClass::SetFlutterClass(const FlutterClass& flutterCls)
+void DartClass::SetSourceClass(const SourceClass& sourceCls)
 {
-	flutterClass = &flutterCls;
+	sourceClass = &sourceCls;
 	std::vector<int32_t> offsets;
 	for (int32_t offset = firstOwnFieldOffset(); offset < size; offset += dart::kCompressedWordSize)
 		if (offset != type_argument_offset && (!unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) || startsUnboxedField(offset)))
 			offsets.push_back(offset);
-	if (offsets.size() != flutterCls.fields.size())
+	if (offsets.size() != sourceCls.fields.size())
 		return;
 	for (size_t i = 0; i < offsets.size(); ++i) {
-		const auto& field = flutterCls.fields[i];
+		const auto& field = sourceCls.fields[i];
 		const auto* known = InstanceField(offsets[i]);
 		if ((startsUnboxedField(offsets[i]) && field.type != "double" && field.type != "int") || (known != nullptr && known->Ptr() != nullptr && known->Name() != field.name))
 			return;
 	}
-	offsetsOfFlutterFields = std::move(offsets);
+	offsetsOfSourceFields = std::move(offsets);
 }
 
-const FlutterClass::Field* DartClass::OwnFlutterField(int32_t offset) const
+const SourceClass::Field* DartClass::OwnSourceField(int32_t offset) const
 {
-	if (flutterClass == nullptr)
+	if (sourceClass == nullptr)
 		return nullptr;
-	if (const auto found = std::ranges::find(offsetsOfFlutterFields, offset); found != offsetsOfFlutterFields.end())
-		return &flutterClass->fields[found - offsetsOfFlutterFields.begin()];
+	if (const auto found = std::ranges::find(offsetsOfSourceFields, offset); found != offsetsOfSourceFields.end())
+		return &sourceClass->fields[found - offsetsOfSourceFields.begin()];
 	const auto* known = InstanceField(offset);
-	const auto named = known != nullptr ? std::ranges::find(flutterClass->fields, known->Name(), &FlutterClass::Field::name) : flutterClass->fields.end();
-	return named != flutterClass->fields.end() ? &*named : nullptr;
+	const auto named = known != nullptr ? std::ranges::find(sourceClass->fields, known->Name(), &SourceClass::Field::name) : sourceClass->fields.end();
+	return named != sourceClass->fields.end() ? &*named : nullptr;
 }
 
-const FlutterClass::Field* DartClass::FlutterField(int32_t offset) const
+const SourceClass::Field* DartClass::SourceField(int32_t offset) const
 {
 	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
-		if (const auto* field = cls->OwnFlutterField(offset))
+		if (const auto* field = cls->OwnSourceField(offset))
 			return field;
 	return nullptr;
 }

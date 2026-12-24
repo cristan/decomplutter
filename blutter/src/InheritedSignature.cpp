@@ -5,7 +5,7 @@
 #include "DartClassHeader.h"
 #include "DartFunction.h"
 #include "DartTypes.h"
-#include "FlutterClasses.h"
+#include "SourceClasses.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -16,8 +16,8 @@ namespace {
 using TypeArguments = std::map<std::string, DartCode>;
 
 struct FlutterMember {
-	const FlutterClass* cls;
-	const FlutterClass::Method* method;
+	const SourceClass* cls;
+	const SourceClass::Method* method;
 	TypeArguments typeArguments;
 };
 
@@ -41,9 +41,9 @@ public:
 			const auto& superclass = typeDb.FindOrAdd(supertype)->Class();
 			const bool isMadeForStart = sharesTypeParametersWithStart && superclass.IsMadeForMixin();
 			const auto superArguments = isMadeForStart ? typeArguments : typeArgumentsOf(type, superclass, cls, typeArguments, sharesTypeParametersWithStart);
-			if (superclass.Flutter() != nullptr && !superclass.IsMadeForMixin())
-				if (const auto method = superclass.Flutter()->methods.find(name); method != superclass.Flutter()->methods.end() && !method->second.isStatic)
-					return FlutterMember{ superclass.Flutter(), &method->second, superArguments };
+			if (superclass.Source() != nullptr && !superclass.IsMadeForMixin())
+				if (const auto method = superclass.Source()->methods.find(name); method != superclass.Source()->methods.end() && !method->second.isStatic)
+					return FlutterMember{ superclass.Source(), &method->second, superArguments };
 			if (auto found = InSupertypesOf(superclass, superArguments, isMadeForStart))
 				return found;
 		}

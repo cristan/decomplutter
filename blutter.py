@@ -10,8 +10,8 @@ import sys
 import zipfile
 import tempfile
 from dartvm_fetch_build import DartLibInfo, checkout_sdk_lib
-from flutter_source import flutter_classes_file
 from sdk_factories import sdk_forwarding_factories
+from source_classes import source_classes_file
 
 CMAKE_CMD = "cmake"
 NINJA_CMD = "ninja"
@@ -218,11 +218,11 @@ def build_and_run(input: BlutterInput):
             with open(factories_file, 'w', encoding='utf-8') as f:
                 f.writelines('\t'.join(factory) + '\n' for factory in sdk_forwarding_factories(checkout_sdk_lib(input.dart_info)))
 
-        flutter_file = flutter_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
+        classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
 
         # execute blutter    
         subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file]
-                       + (['--flutter-classes', flutter_file] if flutter_file else []), check=True)
+                       + (['--source-classes', classes_file] if classes_file else []), check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     version, os_name, arch = dart_version.split('_')

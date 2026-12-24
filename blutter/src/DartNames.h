@@ -1,6 +1,6 @@
 #pragma once
 #include "DartExpression.h"
-#include "FlutterClasses.h"
+#include "SourceClasses.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -45,7 +45,7 @@ public:
 
 private:
 	// Another library can only read a private field by its getter, which isn't the same when cls or a class between it and declaring overrides it.
-	bool IsReadByGetter(const FlutterClass::Field& field, const DartClass& cls, const DartClass& declaring) const;
+	bool IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const;
 
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;

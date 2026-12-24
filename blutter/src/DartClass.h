@@ -3,7 +3,7 @@
 #include <set>
 #include <string>
 #include "DartField.h"
-#include "FlutterClasses.h"
+#include "SourceClasses.h"
 
 class DartLibrary;
 class DartFunction;
@@ -83,13 +83,13 @@ public:
 	// Returns nothing for a private name, which a named parameter can't have before Dart 3.12.
 	std::optional<std::string> FieldParameterName(int32_t offset) const;
 	// The declaration in the source of Flutter or the Dart SDK, which is that of the mixin for a class such as `_ThemeData&Object&Diagnosticable`.
-	const FlutterClass* Flutter() const { return flutterClass; }
-	void SetFlutterClass(const FlutterClass& flutterCls);
+	const SourceClass* Source() const { return sourceClass; }
+	void SetSourceClass(const SourceClass& sourceCls);
 	// Empty when the app has other fields than the source, as when the compiler dropped one.
-	const std::vector<int32_t>& OffsetsOfFlutterFields() const { return offsetsOfFlutterFields; }
-	const FlutterClass::Field* OwnFlutterField(int32_t offset) const;
+	const std::vector<int32_t>& OffsetsOfSourceFields() const { return offsetsOfSourceFields; }
+	const SourceClass::Field* OwnSourceField(int32_t offset) const;
 	// Includes the fields of superclasses.
-	const FlutterClass::Field* FlutterField(int32_t offset) const;
+	const SourceClass::Field* SourceField(int32_t offset) const;
 	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	std::vector<DartFunction*>& Functions() { return functions; };
@@ -134,8 +134,8 @@ private:
 	bool is_transformed_mixin;
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;
-	const FlutterClass* flutterClass = nullptr;
-	std::vector<int32_t> offsetsOfFlutterFields;
+	const SourceClass* sourceClass = nullptr;
+	std::vector<int32_t> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;
 	std::vector<DartFunction*> functions;
 

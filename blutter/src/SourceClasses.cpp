@@ -1,5 +1,5 @@
 #include "pch.h"
-#include "FlutterClasses.h"
+#include "SourceClasses.h"
 #include "DartClass.h"
 #include "DartEmitter.h"
 #include "DartFunction.h"
@@ -39,23 +39,23 @@ std::vector<const DartClass*> withSuperclasses(const DartClass& cls) {
 }
 
 struct ConstructorFit {
-	FlutterConstructorCall call;
+	SourceConstructorCall call;
 	// Whether the constructor gives every field its value.
 	bool isExact = true;
 	int parametersWithValue = 0;
 };
 
-std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
+std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
 	const FieldValue null{ kNull, nullptr };
 	ConstructorFit fit{ { constructor.name } };
 	std::map<std::string, std::pair<int32_t, const FieldValue*>> fieldOfParameter;
 	std::set<int32_t> explainedOffsets;
 	size_t index = 0;
 	for (const auto* layer : withSuperclasses(cls)) {
-		if (layer->Flutter() == nullptr)
+		if (layer->Source() == nullptr)
 			return std::nullopt;
-		const auto offsets = layer->OffsetsOfFlutterFields();
-		for (size_t i = 0; i < layer->Flutter()->fields.size(); ++i, ++index) {
+		const auto offsets = layer->OffsetsOfSourceFields();
+		for (size_t i = 0; i < layer->Source()->fields.size(); ++i, ++index) {
 			if (index >= constructor.fieldValues.size())
 				return std::nullopt;
 			if (offsets.empty()) {
@@ -65,7 +65,7 @@ std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor
 			const auto offset = offsets[i];
 			const auto found = valueOfField.find(offset);
 			const auto& value = found != valueOfField.end() ? found->second : null;
-			if (value.constantText == kNull && layer->Flutter()->fields[i].alwaysHoldsObject)
+			if (value.constantText == kNull && layer->Source()->fields[i].alwaysHoldsObject)
 				return std::nullopt;
 			const auto& expected = constructor.fieldValues[index];
 			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
@@ -79,7 +79,7 @@ std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor
 	if (index != constructor.fieldValues.size() || explainedOffsets.empty())
 		return std::nullopt;
 
-	std::vector<FlutterConstructorCall::Argument> omittedPositional;
+	std::vector<SourceConstructorCall::Argument> omittedPositional;
 	for (const auto& parameter : constructor.parameters) {
 		const auto field = fieldOfParameter.find(parameter.name);
 		if (field == fieldOfParameter.end()) {
@@ -90,7 +90,7 @@ std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor
 		}
 		const auto& [offset, value] = field->second;
 		fit.parametersWithValue += value->constantText != kNull;
-		const FlutterConstructorCall::Argument argument{ parameter.isNamed ? parameter.name : "", offset };
+		const SourceConstructorCall::Argument argument{ parameter.isNamed ? parameter.name : "", offset };
 		if (!parameter.isRequired && !parameter.defaultValue.empty() && value->constantText == parameter.defaultValue) {
 			if (!parameter.isNamed)
 				omittedPositional.push_back(argument);
@@ -110,10 +110,10 @@ std::optional<ConstructorFit> fitOf(const FlutterClass::Constructor& constructor
 
 }  // namespace
 
-std::map<std::pair<std::string, std::string>, FlutterClass> readFlutterClasses(const std::filesystem::path& path) {
-	std::map<std::pair<std::string, std::string>, FlutterClass> classes;
-	FlutterClass* cls = nullptr;
-	FlutterClass::Method* method = nullptr;
+std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path) {
+	std::map<std::pair<std::string, std::string>, SourceClass> classes;
+	SourceClass* cls = nullptr;
+	SourceClass::Method* method = nullptr;
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line);) {
 		std::vector<std::string> parts;
@@ -148,19 +148,19 @@ std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, cons
 			continue;
 		if (cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
 			const auto bits = *reinterpret_cast<uint64_t*>(address + offset);
-			const auto* field = cls.FlutterField(offset);
+			const auto* field = cls.SourceField(offset);
 			valueOfField.emplace(offset, FieldValue{ field == nullptr ? "" : field->type == "double" ? constantText(std::bit_cast<double>(bits)) : std::to_string((int64_t)bits), nullptr });
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
 			continue;
 		}
 		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(address + offset);
 		const auto& value = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(dart::Thread::Current()->heap_base()) : slot->DecompressSmi());
-		valueOfField.emplace(offset, FieldValue{ flutterConstantText(value, fieldsConstructorOfClassId), (const void*)(intptr_t)value.ptr() });
+		valueOfField.emplace(offset, FieldValue{ sourceConstantText(value, fieldsConstructorOfClassId), (const void*)(intptr_t)value.ptr() });
 	}
 	return valueOfField;
 }
 
-std::string flutterConstantText(const dart::Object& value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+std::string sourceConstantText(const dart::Object& value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
 	if (value.IsNull())
 		return kNull;
 	if (value.IsBool())
@@ -175,7 +175,7 @@ std::string flutterConstantText(const dart::Object& value, const std::unordered_
 		std::vector<std::string> elements;
 		const auto& array = dart::Array::Cast(value);
 		for (intptr_t i = 0; i < array.Length(); i++)
-			elements.push_back(flutterConstantText(dart::Object::Handle(array.At(i)), fieldsConstructorOfClassId));
+			elements.push_back(sourceConstantText(dart::Object::Handle(array.At(i)), fieldsConstructorOfClassId));
 		const auto text = joined(elements);
 		return text.empty() && array.Length() != 0 ? "" : "[" + text + "]";
 	}
@@ -189,7 +189,7 @@ std::string flutterConstantText(const dart::Object& value, const std::unordered_
 		return name.IsString() ? cls.Name() + "." + name.ToCString() : "";
 	}
 	const auto layers = withSuperclasses(cls);
-	if (std::ranges::any_of(layers, [](const DartClass* layer) { return layer->Flutter() == nullptr || layer->OffsetsOfFlutterFields().size() != layer->Flutter()->fields.size(); }))
+	if (std::ranges::any_of(layers, [](const DartClass* layer) { return layer->Source() == nullptr || layer->OffsetsOfSourceFields().size() != layer->Source()->fields.size(); }))
 		return "";
 	std::vector<std::string> values;
 	for (const auto& fieldValue : std::views::values(fieldValuesOf(dart::Instance::Cast(value), cls, fieldsConstructorOfClassId)))
@@ -198,7 +198,7 @@ std::string flutterConstantText(const dart::Object& value, const std::unordered_
 	return text.empty() && !values.empty() ? "" : cls.Name() + "(" + text + ")";
 }
 
-std::string flutterConstantText(const VarValue* value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+std::string sourceConstantText(const VarValue* value, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
 	if (value == nullptr)
 		return "";
 	switch (value->RawTypeId()) {
@@ -217,18 +217,18 @@ std::string flutterConstantText(const VarValue* value, const std::unordered_map<
 	case dart::kInstanceCid: {
 		const auto* instance = static_cast<const VarInstance*>(value);
 		return !instance->enumValueName.empty() ? instance->cls->Name() + "." + instance->enumValueName
-			: instance->instance != dart::Instance::null() ? flutterConstantText(dart::Instance::Handle(instance->instance), fieldsConstructorOfClassId) : "";
+			: instance->instance != dart::Instance::null() ? sourceConstantText(dart::Instance::Handle(instance->instance), fieldsConstructorOfClassId) : "";
 	}
 	}
 	return "";
 }
 
-std::optional<FlutterConstructorCall> flutterConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant) {
-	if (cls.Flutter() == nullptr)
+std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant) {
+	if (cls.Source() == nullptr)
 		return std::nullopt;
 	std::optional<ConstructorFit> best;
 	const auto simplicity = [](const ConstructorFit& fit) { return std::pair{ fit.parametersWithValue, fit.call.arguments.size() }; };
-	for (const auto& constructor : cls.Flutter()->constructors) {
+	for (const auto& constructor : cls.Source()->constructors) {
 		if (isConstant && !constructor.isConst)
 			continue;
 		auto fit = fitOf(constructor, cls, valueOfField);

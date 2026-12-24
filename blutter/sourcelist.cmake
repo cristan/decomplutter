@@ -71,8 +71,6 @@ set(SRCS
     EvaluationOrder.h
     FilledArray.cpp
     FilledArray.h
-    FlutterClasses.cpp
-    FlutterClasses.h
     FridaWriter.cpp
     FridaWriter.h
     FunctionAnalyzer_arm64.h
@@ -98,6 +96,8 @@ set(SRCS
     Operation.cpp
     Operation.h
     Parameters_arm64.cpp
+    SourceClasses.cpp
+    SourceClasses.h
     Ssa.cpp
     Ssa.h
     StringInterpolation.cpp

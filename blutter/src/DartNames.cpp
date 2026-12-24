@@ -30,15 +30,15 @@ std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const
 
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
-		if (const auto* flutterField = declaring->OwnFlutterField(offset))
-			return !isSetter && IsReadByGetter(*flutterField, *cls, *declaring) ? flutterField->getter : flutterField->name;
+		if (const auto* sourceField = declaring->OwnSourceField(offset))
+			return !isSetter && IsReadByGetter(*sourceField, *cls, *declaring) ? sourceField->getter : sourceField->name;
 		if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
 	}
 	return std::nullopt;
 }
 
-bool DartNames::IsReadByGetter(const FlutterClass::Field& field, const DartClass& cls, const DartClass& declaring) const {
+bool DartNames::IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const {
 	if (!field.name.starts_with('_') || field.getter.empty())
 		return false;
 	for (const auto* overriding = &cls; overriding != &declaring; overriding = overriding->Parent())
@@ -49,7 +49,7 @@ bool DartNames::IsReadByGetter(const FlutterClass::Field& field, const DartClass
 
 bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent())
-		if (const auto* field = declaring->OwnFlutterField(offset))
+		if (const auto* field = declaring->OwnSourceField(offset))
 			return field->getterChecksNull && IsReadByGetter(*field, *cls, *declaring);
 	return false;
 }

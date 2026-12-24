@@ -1057,16 +1057,16 @@ void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 	}
 }
 
-void DartApp::LoadFlutterClasses(const std::filesystem::path& path)
+void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 {
-	flutterClasses = readFlutterClasses(path);
+	sourceClasses = readSourceClasses(path);
 	for (auto* dartCls : classes) {
 		if (dartCls == nullptr)
 			continue;
 		classesWithName[dartCls->Name()].push_back(dartCls);
 		const auto& declaring = dartCls->Mixin() != nullptr ? *dartCls->Mixin() : *dartCls;
-		if (const auto flutterClass = flutterClasses.find({ declaring.Library().url, declaring.Name() }); flutterClass != flutterClasses.end())
-			dartCls->SetFlutterClass(flutterClass->second);
+		if (const auto sourceClass = sourceClasses.find({ declaring.Library().url, declaring.Name() }); sourceClass != sourceClasses.end())
+			dartCls->SetSourceClass(sourceClass->second);
 	}
 	for (const auto* dartCls : classes) {
 		if (dartCls == nullptr)
@@ -1077,14 +1077,14 @@ void DartApp::LoadFlutterClasses(const std::filesystem::path& path)
 			for (; interface != nullptr && !dartCls->isSubclassOf(*interface); interface = interface->superCls)
 				interface->isImplementedByOthers = true;
 	}
-	for (auto& [libraryAndName, flutterClass] : flutterClasses) {
+	for (auto& [libraryAndName, sourceClass] : sourceClasses) {
 		const auto classOfObjects = [&](const std::string& type) -> const DartClass* {
-			const auto library = flutterClass.libraryOfType.find(type.substr(0, type.find_first_of("<?")));
-			return library != flutterClass.libraryOfType.end() && type.find(" Function(") == std::string::npos ? FindClass(library->second, library->first) : nullptr;
+			const auto library = sourceClass.libraryOfType.find(type.substr(0, type.find_first_of("<?")));
+			return library != sourceClass.libraryOfType.end() && type.find(" Function(") == std::string::npos ? FindClass(library->second, library->first) : nullptr;
 		};
-		for (auto& field : flutterClass.fields)
+		for (auto& field : sourceClass.fields)
 			field.cls = classOfObjects(field.type);
-		for (auto& method : std::views::values(flutterClass.methods))
+		for (auto& method : std::views::values(sourceClass.methods))
 			method.returnedClass = classOfObjects(method.returnType);
 	}
 }

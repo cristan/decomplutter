@@ -27,8 +27,8 @@ public:
 	void LoadInfo();
 	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
 	void LoadSdkFactories(const std::filesystem::path& path);
-	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that flutter_source.py writes.
-	void LoadFlutterClasses(const std::filesystem::path& path);
+	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that source_classes.py writes.
+	void LoadSourceClasses(const std::filesystem::path& path);
 	// Returns null unless exactly one class has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 
@@ -120,7 +120,7 @@ private:
 	mutable std::unordered_map<int64_t, std::optional<std::vector<DispatchTarget>>> dispatchTargetsAtOffset;
 	mutable std::unordered_map<int64_t, std::set<DispatchedMember>> dispatchedMembersAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
-	std::map<std::pair<std::string, std::string>, FlutterClass> flutterClasses;
+	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
 
 	// the dart Bulit-in type class id
