@@ -81,7 +81,7 @@ extension IntFileSize on dynamic {
 
 Dart is only written when we're certain it's correct. Otherwise, the method keeps its assembly as comments. Every method has its address above it, so you can follow each call in that assembly to the method it calls. That's all it takes for you (or more likely your LLM), to work out everything the app does from the output alone.
 
-Only Android apps for arm64 are supported.
+Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or later are supported.
 
 <!-- MarkdownTOC -->
 

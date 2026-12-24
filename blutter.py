@@ -195,6 +195,11 @@ def newest_mtime(directory: str):
                for filename in filenames)
 
 def build_and_run(input: BlutterInput):
+    major, minor = input.dart_info.version.split('.')[:2]
+    if (int(major), int(minor)) < (3, 1):
+        sys.exit(f'Dart {input.dart_info.version} is too old: only apps built with Dart 3.1 (Flutter 3.13) or later are supported.\n'
+                 'For an older app, try the original Blutter: https://github.com/worawit/blutter')
+
     blutter_dir = os.path.join(SCRIPT_DIR, 'blutter')
     if os.path.isfile(input.blutter_file) and not input.rebuild_blutter \
             and newest_mtime(blutter_dir) > os.path.getmtime(input.blutter_file):
