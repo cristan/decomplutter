@@ -621,7 +621,7 @@ private:
 				else
 					recordRegistersAtCall(arguments.maxInCpuRegisters, block, addr);
 			}
-			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || IsAwait(il))
+			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || IsAwait(il) || IsThrow(il))
 				useRegister(0, block, addr);
 			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
 				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)

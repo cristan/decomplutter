@@ -138,6 +138,13 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
+		if (IsThrow(call)) {
+			if (const auto thrown = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
+				consumed.merge(callConsumed);
+				callAt.emplace(il->Start(), DartCall{ "throw " + thrown->text });
+			}
+			continue;
+		}
 		if (SsaValue* object = ConstructedObject(code, call)) {
 			if (const auto constructed = calls.GenerativeConstructorCall(call, object, callConsumed)) {
 				consumed.merge(callConsumed);
@@ -165,6 +172,10 @@ void FunctionStatements::writeCalls() {
 		if (dart)
 			addCall(il->Start(), std::move(*dart), callConsumed, callResultName(*call->GetFunction()->AsFunction()), callPrecedence(call->GetFunction()->Name()));
 	}
+	const auto& il_insns = code.All();
+	for (size_t i = 1; i < il_insns.size(); ++i)
+		if (IsTrap(il_insns[i].get()) && callAt.contains(il_insns[i - 1]->Start()))
+			consumed.instructions.insert(il_insns[i]->Start());
 }
 
 void FunctionStatements::writeStores() {

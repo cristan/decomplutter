@@ -70,6 +70,7 @@ private:
 	std::vector<SsaValue*> joinedValuesWhere(const std::function<bool(int block)>& predicate) const;
 	bool needsIfStatement(int block) const;
 	bool isConsumedBranch(int block) const;
+	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out);
 	bool isJoin(int block) const { return cfg.ReachablePreds(block).size() > 1; }
 	void writeFrom(int block, std::vector<DartStatement>& out);
 	void writeReturnOrBranch(int block, std::vector<DartStatement>& out);

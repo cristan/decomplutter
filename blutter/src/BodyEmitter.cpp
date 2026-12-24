@@ -217,11 +217,29 @@ std::optional<Condition> BodyEmitter::takenCondition(int block) {
 	return std::nullopt;
 }
 
+std::optional<DartText> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out) {
+	if (value == nullptr || !values.ResultVariable(value))
+		return std::nullopt;
+	const auto& call = callAt.at(values.StatementAddr(value));
+	if (out.empty() || out.back().text != withResultVariable(call) + ";")
+		return std::nullopt;
+	out.pop_back();
+	return call.text + call.ifNullSuffix;
+}
+
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text) }); };
 	const auto retAddr = retAddrOfBlock.find(block);
 	if (retAddr == retAddrOfBlock.end()) {
-		allReturnsWritten = false;   // trap or indirect tail, not a ReturnInstr
+		const auto instructions = code.InstructionsIn(block);
+		if (!IsTrap(instructions.back().get()) || !consumed.instructions.contains(instructions.back()->Start()))
+			allReturnsWritten = false;   // indirect tail, or a trap after something not written as Dart
+		else if (ILInstr* call = instructions[instructions.size() - 2].get(); IsThrow(call)) {
+			DartText thrown = std::move(out.back().text);
+			out.pop_back();
+			const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out);
+			appendReturn(thrownCall ? "throw " + *thrownCall + ";" : thrown);
+		}
 		return;
 	}
 	if (isGenerativeConstructor) {
@@ -230,14 +248,9 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	}
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
-		const auto& returnedCall = callAt.at(values.StatementAddr(returnValue));
 		++stats.emittedReturnedCall;
-		if (out.empty() || out.back().text != withResultVariable(returnedCall) + ";") {
-			appendReturn(returnStatement(*resultVariable));
-			return;
-		}
-		out.pop_back();
-		appendReturn(returnStatement(returnedCall.text + returnedCall.ifNullSuffix));
+		const auto returnedCall = takeCallAtEnd(returnValue, out);
+		appendReturn(returnStatement(returnedCall ? *returnedCall : *resultVariable));
 		return;
 	}
 	if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
