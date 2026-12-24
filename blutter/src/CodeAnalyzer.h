@@ -278,10 +278,10 @@ public:
 	A64::Register typeArgumentReg;
 
 	void InitState() { state = std::make_unique<AnalyzingState>(stackSize); }
-	void DestroyState() { state.release(); }
+	void DestroyState() { state.reset(); }
 	AnalyzingState* State() const { return state.get(); }
 	void InitVars() { vars = std::make_unique<AnalyzingVars>(); }
-	void DestroyVars() { vars.release(); }
+	void DestroyVars() { vars.reset(); }
 	AnalyzingVars* Vars() const { return vars.get(); }
 
 private:
