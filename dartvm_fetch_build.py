@@ -40,7 +40,6 @@ class DartLibInfo:
         self.snapshot_hash = snapshot_hash
         if has_compressed_ptrs is None:
             # use same as flutter default configuration
-            # TODO: old Dart version has no pointer compression
             self.has_compressed_ptrs = os_name != 'ios'
         else:
             self.has_compressed_ptrs = has_compressed_ptrs
@@ -129,8 +128,7 @@ def cmake_dart(info: DartLibInfo, target_dir: str):
     with open(run_clang_tidy_file, 'r') as f:
         content = f.read()
         pos = content.find("-std=c++")
-        # Note: very old Dart, there is no '-std=c++' option in run_clang_tidy.dart
-        cpp_std = "17" if pos == -1 else content[pos+8:pos+10]
+        cpp_std = content[pos+8:pos+10]
     
     # On windows, need developer command prompt for x64 (can check with "cl" command)
     # create dartsdk/vx.y.z/CMakefile.list

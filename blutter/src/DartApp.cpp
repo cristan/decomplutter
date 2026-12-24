@@ -407,11 +407,7 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 			}
 		}
 
-#ifdef HAS_SHARED_CLASS_TABLE
-		classes[i]->unboxed_fields_bitmap = ig->shared_class_table()->GetUnboxedFieldsMapAt(i);
-#else
 		classes[i]->unboxed_fields_bitmap = table->GetUnboxedFieldsMapAt(i);
-#endif
 	}
 
 	// post process of classes
@@ -676,15 +672,11 @@ void DartApp::findFunctionInHeap()
 		}
 		else if (obj.IsAbstractType()) {
 			// Type test stub (seen use case: cast with "as" - xx as String)
-			// this MUST be kTypeCid or kRecordTypeCid (Dart >= 3.0)
+			// this MUST be kTypeCid or kRecordTypeCid
 			if (!obj.IsType()) {
-#ifdef HAS_RECORD_TYPE
 				if (!obj.IsRecordType()) {
 					std::cerr << std::format("TestType is not for Type or RecordType, but for {}\n", classes[obj.GetClassId()]->Name());
 				}
-#else
-				std::cerr << std::format("TestType is not for Type, but for {}\n", classes[obj.GetClassId()]->Name());
-#endif
 			}
 			if (stubs.contains(ep_offset))
 				throw std::runtime_error("duplitcate stub entry point");

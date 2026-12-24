@@ -284,7 +284,6 @@ std::unique_ptr<FfiCallInstr> FunctionAnalyzer::processFfiCallInstr(AsmIterator&
 
 std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmIterator& insn)
 {
-#ifdef HAS_INIT_ASYNC
 	// InitAsync cannot be tail jump
 	if (insn.id() == ARM64_INS_BL && insn.ops(0).type == ARM64_OP_IMM) {
 		const auto fn = app.GetFunction(insn.ops(0).imm);
@@ -313,7 +312,6 @@ std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmItera
 			}
 		}
 	}
-#endif
 
 	return nullptr;
 }

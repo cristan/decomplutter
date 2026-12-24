@@ -5,10 +5,7 @@
 // forward declaration
 class DartClass;
 class DartType;
-// RecordType is added in Dart 3.0
-#ifdef HAS_RECORD_TYPE
 class DartRecordType;
-#endif
 class DartTypeParameter;
 class DartFunctionType;
 class DartTypeDb;
@@ -32,12 +29,7 @@ public:
 	enum Kind : uint8_t {
 		TypeParam = 1,
 		Type,
-#ifdef HAS_RECORD_TYPE
 		RecordType,
-#endif
-#ifdef HAS_TYPE_REF
-		TypeRef,  // it is ref to Type, use it when self reference
-#endif
 		FunctionType,
 	};
 
@@ -50,8 +42,7 @@ public:
 	// Returns the type in Dart's syntax, such as `JniResult Function(Pointer<Void>, Pointer<jmethodID_>)`
 	// for the jni_flutter package's field `JniFlutterPlugin._get$applicationContext`.
 	// A type parameter in scope is written by its name, such as `T` in `late T _state;` of the refena package's `BaseNotifier<T>`.
-	// Returns nothing for a type with any other type parameter in it, which code there can't name,
-	// and for a type with a TypeRef in it, which older Dart versions use where a type refers to itself.
+	// Returns nothing for a type with any other type parameter in it, which code there can't name.
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const = 0;
 	// Returns the classes the type is made of, such as `List` and `SendingTask` for LocalSend's `List<SendingTask>?`.
 	virtual std::set<const DartClass*> NamedClasses() const = 0;
@@ -62,12 +53,10 @@ public:
 		ASSERT(kind == Type);
 		return reinterpret_cast<DartType*>(this);
 	}
-#ifdef HAS_RECORD_TYPE
 	DartRecordType* AsRecordType() {
 		ASSERT(kind == RecordType);
 		return reinterpret_cast<DartRecordType*>(this);
 	}
-#endif
 	DartTypeParameter* AsTypeParameter() {
 		ASSERT(kind == TypeParam);
 		return reinterpret_cast<DartTypeParameter*>(this);
@@ -126,7 +115,6 @@ protected:
 	friend class DartTypeDb;
 };
 
-#ifdef HAS_RECORD_TYPE
 class DartRecordType : public DartAbstractType
 {
 public:
@@ -145,28 +133,6 @@ protected:
 
 	friend class DartTypeDb;
 };
-#endif
-
-// TypeRef is removed in Dart 3.1
-#ifdef HAS_TYPE_REF
-class DartTypeRef : public DartAbstractType
-{
-public:
-	DartTypeRef() = delete;
-
-	virtual std::string ToString() const;
-	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;
-	virtual std::set<const DartClass*> NamedClasses() const;
-
-protected:
-	// incomplete initialization. we need it to prevent infinite loop when creating a new type
-	explicit DartTypeRef(DartType& type) : DartAbstractType(Kind::TypeRef, false), type(type) {}
-
-	DartType& type;
-
-	friend class DartTypeDb;
-};
-#endif
 
 class DartTypeParameter : public DartAbstractType {
 public:
@@ -241,9 +207,7 @@ public:
 	DartType* Get(uint32_t cid);
 
 	DartType* FindOrAdd(dart::TypePtr typePtr);
-#ifdef HAS_RECORD_TYPE
 	DartRecordType* FindOrAdd(dart::RecordTypePtr recordTypePtr);
-#endif
 	DartTypeParameter* FindOrAdd(dart::TypeParameterPtr typeParamPtr);
 	DartFunctionType* FindOrAdd(dart::FunctionTypePtr fnTypePtr);
 	DartAbstractType* FindOrAdd(dart::AbstractTypePtr abTypePtr);

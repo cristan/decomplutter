@@ -264,7 +264,6 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 		++insn;
 		return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr), "ret");
 	}
-#ifdef HAS_INIT_ASYNC
 	// An async function returns by jumping to a stub, with the value in r0.
 	if (isJumpOutOfFunction(insn))
 		if (auto* fn = app.GetFunction(insn.ops(0).imm); fn != nullptr && fn->IsStub()
@@ -274,7 +273,6 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 			++insn;
 			return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr), std::format("r0 = {}()", fn->Name()));
 		}
-#endif
 	return nullptr;
 }
 
@@ -282,9 +280,7 @@ static const DartAbstractType* typeIn(const VarValue& value)
 {
 	switch (value.RawTypeId()) {
 	case dart::kTypeCid: return &static_cast<const VarType&>(value).type;
-#ifdef HAS_RECORD_TYPE
 	case dart::kRecordTypeCid: return &static_cast<const VarRecordType&>(value).recordType;
-#endif
 	case dart::kFunctionTypeCid: return &static_cast<const VarFunctionType&>(value).fnType;
 	case dart::kTypeParameterCid: return &static_cast<const VarTypeParameter&>(value).typeParam;
 	default: return nullptr;

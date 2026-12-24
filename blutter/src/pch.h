@@ -46,38 +46,6 @@ PRAGMA_WARNING(pop)
 #  define BLUTTER_DART_SINGLE_SNAPSHOT 1
 #endif
 
-#ifdef OLD_MAP_SET_NAME
-namespace dart {
-	using Map = LinkedHashMap;
-	using Set = LinkedHashSet;
-#ifdef OLD_MAP_NO_IMMUTABLE
-	using ConstMap = LinkedHashMap;
-	using ConstSet = LinkedHashSet;
-#else
-	using ConstMap = ImmutableLinkedHashMap;
-	using ConstSet = ImmutableLinkedHashSet;
-#endif
-	
-	enum ClassIdX : intptr_t {
-		kMapCid = kLinkedHashMapCid,
-		kSetCid = kLinkedHashSetCid,
-#ifdef OLD_MAP_NO_IMMUTABLE
-		kConstMapCid = kLinkedHashMapCid,
-		kConstSetCid = kLinkedHashSetCid,
-#else
-		kConstMapCid = kImmutableLinkedHashMapCid,
-		kConstSetCid = kImmutableLinkedHashSetCid,
-#endif
-	};
-};
-#endif
-
-#ifdef NO_LAST_INTERNAL_ONLY_CID
-namespace dart {
-	constexpr intptr_t kLastInternalOnlyCid = kUnwindErrorCid;
-};
-#endif
-
 #if defined SEMIDBG && !defined DEBUG
 // the debug build configuration that use release configuration but no optimization
 // so only the executable are fully debuggable. but ASSERT is gone
@@ -87,14 +55,6 @@ namespace dart {
 //#undef DEBUG_ASSERT
 //#define DEBUG_ASSERT(cond) RELEASE_ASSERT(cond)
 #endif // defined SEMIDBG && !defined DEBUG
-
-// https://github.com/dart-lang/sdk/commit/bf4bb953081f11fbec9a1c0ea08b428c744b369e
-// new async/await implementation in Dart (around version 2.16 or 2.17)
-// the result is generated code in async and prologue is changed drastically
-//   now, analyzer can only work against new implementation
-#ifdef CACHED_FUNCTION_ENTRY_POINTS_LIST
-#  define HAS_INIT_ASYNC 1
-#endif
 
 // https://github.com/dart-lang/sdk/commit/84fd647969f0d74ab63f0994d95b5fc26cac006a
 // refactor access to integer value to be same name "Value()". Basically, only dart::Mint is changed.

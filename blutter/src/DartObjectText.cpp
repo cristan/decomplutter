@@ -186,7 +186,6 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, int d
 		}
 		return std::format("List{}({}) [{}]", typeArg->ToString(), arr_len, ss.str());
 	}
-#ifdef HAS_RECORD_TYPE
 	case dart::kRecordCid: {
 		const auto& record = dart::Record::Cast(obj);
 		std::ostringstream ss;
@@ -202,22 +201,16 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, int d
 		ss << ")";
 		return ss.str();
 	}
-#endif
 	case dart::kTypeArgumentsCid:
 		return "TypeArguments: " + app.typeDb->FindOrAdd(dart::TypeArguments::RawCast(obj.ptr()))->ToString();
 	case dart::kTypeCid:
 		return "Type: " + app.typeDb->FindOrAdd(dart::Type::RawCast(obj.ptr()))->ToString();
-#ifdef HAS_RECORD_TYPE
 	case dart::kRecordTypeCid:
 		return "RecordType: " + app.typeDb->FindOrAdd(dart::RecordType::RawCast(obj.ptr()))->ToString();
-#endif
 	case dart::kTypeParameterCid:
 		return "TypeParameter: " + app.typeDb->FindOrAdd(dart::TypeParameter::RawCast(obj.ptr()))->ToString();
 	case dart::kFunctionTypeCid:
 		return "FunctionType: " + app.typeDb->FindOrAdd(dart::FunctionType::RawCast(obj.ptr()))->ToString();
-#ifdef HAS_TYPE_REF
-	case dart::kTypeRefCid:
-#endif
 	case dart::kTypeParametersCid:
 		// might be in a Type but not in Object Pool directly
 		return std::format("{} (ptr: {:#x})", obj.ToCString(), (uint64_t)obj.ptr());

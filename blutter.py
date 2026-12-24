@@ -33,14 +33,8 @@ class BlutterInput:
         self.rebuild_blutter = rebuild_blutter
         self.create_vs_sln = create_vs_sln
 
-        vers = dart_info.version.split('.', 2)
-        if int(vers[0]) == 2 and int(vers[1]) < 15:
-            if not no_analysis:
-                print('Dart version <2.15, force "no-analysis" option')
-            no_analysis = True
         self.no_analysis = no_analysis
 
-        # Note: null-safety is detected in blutter application, so no need another build of blutter for null-safety
         self.name_suffix = ''
         if not dart_info.has_compressed_ptrs:
             self.name_suffix += '_no-compressed-ptrs'
@@ -85,34 +79,6 @@ def find_compat_macro(dart_version: str, no_analysis: bool):
     macros = []
     include_path = os.path.join(PKG_INC_DIR, f'dartvm{dart_version}')
     vm_path = os.path.join(include_path, 'vm')
-    with open(os.path.join(vm_path, 'class_id.h'), 'rb') as f:
-        mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
-        # Rename the default implementation classes of Map and Set https://github.com/dart-lang/sdk/commit/a2de36e708b8a8e15d3bd49eef2cede57e649436
-        if mm.find(b'V(LinkedHashMap)') != -1:
-            macros.append('-DOLD_MAP_SET_NAME=1')
-            # Add immutable maps and sets https://github.com/dart-lang/sdk/commit/e8e9e1d15216788d4112e40f4408c52455d11113
-            if mm.find(b'V(ImmutableLinkedHashMap)') == -1:
-                macros.append('-DOLD_MAP_NO_IMMUTABLE=1')
-        if mm.find(b' kLastInternalOnlyCid ') == -1:
-            macros.append('-DNO_LAST_INTERNAL_ONLY_CID=1')
-        # Remove TypeRef https://github.com/dart-lang/sdk/commit/2ee6fcf5148c34906c04c2ac518077c23891cd1b
-        # in this commit also added RecordType as sub class of AbstractType
-        #   so assume Dart Records implementation is completed in this commit (before this commit is inconplete RecordType)
-        if mm.find(b'V(TypeRef)') != -1:
-            macros.append('-DHAS_TYPE_REF=1')
-        # in main branch, RecordType is added in Dart 3.0 while TypeRef is removed in Dart 3.1
-        # in Dart 2.19, RecordType might be added to a source code but incomplete
-        if dart_version.startswith('3.') and mm.find(b'V(RecordType)') != -1:
-            macros.append('-DHAS_RECORD_TYPE=1')
-    
-    with open(os.path.join(vm_path, 'class_table.h'), 'rb') as f:
-        mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
-        # Clean up ClassTable (Merge ClassTable and SharedClassTable back together)
-        # https://github.com/dart-lang/sdk/commit/4a4eedd860a8af2b1cb27e68d9feae5550d0f511
-        # the commit moved GetUnboxedFieldsMapAt() from SharedClassTable to ClassTable
-        if mm.find(b'class SharedClassTable {') != -1:
-            macros.append('-DHAS_SHARED_CLASS_TABLE=1')
-    
     with open(os.path.join(vm_path, 'object_store.h'), 'rb') as f:
         mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
         # [vm] Simplify and optimize method extractors

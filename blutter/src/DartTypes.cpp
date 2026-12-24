@@ -107,7 +107,6 @@ std::set<const DartClass*> DartType::NamedClasses() const
 	return classes;
 }
 
-#ifdef HAS_RECORD_TYPE
 std::string DartRecordType::ToString() const
 {
 	std::string txt = "(";
@@ -163,24 +162,6 @@ std::set<const DartClass*> DartRecordType::NamedClasses() const
 		classes.merge(fieldType->NamedClasses());
 	return classes;
 }
-#endif
-
-#ifdef HAS_TYPE_REF
-std::string DartTypeRef::ToString() const
-{
-	return type.ToString(false);
-}
-
-std::optional<std::string> DartTypeRef::ToDartSyntax(const DartTypeScope& scope) const
-{
-	return std::nullopt;
-}
-
-std::set<const DartClass*> DartTypeRef::NamedClasses() const
-{
-	return { &type.Class() };
-}
-#endif
 
 std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& scope) const
 {
@@ -217,11 +198,7 @@ std::string DartTypeParameter::ToString() const
 	if (bound->IsType()) {
 		auto& cls = bound->AsType()->Class();
 		if (cls.Id() != dart::kInstanceCid) {
-#ifdef HAS_TYPE_REF
-			txt += " bound " + bound->ToString();
-#else
 			txt += " bound " + bound->AsType()->ToString(false);
-#endif
 		}
 	}
 	return txt;
@@ -360,7 +337,6 @@ DartType* DartTypeDb::FindOrAdd(dart::TypePtr typePtr)
 	return dartType;
 }
 
-#ifdef HAS_RECORD_TYPE
 DartRecordType* DartTypeDb::FindOrAdd(dart::RecordTypePtr recordTypePtr)
 {
 	auto ptr = (intptr_t)recordTypePtr;
@@ -392,7 +368,6 @@ DartRecordType* DartTypeDb::FindOrAdd(dart::RecordTypePtr recordTypePtr)
 
 	return dartRecordType;
 }
-#endif
 
 DartTypeParameter* DartTypeDb::FindOrAdd(dart::TypeParameterPtr typeParamPtr)
 {
@@ -406,10 +381,6 @@ DartTypeParameter* DartTypeDb::FindOrAdd(dart::TypeParameterPtr typeParamPtr)
 	auto dartTypeParam = new DartTypeParameter(typeParam.IsNullable(), (uint16_t)typeParam.base(), (uint16_t)typeParam.index(), typeParam.IsClassTypeParameter());
 	typesMap[ptr] = dartTypeParam;
 
-	// Removing TypeRef also replaces TypeParameter.bound with TypeParameter.owner
-#ifdef HAS_TYPE_REF
-	dartTypeParam->bound = FindOrAdd(typeParam.bound());
-#else
 	// in Dart 3.5, owner.ptr() might be NULL (zero value)
 	// code in TypeParameter::bound() is changed between Dart version, do NOT copy it to here
 	//   only add the edge case here
@@ -417,7 +388,6 @@ DartTypeParameter* DartTypeDb::FindOrAdd(dart::TypeParameterPtr typeParamPtr)
 		dartTypeParam->bound = FindOrAdd(dart::Isolate::Current()->group()->object_store()->nullable_object_type());
 	else
 		dartTypeParam->bound = FindOrAdd(typeParam.bound());
-#endif
 
 	return dartTypeParam;
 }
@@ -496,17 +466,8 @@ DartAbstractType* DartTypeDb::FindOrAdd(dart::AbstractTypePtr abTypePtr)
 	switch (abTypePtr.GetClassId()) {
 	case dart::kTypeCid:
 		return FindOrAdd(dart::Type::RawCast(abTypePtr));
-#ifdef HAS_RECORD_TYPE
 	case dart::kRecordTypeCid:
 		return FindOrAdd(dart::RecordType::RawCast(abTypePtr));
-#endif
-#ifdef HAS_TYPE_REF
-	case dart::kTypeRefCid: {
-		auto typePtr = dart::TypeRef::RawCast(abTypePtr)->untag()->type();
-		ASSERT(typePtr.GetClassId() == dart::kTypeCid);
-		return new DartTypeRef(*FindOrAdd(dart::Type::RawCast(typePtr)));
-	}
-#endif
 	case dart::kTypeParameterCid:
 		return FindOrAdd(dart::TypeParameter::RawCast(abTypePtr));
 	case dart::kFunctionTypeCid:

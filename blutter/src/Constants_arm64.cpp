@@ -279,21 +279,17 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 				: TypeArgumentsText(closure.delayed_type_arguments(), function.NumTypeParameters(), *app.TypeDb(), typesConsumed);
 			return new VarClosure(typeArguments ? declaration : nullptr, typeArguments.value_or(""), std::move(typesConsumed.namedClasses), obj.ToCString());
 		}
-#ifdef HAS_RECORD_TYPE
 		case dart::kRecordCid: {
 			// temporary expression for Record object (need full object for analysis)
 			//const auto& rec = dart::Record::Cast(obj);
 			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
-#endif
 		case dart::kTypeParametersCid:
 			throw std::runtime_error("Type parameter in Object Pool");
 		case dart::kTypeCid:
 			return new VarType(*app.TypeDb()->FindOrAdd(dart::Type::Cast(obj).ptr()));
-#ifdef HAS_RECORD_TYPE
 		case dart::kRecordTypeCid:
 			return new VarRecordType(*app.TypeDb()->FindOrAdd(dart::RecordType::Cast(obj).ptr()));
-#endif
 		case dart::kTypeParameterCid:
 			return new VarTypeParameter(*app.TypeDb()->FindOrAdd(dart::TypeParameter::Cast(obj).ptr()));
 		case dart::kFunctionTypeCid:

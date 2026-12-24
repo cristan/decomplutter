@@ -749,12 +749,8 @@ const dart::AbstractType& FunctionValues::declaredParameterType(int argNumber) c
 }
 
 bool FunctionValues::isRecordParameter(SsaValue* value) const {
-#ifdef HAS_RECORD_TYPE
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return argNumber && declaredParameterType(*argNumber).IsRecordType();
-#else
-	return false;
-#endif
 }
 
 // Returns the Dart of a read of a late field: a field of an object, such as `this._unwatchManager`,

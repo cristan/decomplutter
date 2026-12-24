@@ -88,7 +88,6 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 	}
 
 	bool hasPrologue = false;
-#ifdef HAS_INIT_ASYNC
 	if (fnInfo->stackSize) {
 		// prologue for processing function arguments
 		fnInfo->InitVars();
@@ -110,7 +109,6 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		fnInfo->DestroyState();
 		fnInfo->DestroyVars();
 	}
-#endif
 
 	// below check is very useful for checking analyzing prologue because it is correct in most case
 	if (hasPrologue && endPrologueAddr != 0 && endPrologueAddr != insn.address()) {

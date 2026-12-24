@@ -34,7 +34,6 @@ static const std::vector<std::string> kPositionalFieldNames{ "$1", "$2" };
 // Returns the field names of a record with named fields that the caller boxes right after the call.
 static std::optional<std::vector<std::string>> namedFieldsOfRecord(std::span<const std::unique_ptr<ILInstr>> afterCall)
 {
-#ifdef HAS_RECORD_TYPE
 	const auto shapeLoad = std::ranges::find_if(afterCall, [](const auto& il) { return il->Kind() != ILInstr::MoveReg; });
 	if (std::distance(shapeLoad, afterCall.end()) < 2 || !IsCallTo(std::next(shapeLoad)->get(), "AllocateRecord2NamedStub"))
 		return std::nullopt;
@@ -44,9 +43,6 @@ static std::optional<std::vector<std::string>> namedFieldsOfRecord(std::span<con
 	for (intptr_t i = 0; i < names.Length(); ++i)
 		fieldNames[fieldNames.size() - names.Length() + i] = dart::String::Handle(dart::String::RawCast(names.At(i))).ToCString();
 	return fieldNames;
-#else
-	return std::nullopt;
-#endif
 }
 
 // Returns whether r1 is set, and not read afterwards, by the moves and loads right before a return.

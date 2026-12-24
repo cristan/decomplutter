@@ -210,14 +210,12 @@ struct VarType : public VarValue {
 	const DartType& type;
 };
 
-#ifdef HAS_RECORD_TYPE
 struct VarRecordType : public VarValue {
 	explicit VarRecordType(const DartRecordType& recordType) : VarValue(dart::kRecordTypeCid, true), recordType(recordType) {}
 	virtual std::string ToString() { return recordType.ToString(); }
 
 	const DartRecordType& recordType;
 };
-#endif
 
 struct VarTypeParameter : public VarValue {
 	explicit VarTypeParameter(const DartTypeParameter& typeParam) : VarValue(dart::kTypeParameterCid, true), typeParam(typeParam) {}
