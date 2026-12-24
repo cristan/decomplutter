@@ -37,7 +37,9 @@ public:
 	static DartText Text(const std::optional<PassedArguments>& passed);
 	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(ArgumentsOf(fn, call, consumed)); }
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
+	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, SsaValue* receiver, Consumed& consumed);
+	bool PassesReceiverInRegister(const DartFunction& fn, const ILInstr* call) const;
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
 	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
@@ -63,6 +65,7 @@ private:
 	const DartNames& names;
 	FunctionValues& values;
 
+	std::vector<A64::Register> registersUpToLastWrittenFor(const ILInstr* call) const;
 	bool mayPassDouble(const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> argumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;

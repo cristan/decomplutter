@@ -301,6 +301,19 @@ bool DartClass::Overrides(const DartFunction& method) const
 	return isSubclassOf(method.Class()) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
 }
 
+bool DartClass::MayRun(const DartFunction& method) const
+{
+	const auto& declaring = method.Class();
+	if (this == &declaring || isSubclassOf(declaring) || declaring.isSubclassOf(*this))
+		return true;
+	// The app can have the method of a mixin under any of the classes that use the mixin.
+	const auto* mixin = declaring.Mixin();
+	for (const DartClass* cls = this; mixin != nullptr && cls != nullptr; cls = cls->superCls)
+		if (cls == mixin || cls->Mixin() == mixin)
+			return true;
+	return false;
+}
+
 std::string DartClass::FullNameWithPackage() const
 {
 	return "[" + lib.url + "] " + name + typeVectorName;

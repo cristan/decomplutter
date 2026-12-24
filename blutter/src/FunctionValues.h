@@ -80,6 +80,7 @@ public:
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
+	bool IsThis(SsaValue* value);
 
 	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
 	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
@@ -165,7 +166,6 @@ private:
 	bool isRecordParameter(SsaValue* value) const;
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
-	bool isThis(SsaValue* value);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	SsaValue* withoutIntConversion(SsaValue* value) const;
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);

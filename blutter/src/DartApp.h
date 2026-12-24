@@ -113,6 +113,7 @@ private:
 	std::unordered_map<uint64_t, DartField*> staticFields;
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
+	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> callableFunctionsOfCode;
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;

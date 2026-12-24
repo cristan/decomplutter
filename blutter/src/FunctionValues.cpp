@@ -639,7 +639,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	auto* load = code.FieldLoadOf(value);
 	if (load == nullptr)
 		return std::nullopt;
-	if (isThis(value)) {
+	if (IsThis(value)) {
 		consumed.instructions.insert(load->Start());
 		return literal("this");
 	}
@@ -649,7 +649,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	const bool isLength = isLengthRead(*load);
-	if (object == nullptr || (!isThis(object) && !describesUnwritableValues && ((load->isKnownSmi && !isLength) || isRecordParameter(object))))
+	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && ((load->isKnownSmi && !isLength) || isRecordParameter(object))))
 		return std::nullopt;
 	std::optional<DartText> field;
 	if (!isLength)
@@ -681,7 +681,7 @@ bool FunctionValues::isLengthRead(const LoadFieldInstr& load) const {
 }
 
 std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, bool isSetter, Consumed& consumed) {
-	const bool isOfThis = isThis(object);
+	const bool isOfThis = IsThis(object);
 	if (!describesUnwritableValues && (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object)))
 		return std::nullopt;
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
@@ -739,7 +739,7 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 }
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
-	if (isThis(object))
+	if (IsThis(object))
 		return thisClass;
 	const auto* cls = declaredClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
@@ -794,10 +794,10 @@ std::optional<Expression> FunctionValues::lateField(SsaValue* value, Consumed& c
 }
 
 bool FunctionValues::HoldsThis(uint64_t addr, A64::Register reg) {
-	return isThis(code.ValueReadAt(addr, reg));
+	return IsThis(code.ValueReadAt(addr, reg));
 }
 
-bool FunctionValues::isThis(SsaValue* value) {
+bool FunctionValues::IsThis(SsaValue* value) {
 	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
 }
 

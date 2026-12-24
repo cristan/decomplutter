@@ -165,6 +165,14 @@ void DartFunction::SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data)
 	analyzedData = std::move(data);
 }
 
+bool DartFunction::OnlyReturnsNull() const
+{
+	constexpr uint32_t moveNullToR0 = 0xaa0003e0 | (dart::NULL_REG << 16);
+	constexpr uint32_t returnToCaller = 0xd65f03c0;
+	const auto* instructions = reinterpret_cast<const uint32_t*>(MemAddress());
+	return instructions[0] == moveNullToR0 && instructions[1] == returnToCaller;
+}
+
 void DartFunction::PrintHead(std::ostream& of) const
 {
 	//of << std::format("    {} /* addr: {:#x}, size: {:#x} */\n", func.ToCString(), ep, code_size);

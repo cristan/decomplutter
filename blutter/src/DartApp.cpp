@@ -628,6 +628,20 @@ private:
 	std::vector<dart::FunctionPtr>& funcPtrs;
 };
 
+// The compiler replaces a call of an implicit getter or setter by a field access.
+static bool canBeCalledDirectly(const dart::Function& func)
+{
+	switch (func.kind()) {
+	case dart::UntaggedFunction::kRegularFunction:
+	case dart::UntaggedFunction::kGetterFunction:
+	case dart::UntaggedFunction::kSetterFunction:
+	case dart::UntaggedFunction::kConstructor:
+		return func.HasCode();
+	default:
+		return false;
+	}
+}
+
 void DartApp::findFunctionInHeap()
 {
 	std::vector<dart::CodePtr> codePtrs;
@@ -762,6 +776,8 @@ void DartApp::findFunctionInHeap()
 		func = func_ptr;
 		if (func.kind() != dart::UntaggedFunction::kFfiTrampoline && func.IsDynamicFunction() && func.HasCode())
 			methodsOfCode[func.entry_point() - base()].push_back(func_ptr);
+		if (canBeCalledDirectly(func))
+			callableFunctionsOfCode[func.entry_point() - base()].push_back(func_ptr);
 	}
 }
 
@@ -861,6 +877,21 @@ void DartApp::finalizeFunctionsInfo()
 		// update parent pointer
 		if (dartFn->parent == dartFn) {
 			dartFn->parent = nullptr;
+		}
+	}
+
+	for (const auto& [addr, funcPtrs] : callableFunctionsOfCode) {
+		const auto registered = functions.find(addr);
+		if (registered == functions.end())
+			continue;
+		for (const auto funcPtr : funcPtrs) {
+			const auto& callable = dart::Function::Handle(funcPtr);
+			auto* sharingFn = FunctionOf(callable)->AsFunction();
+			if (sharingFn->Ptr() != funcPtr) {
+				sharingFn = new DartFunction(findOrAddClassOf(callable), funcPtr);
+				sharingFn->argumentsFromCallers = registered->second->argumentsFromCallers;
+			}
+			registered->second->callableFunctionsWithItsCode.push_back(sharingFn);
 		}
 	}
 

@@ -25,16 +25,16 @@ public:
 		: code(code), thisClass(thisClass), dispatchedMembersAt(dispatchedMembersAt), dispatchTargetsAt(dispatchTargetsAt),
 		names(names), order(order), values(values), arguments(arguments) {}
 
-	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
-	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
-	std::optional<DartCall> StaticCall(CallInstr* call, Consumed& consumed);
+	struct DirectCallText {
+		DartCall call;
+		std::string resultName;
+		int precedence;
+	};
+
+	std::optional<DirectCallText> DirectCall(CallInstr* call, Consumed& consumed);
 
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
-
-	// Returns the Dart of a direct call to an instance method, getter or setter, such as `(arg0 / 1000.0).toStringAsFixed(1)`, `arg0.isFirst` or `arg0.text = arg1`.
-	// The receiver comes in r1.
-	std::optional<DartCall> InstanceCall(CallInstr* call, Consumed& consumed);
 
 	struct CallText {
 		DartText text;
@@ -56,7 +56,20 @@ private:
 	FunctionValues& values;
 	CallArguments& arguments;
 
-	std::optional<DartText> memberCallText(const ILInstr* call, const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
+	bool receiverMayRun(CallInstr* call, DartFunction& fn);
+	// Can return a function that `this` can't run,
+	// when the app has lost the name of the one that is called.
+	DartFunction* calledFunction(CallInstr* call);
+
+	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
+	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
+	std::optional<DartCall> staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
+
+	// Returns the Dart of a direct call to an instance method, getter or setter, such as `(arg0 / 1000.0).toStringAsFixed(1)`, `arg0.isFirst` or `arg0.text = arg1`.
+	// The receiver comes in r1.
+	std::optional<DartCall> instanceCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
+
+	std::optional<DartText> memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<DartCall> toListCall(SsaValue* iterable, bool growable, Consumed& consumed);

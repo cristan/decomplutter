@@ -77,7 +77,10 @@ public:
 
 	void SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data);
 	AnalyzedFnData* GetAnalyzedData() { return analyzedData.get(); }
-	ArgumentsInRegisters& ArgumentsFromCallers() { return argumentsFromCallers; }
+	ArgumentsInRegisters& ArgumentsFromCallers() { return *argumentsFromCallers; }
+	// The compiler merges functions with equal code.
+	// Returns those that the app still knows and that a direct call can be meant for.
+	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
 
 	// A public factory of the SDK that is the same as this private constructor, as it only passes it its own parameters, such as `RegExp` for `_RegExp`.
 	struct PublicFactory {
@@ -86,6 +89,8 @@ public:
 		std::string name;
 	};
 	const std::optional<PublicFactory>& PublicFactoryCallingIt() const { return publicFactory; }
+
+	bool OnlyReturnsNull() const;
 
 	void PrintHead(std::ostream& of) const;
 
@@ -109,7 +114,8 @@ private:
 
 	DartFunctionSignature signature;
 	std::unique_ptr<AnalyzedFnData> analyzedData;
-	ArgumentsInRegisters argumentsFromCallers;
+	std::shared_ptr<ArgumentsInRegisters> argumentsFromCallers = std::make_shared<ArgumentsInRegisters>();
+	std::vector<DartFunction*> callableFunctionsWithItsCode;
 
 	friend class DartApp;
 };

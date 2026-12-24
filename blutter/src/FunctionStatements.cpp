@@ -166,11 +166,8 @@ void FunctionStatements::writeCalls() {
 			addStatementWithResult(il->Start(), DartCall{ *map }, code.ResultOfCallAt(call->Start()), newObjectName("Map"));
 			continue;
 		}
-		auto dart = calls.StaticCall(call, callConsumed);
-		if (!dart)
-			dart = calls.InstanceCall(call, callConsumed);
-		if (dart)
-			addCall(il->Start(), std::move(*dart), callConsumed, callResultName(*call->GetFunction()->AsFunction()), callPrecedence(call->GetFunction()->Name()));
+		if (auto direct = calls.DirectCall(call, callConsumed))
+			addCall(il->Start(), std::move(direct->call), callConsumed, direct->resultName, direct->precedence);
 	}
 	const auto& il_insns = code.All();
 	for (size_t i = 1; i < il_insns.size(); ++i)

@@ -612,6 +612,8 @@ private:
 					}
 				else
 					recordRegistersAtCall((int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+				if (fn->OnlyReturnsNull())
+					recordRegistersAtCall((int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 			}
 			if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
 				const auto& arguments = argumentsOfDispatchCall.at(addr);

@@ -2,7 +2,7 @@
 # usage: feature-report.py <testapp lib/features dir> <dart/ dir of a decompiled test app> [--compare <dart/ dir>]
 # Lists, for each feature file of the test app, the features that dart/ writes as Dart and those it only has as assembly.
 # A feature is found as what its file's exercise function calls in its place, so this works for obfuscated builds too.
-# "merged" is a feature that the compiler merged with another function of the same machine code, which dart/ names after that function.
+# "merged" is a feature that the compiler merged with another function of the same machine code, which the report names.
 # A feature that dart/ has no function for at all is "not written".
 # With --compare, prints only the features whose status differs from that in the other dart/ dir, as "other -> this".
 import collections
@@ -13,6 +13,7 @@ import sys
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at (0x[0-9a-f]+)$')
 CALL = re.compile(r'^\s*//\s+0x[0-9a-f]+: bl\s+#(0x[0-9a-f]+)\s+; (.*)$')
 DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?:\w+\.)?(\w+)(?:<.*?>)?\(')
+MERGED_FEATURE_RESULT = re.compile(r'^\s*final \w+ = (?:fn_0x[0-9a-f]+/\* same code as (.*?) \*/.*|\w+\.(\w+));$')
 DECLARED_NAME = re.compile(r'\b(?!Function\b)(\w+)(?:<[^>]*>+)?\(')
 
 
@@ -67,8 +68,14 @@ def calls_of_exercise_function(functions, addresses, stem):
         if not re.match(rf'^void {name}\(\)', header):
             continue
         if is_dart:
-            called_names = [match[1] for line in body if (match := DART_CALL.match(line))]
-            return [called_function(addresses[called], called, path) for called in called_names if called in addresses]
+            calls = []
+            for line in body:
+                if merged := MERGED_FEATURE_RESULT.match(line):
+                    name = merged[1] or merged[2]
+                    calls.append((name, name))
+                elif (match := DART_CALL.match(line)) and match[1] in addresses:
+                    calls.append(called_function(addresses[match[1]], match[1], path))
+            return calls
         return [(match[1], match[2]) for line in body if (match := CALL.match(line)) and not re.match(r'\w+Stub\b', match[2])]
     return []
 

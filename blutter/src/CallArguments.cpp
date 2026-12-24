@@ -86,8 +86,37 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	return passed;
 }
 
+std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
+	Consumed argumentsConsumed;
+	std::string typesText;
+	std::vector<std::optional<Expression>> arguments;
+	if (const auto described = argumentsInDescriptor(call); described && !mayPassDouble(call)) {
+		typesText = typeArgumentPart(call, *described, argumentsConsumed);
+		arguments = describedArguments(call, *described, 0, argumentsConsumed);
+	}
+	else if (!described && !code.HasStackArguments(call)) {
+		const auto known = target.OnlyReturnsNull() ? std::nullopt : argumentRegisters(target, call);
+		const auto registers = known.value_or(registersUpToLastWrittenFor(call));
+		const auto nextRegister = dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size()) | std::views::take(1);
+		arguments = argumentsInRegisters(call, registers, argumentsConsumed);
+		if (!known && (mayPassDouble(call) || std::ranges::any_of(nextRegister, [&](auto reg) { return code.MayHoldValueWrittenSinceCall(A64::Register{ reg }, call->Start(), true); })))
+			arguments.push_back(literal(std::string(UnknownArguments)));
+	}
+	else {
+		return std::nullopt;
+	}
+	auto passed = withTypeArguments(std::move(typesText), arguments);
+	if (passed)
+		consumed.merge(argumentsConsumed);
+	return passed;
+}
+
+bool CallArguments::PassesReceiverInRegister(const DartFunction& fn, const ILInstr* call) const {
+	return kPassesArgumentsInRegisters && !passesOperandsOnStack(fn, call);
+}
+
 std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed) {
-	if (!kPassesArgumentsInRegisters || passesOperandsOnStack(fn, call)) {
+	if (!PassesReceiverInRegister(fn, call)) {
 		const auto slot = code.SlotOfFirstStackArgument(call);
 		auto expression = slot ? stackObject(call, *slot, consumed) : std::nullopt;
 		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, *slot) }) : std::nullopt;
@@ -193,6 +222,13 @@ std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescr
 	for (intptr_t i = 0; i < arguments.NamedCount(); ++i)
 		described.names[arguments.PositionAt(i)] = dart::String::Handle(arguments.NameAt(i)).ToCString();
 	return described;
+}
+
+std::vector<A64::Register> CallArguments::registersUpToLastWrittenFor(const ILInstr* call) const {
+	std::vector<A64::Register> registers(std::begin(dart::DartCallingConvention::kCpuRegistersForArgs), std::end(dart::DartCallingConvention::kCpuRegistersForArgs));
+	while (!registers.empty() && !code.IsWrittenOnlyFor(call, registers.back()))
+		registers.pop_back();
+	return registers;
 }
 
 bool CallArguments::mayPassDouble(const ILInstr* call) const {
