@@ -4,12 +4,9 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
 - Don't let decomplutter search the Dart it just wrote, for example with a regex to find a function's closures. It knew where they were while writing them, so let it remember that.
 
 # Git
-- When a fix belongs in an earlier commit, fold it in and rewrite history, even far back and behind merges.
+- When a fix belongs in an earlier commit that isn't pushed yet, fold it in.
   The right commit is the one whose purpose the fix completes, not only the one whose code caused the problem.
-  How many commits have to be replayed is never a reason not to.
-- A rewrite covers every branch and tag that contains the commit, including branches that only exist on the remote:
-  give each a local branch at its rewritten commit, check each against its remote version,
-  and end with one `git push --atomic --force-with-lease` command for all of them. I run it.
+- Never rewrite pushed commits.
 
 # Output
 

@@ -3,7 +3,7 @@ name: go
 description: Improve decomplutter unattended until I say stop.
 disable-model-invocation: true
 ---
-In this run, commit on main yourself and don't ask me anything. Don't push, and don't rewrite commits that are already pushed.
+In this run, commit on main yourself and don't ask me anything.
 
 Keep this session small: a new agent does each step below and reports back in a few lines. It also reports code it came across that should be cleaned up, such as a file that's too long or two pieces that do the same. Save those reports in memory.
 
@@ -15,4 +15,4 @@ Tell each agent not to wait with `sleep`: put the next step in the same command,
 2. Judge the change. If it changes the Dart, try to find cases where it writes wrong Dart, also with functions you write yourself. Throw it away if what gets better isn't worth the extra code and whatever gets worse, or if it's a workaround that AGENTS.md doesn't allow.
 3. Run `/code-review high only the uncommitted change, not the unpushed commits before it`. Fix only bugs that happen in a real app, or that take no extra code to fix.
 
-Then read the diff before you commit. In parallel with the commit, set this session's title to `/go: ` and the run's biggest results so far in a few words. Don't look anything up for it. Clean up what the round left behind (test output, temporary folders, processes that still run) and start again at 1 until I say stop.
+Then read the diff before you commit. In parallel with the commit, set this session's title to `/go: ` and the run's biggest results so far in a few words. Don't look anything up for it. After a round's last commit, push everything on `main` except that round and the one before it. Clean up what the round left behind (test output, temporary folders, processes that still run) and start again at 1 until I say stop.
