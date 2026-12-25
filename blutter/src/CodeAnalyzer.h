@@ -97,24 +97,16 @@ struct ArgumentsInRegisters {
 	std::set<int> writtenFpuRegisterIndexes;
 	int maxInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
 	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
-	// How many registers after the first maxInCpuRegisters hold either further arguments or leftovers.
-	int possibleLeftoverCount = 0;
 
 	// The registers in which some call passes an even number except 0: the int itself, or a Smi, which is twice the int.
 	std::set<int> withEvenNumber;
 	std::set<int> withUnboxedInt;
 	std::set<int> withObject;
-	// For functions without a name: the length of the shortest constant list that a call passes,
-	// as the compiler can pass more than needed.
-	std::optional<int> typeArgumentCount;
 
 	// The registers with a possible argument that the function may read or pass on to code that may read it.
 	std::set<int> registersMaybeRead;
 
 	int MinInCpuRegisters() const { return writtenCpuRegisterIndexes.empty() ? 0 : *writtenCpuRegisterIndexes.rbegin() + 1; }
-	int MinInFpuRegisters() const { return writtenFpuRegisterIndexes.empty() ? 0 : *writtenFpuRegisterIndexes.rbegin() + 1; }
-	// Returns nothing when their number isn't known,
-	// or when both doubles and other arguments may follow the first one, whose order the registers don't show.
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;
 	std::vector<A64::Register> PossibleRegisters() const;
 	// Returns nothing when that isn't known.
@@ -126,8 +118,6 @@ struct OwnTypeArguments {
 	A64::Register reg;
 	int32_t localOffset; // from FP, or 0 when they aren't in the frame
 	std::vector<std::string> parameterNames;
-	// The offset in the closure object of the type arguments of the function around it, if the closure has no type parameters itself.
-	std::optional<int32_t> offsetInClosure;
 };
 
 struct FnParams {
@@ -157,14 +147,14 @@ struct FnParams {
 		return mayHaveName && !params[index].name.empty() && params[index].name != "_" ? std::optional(params[index].name) : std::nullopt;
 	}
 	std::string NameOfArg(int number) const {
-		const auto checked = replacementNameOfArg.find(number);
-		return checked != replacementNameOfArg.end() ? checked->second : "arg" + std::to_string(number);
+		const auto checked = checkedNameOfArg.find(number);
+		return checked != checkedNameOfArg.end() ? checked->second : "arg" + std::to_string(number);
 	}
 	std::set<std::string> KnownNames() const {
 		std::set<std::string> names;
 		for (const auto& param : params)
 			names.insert(param.name);
-		for (const auto& [number, name] : replacementNameOfArg)
+		for (const auto& [number, name] : checkedNameOfArg)
 			names.insert(name);
 		return names;
 	}
@@ -185,8 +175,8 @@ struct FnParams {
 	std::optional<std::string> implicitParamName;
 	std::optional<OwnTypeArguments> typeArguments;
 	bool isNamedParam{ false };
-	// The names that replace argN, by N.
-	std::map<int, std::string> replacementNameOfArg;
+	// The names that replace argN because a type check gives them, by N.
+	std::map<int, std::string> checkedNameOfArg;
 	// The classes of Flutter that the parameters' types are, by N of argN.
 	std::map<int, const DartClass*> classOfArg;
 	// The parameters that are doubles in the member of Flutter that the function overrides, by N of argN.
@@ -227,8 +217,6 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 
 // Returns the registers with an argument that the function is known to read or pass on.
 std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn);
-// The offset in the closure object of the type arguments of the function around the closure.
-int32_t OuterTypeArgumentsOffset(const dart::Function& closure);
 bool ReadsArgumentsDescriptor(DartFunction& fn);
 
 // Returns the registers that may hold an argument when the function starts.

@@ -5,7 +5,6 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -65,9 +64,6 @@ struct SourceClass {
 
 // Reads the file that source_classes.py writes. The key is the library and name of a class.
 std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path);
-
-// Reads the names in each library's source from the file that source_classes.py writes. The key is the URL of the library.
-std::unordered_map<std::string, std::unordered_set<std::string>> readSourceNames(const std::filesystem::path& path);
 
 struct FieldValue {
 	// Empty when the value isn't a known constant.

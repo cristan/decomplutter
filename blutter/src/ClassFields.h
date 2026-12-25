@@ -39,13 +39,11 @@ struct ClassesWithFields {
 
 std::string dartFieldComment(const dart::Field& field);
 DartCode typeOfConstantValues(const DartField& dartField);
-std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs);
+#ifndef NO_CODE_ANALYSIS
+std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated);
+#endif
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);
-// Returns the object or small int that a constant object holds in a field other than an unboxed int or double.
-dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase);
-std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed);
 // Returns the Dart of an enum value, a type or a constant object, list, map or set, such as `const EdgeInsets.all(8.0)`.
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed);

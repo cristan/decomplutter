@@ -24,9 +24,6 @@ struct MethodArguments {
 	bool isKnownToReturnVoid;
 };
 
-// Returns the most arguments that the method can take, `this` included, or nothing when that isn't known.
-std::optional<int> HighestArgumentCount(dart::FunctionPtr method, const DartApp& app);
-
 class DispatchedMembers {
 public:
 	explicit DispatchedMembers(const DartApp& app) : app(app) {}

@@ -138,19 +138,6 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 	return classes;
 }
 
-std::unordered_map<std::string, std::unordered_set<std::string>> readSourceNames(const std::filesystem::path& path) {
-	std::unordered_map<std::string, std::unordered_set<std::string>> namesOfLibrary;
-	std::ifstream file(path);
-	for (std::string line; std::getline(file, line);) {
-		std::istringstream columns(line);
-		std::string kind, library;
-		if (std::getline(columns, kind, '\t') && kind == "names" && std::getline(columns, library, '\t'))
-			for (std::string name; columns >> name;)
-				namesOfLibrary[library].insert(name);
-	}
-	return namesOfLibrary;
-}
-
 std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, const DartClass& cls, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
 	std::map<int32_t, FieldValue> valueOfField;
 	const auto address = dart::UntaggedObject::ToAddr(instance.ptr());

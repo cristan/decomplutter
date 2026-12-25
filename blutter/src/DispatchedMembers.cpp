@@ -32,9 +32,8 @@ std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, 
 		return PassedArgumentCounts{ false, false, *slot + 1, *slot + 1, 0, 0 };
 	if (code.HasStackArguments(call))
 		return std::nullopt;
-	const int maxInCpuRegisters = inRegisters.maxInCpuRegisters + inRegisters.possibleLeftoverCount;
-	return PassedArgumentCounts{ false, false, inRegisters.MinInCpuRegisters() + (int)inRegisters.writtenFpuRegisterIndexes.size(), maxInCpuRegisters + inRegisters.maxInFpuRegisters,
-		maxInCpuRegisters, inRegisters.maxInFpuRegisters };
+	return PassedArgumentCounts{ false, false, inRegisters.MinInCpuRegisters() + (int)inRegisters.writtenFpuRegisterIndexes.size(), inRegisters.maxInCpuRegisters + inRegisters.maxInFpuRegisters,
+		inRegisters.maxInCpuRegisters, inRegisters.maxInFpuRegisters };
 }
 
 // The tree shaker never removes the parameter of a setter or an operator.
@@ -112,17 +111,6 @@ bool usesResultAsObject(const FunctionInstructions& code, const GdtCallInstr* ca
 }
 
 }  // namespace
-
-std::optional<int> HighestArgumentCount(dart::FunctionPtr methodPtr, const DartApp& app) {
-	const auto& method = dart::Function::Handle(methodPtr);
-	if (const auto count = argumentCountFromKind(method))
-		return count;
-	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
-	if (!type.IsNull())
-		return 1 + (int)(type.NumParameters() - type.num_implicit_parameters());
-	const auto* source = app.GetClass(method.Owner().untag()->id())->SourceMethod(method.UserVisibleNameCString());
-	return source != nullptr ? std::optional(1 + (int)source->parameters.size()) : std::nullopt;
-}
 
 std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) {
 	const auto inRegisters = argumentsInRegisters.find(call->Start());

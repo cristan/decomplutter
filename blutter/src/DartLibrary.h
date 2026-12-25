@@ -1,6 +1,5 @@
 #pragma once
 #include <string>
-#include <unordered_set>
 
 class DartClass;
 
@@ -28,8 +27,6 @@ public:
 	bool isInternal;
 	const dart::LibraryPtr ptr;
 	std::string url;
-	// Every name in the source of the library, or none when that source is unknown.
-	std::unordered_set<std::string> sourceNames;
 	std::vector<DartClass*> classes;
 	DartClass* topClass;
 	// fields and functions are in topClass (named "::")

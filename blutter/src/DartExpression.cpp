@@ -91,8 +91,7 @@ void Consumed::add(const ReturnValueRender& render) {
 		argNumbers.insert(*render.argNumber);
 }
 
-std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first,
-	const std::vector<std::string>& functionTypeParameterNames) {
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {
 	if (typeArguments.RawTypeId() == dart::kNullCid) {
 		std::string text = "<dynamic";
 		for (size_t i = 1; i < count; ++i)
@@ -102,7 +101,7 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 	if (typeArguments.RawTypeId() != dart::kTypeArgumentsCid)
 		return std::nullopt;
 	const auto types = static_cast<const VarTypeArgument&>(typeArguments).typeArgs.Sublist(first, count);
-	return types.ToDartSyntax(DartTypeScope{ .functionTypeParams = functionTypeParameterNames, .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } });
+	return types.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } });
 }
 
 std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {

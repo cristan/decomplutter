@@ -1,13 +1,31 @@
 #include "pch.h"
 #include "DartDumper.h"
 #include "ClassFields.h"
+#include "DartLiterals.h"
 #include "DartApp.h"
-#include "DartCode.h"
-#include "DartEmitter.h"
-#include "DartExpression.h"
 #include <map>
-#include <ranges>
 #include <unordered_set>
+#include <optional>
+
+namespace {
+
+// Returns the Dart literal of the value an object holds at a field's offset, when the value is an int, a string, a bool or null.
+// For now, returns nothing for a string with a zero character, whose text ToCString() ends at that character,
+// and for a string that encodeDartString can't encode.
+std::optional<std::string> fieldValueLiteral(dart::InstancePtr instance, const DartField& dartField, uintptr_t heapBase)
+{
+	const auto address = reinterpret_cast<uintptr_t>(instance.untag()) + dartField.Offset();
+	if (dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize)) {
+		if (typeOfConstantValues(dartField).text != "int")
+			return std::nullopt;
+		return std::to_string(dart::LoadUnaligned(reinterpret_cast<int64_t*>(address)));
+	}
+	const auto slot = *reinterpret_cast<dart::CompressedObjectPtr*>(address);
+	const auto& value = dart::Object::Handle(slot.IsHeapObject() ? slot.Decompress(heapBase) : slot.DecompressSmi());
+	return DartLiteral(value);
+}
+
+}  // namespace
 
 class EnumConstantsVisitor : public dart::ObjectVisitor {
 public:
@@ -38,64 +56,55 @@ std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> DartDumper::enumCon
 	return constants;
 }
 
-DartCode DartDumper::enumFieldValue(const dart::Instance& enumValue, int32_t offset, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+// Returns the lines of an enum's Dart source that come before its functions: its values, and its own fields and constructor if it has any.
+// The values come from the enum's constant objects, such as `queue,` up to `finished;` for LocalSend's FileStatus.
+// A value the compiler dropped before the last value it kept is named after its index, like `_value2`; one after it is left out.
+// The enum's own fields are written with types that fit the values their constant objects hold, and a const constructor takes them,
+// so each value passes what its constant object holds in them, like `zhTw("zh", null, "TW")`.
+// For now, returns nothing for an enum with fields that has a value named after its index, and for an enum with a field value that fieldValueLiteral can't write.
+std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants)
 {
-	const DartTypeScope scope{ app.GetClass(enumValue.GetClassId()) };
-	Consumed consumed;
-	const auto text = constantFieldText(enumValue, offset, app, fieldsConstructorOfClassId, [&](const DartClass& cls, Consumed& consumed) {
-		consumed.namedClasses.insert(&cls);
-		return scope.NameOf(cls);
-	}, consumed);
-	if (text)
-		return { *text, consumed.namedClasses };
-	return { std::format("/* {} */", ObjectToString(dart::Object::Handle(constantFieldValue(enumValue, offset, app.heap_base())))) };
-}
-
-// Returns the declarations of an enum's values, and of its own fields and constructor if it has any.
-std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, const std::vector<dart::InstancePtr>& constants, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
-{
-	std::map<int32_t, DartCode> typeOfField;
-	for (const auto* dartField : dartCls.Fields())
-		if (!dartField->IsStatic() && (int32_t)dartField->Offset() >= dartCls.Parent()->Size())
-			typeOfField.emplace((int32_t)dartField->Offset(), typeOfConstantValues(*dartField));
-	for (const auto offset : dartCls.DroppedFieldOffsets())
-		typeOfField.emplace(offset, DartCode{ "dynamic" });
-
 	const auto store = dart::IsolateGroup::Current()->object_store();
 	const auto& indexField = dart::Field::Handle(store->enum_index_field());
 	const auto& nameField = dart::Field::Handle(store->enum_name_field());
-	std::map<int64_t, DartCode> valueAtIndex;
+	std::vector<DartField*> ownFields;
+	for (const auto dartField : dartCls.Fields())
+		if (!dartField->IsStatic() && dartField->Offset() != indexField.TargetOffset() && dartField->Offset() != nameField.TargetOffset())
+			ownFields.push_back(dartField);
+	std::ranges::sort(ownFields, {}, &DartField::Offset);
+
+	std::map<int64_t, std::string> valueDeclarations;
 	auto& instance = dart::Instance::Handle();
 	for (const auto constant : constants) {
 		instance = constant;
-		DartCode value{ dart::String::Cast(dart::Object::Handle(instance.GetField(nameField))).ToCString() };
+		const auto index = dart::Smi::Cast(dart::Object::Handle(instance.GetField(indexField))).Value();
+		std::string declaration = dart::String::Cast(dart::Object::Handle(instance.GetField(nameField))).ToCString();
 		std::string arguments;
-		for (const auto offset : std::views::keys(typeOfField)) {
-			const auto argument = enumFieldValue(instance, offset, fieldsConstructorOfClassId);
-			arguments += (arguments.empty() ? "" : ", ") + argument.text;
-			value.AddReferencesOf(argument);
+		for (const auto dartField : ownFields) {
+			const auto literal = fieldValueLiteral(constant, *dartField, app.heap_base());
+			if (!literal)
+				return std::nullopt;
+			arguments += (arguments.empty() ? "" : ", ") + *literal;
 		}
-		if (!typeOfField.empty())
-			value.text += "(" + arguments + ")";
-		valueAtIndex.emplace(dart::Smi::Cast(dart::Object::Handle(instance.GetField(indexField))).Value(), std::move(value));
+		if (!ownFields.empty())
+			declaration += "(" + arguments + ")";
+		valueDeclarations.emplace(index, declaration);
 	}
+	const auto lastIndex = valueDeclarations.rbegin()->first;
+	if (!ownFields.empty() && valueDeclarations.size() != (size_t)lastIndex + 1)
+		return std::nullopt;
 
-	std::vector<DartCode> declarations;
-	const auto lastIndex = valueAtIndex.empty() ? 0 : valueAtIndex.rbegin()->first;
-	if ((int64_t)valueAtIndex.size() != lastIndex + 1)
-		declarations.push_back({ "// The app lacks the values that are named after their index here. More may be missing after the last value." });
+	std::vector<std::string> lines;
 	for (int64_t index = 0; index <= lastIndex; index++) {
-		const DartCode lostValue{ std::format("_value{}{}", index, typeOfField.empty() ? "" : std::format("({})", UnknownArguments)) };
-		auto value = valueAtIndex.try_emplace(index, lostValue).first->second;
-		value.text += index == lastIndex ? ";" : ",";
-		declarations.push_back(std::move(value));
+		const auto it = valueDeclarations.find(index);
+		lines.push_back((it != valueDeclarations.end() ? it->second : std::format("_value{}", index)) + (index == lastIndex ? ";" : ","));
 	}
 	std::string parameters;
-	for (const auto& [offset, type] : typeOfField) {
-		declarations.push_back(dartCodeOf(std::format("final {} field_{:x};", type.text, offset), { type }));
-		parameters += std::format("{}this.field_{:x}", parameters.empty() ? "" : ", ", offset);
+	for (const auto dartField : ownFields) {
+		lines.push_back(std::format("final {} field_{:x};", typeOfConstantValues(*dartField).text, dartField->Offset()));
+		parameters += std::format("{}this.field_{:x}", parameters.empty() ? "" : ", ", dartField->Offset());
 	}
-	if (!typeOfField.empty())
-		declarations.push_back({ std::format("const {}({});", dartCls.Name(), parameters) });
-	return declarations;
+	if (!ownFields.empty())
+		lines.push_back(std::format("const {}({});", dartCls.Name(), parameters));
+	return lines;
 }
