@@ -81,6 +81,7 @@ public:
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
 	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;

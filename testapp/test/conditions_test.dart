@@ -16,6 +16,10 @@ void main() {
     expect(logicalOr(hiddenFromCompiler(false), hiddenFromCompiler(false)), false);
   });
 
+  test('tells whether a flag inside a number is on', () {
+    expect([ifFlagIsSet(17), ifFlagIsSet(15), ifFlagIsSet(-1), ifFlagIsSet(-17)], ['set', 'not set', 'set', 'not set']);
+  });
+
   test('tells a negative number from a positive one', () {
     expect(ifElseChain(-1), 'negative');
     expect(ifElseChain(53317), 'positive');

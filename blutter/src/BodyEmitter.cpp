@@ -389,16 +389,13 @@ std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consume
 	}
 	case Form::Tbz:
 	case Form::Tbnz: {
-		// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
-		if (branch->bit == dart::kBoolValueBitPosition) {
-			const auto isTrue = values.BoolAt(branch->Start(), branch->reg, conditionConsumed);
-			return isTrue && branch->form == Form::Tbnz ? std::optional(isTrue->Negated()) : isTrue;
-		}
 		// Bit 63 is the sign of a 64-bit int.
-		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
-		if (branch->width != 8 || branch->bit != 63 || !value)
-			return std::nullopt;
-		return comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0");
+		if (branch->bit == 63) {
+			const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
+			return value ? std::optional(comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0")) : std::nullopt;
+		}
+		const auto isBitSet = values.BitTest(branch->Start(), branch->reg, int64_t{ 1 } << branch->bit, conditionConsumed);
+		return isBitSet && branch->form == Form::Tbz ? std::optional(isBitSet->Negated()) : isBitSet;
 	}
 	case Form::Flags:
 		return values.ConditionReadBy(branch, branch->cc, conditionConsumed);

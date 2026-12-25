@@ -179,9 +179,13 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 			consumed.instructions.insert({ test->load->Start(), test->classIdReader->Start(), compare->Start() });
 			return condition;
 		}
-	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || op == signedOperators.end())
+	if (compare == nullptr || compare->op == CompareInstr::Op::Cmn || op == signedOperators.end())
 		return std::nullopt;
 	consumed.instructions.insert(compare->Start());
+	if (compare->op == CompareInstr::Op::Tst) {
+		const auto isAnyBitSet = compare->rhs.kind == CompareInstr::Operand::Imm && (cc == ARM64_CC_EQ || cc == ARM64_CC_NE) ? BitTest(compare->Start(), compare->lhs.reg, compare->rhs.imm, consumed) : std::nullopt;
+		return isAnyBitSet && cc == ARM64_CC_EQ ? std::optional(isAnyBitSet->Negated()) : isAnyBitSet;
+	}
 	if (compare->rhs.IsNull()) {
 		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
 		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
@@ -205,6 +209,27 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 	if (!lhs || !rhs)
 		return std::nullopt;
 	return comparison(*lhs, op->second, *rhs);
+}
+
+// Returns the condition under which the value in the register has any of the mask's bits set.
+std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed) {
+	SsaValue* value = code.ValueReadAt(addr, reg);
+	if (value == nullptr)
+		return std::nullopt;
+	// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
+	if (mask == int64_t{ 1 } << dart::kBoolValueBitPosition && !isKnownInt(value)) {
+		const auto isTrue = BoolAt(addr, reg, consumed);
+		return isTrue ? std::optional(isTrue->Negated()) : std::nullopt;
+	}
+	const auto* load = code.FieldLoadOf(value);
+	// A test of the lowest bit can also check whether the register holds a small int or an object.
+	const bool isUnboxed = load != nullptr ? load->size == sizeof(int64_t) : (mask != 1 && isKnownInt(value)) || HoldsUnboxedInt(code, value);
+	const auto number = isUnboxed ? ObjectValue(value, consumed) : std::nullopt;
+	if (!number)
+		return std::nullopt;
+	if (mask == 1)
+		return Condition{ operandText(*number, kPrimaryPrecedence) + ".isOdd", operandText(*number, kPrimaryPrecedence) + ".isEven" };
+	return comparison(operandText(*number, kBitwiseAndPrecedence) + " & " + std::to_string(mask), "!=", "0");
 }
 
 std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {
