@@ -24,6 +24,10 @@ public:
 	void EnterScope();
 	void ExitScope();
 
+	// Has to come before LoadInfo, which reads the names.
+	void RestoreNames(const std::filesystem::path& sourceClasses);
+	// Returns the name in the Dart SDK for an obfuscated name that RestoreNames restored, and other names unchanged.
+	std::string RestoredName(const std::string& name) const;
 	void LoadInfo();
 	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
 	void LoadSdkFactories(const std::filesystem::path& path);
@@ -136,6 +140,7 @@ private:
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
+	std::unordered_map<std::string, std::string> restoredNames;
 
 	// the dart Bulit-in type class id
 	intptr_t dartIntCid;

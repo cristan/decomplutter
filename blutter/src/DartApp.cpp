@@ -12,6 +12,7 @@ PRAGMA_WARNING(push, 0)
 #include <vm/heap/safepoint.h>
 #include <vm/dispatch_table.h>
 PRAGMA_WARNING(pop)
+#include "ObfuscatedNames.h"
 #include "Util.h"
 #include <format>
 #include <fstream>
@@ -348,6 +349,17 @@ DartLibrary* DartApp::addLibrary(const dart::Library& library)
 	}
 
 	return lib;
+}
+
+void DartApp::RestoreNames(const std::filesystem::path& sourceClasses)
+{
+	restoredNames = RestoreObfuscatedNames(sourceClasses);
+}
+
+std::string DartApp::RestoredName(const std::string& name) const
+{
+	const auto restored = restoredNames.find(name);
+	return restored != restoredNames.end() ? restored->second : name;
 }
 
 void DartApp::LoadInfo()

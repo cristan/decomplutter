@@ -563,7 +563,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			const auto objPoolInstr = getObjectPoolInstruction(insn);
 			INSN_ASSERT(objPoolInstr.dstReg == A64::TMP_REG);
 			INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kStringCid);
-			paramName = objPoolInstr.item.Get<VarString>()->str;
+			paramName = app.RestoredName(objPoolInstr.item.Get<VarString>()->str);
 
 			INSN_ASSERT(insn.id() == ARM64_INS_CMP);
 			INSN_ASSERT(fnInfo->State()->GetValue(insn.ops(0).reg) == &valNameParamName && A64::Register{ insn.ops(1).reg } == objPoolInstr.dstReg);

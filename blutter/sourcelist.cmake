@@ -110,6 +110,8 @@ set(SRCS
     MixedBody.h
     NullChecks.cpp
     NullChecks.h
+    ObfuscatedNames.cpp
+    ObfuscatedNames.h
     ObjectCreation.cpp
     Operation.cpp
     Operation.h

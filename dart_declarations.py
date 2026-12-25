@@ -79,6 +79,8 @@ class Function:
     # The variable whose value it returns without doing anything else, such as `_widget` for `T get widget => _widget!;`.
     returned_variable: str | None
     returns_with_null_check: bool
+    # The name by which the VM finds the function's native code, such as `DateTime_currentTimeMicros`, if it has any.
+    native_name: str | None
 
 
 @dataclass
@@ -206,14 +208,22 @@ class Parser:
                 continue
             self.at = (self.token.closing if self.token.closing != -1 else self.at) + 1
 
-    def skip_metadata(self) -> None:
+    def native_name(self) -> str | None:
+        """Skips the metadata of a declaration and returns the name that `@pragma("vm:external-name", ...)` in it gives."""
+        native_name = None
         while self.take('@'):
             self.name()
             while self.take('.'):
                 self.name()
             self.try_parse(self.type_arguments)
             if self.is_next('('):
+                if self.tokens[self.at + 1].text[1:-1] == 'vm:external-name':
+                    native_name = self.tokens[self.at + 3].text[1:-1]
                 self.skip_brackets()
+        return native_name
+
+    def skip_metadata(self) -> None:
+        self.native_name()
 
     def try_parse(self, parse):
         start = self.at
@@ -260,9 +270,9 @@ class Parser:
 
     def file(self) -> None:
         while self.token.kind != 'end':
-            self.skip_metadata()
+            native_name = self.native_name()
             if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(lambda: self.constant_declaration(self.library)) \
-                    and not self.try_parse(lambda: self.function(self.library)):
+                    and not self.try_parse(lambda: self.function(self.library, native_name)):
                 self.skip_body()
 
     def directive(self) -> bool:
@@ -346,8 +356,8 @@ class Parser:
         self.at = end + 1
 
     def member(self, declaration: Declaration) -> None:
-        self.skip_metadata()
-        for parse in (self.constructor, self.constant_declaration, self.instance_field, self.function):
+        native_name = self.native_name()
+        for parse in (self.constructor, self.constant_declaration, self.instance_field, lambda scope: self.function(scope, native_name)):
             if self.try_parse(lambda: parse(declaration)):
                 return
         self.skip_body()
@@ -361,7 +371,7 @@ class Parser:
             self.skip_until(';')
             self.at += 1
 
-    def function(self, scope: Declaration | Library) -> bool:
+    def function(self, scope: Declaration | Library, native_name: str | None) -> bool:
         self.take('external')
         is_static = self.take('static')
         returned_type = ''
@@ -376,7 +386,7 @@ class Parser:
         returned_variable, returns_with_null_check = self.try_parse(self.body_returning_variable) or (None, False)
         if returned_variable is None:
             self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check))
+        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check, native_name))
         return True
 
     def operator_name(self) -> str:

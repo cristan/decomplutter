@@ -33,6 +33,8 @@ int main(int argc, char** argv)
 		std::cout << std::format("Dart heap at {:#x}\n", app.heap_base());
 
 		app.EnterScope();
+		if (sourceClasses)
+			app.RestoreNames(args::get(sourceClasses));
 		app.LoadInfo();
 		if (sdkFactories)
 			app.LoadSdkFactories(args::get(sdkFactories));

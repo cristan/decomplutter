@@ -1,6 +1,7 @@
 """Lists the classes of Flutter and the Dart SDK from their source, for the names of fields and parameters, which a compiled app has lost."""
 from __future__ import annotations
 
+import collections
 import functools
 import hashlib
 import operator
@@ -436,11 +437,22 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
+def native_functions(library: Library) -> list[tuple[str, str, str, str]]:
+    """Returns library, native name, class and name of each native function except setters, with an empty class for top-level functions and ambiguous native names."""
+    functions = [('', function) for function in library.functions] + [(declaration.name, function) for declaration in library.declarations.values() for function in declaration.functions]
+    classes_of_native = collections.defaultdict(set)
+    for class_name, function in functions:
+        classes_of_native[function.native_name].add(class_name)
+    return [(library.uri, function.native_name, class_name if len(classes_of_native[function.native_name]) == 1 else '', function.name) for class_name, function in functions
+            if function.native_name and function.accessor != 'set']
+
+
 def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     """Returns the lines that readSourceClasses in SourceClasses.cpp reads, which describe the classes of the source of the Dart SDK and Flutter."""
     source = DartSource(sdk_lib_dir, flutter_dir)
     lines = []
     for library in source.all_libraries():
+        lines += [('native', *function) for function in native_functions(library)]
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
