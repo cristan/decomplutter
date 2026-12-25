@@ -780,30 +780,39 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 		const FunctionAssembly assembly(*dartFn->GetAnalyzedData(), code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
-		if (!analysis.cfg.IsIrreducible() && !isFinished) {
+		const auto writeMixedBody = [&] {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
 			Consumed consumedByComments;
-			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments)) {
-				clues.namedArgNumbers.merge(consumedByComments.argNumbers);
-				result.classesAliasedInComments = consumedByComments.aliasedClasses;
-				result.staticFieldsInComments = consumedByComments.staticFields;
-				result.addrsOfFunctionsWithoutName.merge(consumedByComments.addrsOfFunctionsWithoutName);
-				if (dartFn->IsClosure())
-					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
-						result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
-				for (const auto& text : *mixedBody) {
-					std::istringstream lines(text.WithClosures(context.closureNamesOfFunction[dartFn]));
-					for (std::string line; std::getline(lines, line); )
-						result.asmComments += "    // " + line + "\n";
-				}
+			const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments);
+			if (!mixedBody)
+				return;
+			clues.namedArgNumbers.merge(consumedByComments.argNumbers);
+			result.classesAliasedInComments = consumedByComments.aliasedClasses;
+			result.staticFieldsInComments = consumedByComments.staticFields;
+			result.addrsOfFunctionsWithoutName.merge(consumedByComments.addrsOfFunctionsWithoutName);
+			if (dartFn->IsClosure())
+				for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
+					result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
+			for (const auto& text : *mixedBody) {
+				std::istringstream lines(text.WithClosures(context.closureNamesOfFunction[dartFn]));
+				for (std::string line; std::getline(lines, line); )
+					result.asmComments += "    // " + line + "\n";
 			}
-		}
+		};
+		if (!analysis.cfg.IsIrreducible() && !isFinished)
+			writeMixedBody();
 		clues.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
 		result.declaration = declarationOf(*dartFn, clues);
 		if (result.declaration && isFinished)
 			return result;
-		if (result.declaration && !result.asmComments.empty())
+		if (isFinished)
+			writeMixedBody();
+		if (!result.asmComments.empty()) {
+			if (!result.declaration && dartFn->GetAnalyzedData()->params.NumOptionalParam() > 0)
+				for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::SetupParameters; }))
+					result.asmComments.insert(0, "    // asm(\"" + il->ToString() + "\")\n");
 			return result;
+		}
 
 		std::unordered_map<uint64_t, std::string> comments;
 		if (!analysis.cfg.IsIrreducible()) {
