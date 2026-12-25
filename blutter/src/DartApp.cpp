@@ -5,7 +5,6 @@
 #include "DartClassNames.h"
 #include "DartClosures.h"
 #include "DartLiterals.h"
-#include "DartSignature.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/field_table.h>
 #include <vm/stub_code.h>
@@ -15,7 +14,7 @@ PRAGMA_WARNING(pop)
 #include <format>
 #include <fstream>
 #include <ranges>
-#include <iostream> // for debugging purpose
+#include <iostream>
 
 DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead)
 {
@@ -54,7 +53,6 @@ void DartApp::EnterScope()
 		inScope = true;
 		Dart_EnterScope();
 		// exit safepoint so new symbols can be created
-		//dart::Thread::Current()->SetAtSafepoint(false);
 		isolate->safepoint_handler()->ExitSafepointUsingLock(dart::Thread::Current());
 		
 		ppool = reinterpret_cast<dart::ObjectPool*>(dart::VMHandles::AllocateHandle(dart::Thread::Current()->zone()));
@@ -225,7 +223,6 @@ void DartApp::LoadInfo()
 #endif
 
 	// there are instruction tables in vm isolate but their code are not called from Dart code (can be skipped)
-	//dart::Dart::vm_isolate_group();
 }
 
 void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
@@ -570,9 +567,7 @@ void DartApp::findFunctionInHeap()
 		if ((intptr_t)owner == (intptr_t)dart::Object::null()) {
 			ASSERT(code.IsStubCode());
 			if (!stubs.contains(ep_offset)) {
-				//std::cout << std::format("unknown stub at: {:#x}, {}, size: {}\n", ep_offset, code.ToCString(), code.Size());
 				const auto* candidateStub = stubMostLike(code);
-				//std::cout << std::format("unknown stub at: {:#x}, map to {}\n", ep_offset, candidateStub->Name());
 				stubs[ep_offset] = new DartStub(code_ptr, candidateStub->kind, ep_offset, code.Size(), candidateStub->Name());
 			}
 			continue;
@@ -620,7 +615,6 @@ void DartApp::findFunctionInHeap()
 			auto msg = std::format("[!] unknown code at: {:#x}, {}\n", ep_offset, obj.ToCString());
 			std::cout << msg;
 			std::cout << "  !!! Unhandle case. Please report with your APK\n";
-			//throw std::runtime_error(msg);
 		}
 	}
 
@@ -1058,7 +1052,6 @@ void DartApp::walkObject(dart::Object& obj)
 			else {
 				dartCls->AddField(offset, typeDb->Get(dart::kDoubleCid));
 			}
-			//std::cout << std::format("    offset_{:x} : int({:#x})\n", offset, bits);
 			offset += dart::kCompressedWordSize * 2;
 		}
 		else {
@@ -1083,9 +1076,6 @@ void DartApp::walkObject(dart::Object& obj)
 							dartCls->AddField(offset, typeDb->FindOrAdd(*fieldCls, dart::Instance::Cast(obj)));
 							// walk this object recursively
 							walkObject(obj);
-						}
-						else {
-							//dart::kCallSiteDataCid;
 						}
 					}
 				}
