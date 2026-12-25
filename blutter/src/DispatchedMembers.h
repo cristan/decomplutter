@@ -12,7 +12,7 @@ class DartApp;
 class FunctionInstructions;
 class GdtCallInstr;
 
-// What is known of the arguments that a method takes, `this` included.
+// What is known of a method's arguments, `this` included, and of its result.
 struct MethodArguments {
 	std::optional<bool> haveNoOptionalOrTypeParameters;
 	bool mayReadDescriptor;
@@ -21,6 +21,7 @@ struct MethodArguments {
 	bool needDescriptorWhenOnStack;
 	std::optional<int> count;
 	std::vector<A64::Register> readRegisters;
+	bool isKnownToReturnVoid;
 };
 
 class DispatchedMembers {

@@ -58,6 +58,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 		.mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed),
 		.needDescriptorWhenOnStack = kPassesArgumentsInRegisters && method.IsRegularFunction() && method.UserVisibleNameCString()[0] == '_' && !declaring.Library().url.starts_with("dart:"),
 		.count = argumentCountFromKind(method),
+		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
 	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
 		arguments.haveNoOptionalOrTypeParameters = true;
@@ -101,6 +102,14 @@ bool anyMayTake(const std::vector<MethodArguments>& methods, const PassedArgumen
 	});
 }
 
+bool usesResultAsObject(const FunctionInstructions& code, const GdtCallInstr* call) {
+	const auto* result = code.ResultOfCallAt(call->Start());
+	return std::ranges::any_of(code.Reaching().useOf, [&](const auto& use) {
+		const auto* il = use.second == result ? code.InstructionAt(use.first.first) : nullptr;
+		return il != nullptr && (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::StoreField);
+	});
+}
+
 }  // namespace
 
 std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) {
@@ -108,7 +117,11 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 	const auto passed = inRegisters != argumentsInRegisters.end() ? argumentsPassedBy(call, code, inRegisters->second) : std::nullopt;
 	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !app.DispatchTargetsAt(call->Offset()).hasUnknownMethod;
 	std::set<DispatchedMember> members, membersReadingDescriptor;
-	for (const auto& [member, methods] : argumentsOfMembersAt(call->Offset())) {
+	const auto& argumentsOfMembers = argumentsOfMembersAt(call->Offset());
+	const bool isResultUsed = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start()) && usesResultAsObject(code, call);
+	for (const auto& [member, methods] : argumentsOfMembers) {
+		if (isResultUsed && std::ranges::all_of(methods, &MethodArguments::isKnownToReturnVoid))
+			continue;
 		if (passed && !anyMayTake(methods, *passed))
 			continue;
 		// A call passes a descriptor when any method of its selector has optional or type parameters.
