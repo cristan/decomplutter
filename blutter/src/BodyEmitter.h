@@ -58,6 +58,7 @@ private:
 	const DartNames& names;
 	const std::map<uint64_t, DartCall>& callAt;
 	const std::map<uint64_t, DartText>& storeAt;
+	const std::map<uint64_t, DartText>& unsetFieldCommentAt;
 	const std::map<uint64_t, std::set<uint64_t>>& instructionsOfStatement;
 	Consumed& consumed;
 	FunctionValues& values;

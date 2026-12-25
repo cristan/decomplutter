@@ -54,6 +54,13 @@ bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const 
 	return false;
 }
 
+bool DartNames::IsWrittenAsLate(const DartClass* cls, int32_t offset) const {
+	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent())
+		if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->IsLate())
+			return !declaring->Library().isInternal && HasUsableName(*field);
+	return false;
+}
+
 bool DartNames::HasUsableName(const DartField& field) const {
 	const bool isHidden = field.cls.IsTopClass() && params.KnownNames().contains(WrittenFieldName(field));
 	return !isHidden && Util::IsDartIdentifier(field.Name());

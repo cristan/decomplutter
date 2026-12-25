@@ -316,6 +316,19 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 	return value ? std::optional(*field + " = " + *value) : std::nullopt;
 }
 
+std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {
+	const auto* value = code.ValueReadAt(store->Start(), store->valReg);
+	const auto* constant = value != nullptr ? LoadedConstant(value) : nullptr;
+	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+	if (constant == nullptr || constant->RawTypeId() != dart::kSentinelCid || object == nullptr)
+		return std::nullopt;
+	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
+	if (names.IsWrittenAsLate(classWithFieldsOf(object), offset))
+		return DartText();
+	const auto field = fieldAccessText(object, offset, store->size, false, consumed);
+	return field ? std::optional("/* " + *field + ": late, not set */") : std::nullopt;
+}
+
 std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
 	const auto variable = contexts.VariableAt(store);
 	const auto value = variable ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;

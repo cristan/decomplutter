@@ -89,7 +89,7 @@ private:
 	std::set<std::pair<uint64_t, ILInstr*>> missing;
 
 	bool isAccountedFor(ILInstr* il, const RegisterReads& laterReads) {
-		if (written.contains(il->Start()) || statements.IsContextBookkeeping(il->Start()) || isHarmless(il))
+		if (written.contains(il->Start()) || statements.IsStoreWithoutStatement(il->Start()) || isHarmless(il))
 			return true;
 		switch (il->Kind()) {
 		case ILInstr::LoadValue:

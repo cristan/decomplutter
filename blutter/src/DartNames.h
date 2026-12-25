@@ -34,6 +34,7 @@ public:
 	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const;
 	// Returns whether InstanceFieldName gives a getter that checks the field for null, such as State's `widget`.
 	bool IsReadWithNullCheck(const DartClass* cls, int32_t offset) const;
+	bool IsWrittenAsLate(const DartClass* cls, int32_t offset) const;
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
 

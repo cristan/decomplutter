@@ -237,6 +237,26 @@ String lateFieldWithoutInitializer(String host) {
   return connection.describe();
 }
 
+class Upload {
+  final String file;
+  late String folder;
+
+  @neverInline
+  Upload(this.file);
+
+  @neverInline
+  void saveIn(String folder) => this.folder = folder;
+
+  @neverInline
+  String path() => '$folder/$file';
+}
+
+@neverInline
+String lateFieldLeftUnsetByConstructor(String folder, String file) {
+  final upload = Upload(file)..saveIn(folder);
+  return upload.path();
+}
+
 class PriceFormatter {
   final String currency;
 
@@ -335,6 +355,7 @@ void exerciseClasses() {
   use(lateFieldWithInitializer());
   use(lateFieldWithUnusedValue());
   use(lateFieldWithoutInitializer(unknown()));
+  use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(staticMethodCall(unknown()));

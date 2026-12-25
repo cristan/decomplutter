@@ -34,10 +34,11 @@ public:
 	Consumed& ConsumedByStatements() { return consumed; }
 	const std::map<uint64_t, DartCall>& CallAt() const { return callAt; }
 	const std::map<uint64_t, DartText>& StoreAt() const { return storeAt; }
+	const std::map<uint64_t, DartText>& UnsetFieldCommentAt() const { return unsetFieldCommentAt; }
 	// The addresses of the instructions that each statement stands for, besides the one at its own address.
 	const std::map<uint64_t, std::set<uint64_t>>& InstructionsOfStatement() const { return instructionsOfStatement; }
-	// Returns whether the instruction only sets up a context for closures, which refer to what it holds by name, such as `this`.
-	bool IsContextBookkeeping(uint64_t addr) const { return contextBookkeeping.contains(addr); }
+	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
+	bool IsStoreWithoutStatement(uint64_t addr) const { return storesWithoutStatement.contains(addr); }
 	bool IsContext(SsaValue* value);
 	AsmWriter& Assembly() { return asmWriter; }
 
@@ -64,8 +65,9 @@ private:
 	Consumed consumed;
 	std::map<uint64_t, DartCall> callAt;
 	std::map<uint64_t, DartText> storeAt;
+	std::map<uint64_t, DartText> unsetFieldCommentAt;
 	std::map<uint64_t, std::set<uint64_t>> instructionsOfStatement;
-	std::set<uint64_t> contextBookkeeping;
+	std::set<uint64_t> storesWithoutStatement;
 	std::set<uint64_t> statementsOnlyForVariables;
 
 	void writeCalls();

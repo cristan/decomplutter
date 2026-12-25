@@ -9,4 +9,8 @@ void main() {
   test('reading the token signs in, even when nothing uses it', () {
     expect(lateFieldWithUnusedValue(), 'signed in');
   });
+
+  test('an upload can get its folder after it is created', () {
+    expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
+  });
 }

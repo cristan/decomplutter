@@ -21,7 +21,7 @@ DartText returnStatement(const DartText& value) {
 
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
 	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
-	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()),
+	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
 	instructionsOfStatement(functionStatements.InstructionsOfStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
 	stats(stats), immediatelyDominatedBlocks(blocks.size()) {
 	for (const int block : cfg.PostOrder() | std::views::reverse)
@@ -339,6 +339,8 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 		textAt.emplace(addr, withResultVariable(call) + ";");
 	for (const auto& [addr, store] : inBlock(storeAt))
 		textAt.emplace(addr, store + ";");
+	for (const auto& [addr, comment] : inBlock(unsetFieldCommentAt))
+		textAt.emplace(addr, comment);
 	std::vector<DartStatement> statements;
 	for (auto& [addr, text] : textAt) {
 		std::set<uint64_t> instructionAddrs{ addr };

@@ -251,6 +251,15 @@ void FunctionStatements::writeStores() {
 		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore)
 			continue;
 		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !isObjectShown;
+		if (const auto unsetFieldComment = fieldStore != nullptr && !storesInContext ? values.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
+			storeConsumed.instructions.insert(il->Start());
+			consume(il->Start(), storeConsumed);
+			if (*unsetFieldComment == DartText())
+				storesWithoutStatement.insert(il->Start());
+			else
+				unsetFieldCommentAt.emplace(il->Start(), *unsetFieldComment);
+			continue;
+		}
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
@@ -267,7 +276,7 @@ void FunctionStatements::writeStores() {
 		consume(il->Start(), storeConsumed);
 		if (*store == DartText()) {
 			consumed.instructions.insert(il->Start());
-			contextBookkeeping.insert(il->Start());
+			storesWithoutStatement.insert(il->Start());
 		}
 		else
 			storeAt.emplace(il->Start(), *store);
@@ -303,7 +312,8 @@ std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments()
 		const auto text = textOf(call.text);
 		comments.insert_or_assign(addr, call.resultVariable == text ? text : textOf(withResultVariable(call)));
 	}
-	for (const auto& [addr, store] : storeAt)
-		comments.insert_or_assign(addr, textOf(store));
+	for (const auto* statementAt : { &storeAt, &unsetFieldCommentAt })
+		for (const auto& [addr, statement] : *statementAt)
+			comments.insert_or_assign(addr, textOf(statement));
 	return comments;
 }
