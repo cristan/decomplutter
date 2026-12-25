@@ -515,7 +515,7 @@ std::unique_ptr<AllocateObjectInstr> FunctionAnalyzer::processTryAllocateObject(
 bool writesFirstOperand(const AsmIterator& i)
 {
 	switch (i.id()) {
-	case ARM64_INS_CMP: case ARM64_INS_CMN: case ARM64_INS_TST:
+	case ARM64_INS_CMP: case ARM64_INS_CMN: case ARM64_INS_TST: case ARM64_INS_FCMP:
 	case ARM64_INS_STR: case ARM64_INS_STUR: case ARM64_INS_STRB: case ARM64_INS_STURB:
 	case ARM64_INS_STRH: case ARM64_INS_STURH: case ARM64_INS_STP:
 	case ARM64_INS_B: case ARM64_INS_BL: case ARM64_INS_BR: case ARM64_INS_BLR:

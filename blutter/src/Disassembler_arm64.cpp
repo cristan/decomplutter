@@ -59,7 +59,7 @@ MachineInstr Disassembler::Decode(const cs_insn& insn) const
 	machineInstr.reads = toSet(reads, readCount);
 	machineInstr.writes = toSet(writes, writeCount);
 
-	// Capstone 5 reports the first operand of these compares as written, and that of these shifts and extensions as read too.
+	// Capstone 5 reports the first operand of these compares as written, and that of these shifts, extensions and moves as read too.
 	switch (insn.id) {
 	case ARM64_INS_CMP:
 	case ARM64_INS_CMN:
@@ -68,6 +68,7 @@ MachineInstr Disassembler::Decode(const cs_insn& insn) const
 		machineInstr.writes.reset();
 		break;
 	case ARM64_INS_ASR:
+	case ARM64_INS_FMOV:
 	case ARM64_INS_LSL:
 	case ARM64_INS_LSR:
 	case ARM64_INS_SBFIZ:
@@ -83,6 +84,11 @@ MachineInstr Disassembler::Decode(const cs_insn& insn) const
 		for (int i = 1; i < detail.op_count; ++i)
 			if (detail.operands[i].type == ARM64_OP_REG && A64::Register{ detail.operands[i].reg } == A64::Register{ detail.operands[0].reg })
 				machineInstr.reads |= machineInstr.writes;
+		break;
+	case ARM64_INS_EOR:
+		// Dart zeroes a register by xoring it with itself.
+		if (detail.operands[2].type == ARM64_OP_REG && detail.operands[2].shift.type == ARM64_SFT_INVALID && detail.operands[1].reg == detail.operands[2].reg)
+			machineInstr.reads.reset();
 		break;
 	}
 	return machineInstr;
