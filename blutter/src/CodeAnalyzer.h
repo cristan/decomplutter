@@ -98,8 +98,12 @@ struct ArgumentsInRegisters {
 	int maxInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
 	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
 
+	// The registers with a possible argument that the function may read or pass on to code that may read it.
+	std::set<int> registersMaybeRead;
+
 	int MinInCpuRegisters() const { return writtenCpuRegisterIndexes.empty() ? 0 : *writtenCpuRegisterIndexes.rbegin() + 1; }
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;
+	std::vector<A64::Register> PossibleRegisters() const;
 };
 
 struct FnParams {
@@ -170,6 +174,14 @@ bool IsArgumentsDescriptor(const dart::Array& array);
 // Returns the arguments descriptor that a loaded constant is, or null when it is none.
 dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value);
 
+// What a function does with the value that its caller left in a register.
+struct CallerValueUse {
+	bool mayBeRead = false;
+	// The addresses of the calls of Dart code that can still find the value there.
+	std::vector<uint64_t> callAddrs;
+};
+CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg);
+
 // Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 
@@ -179,7 +191,7 @@ std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn);
 
 // Returns the registers in which a function whose argument registers are known may take more arguments than those:
-// it can read them, or still hold them when it calls a function whose parameters aren't known,
+// it can read them, or still hold them when it calls code that may read them,
 // like the key in `String? valueAt(Map map, String key) => map[key]`.
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 

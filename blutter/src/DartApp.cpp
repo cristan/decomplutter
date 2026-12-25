@@ -177,6 +177,21 @@ const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 	return targets;
 }
 
+std::set<DartFnBase*> DartApp::DispatchEntriesAt(int64_t offset) const
+{
+	std::unordered_set<uint64_t> addrs;
+	for (const auto* receiverClass : classes) {
+		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
+		if (addr && !addrs.contains(*addr) && !dart::Class::Handle(receiverClass->Ptr()).is_abstract())
+			addrs.insert(*addr);
+	}
+	std::set<DartFnBase*> entries;
+	for (const auto addr : addrs)
+		if (!isDispatchTableNullError(addr))
+			entries.insert(FunctionStartingAt(addr));
+	return entries;
+}
+
 // The selector at offset 0 is `==`, which every class has.
 bool DartApp::UnrelatedMethodsOftenShare(int64_t dispatchOffset)
 {

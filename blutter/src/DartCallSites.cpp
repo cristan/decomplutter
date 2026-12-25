@@ -108,6 +108,31 @@ static bool takesArgumentsOnStack(const DartFunction& dartFn)
 	}
 }
 
+namespace {
+
+struct ArgumentRegisterOrder {
+	std::vector<A64::Register> registers;
+	int ArgumentsInRegisters::* maxArguments;
+	std::set<int> ArgumentsInRegisters::* indexesWithArgument;
+};
+
+const std::array<ArgumentRegisterOrder, 2>& argumentRegisterOrders()
+{
+	static const auto inOrder = [](const auto& order, int firstRegister) {
+		std::vector<A64::Register> registers;
+		for (const auto reg : order)
+			registers.push_back(A64::Register{ (A64::Register::Value)(firstRegister + (int)reg) });
+		return registers;
+	};
+	static const std::array<ArgumentRegisterOrder, 2> orders{ {
+		{ inOrder(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0), &ArgumentsInRegisters::maxInCpuRegisters, &ArgumentsInRegisters::writtenCpuRegisterIndexes },
+		{ inOrder(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0), &ArgumentsInRegisters::maxInFpuRegisters, &ArgumentsInRegisters::writtenFpuRegisterIndexes },
+	} };
+	return orders;
+}
+
+}  // namespace
+
 static void addRegisterParameters(DartFunction& dartFn)
 {
 	const auto registers = ExplicitParameterRegisters(dartFn);
@@ -155,6 +180,177 @@ static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsA
 		call->maxInCpuRegisters = *first;
 	}
 }
+
+namespace {
+
+int minArguments(const ArgumentsInRegisters& arguments, const ArgumentRegisterOrder& order)
+{
+	const auto& indexes = arguments.*order.indexesWithArgument;
+	return indexes.empty() ? 0 : *indexes.rbegin() + 1;
+}
+
+// Narrows down how many arguments functions and dispatch table calls take in registers by what the called code does with those registers.
+class ArgumentCountNarrower {
+public:
+	ArgumentCountNarrower(const DartApp& app, std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall);
+
+	// Lowers the highest possible counts, for registers that no called code reads. Returns whether any changed.
+	bool RemoveUnreadArguments();
+
+private:
+	struct DispatchedCode {
+		std::vector<DartFunction*> functions;
+		bool hasUnknownCode = false;
+		std::vector<ArgumentsInRegisters*> calls;
+		std::set<int> registersMaybeRead;
+	};
+	struct DispatchCall {
+		const ArgumentsInRegisters* passed;
+		const DispatchedCode* called;
+	};
+	struct Use {
+		DartFunction* fn;
+		const ArgumentRegisterOrder* order;
+		int index;
+		bool mayBeRead;
+		bool isPassedToUnknownCode;
+		std::vector<DartFunction*> callees;
+		std::vector<DispatchCall> dispatchCalls;
+
+		int Register() const { return (int)order->registers[index]; }
+	};
+
+	std::vector<DartFunction*> functions;
+	std::map<int64_t, DispatchedCode> dispatchedCodeAtOffset;
+	std::vector<Use> uses;
+
+	void findUses(const DartApp& app, DartFunction& fn, std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall);
+	static bool mayRead(DartFunction& fn, const ArgumentRegisterOrder& order, int index);
+	static bool mayRead(const DispatchCall& call, const ArgumentRegisterOrder& order, int index);
+};
+
+ArgumentCountNarrower::ArgumentCountNarrower(const DartApp& app, std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall) : functions(app.AllFunctions())
+{
+	for (auto* fn : functions) {
+		if (fn->GetAnalyzedData() == nullptr)
+			continue;
+		findUses(app, *fn, argumentsOfDispatchCall);
+		auto& arguments = fn->ArgumentsFromCallers();
+		const auto registers = *ArgumentRegistersOf(*fn);
+		for (const auto reg : registers)
+			for (const auto& order : argumentRegisterOrders())
+				if (const int index = (int)(std::ranges::find(order.registers, reg) - order.registers.begin()); index < arguments.*order.maxArguments)
+					(arguments.*order.indexesWithArgument).insert(index);
+	}
+	for (auto& [offset, called] : dispatchedCodeAtOffset) {
+		for (auto* entry : app.DispatchEntriesAt(offset)) {
+			if (entry == nullptr || entry->IsStub())
+				called.hasUnknownCode = true;
+			else
+				called.functions.push_back(entry->AsFunction());
+		}
+	}
+}
+
+void ArgumentCountNarrower::findUses(const DartApp& app, DartFunction& fn, std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall)
+{
+	std::unordered_map<uint64_t, DispatchCall> dispatchCallAt;
+	std::set<uint64_t> closureCallAddrs;
+	for (const auto& il : fn.GetAnalyzedData()->il_insns) {
+		const auto branchAddr = il->End() - sizeof(uint32_t);
+		if (il->Kind() == ILInstr::ClosureCall)
+			closureCallAddrs.insert(branchAddr);
+		const auto passed = il->Kind() == ILInstr::GdtCall ? argumentsOfDispatchCall.find(il->Start()) : argumentsOfDispatchCall.end();
+		if (passed == argumentsOfDispatchCall.end())
+			continue;
+		auto& called = dispatchedCodeAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()];
+		called.calls.push_back(&passed->second);
+		dispatchCallAt.emplace(branchAddr, DispatchCall{ &passed->second, &called });
+	}
+	for (const auto& order : argumentRegisterOrders()) {
+		for (int index = 0; index < fn.ArgumentsFromCallers().*order.maxArguments; ++index) {
+			const auto [mayBeRead, callAddrs] = UseOfCallerValue(fn, order.registers[index]);
+			Use use{ .fn = &fn, .order = &order, .index = index, .mayBeRead = mayBeRead };
+			for (const auto callAddr : callAddrs) {
+				auto* callee = app.FunctionStartingAt(fn.GetAnalyzedData()->MachineInstrAt(callAddr).branchTarget);
+				if (callee != nullptr)
+					use.callees.push_back(callee->AsFunction());
+				else if (const auto dispatchCall = dispatchCallAt.find(callAddr); dispatchCall != dispatchCallAt.end())
+					use.dispatchCalls.push_back(dispatchCall->second);
+				// A closure takes all its arguments on the stack.
+				else if (!closureCallAddrs.contains(callAddr))
+					use.isPassedToUnknownCode = true;
+			}
+			if (use.mayBeRead || use.isPassedToUnknownCode || !use.callees.empty() || !use.dispatchCalls.empty())
+				uses.push_back(std::move(use));
+		}
+	}
+}
+
+bool ArgumentCountNarrower::mayRead(DartFunction& fn, const ArgumentRegisterOrder& order, int index)
+{
+	const auto& arguments = fn.ArgumentsFromCallers();
+	return index < arguments.*order.maxArguments
+		&& (fn.GetAnalyzedData() == nullptr || index < minArguments(arguments, order) || arguments.registersMaybeRead.contains((int)order.registers[index]));
+}
+
+bool ArgumentCountNarrower::mayRead(const DispatchCall& call, const ArgumentRegisterOrder& order, int index)
+{
+	return index < call.passed->*order.maxArguments
+		&& (call.called->hasUnknownCode || index < minArguments(*call.passed, order) || call.called->registersMaybeRead.contains((int)order.registers[index]));
+}
+
+bool ArgumentCountNarrower::RemoveUnreadArguments()
+{
+	for (auto* fn : functions)
+		fn->ArgumentsFromCallers().registersMaybeRead.clear();
+	for (auto& called : dispatchedCodeAtOffset | std::views::values)
+		called.registersMaybeRead.clear();
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const auto& use : uses) {
+			auto& arguments = use.fn->ArgumentsFromCallers();
+			if (use.index < arguments.*use.order->maxArguments && !arguments.registersMaybeRead.contains(use.Register())
+				&& (use.mayBeRead || use.isPassedToUnknownCode || std::ranges::any_of(use.callees, [&](DartFunction* callee) { return mayRead(*callee, *use.order, use.index); })
+					|| std::ranges::any_of(use.dispatchCalls, [&](const DispatchCall& call) { return mayRead(call, *use.order, use.index); })))
+				changed = arguments.registersMaybeRead.insert(use.Register()).second;
+		}
+		for (auto& called : dispatchedCodeAtOffset | std::views::values)
+			for (const auto& order : argumentRegisterOrders())
+				for (int index = 0; index < (int)order.registers.size(); ++index)
+					if (!called.registersMaybeRead.contains((int)order.registers[index]) && std::ranges::any_of(called.functions, [&](DartFunction* fn) { return mayRead(*fn, order, index); }))
+						changed = called.registersMaybeRead.insert((int)order.registers[index]).second;
+	}
+	bool removed = false;
+	const auto lowerTo = [&](ArgumentsInRegisters& arguments, const ArgumentRegisterOrder& order, int count) {
+		if (count < arguments.*order.maxArguments) {
+			arguments.*order.maxArguments = count;
+			removed = true;
+		}
+	};
+	for (const auto& order : argumentRegisterOrders()) {
+		for (auto* fn : functions) {
+			if (fn->GetAnalyzedData() == nullptr)
+				continue;
+			const bool passesReceiver = fn->Ptr() != dart::Function::null() && !fn->IsStatic() && order.maxArguments == &ArgumentsInRegisters::maxInCpuRegisters;
+			// Arguments come in the registers in order, so code can only pass a register on when those before it hold arguments too.
+			int count = std::max(minArguments(fn->ArgumentsFromCallers(), order), passesReceiver ? 1 : 0);
+			while (count < (int)order.registers.size() && fn->ArgumentsFromCallers().registersMaybeRead.contains((int)order.registers[count]))
+				++count;
+			lowerTo(fn->ArgumentsFromCallers(), order, count);
+		}
+		for (const auto& called : dispatchedCodeAtOffset | std::views::values) {
+			if (called.hasUnknownCode || called.functions.empty())
+				continue;
+			const int count = std::ranges::max(called.functions | std::views::transform([&](DartFunction* fn) { return fn->ArgumentsFromCallers().*order.maxArguments; }));
+			for (auto* passed : called.calls)
+				lowerTo(*passed, order, std::max(minArguments(*passed, order), count));
+		}
+	}
+	return removed;
+}
+
+}  // namespace
 
 // A call sets the register of each parameter that comes in one, even if the function doesn't read it.
 std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParametersFromCalls()
@@ -215,12 +411,18 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			}
 		}
 	}
-	for (bool changed = true; changed; ) {
-		changed = false;
-		for (const auto& held : heldSinceEntry)
-			if (held.ofCaller.*held.maxArguments <= held.index)
-				changed |= lowerMaxArguments(held.passed, held.maxArguments, held.index);
-	}
+	const auto removeArgumentsCallersLack = [&] {
+		for (bool changed = true; changed; ) {
+			changed = false;
+			for (const auto& held : heldSinceEntry)
+				if (held.ofCaller.*held.maxArguments <= held.index)
+					changed |= lowerMaxArguments(held.passed, held.maxArguments, held.index);
+		}
+	};
+	removeArgumentsCallersLack();
+	ArgumentCountNarrower narrower(app, argumentsOfDispatchCall);
+	while (narrower.RemoveUnreadArguments())
+		removeArgumentsCallersLack();
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			addRegisterParameters(*dartFn);

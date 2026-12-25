@@ -458,7 +458,7 @@ bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register r
 }
 
 // Compiled code doesn't set r0 for nothing, so a value that it leaves there without reading it is the result.
-static bool returnsInR0(DartFunction& dartFn) {
+bool ReturnsInR0(DartFunction& dartFn) {
 	const auto* data = dartFn.GetAnalyzedData();
 	if (data == nullptr)
 		return false;
@@ -509,7 +509,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
 			if (callee != nullptr && callee->IsStub() && callee->AsStub()->KeepsRegisters())
 				continue;
-			const bool mayReturnDouble = reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || returnsInR0(*callee->AsFunction()))) && !readsR0After(index);
+			const bool mayReturnDouble = reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || ReturnsInR0(*callee->AsFunction()))) && !readsR0After(index);
 			isClobberedOnSomePath |= !mayReturnDouble;
 			return mayReturnDouble;
 		}

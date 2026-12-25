@@ -253,7 +253,7 @@ std::optional<CallArguments::DescribedArguments> CallArguments::writableDescribe
 	if (!described)
 		return std::nullopt;
 	if (sig.IsNull())
-		return mayPassDouble(call) ? std::nullopt : described;
+		return fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayPassDouble(call) ? std::nullopt : described;
 	// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
 	const int implicitCount = implicitArgumentCount(fn);
 	for (int i = implicitCount; i < described->count - described->stackCount; ++i)

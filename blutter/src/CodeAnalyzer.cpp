@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "FunctionInstructions.h"
 #include <ranges>
 #include <set>
 
@@ -109,6 +110,16 @@ std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters()
 	return registers;
 }
 
+std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const
+{
+	std::vector<A64::Register> registers;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters))
+		registers.push_back(A64::Register{ reg });
+	for (const auto reg : dart::DartCallingConvention::kFpuRegistersForArgs | std::views::take(maxInFpuRegisters))
+		registers.push_back(A64::Register{ (A64::Register::Value)(A64::Register::V0 + (int)reg) });
+	return registers;
+}
+
 bool IsArgumentsDescriptor(const dart::Array& array)
 {
 	if (array.Length() < 5 || array.At(array.Length() - 1) != dart::Object::null())
@@ -164,46 +175,40 @@ static bool takesArgumentIn(DartFunction& fn, A64::Register reg)
 	return std::ranges::find(registers, reg) != registers.end();
 }
 
-// Returns whether the function can use what its caller left in the register:
-// read it, pass it to a function that takes an argument in it, or, when mayBePassedOn, call a function whose parameters aren't known before writing it.
-static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBePassedOn, std::set<DartFunction*> callers = {})
+CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
 {
-	callers.insert(&fn);
+	CallerValueUse use;
 	auto& data = *fn.GetAnalyzedData();
 	const auto& instrs = data.machineInstrs;
 	// The places to go on from, and whether the register still holds the caller's value there:
 	// most stubs may change it, which only code that doesn't need it calls.
 	std::set<std::pair<size_t, bool>> visited;
+	const bool mayReturnRegister = reg == A64::Register::V0 && !ReturnsInR0(fn) && std::ranges::any_of(instrs, [](const MachineInstr& instr) { return instr.writes[A64::Register::V0]; });
 	for (std::vector<std::pair<size_t, bool>> pending{ { 0, true } }; !pending.empty(); ) {
 		auto [index, isKept] = pending.back();
 		pending.pop_back();
 		for (; index < instrs.size() && visited.emplace(index, isKept).second; ++index) {
 			const auto& instr = instrs[index];
-			if (instr.id == ARM64_INS_BLR) {
-				if (mayBePassedOn && isKept)
-					return true;
-				break;
-			}
-			if (instr.id == ARM64_INS_BL) {
+			if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) {
 				auto* callee = data.app.FunctionStartingAt(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
-					if (const auto registers = callee->AsStub()->ArgumentRegisters(); isKept && registers && std::ranges::find(*registers, reg) != registers->end())
-						return true;
+					const auto registers = callee->AsStub()->ArgumentRegisters();
+					use.mayBeRead |= isKept && registers && std::ranges::find(*registers, reg) != registers->end();
+					if (callee->AsStub()->ThrowsError())
+						break;
 					isKept = isKept && callee->AsStub()->KeepsRegisters();
 					continue;
 				}
-				auto* calleeFn = callee != nullptr ? callee->AsFunction() : nullptr;
-				if (calleeFn == nullptr || !ArgumentRegistersOf(*calleeFn)) {
-					if (mayBePassedOn && isKept)
-						return true;
-				}
-				else if (isKept && (takesArgumentIn(*calleeFn, reg)
-					|| (calleeFn->GetAnalyzedData() != nullptr && !callers.contains(calleeFn) && usesRegisterOfCaller(*calleeFn, reg, mayBePassedOn, callers))))
-					return true;
+				if (isKept)
+					use.callAddrs.push_back(instr.addr);
 				break;
 			}
-			if (instr.reads[reg])
-				return true;
+			if (instr.reads[reg]) {
+				use.mayBeRead = true;
+				break;
+			}
+			if (instr.id == ARM64_INS_RET)
+				use.mayBeRead |= isKept && mayReturnRegister;
 			if (instr.writes[reg] || instr.id == ARM64_INS_RET || instr.id == ARM64_INS_BR)
 				break;
 			if (const auto target = std::ranges::lower_bound(instrs, instr.branchTarget, {}, &MachineInstr::addr); target != instrs.end() && target->addr == instr.branchTarget)
@@ -212,7 +217,22 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 				break;
 		}
 	}
-	return false;
+	return use;
+}
+
+// Returns whether the function reads what its caller left in the register, or passes it to a function that takes an argument in it.
+static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, std::set<DartFunction*> callers = {})
+{
+	callers.insert(&fn);
+	const auto use = UseOfCallerValue(fn, reg);
+	return use.mayBeRead || std::ranges::any_of(use.callAddrs, [&](uint64_t callAddr) {
+		auto& data = *fn.GetAnalyzedData();
+		auto* callee = data.app.FunctionStartingAt(data.MachineInstrAt(callAddr).branchTarget);
+		if (callee == nullptr || !ArgumentRegistersOf(*callee->AsFunction()))
+			return false;
+		auto& calleeFn = *callee->AsFunction();
+		return takesArgumentIn(calleeFn, reg) || (calleeFn.GetAnalyzedData() != nullptr && !callers.contains(&calleeFn) && usesRegisterOfCaller(calleeFn, reg, callers));
+	});
 }
 
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
@@ -226,33 +246,22 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 			known.push_back(param.paramReg);
 	}
 	std::vector<A64::Register> possible;
-	const auto addPossible = [&](const auto& order, int firstRegister, int maxCount) {
-		// Arguments come in the registers in order, so a register can only be passed on when those before it hold arguments too.
-		bool mayBePassedOn = true;
-		for (const auto argumentReg : order | std::views::take(maxCount)) {
-			const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)argumentReg) };
-			if (std::ranges::find(known, reg) != known.end())
-				continue;
-			if (usesRegisterOfCaller(fn, reg, mayBePassedOn))
-				possible.push_back(reg);
-			mayBePassedOn = false;
-		}
-	};
-	addPossible(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, fn.ArgumentsFromCallers().maxInCpuRegisters);
-	addPossible(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, fn.ArgumentsFromCallers().maxInFpuRegisters);
+	std::ranges::copy_if(fn.ArgumentsFromCallers().PossibleRegisters(), std::back_inserter(possible), [&](A64::Register reg) {
+		return std::ranges::find(known, reg) == known.end() && fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg);
+	});
 	return possible;
 }
 
 std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn)
 {
 	auto registers = *ArgumentRegistersOf(fn);
-	std::erase_if(registers, [&](A64::Register reg) { return !usesRegisterOfCaller(fn, reg, false); });
+	std::erase_if(registers, [&](A64::Register reg) { return !usesRegisterOfCaller(fn, reg); });
 	return registers;
 }
 
 bool ReadsArgumentsDescriptor(DartFunction& fn)
 {
-	return usesRegisterOfCaller(fn, A64::Register::R4, false);
+	return usesRegisterOfCaller(fn, A64::Register::R4);
 }
 
 std::set<int> RegistersWithPossibleArguments(DartFunction& fn)
