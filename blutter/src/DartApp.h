@@ -30,7 +30,7 @@ public:
 	void LoadSourceClasses(const std::filesystem::path& path);
 	// Has to come after the two above, which find classes by their name in the source.
 	void PickClassNames();
-	// Returns null unless exactly one class has the name.
+	// Returns null unless exactly one class of the library has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }
