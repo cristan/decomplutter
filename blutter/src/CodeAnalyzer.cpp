@@ -213,7 +213,9 @@ CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
 				auto* callee = data.app.FunctionStartingAt(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
 					const auto registers = callee->AsStub()->ArgumentRegisters();
-					use.mayBeRead |= isKept && registers && std::ranges::find(*registers, reg) != registers->end();
+					const bool isArgument = isKept && registers && std::ranges::find(*registers, reg) != registers->end();
+					use.mayBeRead |= isArgument;
+					use.isReadUnchanged |= isArgument;
 					if (callee->AsStub()->ThrowsError())
 						break;
 					isKept = isKept && callee->AsStub()->KeepsRegisters();
@@ -225,6 +227,7 @@ CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
 			}
 			if (instr.reads[reg]) {
 				use.mayBeRead = true;
+				use.isReadUnchanged |= isKept;
 				break;
 			}
 			if (instr.id == ARM64_INS_RET)

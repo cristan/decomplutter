@@ -18,4 +18,9 @@ void main() {
     expect(startsWith('https://localsend.org'), true);
     expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
   });
+
+  test('puts as many spaces before a text as asked, and none when no number is given', () {
+    expect(callWithValueOrFallback('LocalSend', 3), '   LocalSend');
+    expect(callWithValueOrFallback('LocalSend', null), 'LocalSend');
+  });
 }

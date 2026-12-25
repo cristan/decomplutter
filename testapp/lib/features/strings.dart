@@ -128,8 +128,15 @@ List<int> utf8Encode(String text) => utf8.encode(text);
 @neverInline
 String base64Encoding(List<int> bytes) => base64Encode(bytes);
 
+@neverInline
+String prependSpace(String text, int width) => '${' ' * width}$text';
+
+@neverInline
+String callWithValueOrFallback(String text, int? width) => prependSpace(text, width ?? 0);
+
 @entryPoint
 void exerciseStrings() {
+  use(callWithValueOrFallback(unknown(), unknown()));
   use(stringLiteral());
   use(interpolateString(unknown()));
   use(interpolateInt(unknown()));

@@ -195,6 +195,8 @@ dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value);
 // What a function does with the value that its caller left in a register.
 struct CallerValueUse {
 	bool mayBeRead = false;
+	// Whether some path reads it before a stub that may change the register.
+	bool isReadUnchanged = false;
 	// The addresses of the calls of Dart code that can still find the value there.
 	std::vector<uint64_t> callAddrs;
 };
