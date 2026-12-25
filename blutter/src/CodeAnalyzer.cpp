@@ -110,6 +110,12 @@ std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters()
 	return registers;
 }
 
+std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) const
+{
+	const bool isUnboxedInt = withUnboxedInt.contains((int)reg);
+	return isUnboxedInt != withObject.contains((int)reg) ? std::optional(isUnboxedInt) : std::nullopt;
+}
+
 std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const
 {
 	std::vector<A64::Register> registers;

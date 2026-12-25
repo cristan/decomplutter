@@ -23,7 +23,9 @@ void main() {
 
   test('describes a day of the week', () {
     expect(switchOnInt(1), 'Monday');
+    expect(switchOnInt(2), 'Tuesday');
     expect(switchOnInt(3), 'Midweek');
+    expect(switchOnInt(6), 'Weekend');
     expect(switchOnInt(7), 'Weekend');
   });
 }

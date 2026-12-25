@@ -18,6 +18,7 @@
 #include "CapturedThis.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
+#include "IntCalculation.h"
 #include "MixedBody.h"
 #include "Operation.h"
 #include "ProcessResults.h"
@@ -157,6 +158,52 @@ struct FunctionAnalysis {
 			analyzed.dartFn.Name() == "__unknown_function__", context.unboxedRecordReturns, context.argumentsOfDispatchCall, &analyzed.dartFn)),
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
+
+void DartDumper::findWhetherEvenNumbersAreSmis(const DecompilationContext& context)
+{
+	std::vector<std::pair<DartFunction*, int>> pending;
+	for (auto* dartFn : app.AllFunctions())
+		for (const int reg : dartFn->ArgumentsFromCallers().withEvenNumber)
+			pending.emplace_back(dartFn, reg);
+	std::map<std::pair<DartFunction*, int>, std::vector<std::pair<DartFunction*, int>>> passedOnTo;
+	for (size_t i = 0; i < pending.size(); ++i) {
+		const auto [dartFn, reg] = pending[i];
+		if (dartFn->GetAnalyzedData() == nullptr || !passedOnTo.try_emplace(pending[i]).second)
+			continue;
+		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
+		const auto& code = analysis.code;
+		const auto& params = dartFn->GetAnalyzedData()->params;
+		const auto argument = std::ranges::find_if(code.Reaching().pool, [&](const auto& value) {
+			return value->kind == SsaValue::Param ? value->paramIndex < params.NumParam() && params.params[value->paramIndex].paramReg == A64::Register::Value{ reg }
+				: value->kind == SsaValue::LiveIn && !value->var.slot && value->var.reg == reg;
+		});
+		if (argument == code.Reaching().pool.end())
+			continue;
+		if (HoldsUnboxedInt(code, argument->get()))
+			dartFn->ArgumentsFromCallers().withUnboxedInt.insert(reg);
+		if (HoldsObject(code, argument->get()))
+			dartFn->ArgumentsFromCallers().withObject.insert(reg);
+		for (const auto& [read, value] : code.Reaching().useOf) {
+			auto* call = value == argument->get() ? code.InstructionOfKindAt<CallInstr>(read.first, ILInstr::Call) : nullptr;
+			if (call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub()) {
+				pending.emplace_back(call->GetFunction()->AsFunction(), read.second);
+				passedOnTo[{ dartFn, reg }].push_back(pending.back());
+			}
+		}
+	}
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const auto& [parameter, passedOn] : passedOnTo) {
+			auto& arguments = parameter.first->ArgumentsFromCallers();
+			for (const auto& [callee, reg] : passedOn) {
+				if (callee->ArgumentsFromCallers().withUnboxedInt.contains(reg))
+					changed |= arguments.withUnboxedInt.insert(parameter.second).second;
+				if (callee->ArgumentsFromCallers().withObject.contains(reg))
+					changed |= arguments.withObject.insert(parameter.second).second;
+			}
+		}
+	}
+}
 
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
 static const DartClass* classOfReceiver(const DartFunction& dartFn)

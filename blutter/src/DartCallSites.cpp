@@ -403,6 +403,15 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			};
 			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
+			if (callee != nullptr) {
+				for (const auto argumentRegister : dart::DartCallingConvention::kCpuRegistersForArgs) {
+					const A64::Register reg{ argumentRegister };
+					const auto* constant = code.ConstantReadAt(il->Start(), reg);
+					const auto number = Immediate(constant);
+					if (constant != nullptr && number != 0)
+						(!number ? passed.withObject : *number % 2 == 0 ? passed.withEvenNumber : passed.withUnboxedInt).insert((int)reg);
+				}
+			}
 			// Without an arguments descriptor, the stack holds either all arguments or those that don't fit in the registers.
 			const bool mayFillRegisters = passed.maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || passed.maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
 			if (callee != nullptr && !mayFillRegisters && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null()) {

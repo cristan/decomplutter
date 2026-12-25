@@ -8,4 +8,8 @@ void main() {
     expect(callAfterCallInBranch('LocalSend', true), false);
     expect(callAfterCallInBranch('LocalSend', false), false);
   });
+
+  test('writes a number as text', () {
+    expect(objectToString(443), '443');
+  });
 }

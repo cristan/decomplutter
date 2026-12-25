@@ -16,18 +16,6 @@ int implicitArgumentCount(const DartFunction& fn) {
 	return fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 }
 
-// Returns an odd immediate the value was loaded as: a Smi is even, so only an unboxed int can be odd.
-std::optional<std::string> oddImmediate(const FunctionInstructions& code, SsaValue* value) {
-	ILInstr* il = code.DefinitionOf(value);
-	if (il == nullptr || il->Kind() != ILInstr::LoadValue)
-		return std::nullopt;
-	const auto load = il->GetRegisterLoad();
-	if ((int)load.reg != value->var.reg || load.value == nullptr || load.value->RawTypeId() != dart::kIntegerCid
-		|| static_cast<VarInteger*>(load.value)->intTypeId != VarValue::NativeInt || (static_cast<VarInteger*>(load.value)->val & 1) == 0)
-		return std::nullopt;
-	return std::to_string(static_cast<VarInteger*>(load.value)->val);
-}
-
 std::optional<Expression> withName(const std::string& name, std::optional<Expression> argument) {
 	if (argument && !name.empty())
 		argument->text = name + ": " + argument->text;
@@ -271,8 +259,7 @@ std::optional<Expression> CallArguments::describedArgument(ILInstr* call, const 
 		const int slot = described.count - 1 - index;
 		return isOptional ? StackObject(call, slot, consumed) : stackArgument(call, slot, consumed);
 	}
-	SsaValue* value = code.ArgumentIn(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] });
-	return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
+	return registerArgument(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }, consumed);
 }
 
 std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed) {
@@ -284,10 +271,8 @@ std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr
 
 std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
 	std::vector<std::optional<Expression>> arguments;
-	for (const auto reg : registers) {
-		SsaValue* value = code.ArgumentIn(call, reg);
-		arguments.push_back(value != nullptr ? argumentValue(value, consumed) : std::nullopt);
-	}
+	for (const auto reg : registers)
+		arguments.push_back(registerArgument(call, reg, consumed));
 	return arguments;
 }
 
@@ -296,8 +281,7 @@ std::optional<Expression> CallArguments::ExtensionGetterReceiver(CallInstr* call
 		return described->count == 1 ? describedArgument(call, *described, 0, consumed) : std::nullopt;
 	if (!kPassesArgumentsInRegisters)
 		return stackArgument(call, 0, consumed);
-	SsaValue* value = code.ArgumentIn(call, A64::Register::R1);
-	return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
+	return registerArgument(call, A64::Register::R1, consumed);
 }
 
 SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
@@ -323,15 +307,23 @@ std::optional<Expression> CallArguments::stackArgument(ILInstr* call, int slot, 
 		return std::nullopt;
 	const auto [storeAddr, reg] = store->second;
 	SsaValue* value = code.ValueReadAt(storeAddr, A64::Register::Value{ reg });
-	return value != nullptr ? argumentValue(value, consumed) : values.ObjectAt(storeAddr, A64::Register::Value{ reg }, consumed);
+	return value != nullptr ? argumentValue(value, std::nullopt, consumed) : values.ObjectAt(storeAddr, A64::Register::Value{ reg }, consumed);
 }
 
-// Returns the Dart of an argument that is an object expression, an unboxed int, or an odd immediate, which only an unboxed int can be.
-std::optional<Expression> CallArguments::argumentValue(SsaValue* value, Consumed& consumed) {
+std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed) {
 	if (auto argument = values.ObjectValue(value, consumed))
 		return argument;
-	const auto immediate = oddImmediate(code, value);
-	return immediate ? std::optional(literal(*immediate)) : std::nullopt;
+	const auto number = Immediate(values.LoadedConstant(value));
+	const bool isEven = number && *number % 2 == 0;
+	if (!number || (isEven && number != 0 && !holdsUnboxedInt))
+		return std::nullopt;
+	return literal(std::to_string(isEven && holdsUnboxedInt == false ? *number >> dart::kSmiTagSize : *number));
+}
+
+std::optional<Expression> CallArguments::registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed) {
+	SsaValue* value = code.ArgumentIn(call, reg);
+	auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
+	return value != nullptr ? argumentValue(value, callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers().HoldsUnboxedInt(reg) : std::nullopt, consumed) : std::nullopt;
 }
 
 std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Consumed& consumed) {
@@ -352,7 +344,7 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 	if (shift == nullptr || shift->op != BinaryOpInstr::Op::Shl || shift->rhs.kind != CompareInstr::Operand::Imm || shift->rhs.imm != dart::kSmiTagSize)
 		return stackArgument(call, slot, consumed);
 	SsaValue* number = code.ValueReadAt(shift->Start(), shift->lhs.reg);
-	return number != nullptr ? argumentValue(number, consumed) : std::nullopt;
+	return number != nullptr ? argumentValue(number, true, consumed) : std::nullopt;
 }
 
 std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {

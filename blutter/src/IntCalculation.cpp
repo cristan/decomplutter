@@ -62,6 +62,13 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 			return false;
 		switch (reader->Kind()) {
 		case ILInstr::BoxInt64: return true;
+		case ILInstr::BinaryOp: {
+			auto* binary = static_cast<const BinaryOpInstr*>(reader);
+			const bool makesSmi = binary->op == Op::Shl && binary->width == sizeof(int64_t) && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;
+			return makesSmi || CalculatedInt(code, reader) != nullptr;
+		}
+		case ILInstr::StoreField:
+			return static_cast<const StoreFieldInstr*>(reader)->size > dart::kCompressedWordSize && read.first.second == (int)static_cast<const StoreFieldInstr*>(reader)->valReg;
 		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);
 		case ILInstr::LoadArrayElement: return (int)static_cast<const LoadArrayElementInstr*>(reader)->arrReg != read.first.second;
 		case ILInstr::StoreArrayElement: {
@@ -95,6 +102,30 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 		return joined;
 	};
 	return isAnyUnboxed(valuesOnEachPath) || isAnyUnboxed(joinedValuesSetTo);
+}
+
+bool HoldsObject(const FunctionInstructions& code, const SsaValue* value) {
+	return std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) {
+		const ILInstr* reader = read.second == value ? code.InstructionAt(read.first.first) : nullptr;
+		if (reader == nullptr)
+			return false;
+		const auto isReadFrom = [&](A64::Register reg) { return read.first.second == (int)reg; };
+		switch (reader->Kind()) {
+		case ILInstr::LoadInt32:
+		case ILInstr::LoadClassId:
+			return true;
+		case ILInstr::LoadField: return isReadFrom(static_cast<const LoadFieldInstr*>(reader)->objReg);
+		case ILInstr::StoreField: {
+			auto* store = static_cast<const StoreFieldInstr*>(reader);
+			// In typed data, 32 bits can be part of an unboxed int, so only values stored in a call's result count.
+			const SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+			const ILInstr* call = object != nullptr ? code.DefinitionOf(object) : nullptr;
+			return isReadFrom(store->objReg) || (store->size == dart::kCompressedWordSize && call != nullptr && call->Kind() == ILInstr::Call);
+		}
+		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull();
+		default: return false;
+		}
+	});
 }
 
 std::string VariableNameForIntCalculation(const ILInstr* il) {

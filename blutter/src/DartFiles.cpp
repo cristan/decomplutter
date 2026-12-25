@@ -377,6 +377,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure, std::move(loaders));
 	numberAndNameParameters(context);
+	findWhetherEvenNumbersAreSmis(context);
 #endif
 
 	const auto paramCountOfSelector = dispatchParameterCounts();

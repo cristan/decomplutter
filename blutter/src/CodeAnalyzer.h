@@ -98,12 +98,19 @@ struct ArgumentsInRegisters {
 	int maxInCpuRegisters{ (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) };
 	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
 
+	// The registers in which some call passes an even number except 0: the int itself, or a Smi, which is twice the int.
+	std::set<int> withEvenNumber;
+	std::set<int> withUnboxedInt;
+	std::set<int> withObject;
+
 	// The registers with a possible argument that the function may read or pass on to code that may read it.
 	std::set<int> registersMaybeRead;
 
 	int MinInCpuRegisters() const { return writtenCpuRegisterIndexes.empty() ? 0 : *writtenCpuRegisterIndexes.rbegin() + 1; }
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;
 	std::vector<A64::Register> PossibleRegisters() const;
+	// Returns nothing when that isn't known.
+	std::optional<bool> HoldsUnboxedInt(A64::Register reg) const;
 };
 
 struct FnParams {

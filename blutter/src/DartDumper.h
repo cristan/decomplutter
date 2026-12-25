@@ -60,6 +60,7 @@ private:
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
+	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
