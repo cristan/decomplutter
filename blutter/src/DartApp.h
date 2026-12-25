@@ -67,7 +67,6 @@ private:
 	DartField* addField(const dart::Field& field);
 	void loadStubs(dart::ObjectStore* store);
 	DartClass& findOrAddClassOf(const dart::Function& func);
-	DartFunction* addFunctionNoCheck(const dart::Function& func);
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
 	void findFunctionInHeap();
 	void loadFieldsFromHeap();

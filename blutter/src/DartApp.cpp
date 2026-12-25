@@ -463,12 +463,6 @@ DartClass& DartApp::findOrAddClassOf(const dart::Function& func)
 	return *cls;
 }
 
-DartFunction* DartApp::addFunctionNoCheck(const dart::Function& func)
-{
-	// find its class or library, then add it
-	return findOrAddClassOf(func).AddFunction(func.ptr());
-}
-
 void DartApp::addFunction(uintptr_t ep_addr, const dart::Function& func)
 {
 	auto& dartCls = findOrAddClassOf(func);
@@ -699,68 +693,23 @@ void DartApp::loadFieldsFromHeap()
 void DartApp::linkParentFunctions()
 {
 	auto& parentFn = dart::Function::Handle();
-	std::unordered_map<uint64_t, DartFunction*> pending_functions;
-	for (auto* dartFn : AllFunctions()) {
-		// update parent pointer
-		if (dartFn->parent) {
-			parentFn = dart::FunctionPtr((intptr_t)dartFn->parent);
-			const auto ep_addr = parentFn.entry_point() - base();
-			if (stubs.contains(ep_addr)) {
-				dartFn->parent = nullptr;
-			}
-			else if (auto* knownParent = FunctionOf(parentFn)) {
-				dartFn->parent = knownParent->AsFunction();
-			}
-			else if (pending_functions.contains(ep_addr)) {
-				dartFn->parent = pending_functions[ep_addr];
-			}
-			else {
-				auto newDartFn = addFunctionNoCheck(parentFn);
-				pending_functions[ep_addr] = newDartFn;
-				dartFn->parent = newDartFn;
-			}
+	auto allFunctions = AllFunctions();
+	for (size_t i = 0; i < allFunctions.size(); ++i) {
+		auto* dartFn = allFunctions[i];
+		if (dartFn->parent == nullptr)
+			continue;
+		parentFn = dart::FunctionPtr((intptr_t)dartFn->parent);
+		dartFn->parent = nullptr;
+		const auto ep_addr = parentFn.entry_point() - base();
+		if (stubs.contains(ep_addr))
+			continue;
+		auto* parent = FunctionOf(parentFn);
+		if (parent == nullptr) {
+			parent = functions[ep_addr] = findOrAddClassOf(parentFn).AddFunction(parentFn.ptr());
+			allFunctions.push_back(functions[ep_addr]);
 		}
-
-		// TODO: handle function result type and paramters type
-	}
-
-	std::unordered_map<uint64_t, DartFunction*> new_functions;
-	while (!pending_functions.empty()) {
-		for (auto& [dartFn_ep, dartFn] : pending_functions) {
-			if (dartFn->parent) {
-				parentFn = dart::FunctionPtr((intptr_t)dartFn->parent);
-				const auto ep_addr = parentFn.entry_point() - base();
-				if (stubs.contains(ep_addr)) {
-					dartFn->parent = nullptr;
-				}
-				else if (auto* knownParent = FunctionOf(parentFn)) {
-					dartFn->parent = knownParent->AsFunction();
-				}
-				else if (pending_functions.contains(ep_addr)) {
-					dartFn->parent = pending_functions[ep_addr];
-				}
-				else if (new_functions.contains(ep_addr)) {
-					dartFn->parent = new_functions[ep_addr];
-				}
-				else {
-					auto newDartFn = addFunctionNoCheck(parentFn);
-					new_functions[ep_addr] = newDartFn;
-					dartFn->parent = newDartFn;
-				}
-			}
-			functions[dartFn_ep] = dartFn;
-		}
-		pending_functions.clear();
-		pending_functions = std::move(new_functions);
-		new_functions.clear();
-	}
-
-	// null self parent
-	for (auto* dartFn : AllFunctions()) {
-		// update parent pointer
-		if (dartFn->parent == dartFn) {
-			dartFn->parent = nullptr;
-		}
+		if (parent != dartFn)
+			dartFn->parent = parent->AsFunction();
 	}
 }
 
