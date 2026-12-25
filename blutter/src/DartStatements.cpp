@@ -121,11 +121,15 @@ std::string assignedText(const std::vector<std::string>& variables) {
 
 std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, int innermostHeader);
 
+DartText indented(const std::vector<DartText>& texts) {
+	DartText joined;
+	for (const auto& text : texts)
+		joined += text.IndentedByTwo();
+	return joined;
+}
+
 DartText indentedTexts(const std::vector<DartStatement>& statements, int innermostHeader) {
-	DartText text;
-	for (const auto& statement : textsInLoop(statements, innermostHeader))
-		text += statement.IndentedByTwo();
-	return text;
+	return indented(textsInLoop(statements, innermostHeader));
 }
 
 std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, int innermostHeader) {
@@ -159,7 +163,9 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 				std::ranges::move(textsInLoop(statement.body, innermostHeader), std::back_inserter(texts));
 			}
 			else {
-				texts.push_back(statement.elseBody.empty() ? ifText : ifText + " else {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
+				const auto elseTexts = textsInLoop(statement.elseBody, innermostHeader);
+				const bool isElseIf = elseTexts.size() == 1 && statement.elseBody.front().kind == DartStatement::If;
+				texts.push_back(elseTexts.empty() ? ifText : ifText + " else " + (isElseIf ? elseTexts.front() : "{\n" + indented(elseTexts) + "}"));
 			}
 			break;
 		}

@@ -79,4 +79,9 @@ void main() {
     expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(true), hiddenFromCompiler(true)), true);
     expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(false), hiddenFromCompiler('dark')), false);
   });
+
+  test('calls a number from 1 to 9 a digit', () {
+    expect([switchExpressionWithRanges(-1), switchExpressionWithRanges(0)], ['negative', 'zero']);
+    expect([switchExpressionWithRanges(1), switchExpressionWithRanges(9), switchExpressionWithRanges(10)], ['digit', 'digit', 'large']);
+  });
 }
