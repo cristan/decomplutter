@@ -261,7 +261,10 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 		const auto& instr = static_cast<UnknownInstr*>(il)->machineInstr;
 		if (instr.id == ARM64_INS_BLR || instr.id == ARM64_INS_BR)
 			return true;
-		if (!instr.reads[A64::SP_REG] && !instr.reads[dart::FPREG])
+		// The code of `sync*` and `async*` also adds a register to `fp`, but to find its own state, and that register holds a constant.
+		const bool addsArgumentPositionToFp = instr.id == ARM64_INS_ADD && instr.reads[dart::FPREG] && instr.reads.count() == 2
+			&& std::ranges::none_of(std::views::iota(0, (int)A64::Register::kNumberOfRegisters), [&](int reg) { return instr.reads[reg] && code.ConstantReadAt(instr.addr, A64::Register::Value(reg)) != nullptr; });
+		if ((!instr.reads[A64::SP_REG] && !instr.reads[dart::FPREG]) || addsArgumentPositionToFp)
 			return false;
 		return std::ranges::any_of(std::views::iota(0, (int)A64::Register::kNumberOfRegisters), [&](int reg) { return instr.writes[reg] && isSsaReg(reg); });
 	}
