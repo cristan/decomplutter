@@ -12,16 +12,6 @@ class DartTypeDb;
 struct SsaValue;
 struct VarValue;
 
-// A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
-// an operand of an operator that binds tighter needs parentheses.
-struct Expression {
-	DartText text;
-	int precedence;
-	bool equalsOnlyItself = false;
-	// Its opposite, or empty when that is the text with a `!` in front.
-	DartText opposite = {};
-};
-
 constexpr int kAssignmentPrecedence = 1;
 constexpr int kConditionalPrecedence = 3;
 constexpr int kIfNullPrecedence = 4;
@@ -37,6 +27,18 @@ constexpr int kAdditivePrecedence = 13;
 constexpr int kMultiplicativePrecedence = 14;
 constexpr int kPrefixPrecedence = 15;
 constexpr int kPrimaryPrecedence = 17;
+
+// A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
+// an operand of an operator that binds tighter needs parentheses.
+struct Expression {
+	DartText text;
+	int precedence;
+	bool equalsOnlyItself = false;
+	// Its opposite, or empty when that is the text with a `!` in front.
+	DartText opposite = {};
+	int precedenceOfOpposite = kEqualityPrecedence;
+	bool isBool = false;
+};
 
 // Returns the operand, in parentheses when it binds less tightly than the precedence.
 DartText operandText(const Expression& operand, int precedence);
@@ -56,6 +58,8 @@ struct Condition {
 Condition eitherOf(const Condition& first, const Condition& second);
 
 Condition conditionThat(const Expression& value);
+
+Expression valueOf(const Condition& condition);
 
 Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse);
 

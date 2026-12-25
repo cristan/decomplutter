@@ -336,8 +336,7 @@ std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Con
 	const auto value = operand != nullptr && !isKnownInt(operand) ? ObjectValue(operand, consumed) : std::nullopt;
 	if (!value)
 		return std::nullopt;
-	const auto condition = conditionThat(*value);
-	return Expression{ condition.opposite, condition.precedenceOfOpposite };
+	return valueOf(conditionThat(*value).Negated());
 }
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
@@ -708,7 +707,9 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 		joinVariables.emplace(value, std::move(variable));
 	}
 	consumed.joinedValues.insert(value);
-	return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
+	const auto& variable = joinVariables.at(value);
+	const bool isBool = !variable.assignmentAfterBlock.empty() && std::ranges::all_of(std::views::values(variable.assignmentAfterBlock), [](const auto& assignment) { return assignment.value.text == DartText() || assignment.value.isBool; });
+	return Expression{ .text = variable.name, .precedence = kPrimaryPrecedence, .isBool = isBool };
 }
 
 std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
@@ -726,6 +727,7 @@ std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
 bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 	std::vector<std::optional<std::string>> assignedTypes;
 	const auto preds = cfg.ReachablePreds(value->block);
+	const bool isBool = isKnownBool(value);
 	for (size_t i = 0; i < preds.size(); ++i) {
 		SsaValue* operand = finalReplacement(value->operands[i]);
 		JoinVariable::Assignment& assignment = variable.assignmentAfterBlock[preds[i]];
@@ -736,6 +738,7 @@ bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 		if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 			return false;
 		assignment.value = *assigned;
+		assignment.value.isBool |= assignment.value.text != DartText("null") && (isBool || isKnownBool(operand));
 		if (number)
 			assignment.consumed.instructions.insert(operand->defAddr);
 		assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));
@@ -1038,6 +1041,44 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
+}
+
+bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {
+	if (isKnownInt(value) || !joinedInto.insert(value).second)
+		return false;
+	const auto returnsBool = [](const dart::FunctionType& type) {
+		const auto& returnType = dart::AbstractType::Handle(type.IsNull() ? dart::Object::dynamic_type().ptr() : type.result_type());
+		return returnType.IsBoolType() && !returnType.IsNullable();
+	};
+	const auto* callee = calledFunction(code.DefinitionOf(value));
+	if (callee != nullptr && returnsBool(signatureOf(*callee)))
+		return true;
+	const auto checksTypeOrNull = [&](uint64_t addr) {
+		const ILInstr* reader = code.InstructionAt(addr);
+		switch (reader->Kind()) {
+		case ILInstr::BranchIfSmi:
+		case ILInstr::LoadClassId:
+		case ILInstr::LoadTaggedClassIdMayBeSmi:
+		case ILInstr::TestType: return true;
+		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull();
+		default: return false;
+		}
+	};
+	if (std::ranges::any_of(order.ReadAddrs(value), checksTypeOrNull))
+		return false;
+	if (returnsBool(signature) && std::ranges::count(std::views::values(reaching.returnOf), value) != 0)
+		return true;
+	if (std::ranges::any_of(value->users, [&](SsaValue* user) { return user->kind == SsaValue::Phi && user->replacedBy == nullptr && isKnownBool(user, joinedInto); }))
+		return true;
+	return std::ranges::any_of(order.UseAddrs(value), [&](uint64_t addr) {
+		ILInstr* reader = code.InstructionAt(addr);
+		if (reader->Kind() == ILInstr::BinaryOp)
+			return static_cast<BinaryOpInstr*>(reader)->mayNegateBool() && code.ValueReadAt(addr, static_cast<BinaryOpInstr*>(reader)->lhs.reg) == value;
+		if (reader->Kind() != ILInstr::ConditionalBranch)
+			return false;
+		const auto* branch = static_cast<ConditionalBranchInstr*>(reader);
+		return (branch->form == ConditionalBranchInstr::Form::Tbz || branch->form == ConditionalBranchInstr::Form::Tbnz) && branch->bit == dart::kBoolValueBitPosition && code.ValueReadAt(addr, branch->reg) == value;
+	});
 }
 
 // In Dart, an `int` plus, minus or times a `dynamic` is a `num`.

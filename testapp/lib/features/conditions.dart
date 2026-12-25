@@ -157,6 +157,15 @@ String conditionalExpressionWithCall(List<String> names, bool isNew) {
   return '$hasMore: ${names.join(', ')}';
 }
 
+@neverInline
+Object? conditionalExpressionTestedAsBool(bool isSet, Object? setting) {
+  final value = isSet ? setting : false;
+  if (value is bool && value) {
+    use('enabled');
+  }
+  return value;
+}
+
 @entryPoint
 void exerciseConditions() {
   use(logicalAnd(unknown(), unknown()));
@@ -179,4 +188,5 @@ void exerciseConditions() {
   use(switchExpressionWithRanges(unknown()));
   use(switchWithGuard(unknown(), unknown()));
   use(conditionalExpressionWithCall(unknown(), unknown()));
+  use(conditionalExpressionTestedAsBool(unknown(), unknown()));
 }

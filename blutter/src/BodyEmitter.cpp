@@ -432,7 +432,9 @@ void BodyEmitter::moveCallAtEndIntoAssignment(int from, int to, std::vector<Dart
 		auto& first = assignments.front();
 		if (first.kind != DartStatement::Assign || first.variables != std::vector{ values.VariableOfJoinedValue(joinedValue).name } || first.value.text != DartText(*values.ResultVariable(value)))
 			return;
+		const bool isBool = first.value.isBool;
 		first.value = resultOf(callAt.at(values.StatementAddr(value)));
+		first.value.isBool |= isBool;
 		takeCallAtEnd(value, statementsOfBlock, first.instructionAddrs);
 		return;
 	}

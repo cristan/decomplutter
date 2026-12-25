@@ -14,12 +14,17 @@ DartText operandText(const Expression& operand, int precedence) {
 
 Expression literal(std::string text) {
 	const int precedence = text.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence;
-	return { std::move(text), precedence };
+	const bool isBool = text == "true" || text == "false";
+	return { .text = std::move(text), .precedence = precedence, .isBool = isBool };
 }
 
 Condition conditionThat(const Expression& value) {
 	const bool hasOpposite = value.opposite != DartText();
-	return { value.text, hasOpposite ? value.opposite : "!" + operandText(value, kPrefixPrecedence), value.precedence, hasOpposite ? kEqualityPrecedence : kPrefixPrecedence };
+	return { value.text, hasOpposite ? value.opposite : "!" + operandText(value, kPrefixPrecedence), value.precedence, hasOpposite ? value.precedenceOfOpposite : kPrefixPrecedence };
+}
+
+Expression valueOf(const Condition& condition) {
+	return { .text = condition.text, .precedence = condition.precedence, .opposite = condition.opposite, .precedenceOfOpposite = condition.precedenceOfOpposite, .isBool = true };
 }
 
 Condition eitherOf(const Condition& first, const Condition& second) {
@@ -31,11 +36,20 @@ Condition eitherOf(const Condition& first, const Condition& second) {
 }
 
 Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse) {
-	if (whereTrue.text == DartText("true") && whereFalse.text == DartText("false"))
-		return { condition.text, condition.precedence };
-	if (whereTrue.text == DartText("false") && whereFalse.text == DartText("true"))
-		return { condition.opposite, condition.precedenceOfOpposite };
-	return { operandText({ condition.text, condition.precedence }, kIfNullPrecedence) + " ? " + whereTrue.text + " : " + whereFalse.text, kConditionalPrecedence };
+	const DartText alwaysTrue = "true", alwaysFalse = "false";
+	if (whereTrue.text == alwaysTrue && whereFalse.text == alwaysFalse)
+		return valueOf(condition);
+	if (whereTrue.text == alwaysFalse && whereFalse.text == alwaysTrue)
+		return valueOf(condition.Negated());
+	if (whereTrue.text == alwaysTrue && whereFalse.isBool)
+		return valueOf(eitherOf(condition, conditionThat(whereFalse)));
+	if (whereTrue.text == alwaysFalse && whereFalse.isBool)
+		return valueOf(eitherOf(condition, conditionThat(whereFalse).Negated()).Negated());
+	if (whereFalse.text == alwaysTrue && whereTrue.isBool)
+		return valueOf(eitherOf(condition.Negated(), conditionThat(whereTrue)));
+	if (whereFalse.text == alwaysFalse && whereTrue.isBool)
+		return valueOf(eitherOf(condition.Negated(), conditionThat(whereTrue).Negated()).Negated());
+	return { operandText(valueOf(condition), kIfNullPrecedence) + " ? " + whereTrue.text + " : " + whereFalse.text, kConditionalPrecedence };
 }
 
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
@@ -70,7 +84,7 @@ std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArgument
 Expression resultOf(const DartCall& call) {
 	if (call.ifNullSuffix != DartText())
 		return { call.text + call.ifNullSuffix, kIfNullPrecedence };
-	return { .text = call.text, .precedence = call.precedence, .opposite = call.equality && call.equality->text == call.text ? call.equality->opposite : DartText() };
+	return call.equality && call.equality->text == call.text ? valueOf(*call.equality) : Expression{ call.text, call.precedence };
 }
 
 DartText withResultVariable(const DartCall& call) {

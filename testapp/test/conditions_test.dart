@@ -41,6 +41,11 @@ void main() {
     expect(ifWithCallsAndLogicalOperators(['Documents'], hiddenFromCompiler(false), hiddenFromCompiler(false)), 'Documents');
   });
 
+  test('tells whether a number is in a range, including its ends', () {
+    expect([isInRange(443, 443, 53317), isInRange(53317, 443, 53317)], [true, true]);
+    expect([isInRange(441, 443, 53317), isInRange(53319, 443, 53317)], [false, false]);
+  });
+
   test('tells a negative number from a positive one', () {
     expect(ifElseChain(-1), 'negative');
     expect(ifElseChain(53317), 'positive');
@@ -67,5 +72,11 @@ void main() {
 
   test('gives the distance from a number to zero', () {
     expect([ifWithoutElse(-17), ifWithoutElse(0), ifWithoutElse(42)], [17, 0, 42]);
+  });
+
+  test('gives a setting as it is, or false when it is not set', () {
+    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(true), hiddenFromCompiler('dark')), 'dark');
+    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(true), hiddenFromCompiler(true)), true);
+    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(false), hiddenFromCompiler('dark')), false);
   });
 }

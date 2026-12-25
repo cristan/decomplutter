@@ -43,6 +43,11 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 	return result != code.Reaching().defOf.end() ? result->second : nullptr;
 }
 
+std::vector<uint64_t> EvaluationOrder::ReadAddrs(const SsaValue* value) const {
+	const auto readAddrs = readAddrsOfValue.find(value);
+	return readAddrs != readAddrsOfValue.end() ? readAddrs->second : std::vector<uint64_t>{};
+}
+
 std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	std::vector<uint64_t> addrs;
 	std::vector<const Operation*> readingOperations;
