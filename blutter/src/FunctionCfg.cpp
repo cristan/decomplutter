@@ -244,7 +244,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	for (const auto& il : fnData.il_insns) {
 		const auto range = il->Range();
 		const auto landsWithinOrRightAfter = [&](uint64_t target) { return target >= range.start && target <= range.end; };
-		const bool branchesOutToSlowPath = il->Kind() == ILInstr::CheckStackOverflow || il->Kind() == ILInstr::AllocateObject;
+		const bool branchesOutToSlowPath = il->Kind() == ILInstr::CheckStackOverflow || il->Kind() == ILInstr::AllocateObject || il->Kind() == ILInstr::DoubleToInt;
 		for (auto i = instrIdxOfAddr.at(range.start); i < n && instrs[i].addr < range.end; ++i) {
 			const auto kind = classify(instrs[i]);
 			if (kind != TermKind::Jump && kind != TermKind::CondBranch)

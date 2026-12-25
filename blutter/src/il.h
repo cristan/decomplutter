@@ -81,6 +81,7 @@ public:
 		Int64ToDouble,
 		CompareDouble,
 		CallMathFunction,
+		DoubleToInt,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -1005,4 +1006,18 @@ public:
 	A64::Register dstReg;
 	std::vector<A64::Register> argumentRegs;
 	bool clobbersRegisters;
+};
+
+class DoubleToIntInstr : public ILInstr {
+public:
+	DoubleToIntInstr(AddrRange addrRange, std::string method, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(DoubleToInt, addrRange), method(std::move(method)), dstReg(dstReg), srcReg(srcReg) {}
+
+	virtual std::string ToString() {
+		return std::format("{} = {}.{}()", dstReg.Name(), srcReg.Name(), method);
+	}
+
+	std::string method;
+	A64::Register dstReg;
+	A64::Register srcReg;
 };

@@ -25,6 +25,9 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 	case ILInstr::CallMathFunction:
 		dstReg = static_cast<const CallMathFunctionInstr*>(il)->dstReg;
 		break;
+	case ILInstr::DoubleToInt:
+		dstReg = static_cast<const DoubleToIntInstr*>(il)->dstReg;
+		break;
 	default:
 		return WritableCalculatedInt(il);
 	}
@@ -68,12 +71,21 @@ bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
 	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
+			ILInstr* reader = code.InstructionAt(readAddr);
+			if ((ConvertsInt(reader) || reader->Kind() == ILInstr::Int64ToDouble) && !std::ranges::all_of(valuesComputedFromReadAt(readAddr), [&](const SsaValue* converted) { return IsReadOnce(converted); }))
+				return false;
 			const auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(readAddr, ILInstr::BinaryDoubleOp);
 			readCount += binary != nullptr && binary->lhsReg == binary->rhsReg ? 2 : 1;
 		}
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
 	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
 	return readCount == 1;
+}
+
+// A conversion to int throws for NaN and infinity, so it doesn't move into a branch or past a call or store.
+bool EvaluationOrder::IsWrittenWhereRead(ILInstr* calculation) const {
+	const auto* result = CalculationResult(calculation);
+	return result != nullptr && IsReadOnce(result) && (calculation->Kind() != ILInstr::DoubleToInt || ReachesAnyBeforeFieldChange(calculation->Start(), UseAddrs(result)));
 }
 
 std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t readAddr) const {
@@ -84,7 +96,7 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	};
 	ILInstr* il = code.InstructionAt(readAddr);
 	if (const SsaValue* result = CalculationResult(il)) {
-		if (IsReadOnce(result))
+		if (IsWrittenWhereRead(il))
 			computed.push_back(result);
 		return computed;
 	}

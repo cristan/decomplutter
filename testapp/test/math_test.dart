@@ -89,4 +89,20 @@ void main() {
     expect(doubleModulo(360.5, 360.0), 0.5);
     expect(doubleModulo(0.5, 0.0).isNaN, true);
   });
+
+  test('rounds to the nearest whole number, and halves away from zero', () {
+    expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
+  });
+
+  test('rounds down', () {
+    expect([doubleFloor(0.5), doubleFloor(-0.5), doubleFloor(-3000000000.5)], [0, -1, -3000000001]);
+  });
+
+  test('rounds up', () {
+    expect([doubleCeil(0.5), doubleCeil(-0.5), doubleCeil(3000000000.5)], [1, 0, 3000000001]);
+  });
+
+  test('drops the digits after the decimal point', () {
+    expect([doubleToInt(0.5), doubleToInt(-1.5), doubleToInt(3000000000.5)], [0, -1, 3000000000]);
+  });
 }

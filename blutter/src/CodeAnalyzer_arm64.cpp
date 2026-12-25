@@ -85,6 +85,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processPowInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processDoubleToIntInstr,
 	&FunctionAnalyzer::processDoubleInstr,
 	&FunctionAnalyzer::processLoadStore,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
@@ -259,6 +260,42 @@ std::unique_ptr<CallMathFunctionInstr> FunctionAnalyzer::processPowInstr(AsmIter
 	}
 	return std::make_unique<CallMathFunctionInstr>(insn.Wrap(marker.Take()), MathFunction{ .name = "pow", .needsDoubleArguments = true },
 		A64::Register::V0, std::vector<A64::Register>{ A64::Register::V0, A64::Register::V1 }, true);
+}
+
+std::unique_ptr<DoubleToIntInstr> FunctionAnalyzer::processDoubleToIntInstr(AsmIterator& insn)
+{
+	// From DoubleToIntegerInstr::EmitNativeCode()
+	// fcmp d0, d0
+	// b.vs slow_path
+	// fcvtzs x1, d0
+	// asr x16, x1, #0x1e
+	// cmp x16, x1, asr #63
+	// b.ne slow_path
+	// lsl x1, x1, #1
+	static const std::unordered_map<unsigned int, std::string> methods{ { ARM64_INS_FCVTZS, "toInt" }, { ARM64_INS_FCVTMS, "floor" }, { ARM64_INS_FCVTPS, "ceil" } };
+	if (insn.id() != ARM64_INS_FCMP || !isDoubleRegister(insn.ops(0).reg) || insn.ops(1).type != ARM64_OP_REG || insn.ops(0).reg != insn.ops(1).reg)
+		return nullptr;
+	InsnMarker marker(insn);
+	const auto srcReg = insn.ops(0).reg;
+	++insn;
+	if (!insn.IsBranch(ARM64_CC_VS))
+		return nullptr;
+	const auto slowPath = insn.ops(0).imm;
+	++insn;
+	const auto method = methods.find(insn.id());
+	if (method == methods.end() || insn.ops(1).reg != srcReg)
+		return nullptr;
+	const auto dstReg = insn.ops(0).reg;
+	++insn;
+	INSN_ASSERT(insn.id() == ARM64_INS_ASR && insn.ops(0).reg == CSREG_DART_TMP && insn.ops(1).reg == dstReg && insn.ops(2).imm == 30);
+	++insn;
+	INSN_ASSERT(insn.id() == ARM64_INS_CMP && insn.ops(0).reg == CSREG_DART_TMP && insn.ops(1).reg == dstReg && insn.ops(1).shift.type == ARM64_SFT_ASR && insn.ops(1).shift.value == 63);
+	++insn;
+	INSN_ASSERT(insn.IsBranch(ARM64_CC_NE) && insn.ops(0).imm == slowPath);
+	++insn;
+	INSN_ASSERT(insn.id() == ARM64_INS_LSL && insn.ops(0).reg == dstReg && insn.ops(1).reg == dstReg && insn.ops(2).imm == dart::kSmiTagSize);
+	++insn;
+	return std::make_unique<DoubleToIntInstr>(insn.Wrap(marker.Take()), method->second, A64::Register{ dstReg }, A64::Register{ srcReg });
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)

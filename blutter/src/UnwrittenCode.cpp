@@ -145,6 +145,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::UnaryOp: return "int arithmetic";
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::CallMathFunction:
+	case ILInstr::DoubleToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble: return "double arithmetic";
 	default: return "unrecognized assembly";

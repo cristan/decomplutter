@@ -51,6 +51,7 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 		out.push_back({ ReturnedValue::CallResult, nullptr, static_cast<CallInstr*>(il)->GetFunction() });
 		return;
 	case ILInstr::BoxInt64:
+	case ILInstr::DoubleToInt:
 		out.push_back({ ReturnedValue::BoxedOrTaggedInt });
 		return;
 	case ILInstr::Select: {

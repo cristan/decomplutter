@@ -616,6 +616,12 @@ private:
 			defineRegister((int)call->dstReg, block, addr);
 			break;
 		}
+		case ILInstr::DoubleToInt: {
+			auto* convert = static_cast<DoubleToIntInstr*>(il);
+			useRegister((int)convert->srcReg, block, addr);
+			defineRegister((int)convert->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::CompareDouble: {
 			auto* compare = static_cast<CompareDoubleInstr*>(il);
 			useRegister((int)compare->lhsReg, block, addr);

@@ -662,6 +662,7 @@ bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
 	switch (il->Kind()) {
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::CallMathFunction:
+	case ILInstr::DoubleToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::CompareDouble:
@@ -903,7 +904,8 @@ bool FunctionValues::IsThis(SsaValue* value) {
 bool FunctionValues::isKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
 		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
-	if (const ILInstr* definition = code.DefinitionOf(value); definition != nullptr && order.WritableCalculatedInt(definition) != nullptr)
+	const ILInstr* definition = code.DefinitionOf(value);
+	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || order.WritableCalculatedInt(definition) != nullptr))
 		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
@@ -988,6 +990,9 @@ std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Cons
 	case ILInstr::CallMathFunction:
 		written = mathCall(*static_cast<CallMathFunctionInstr*>(il), consumed);
 		break;
+	case ILInstr::DoubleToInt:
+		written = convertedToInt(*static_cast<DoubleToIntInstr*>(il), consumed);
+		break;
 	case ILInstr::NegateDouble:
 		if (const auto negated = operand(static_cast<NegateDoubleInstr*>(il)->srcReg))
 			written = Expression{ "-" + operandText(*negated, kPrimaryPrecedence), kPrefixPrecedence };
@@ -1048,6 +1053,17 @@ std::optional<Expression> FunctionValues::numberBeforeConversion(uint64_t addr, 
 	const SsaValue* value = shown.textOf == nullptr ? code.ValueReadAt(addr, reg) : nullptr;
 	const auto* convert = value != nullptr && value->kind == SsaValue::Def ? code.InstructionOfKindAt<Int64ToDoubleInstr>(value->defAddr, ILInstr::Int64ToDouble) : nullptr;
 	return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : ObjectAt(addr, reg, consumed);
+}
+
+// Dart defines `x.round()` as `x.roundToDouble().toInt()`.
+std::optional<Expression> FunctionValues::convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed) {
+	SsaValue* number = code.ValueReadAt(convert.Start(), convert.srcReg);
+	auto* rounding = number != nullptr && number->kind == SsaValue::Def ? code.InstructionOfKindAt<CallMathFunctionInstr>(number->defAddr, ILInstr::CallMathFunction) : nullptr;
+	const bool isRound = rounding != nullptr && rounding->function.name == "roundToDouble" && convert.method == "toInt" && order.IsReadOnce(number) && !shown.addrs.contains(rounding->Start());
+	if (isRound)
+		consumed.instructions.insert(rounding->Start());
+	const auto converted = isRound ? ObjectAt(rounding->Start(), rounding->argumentRegs[0], consumed) : ObjectAt(convert.Start(), convert.srcReg, consumed);
+	return converted ? std::optional(Expression{ operandText(*converted, kPrimaryPrecedence) + "." + (isRound ? "round" : convert.method) + "()", kPrimaryPrecedence }) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::mathCall(const CallMathFunctionInstr& call, Consumed& consumed) {
