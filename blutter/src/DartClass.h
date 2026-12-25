@@ -76,6 +76,10 @@ public:
 	// Returns whether a constant object of the class holds null at the offset.
 	bool HasNullValue(int32_t offset) const { return nullValueOffsets.contains(offset); }
 	const std::set<int32_t>& NullValueOffsets() const { return nullValueOffsets; }
+	enum class UnboxedType { Int, Double };
+	void AddUnboxedFieldAccess(int32_t offset, UnboxedType type) { classDeclaringFieldAt(*this, offset).accessedTypesOfUnboxedField[offset].insert(type); }
+	// Returns nothing unless all known uses of the field agree on its type.
+	std::optional<UnboxedType> TypeOfUnboxedField(int32_t offset) const;
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments or starts an unboxed int or double,
 	// and that no field blutter knows is at.
@@ -124,6 +128,10 @@ private:
 	//uint32_t superCid; // parent class id
 	DartClass* superCls; // super class, initialized as NULL, set after all classes are loaded
 
+	template <typename Class>
+	static Class& classDeclaringFieldAt(Class& cls, int32_t offset) {
+		return cls.superCls != nullptr && offset < cls.superCls->size ? classDeclaringFieldAt<Class>(*cls.superCls, offset) : cls;
+	}
 	int32_t firstOwnFieldOffset() const;
 	bool startsUnboxedField(int32_t offset) const;
 	const dart::ClassPtr ptr;
@@ -151,6 +159,7 @@ private:
 	bool is_transformed_mixin;
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;
+	std::map<int32_t, std::set<UnboxedType>> accessedTypesOfUnboxedField;
 	const SourceClass* sourceClass = nullptr;
 	std::vector<int32_t> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;

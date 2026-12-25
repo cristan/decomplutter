@@ -61,6 +61,7 @@ private:
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);
+	void findTypesOfUnboxedFields(const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);

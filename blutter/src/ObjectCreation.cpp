@@ -111,8 +111,10 @@ private:
 		if (!constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
 			return literal("0");
 		// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
-		const auto* field = constructor.cls->SourceField(offset);
-		return field != nullptr ? std::optional(literal(field->type == "double" ? "0.0" : "0")) : std::nullopt;
+		if (const auto* field = constructor.cls->SourceField(offset))
+			return literal(field->type == "double" ? "0.0" : "0");
+		const auto type = constructor.cls->TypeOfUnboxedField(offset);
+		return type ? std::optional(literal(type == DartClass::UnboxedType::Double ? "0.0" : "0")) : std::nullopt;
 	}
 };
 

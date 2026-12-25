@@ -18,4 +18,12 @@ void main() {
   test('an upload can get its folder after it is created', () {
     expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
   });
+
+  test('gives back the temperature in Fahrenheit that it was set to', () {
+    expect(instanceSetter(212.0), 212.0);
+  });
+
+  test('a new temperature is 0.0 degrees Celsius', () {
+    expect(createWithZeroDouble(), 'Celsius: 0.0');
+  });
 }

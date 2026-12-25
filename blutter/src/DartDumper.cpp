@@ -211,6 +211,53 @@ static const DartClass* classOfReceiver(const DartFunction& dartFn)
 	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
 }
 
+struct UnboxedFieldAccess {
+	A64::Register objReg;
+	int32_t offset;
+	DartClass::UnboxedType type;
+};
+
+static std::optional<UnboxedFieldAccess> unboxedFieldAccess(ILInstr* il)
+{
+	const auto accessOf = [](const auto& instr, A64::Register reg) {
+		return instr.size == sizeof(int64_t) && reg != A64::Register::ZR
+			? std::optional(UnboxedFieldAccess{ instr.objReg, (int32_t)instr.offset + dart::kHeapObjectTag, reg.IsDecimal() ? DartClass::UnboxedType::Double : DartClass::UnboxedType::Int }) : std::nullopt;
+	};
+	switch (il->Kind()) {
+	case ILInstr::LoadField: {
+		const auto* load = static_cast<LoadFieldInstr*>(il);
+		return accessOf(*load, load->dstReg);
+	}
+	case ILInstr::StoreField: {
+		const auto* store = static_cast<StoreFieldInstr*>(il);
+		return accessOf(*store, store->valReg);
+	}
+	default: return std::nullopt;
+	}
+}
+
+void DartDumper::findTypesOfUnboxedFields(const DecompilationContext& context)
+{
+	for (auto* dartFn : app.AllFunctions()) {
+		auto* analyzed = dartFn->GetAnalyzedData();
+		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, [](const auto& il) { return unboxedFieldAccess(il.get()).has_value(); }))
+			continue;
+		const FunctionAnalysis analysis(*analyzed, context);
+		const auto classOf = [&](SsaValue* value) -> const DartClass* {
+			if (value != nullptr && value->kind == SsaValue::Param)
+				return RenderReturnValue(analysis.code, analyzed->params, false, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
+			ILInstr* definition = value != nullptr ? analysis.code.DefinitionOf(value) : nullptr;
+			return definition != nullptr && allocatesObject(definition) ? app.GetClass(static_cast<CallInstr*>(definition)->GetFunction()->ReturnType()) : nullptr;
+		};
+		for (const auto& il : analyzed->il_insns) {
+			const auto access = unboxedFieldAccess(il.get());
+			const auto* cls = access ? classOf(analysis.code.ValueReadAt(il->Start(), access->objReg)) : nullptr;
+			if (cls != nullptr && access->offset < cls->Size() && cls->UnboxedFieldsBitmap().Get(access->offset / dart::kCompressedWordSize))
+				const_cast<DartClass*>(cls)->AddUnboxedFieldAccess(access->offset, access->type);
+		}
+	}
+}
+
 // Returns what the closure captures, as far as the functions that create it agree on the paths and names.
 const Captures& DartDumper::capturesOf(DartFunction* closure, DecompilationContext& context)
 {

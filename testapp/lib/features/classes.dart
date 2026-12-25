@@ -88,6 +88,9 @@ class Temperature {
 
   @neverInline
   set fahrenheit(double value) => _celsius = (value - 32) * 5 / 9;
+
+  @neverInline
+  String inCelsius() => 'Celsius: $_celsius';
 }
 
 @neverInline
@@ -95,6 +98,9 @@ double instanceSetter(double fahrenheit) {
   final temperature = Temperature()..fahrenheit = fahrenheit;
   return temperature.fahrenheit;
 }
+
+@neverInline
+String createWithZeroDouble() => Temperature().inCelsius();
 
 class Matrix {
   final List<double> _values = List.filled(4, 0);
@@ -356,6 +362,7 @@ void exerciseClasses() {
   use(hashCodesOfTwoObjects(unknown(), unknown()));
   use(toStringOverride(unknown()));
   use(instanceSetter(unknown()));
+  use(createWithZeroDouble());
   use(indexOperators(unknown(), unknown()));
   use(superCall(unknown()));
   use(superParameters(unknown(), unknown()));
