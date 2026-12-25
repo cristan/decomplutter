@@ -42,7 +42,7 @@ public:
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, Consumed& consumed);
-	bool PassesReceiverInRegister(const DartFunction& fn, const ILInstr* call) const;
+	bool PassesReceiverInRegister(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
 	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
@@ -80,7 +80,8 @@ private:
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
-	bool passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const;
+	// Returns the number of arguments, the receiver included, when the call passes all on the stack without an arguments descriptor, or nothing.
+	std::optional<int> argumentCountIfAllOnStack(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Expression> stackArgument(ILInstr* call, int slot, Consumed& consumed);
 	std::optional<Expression> argumentValue(SsaValue* value, Consumed& consumed);
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;

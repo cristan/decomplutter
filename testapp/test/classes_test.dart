@@ -6,6 +6,11 @@ void main() {
     expect(superCall('Aves'), 'An animal called Aves, a good dog');
   });
 
+  test('tells two points at the same place from two at different places', () {
+    expect(hashCodesOfTwoObjects(Point(443, 53317), Point(443, 53317)), true);
+    expect(hashCodesOfTwoObjects(Point(443, 53317), Point(53317, 443)), false);
+  });
+
   test('reading the token signs in, even when nothing uses it', () {
     expect(lateFieldWithUnusedValue(), 'signed in');
   });

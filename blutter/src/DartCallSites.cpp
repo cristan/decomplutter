@@ -207,6 +207,12 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			};
 			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
+			// Without an arguments descriptor, the stack holds either all arguments or those that don't fit in the registers.
+			const bool mayFillRegisters = passed.maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || passed.maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
+			if (callee != nullptr && !mayFillRegisters && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null()) {
+				lowerMaxArguments(passed, &ArgumentsInRegisters::maxInCpuRegisters, 0);
+				lowerMaxArguments(passed, &ArgumentsInRegisters::maxInFpuRegisters, 0);
+			}
 		}
 	}
 	for (bool changed = true; changed; ) {

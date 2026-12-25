@@ -110,8 +110,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiv
 	return passed;
 }
 
-bool CallArguments::PassesReceiverInRegister(const DartFunction& fn, const ILInstr* call) const {
-	return kPassesArgumentsInRegisters && !passesOperandsOnStack(fn, call);
+bool CallArguments::PassesReceiverInRegister(DartFunction& fn, const ILInstr* call) const {
+	return kPassesArgumentsInRegisters && !argumentCountIfAllOnStack(fn, call);
 }
 
 std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed) {
@@ -305,9 +305,14 @@ SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
 	return code.ValueReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
-bool CallArguments::passesOperandsOnStack(const DartFunction& fn, const ILInstr* call) const {
+std::optional<int> CallArguments::argumentCountIfAllOnStack(DartFunction& fn, const ILInstr* call) const {
+	const auto slot = ArgumentsDescriptor(call) == dart::Array::null() ? code.SlotOfFirstStackArgument(call) : std::nullopt;
+	if (!slot)
+		return std::nullopt;
 	const auto known = kOperators.find(fn.Name());
-	return known != kOperators.end() && ArgumentsDescriptor(call) == dart::Array::null() && code.SlotOfFirstStackArgument(call) == known->second.argumentCount;
+	const auto& passed = fn.ArgumentsFromCallers();
+	const bool isOnlyOnStack = (known != kOperators.end() && *slot == known->second.argumentCount) || (kPassesArgumentsInRegisters && passed.maxInCpuRegisters == 0 && passed.maxInFpuRegisters == 0);
+	return isOnlyOnStack ? std::optional(*slot + 1) : std::nullopt;
 }
 
 // Returns the Dart of the argument that the call passes in the stack slot, counted in words above SP.
@@ -367,8 +372,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	std::string typesText;
 	std::vector<std::optional<Expression>> arguments;
 	const int implicitCount = implicitArgumentCount(fn);
-	if (passesOperandsOnStack(fn, call)) {
-		for (int slot = *code.SlotOfFirstStackArgument(call) - 1; slot >= 0; --slot)
+	if (const auto count = argumentCountIfAllOnStack(fn, call)) {
+		for (int slot = *count - implicitCount - 1; slot >= 0; --slot)
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
 	else if (const auto described = writableDescribedArguments(fn, call)) {

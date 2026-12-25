@@ -75,6 +75,9 @@ bool equalityOperator(Point a, Point b) => a == b;
 int hashCodeOverride(Point point) => point.hashCode;
 
 @neverInline
+bool hashCodesOfTwoObjects(Point a, Point b) => a.hashCode == b.hashCode;
+
+@neverInline
 String toStringOverride(Point point) => point.toString();
 
 class Temperature {
@@ -342,6 +345,7 @@ void exerciseClasses() {
   use(unaryOperator(unknown()));
   use(equalityOperator(unknown(), unknown()));
   use(hashCodeOverride(unknown()));
+  use(hashCodesOfTwoObjects(unknown(), unknown()));
   use(toStringOverride(unknown()));
   use(instanceSetter(unknown()));
   use(indexOperators(unknown(), unknown()));
