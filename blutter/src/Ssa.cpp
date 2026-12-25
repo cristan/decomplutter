@@ -62,13 +62,8 @@ Var SlotVar(int offset) {
 	return var;
 }
 
-// Whether il calls a SubtypeNTestCache stub. Such a stub follows TypeTestABI: it returns its result
-// in kSubtypeTestCacheResultReg, and TypeTestABI declares kNonPreservedAbiRegisters as the registers it may change.
-bool callsSubtypeTestCacheStub(ILInstr* il) {
-	if (il->Kind() != ILInstr::Call)
-		return false;
-	auto* fn = static_cast<CallInstr*>(il)->GetFunction();
-	return fn != nullptr && fn->IsStub() && fn->AsStub()->IsSubtypeTestCache();
+bool isSubtypeTestCacheStub(DartFnBase* callee) {
+	return callee != nullptr && callee->IsStub() && callee->AsStub()->IsSubtypeTestCache();
 }
 
 class SsaBuilder {
@@ -259,8 +254,7 @@ private:
 		reaching.useOf[{ addr, reg }] = value;
 	}
 
-	void useStubArguments(ILInstr* il, int block, uint64_t addr) {
-		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	void useStubArguments(DartFnBase* callee, int block, uint64_t addr) {
 		if (callee == nullptr || !callee->IsStub())
 			return;
 		if (const auto argumentRegisters = callee->AsStub()->ArgumentRegisters())
@@ -538,6 +532,69 @@ private:
 		}
 	}
 
+	void applyCall(ILInstr* il, int block, uint64_t addr) {
+		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+		useStubArguments(callee, block, addr);
+		if (isSubtypeTestCacheStub(callee)) {
+			// The stub follows TypeTestABI: its result is in kSubtypeTestCacheResultReg, and it may change kNonPreservedAbiRegisters.
+			clobberTypeTestRegisters(block, addr);
+			defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
+			return;
+		}
+		if (callee != nullptr && !callee->IsStub()) {
+			auto* fn = callee->AsFunction();
+			if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
+				for (const auto reg : *argumentRegisters)
+					useRegister((int)reg, block, addr);
+				const int doubleCount = (int)std::ranges::count_if(*argumentRegisters, &A64::Register::IsDecimal);
+				for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
+						useRegister((int)reg, block, addr);
+				if (!registerArgumentCountOfNextCall)
+					recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.furtherRegisterAtCall, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
+			}
+			else if (registerArgumentCountOfNextCall)
+				for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
+					const int reg = (int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] };
+					reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
+				}
+			else
+				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+			if (fn->OnlyReturnsNull())
+				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+		}
+		if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
+			const auto& arguments = argumentsOfDispatchCall.at(addr);
+			if (const auto argumentRegisters = arguments.KnownRegisters())
+				for (const auto reg : *argumentRegisters)
+					useRegister((int)reg, block, addr);
+			else
+				recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters, block, addr);
+		}
+		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
+			useRegister(0, block, addr);
+		if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
+			for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
+				useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
+		if (il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub()))
+			recordFpuRegistersAtCall(block, addr);
+		for (const auto& [slot, store] : stackArgumentsOfNextCall)
+			reaching.stackArgumentAtCall[{ addr, slot }] = store;
+		stackArgumentsOfNextCall.clear();
+		registerArgumentCountOfNextCall.reset();
+		clobber(block, addr);
+		defineRegister(0, block, addr);   // the call result is R0
+		// A function that returns a double leaves it in V0 instead.
+		if (callee == nullptr || !callee->IsStub())
+			writeVariable(RegVar(A64::Register::V0), block, reaching.defOf.at({ addr, 0 }));
+		if (il->Kind() == ILInstr::Call)
+			if (const auto record = unboxedRecordReturns.ofFunction.find(callee); record != unboxedRecordReturns.ofFunction.end())
+				defineRecordFields(record->second, block, addr);
+		if (il->Kind() == ILInstr::GdtCall)
+			if (const auto record = unboxedRecordReturns.ofSelector.find(static_cast<GdtCallInstr*>(il)->Offset()); record != unboxedRecordReturns.ofSelector.end())
+				defineRecordFields(record->second, block, addr);
+	}
+
 	void applyInstr(ILInstr* il, int block) {
 		const uint64_t addr = il->Start();
 		switch (il->Kind()) {
@@ -763,64 +820,7 @@ private:
 		case ILInstr::Call:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
-			useStubArguments(il, block, addr);
-			if (callsSubtypeTestCacheStub(il)) {
-				clobberTypeTestRegisters(block, addr);
-				defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
-				break;
-			}
-			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee != nullptr && !callee->IsStub()) {
-				auto* fn = callee->AsFunction();
-				if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
-					for (const auto reg : *argumentRegisters)
-						useRegister((int)reg, block, addr);
-					const int doubleCount = (int)std::ranges::count_if(*argumentRegisters, &A64::Register::IsDecimal);
-					for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
-						if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
-							useRegister((int)reg, block, addr);
-					if (!registerArgumentCountOfNextCall)
-						recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.furtherRegisterAtCall, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
-				}
-				else if (registerArgumentCountOfNextCall)
-					for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
-						const int reg = (int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] };
-						reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
-					}
-				else
-					recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
-				if (fn->OnlyReturnsNull())
-					recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
-			}
-			if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
-				const auto& arguments = argumentsOfDispatchCall.at(addr);
-				if (const auto argumentRegisters = arguments.KnownRegisters())
-					for (const auto reg : *argumentRegisters)
-						useRegister((int)reg, block, addr);
-				else
-					recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters, block, addr);
-			}
-			if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
-				useRegister(0, block, addr);
-			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
-				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
-					useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
-			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub()))
-				recordFpuRegistersAtCall(block, addr);
-			for (const auto& [slot, store] : stackArgumentsOfNextCall)
-				reaching.stackArgumentAtCall[{ addr, slot }] = store;
-			stackArgumentsOfNextCall.clear();
-			registerArgumentCountOfNextCall.reset();
-			clobber(block, addr);
-			defineRegister(0, block, addr);   // the call result is R0
-			// A function that returns a double leaves it in V0 instead.
-			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee == nullptr || !callee->IsStub())
-				writeVariable(RegVar(A64::Register::V0), block, reaching.defOf.at({ addr, 0 }));
-			if (il->Kind() == ILInstr::Call)
-				if (const auto record = unboxedRecordReturns.ofFunction.find(static_cast<CallInstr*>(il)->GetFunction()); record != unboxedRecordReturns.ofFunction.end())
-					defineRecordFields(record->second, block, addr);
-			if (il->Kind() == ILInstr::GdtCall)
-				if (const auto record = unboxedRecordReturns.ofSelector.find(static_cast<GdtCallInstr*>(il)->Offset()); record != unboxedRecordReturns.ofSelector.end())
-					defineRecordFields(record->second, block, addr);
+			applyCall(il, block, addr);
 			break;
 		case ILInstr::AllocateObject: {
 			auto* allocate = static_cast<AllocateObjectInstr*>(il);
