@@ -53,7 +53,7 @@ StoreLocalResult FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg
 		if (offset <= 0x200)
 			strWithRegOffset();
 	}
-	else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0 &&
+	else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP &&
 		(expected_src_reg == ARM64_REG_INVALID || expected_src_reg == insn.ops(0).reg))
 	{
 		srcReg = insn.ops(0).reg;
@@ -100,39 +100,29 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		fnInfo->AddIL(std::move(ilAlloc));
 	}
 
-	bool hasPrologue = false;
-	if (fnInfo->stackSize) {
-		// prologue for processing function arguments
-		fnInfo->InitVars();
-		fnInfo->InitState();
-		try {
-			auto il = processPrologueParametersInstr(insn, endPrologueAddr);
-			if (il) {
-				auto& loadedValues = fnInfo->Vars()->pending_ils;
-				while (!loadedValues.empty() && loadedValues.front()->Start() == il->Start() && loadedValues.front()->End() < il->End()) {
-					il->SetStart(loadedValues.front()->End());
-					fnInfo->AddIL(std::move(loadedValues.front()));
-					loadedValues.erase(loadedValues.begin());
-				}
-				fnInfo->AddIL(std::move(il));
-				hasPrologue = true;
-				for (auto& loadedValue : loadedValues) {
-					fnInfo->AddIL(std::move(loadedValue));
-				}
-				loadedValues.clear();
+	fnInfo->InitVars();
+	fnInfo->InitState();
+	try {
+		auto il = processPrologueParametersInstr(insn, endPrologueAddr);
+		if (il) {
+			auto& loadedValues = fnInfo->Vars()->pending_ils;
+			while (!loadedValues.empty() && loadedValues.front()->Start() == il->Start() && loadedValues.front()->End() < il->End()) {
+				il->SetStart(loadedValues.front()->End());
+				fnInfo->AddIL(std::move(loadedValues.front()));
+				loadedValues.erase(loadedValues.begin());
 			}
+			fnInfo->AddIL(std::move(il));
+			for (auto& loadedValue : loadedValues) {
+				fnInfo->AddIL(std::move(loadedValue));
+			}
+			loadedValues.clear();
 		}
-		catch (InsnException& e) {
-			printInsnException(e);
-		}
-		fnInfo->DestroyState();
-		fnInfo->DestroyVars();
 	}
-
-	// below check is very useful for checking analyzing prologue because it is correct in most case
-	if (hasPrologue && endPrologueAddr != 0 && endPrologueAddr != insn.address()) {
-		//std::cerr << std::format("endPrologueAddr != insn.address(), {:#x} != {:#x}\n", endPrologueAddr, insn.address());
+	catch (InsnException& e) {
+		printInsnException(e);
 	}
+	fnInfo->DestroyState();
+	fnInfo->DestroyVars();
 
 	// Dart always check stack overflow if allocating stack instruction is emitted
 	auto ilStack = processCheckStackOverflowInstr(insn);
@@ -154,30 +144,17 @@ enum FunctionVarTypeId : int32_t {
 
 std::tuple<A64::Register, A64::Register> FunctionAnalyzer::unboxParam(AsmIterator& insn, A64::Register expectedSrcReg)
 {
-	A64::Register srcReg;
-	A64::Register dstReg;
-
 	//dart::Double::value_offset();
 	if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_Double_value_offset - dart::kHeapObjectTag) {
 		// extract value from Double object
-		dstReg = A64::Register{ insn.ops(0).reg };
-		if (!dstReg.IsDecimal())
-			return { A64::Register{}, A64::Register{} };
-		srcReg = A64::Register{ insn.ops(1).mem.base };
-		if (expectedSrcReg.IsSet() && expectedSrcReg != srcReg)
-			return { A64::Register{}, A64::Register{} };
+		const A64::Register dstReg = insn.ops(0).reg;
+		const A64::Register srcReg = insn.ops(1).mem.base;
 		++insn;
+		return { dstReg, srcReg };
 	}
-	else {
-		auto il = processLoadInt32FromBoxOrSmiInstrFromSrcReg(insn, expectedSrcReg);
-		if (!il)
-			return { A64::Register{}, A64::Register{} };
-		// unbox from srcReg to dstReg
-		srcReg = il->srcObjReg;
-		dstReg = il->dstReg;
-	}
-
-	return { dstReg, srcReg };
+	if (const auto il = processLoadInt32FromBoxOrSmiInstrFromSrcReg(insn, expectedSrcReg))
+		return { il->dstReg, il->srcObjReg };
+	return {};
 }
 
 void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt)
@@ -295,12 +272,6 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			fnInfo->State()->SetRegister(valReg, val);
 			fnInfo->params.add(FnParamInfo{ A64::Register{ valReg } });
 			++insn;
-
-			// the parameter value might be saved to stack as if it is a local variable but with fixed negative offset from FP
-			const auto storeRes = handleStoreLocal(insn, valReg);
-			if (storeRes.fpOffset != 0) {
-				fnInfo->State()->SetLocal(storeRes.fpOffset, val);
-			}
 		}
 		else {
 			fnInfo->params.add(FnParamInfo{});
@@ -352,17 +323,15 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			if (ilValue) {
 				optParams2.push_back(FnParamInfo{ ilValue->dstReg, ilValue->val.TakeValue() });
 			}
-			else if (insn.id() == ARM64_INS_MOV) {
+			else {
 				// moving register
+				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
 				INSN_ASSERT(insn.ops(0).type == ARM64_OP_REG && insn.ops(1).type == ARM64_OP_REG);
 				const auto srcReg = A64::Register{ insn.ops(1).reg };
 				auto itr = std::find_if(optParams2.begin(), optParams2.end(), [&](auto const& param) { return param.valReg == srcReg; });
 				INSN_ASSERT(itr != optParams2.end());
 				itr->valReg = A64::Register{ insn.ops(0).reg };
 				++insn;
-			}
-			else {
-				FATAL("unexpected instruction");
 			}
 		}
 
@@ -382,7 +351,6 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			if (storeRes.fpOffset == 0)
 				break;
 			auto val = fnInfo->State()->GetValue(storeRes.srcReg);
-			INSN_ASSERT(val);
 			INSN_ASSERT(val && val->RawTypeId() == VarValue::Parameter);
 			fnInfo->State()->SetLocal(storeRes.fpOffset, val);
 		}
@@ -557,7 +525,6 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 		// if named parameter is "required", no fetching name for comparison
 		// compare the parameter name
 		std::string paramName;
-		int64_t nameMismatchAddr;
 		if (!isRequired) {
 			// get expected parameter name from PP
 			const auto objPoolInstr = getObjectPoolInstruction(insn);
@@ -580,11 +547,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			}
 
 			INSN_ASSERT(insn.IsBranch(ARM64_CC_NE));
-			nameMismatchAddr = insn.ops(0).imm;
 			++insn;
-		}
-		else {
-			nameMismatchAddr = 0;
 		}
 
 		// matched parameter name branch. load the value from stack.
@@ -718,15 +681,6 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 				return (int64_t)0;
 			}();
 
-			if (nextParamAddr) {
-				if (nameMismatchAddr == nextParamAddr) {
-					// assume dead code
-					while (insn.address() < nextParamAddr)
-						++insn;
-					break;
-				}
-			}
-
 			// TODO: split state for match and mismatch branch, so all param can be tracked correctly
 			if (insn.id() == ARM64_INS_SBFX && insn.ops(2).imm == 1 && insn.ops(3).imm == 0x1f) {
 				// assume curr param pos Smi to native in default branch
@@ -735,10 +689,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 
 			while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 				// don't move register on another branch
-				if (nextParamAddr == 0) {
-					auto val = fnInfo->State()->MoveRegister(insn.ops(0).reg, insn.ops(1).reg);
-					INSN_ASSERT(val);
-				}
+				INSN_ASSERT(nextParamAddr != 0);
 				// TODO: verify final register for valNameCurrParamPos (set when "nameParamCnt && !isLastName") in this branch 
 				//         is same as another branch
 
@@ -769,7 +720,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 				setDefaultValue(fnInfo->params.back(), il->val.TakeValue());
 
 				// very weird case in Dart 3.2.3. duplicate loading value
-				if (nextParamAddr != 0 && insn.address() < nextParamAddr) {
+				if (insn.address() < nextParamAddr) {
 					auto min_diff = (!nameParamCnt && !isLastName && !foundAssignParamPos0) ? 4 : 0;
 					if (nextParamAddr - insn.address() > min_diff)
 						processLoadValueInstr(insn);
@@ -860,11 +811,8 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 
 	handleExtraDecompressPointer(insn, typeArgLenReg);
 
-	const auto storeTypeArgLenRes = handleStoreLocal(insn, typeArgLenReg);
-	if (storeTypeArgLenRes.fpOffset != 0) {
-		// TODO: save type argument length to local variable
-		//storeTypeArgLenRes.fpOffset;
-	}
+	// TODO: remember which slot holds the type argument length
+	handleStoreLocal(insn, typeArgLenReg);
 
 	if (insn.id() == ARM64_INS_CBZ) {
 		// same as nop (why compiler does not remove it)
@@ -1113,7 +1061,7 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 
 			++insn;
 		}
-		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0) {
+		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP) {
 			// src must be undefined, but might be used with mov instruction
 			const A64::Register srcReg = insn.ops(0).reg;
 			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
@@ -1243,21 +1191,18 @@ void FunctionAnalyzer::handleClosureContext(AsmIterator& insn, arm64_reg firstPa
 		}
 	}();
 
-	if (arg1Reg.IsSet()) {
-		INSN_ASSERT(A64::Register{ insn.ops(1).mem.base } == arg1Reg);
-		const auto contextReg = ToCapstoneReg(insn.ops(0).reg);
-		++insn;
+	INSN_ASSERT(A64::Register{ insn.ops(1).mem.base } == arg1Reg);
+	const auto contextReg = ToCapstoneReg(insn.ops(0).reg);
+	++insn;
 
-		handleDecompressPointer(insn, contextReg);
-		fnInfo->closureContextReg = contextReg;
-		// as of now, track only function parameters, so clear the context register as if it is freed
-		fnInfo->State()->ClearRegister(fnInfo->closureContextReg);
+	handleDecompressPointer(insn, contextReg);
+	fnInfo->closureContextReg = contextReg;
+	// as of now, track only function parameters, so clear the context register as if it is freed
+	fnInfo->State()->ClearRegister(fnInfo->closureContextReg);
 
-		const auto storeContextRes = handleStoreLocal(insn, contextReg);
-		if (storeContextRes.fpOffset != 0) {
-			// save ArgumentsDescriptor to stack
-			fnInfo->closureContextLocalOffset = storeContextRes.fpOffset;
-		}
+	const auto storeContextRes = handleStoreLocal(insn, contextReg);
+	if (storeContextRes.fpOffset != 0) {
+		fnInfo->closureContextLocalOffset = storeContextRes.fpOffset;
 	}
 }
 
@@ -1295,7 +1240,7 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 
 	if (arg1Reg.IsSet() && A64::Register{ insn.ops(1).mem.base } == arg1Reg) {
 		fnInfo->State()->SetRegister(arg1Reg, fnInfo->Vars()->ValParam(0));
-		auto delayedTypeArgReg = ToCapstoneReg(insn.ops(0).reg);
+		const auto delayedTypeArgReg = ToCapstoneReg(insn.ops(0).reg);
 		++insn;
 
 		handleDecompressPointer(insn, delayedTypeArgReg);
@@ -1319,7 +1264,8 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 		fnInfo->State()->ClearRegister(emptyTypeArgReg);
 		++insn;
 
-		if (fnInfo->typeArgumentReg.IsSet() && insn.IsBranch(ARM64_CC_NE)) {
+		INSN_ASSERT(fnInfo->typeArgumentReg.IsSet());
+		if (insn.IsBranch(ARM64_CC_NE)) {
 			// handle type argument from ArgumentsDescriptor and Closure
 			const auto neAddr = insn.ops(0).imm;
 			++insn;
@@ -1332,11 +1278,7 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 			fnInfo->State()->ClearRegister(tmpReg);
 			++insn;
 
-			if (insn.address() == neAddr) {
-				delayedTypeArgReg = tmpReg;
-				fnInfo->typeArgumentReg = tmpReg;
-			}
-			else {
+			if (insn.address() != neAddr) {
 				INSN_ASSERT(insn.IsBranch());
 				const auto contAddr = insn.ops(0).imm;
 				++insn;
@@ -1346,14 +1288,12 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
 				INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
 				INSN_ASSERT(insn.ops(0).reg == tmpReg);
-				delayedTypeArgReg = insn.ops(0).reg;
 				++insn;
-
-				// no check because delayedTypeArgReg is a result of selection between type argument from ArgumentsDescript and Closure
-				fnInfo->typeArgumentReg = delayedTypeArgReg;
 
 				INSN_ASSERT(insn.address() == contAddr);
 			}
+			// tmpReg holds the type arguments of either the arguments descriptor or the closure
+			fnInfo->typeArgumentReg = tmpReg;
 		}
 		else {
 			INSN_ASSERT(insn.IsBranch(ARM64_CC_EQ));
@@ -1362,11 +1302,8 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 
 			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
 			INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
-			delayedTypeArgReg = insn.ops(0).reg;
+			INSN_ASSERT(A64::Register{ insn.ops(0).reg } == fnInfo->typeArgumentReg);
 			++insn;
-
-			INSN_ASSERT(!fnInfo->typeArgumentReg.IsSet() || fnInfo->typeArgumentReg == A64::Register{ delayedTypeArgReg });
-			fnInfo->typeArgumentReg = delayedTypeArgReg;
 
 			INSN_ASSERT(insn.address() == contAddr);
 		}
@@ -1576,12 +1513,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		return false;
 	}();
 
-	if (needSuspendState || dartFn->IsAsync()) {
-		if (dartFn->IsAsync())
-			INSN_ASSERT(needSuspendState);
-		else
-			; // TODO: it is sync* function
-
+	if (needSuspendState) {
 		// very rare case, initialization here
 		if (insn.id() == ARM64_INS_MOV && insn.ops(1).reg == CSREG_DART_NULL) {
 			auto item = VarItem{ VarStorage::Immediate, new VarNull() };
@@ -1681,8 +1613,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 			// the value is Smi object. so decompress pointer instruction is generated automatically even it is not needed.
 			handleExtraDecompressPointer(insn, paramCntReg);
 
-			ASSERT(fnInfo->useFramePointer);
-
 			// == positional (fixed) parameters
 			// if there is a positional parameter, the number of optional parameters is calculated first.
 			// else paramCnt is also the number of optional parameters
@@ -1718,7 +1648,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	}
 
 	// saved parameter in stack might be loaded back to the register
-	while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0) {
+	while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == CSREG_DART_FP) {
 		fnInfo->State()->SetRegister(insn.ops(0).reg, fnInfo->State()->GetLocal(insn.ops(1).mem.disp));
 		++insn;
 	}
