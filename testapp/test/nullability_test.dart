@@ -9,6 +9,13 @@ void main() {
     expect(ifNullWithParameter(hiddenFromCompiler('dark'), hiddenFromCompiler('light')), 'dark');
   });
 
+  test('tells whether two numbers that can be missing are the same', () {
+    expect(nullableIntEquality(443, 443), true);
+    expect(nullableIntEquality(443, 53317), false);
+    expect(nullableIntEquality(null, null), true);
+    expect(nullableIntEquality(null, 443), false);
+  });
+
   test('gives a number only when one is present', () {
     expect([nullableReturn(hiddenFromCompiler(true)), nullableReturn(hiddenFromCompiler(false))], [1, null]);
   });

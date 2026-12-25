@@ -276,13 +276,13 @@ bool FunctionValues::isCalculated(const CompareInstr* compare, const CompareInst
 		|| (definition->Kind() == ILInstr::BinaryOp && !NegatesBool(code, static_cast<BinaryOpInstr*>(definition))));
 }
 
-// Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
+// Returns the condition under which the compared registers hold the same object or int, such as `arg0 == QuickSaveMode.on`.
 std::optional<Condition> FunctionValues::conditionOfSameObject(CompareInstr* compare, Consumed& consumed) {
 	const auto lhs = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
 	const auto rhs = ObjectAt(compare->Start(), compare->rhs.reg, consumed);
 	if (!lhs || !rhs)
 		return std::nullopt;
-	if (lhs->equalsOnlyItself || rhs->equalsOnlyItself)
+	if (lhs->equalsOnlyItself || rhs->equalsOnlyItself || compare->op == CompareInstr::Op::CompareNullableInts)
 		return comparison(operandText(*lhs, kEqualityPrecedence + 1), "==", operandText(*rhs, kEqualityPrecedence + 1));
 	const auto identical = "identical(" + lhs->text + ", " + rhs->text + ")";
 	return Condition{ identical, "!" + identical };

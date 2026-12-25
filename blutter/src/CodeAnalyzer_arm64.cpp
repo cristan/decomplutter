@@ -90,6 +90,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processDoubleToIntInstr,
 	&FunctionAnalyzer::processDoubleInstr,
 	&FunctionAnalyzer::processLoadStore,
+	(AsmMatcherFn) &FunctionAnalyzer::processNullableIntComparison,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processConditionalBranchInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processBinaryOpInstr,
@@ -736,6 +737,79 @@ bool writesFirstOperand(const AsmIterator& i)
 		return false;
 	}
 	return true;
+}
+
+std::unique_ptr<CompareInstr> FunctionAnalyzer::processNullableIntComparison(AsmIterator& insn)
+{
+	// From EmitNullAwareInt64ComparisonOp()
+	// 0x47f41c: cmp  w0, w4
+	// 0x47f420: b.eq  #0x47f4a0
+	// 0x47f424: and  w16, w0, w4
+	// 0x47f428: tbz  w16, #0, #0x47f45c
+	// 0x47f42c: ldur  x16, [x0, #-1]
+	// 0x47f430: ubfx  x16, x16, #0xc, #0x14
+	// 0x47f434: cmp  x16, #0x3d
+	// 0x47f438: b.ne  #0x47f45c
+	// 0x47f43c: ldur  x16, [x4, #-1]
+	// 0x47f440: ubfx  x16, x16, #0xc, #0x14
+	// 0x47f444: cmp  x16, #0x3d
+	// 0x47f448: b.ne  #0x47f45c
+	// 0x47f44c: ldur  x16, [x0, #7]
+	// 0x47f450: ldur  x17, [x4, #7]
+	// 0x47f454: cmp  x16, x17
+	// 0x47f458: b.eq  #0x47f4a0
+	if (insn.id() != ARM64_INS_CMP || insn.ops(1).type != ARM64_OP_REG || GetCsRegSize(insn.ops(0).reg) != dart::kCompressedWordSize)
+		return nullptr;
+	const auto leftReg = insn.ops(0).reg;
+	const auto rightReg = insn.ops(1).reg;
+	const auto left = A64::Register{ leftReg };
+	const auto right = A64::Register{ rightReg };
+	InsnMarker marker(insn);
+	++insn;
+
+	if (!insn.IsBranch(ARM64_CC_EQ))
+		return nullptr;
+	const auto equalAddr = insn.ops(0).imm;
+	++insn;
+
+	if (insn.id() != ARM64_INS_AND || insn.ops(1).reg != leftReg || insn.ops(2).reg != rightReg)
+		return nullptr;
+	const auto bothReg = insn.ops(0).reg;
+	++insn;
+	if (insn.id() != ARM64_INS_TBZ || insn.ops(0).reg != bothReg || insn.ops(1).imm != dart::kSmiTag)
+		return nullptr;
+	const auto notEqualAddr = insn.ops(2).imm;
+	++insn;
+
+	for (const auto objReg : { left, right }) {
+		const auto classId = processLoadClassIdInstr(insn);
+		if (classId == nullptr || classId->objReg != objReg)
+			return nullptr;
+		if (insn.id() != ARM64_INS_CMP || A64::Register{ insn.ops(0).reg } != classId->cidReg || insn.ops(1).imm != dart::kMintCid)
+			return nullptr;
+		++insn;
+		if (!insn.IsBranch(ARM64_CC_NE) || insn.ops(0).imm != notEqualAddr)
+			return nullptr;
+		++insn;
+	}
+
+	for (const auto objReg : { left, right }) {
+		if (insn.id() != ARM64_INS_LDUR || A64::Register{ insn.ops(1).mem.base } != objReg || insn.ops(1).mem.disp != dart::Mint::value_offset() - dart::kHeapObjectTag)
+			return nullptr;
+		++insn;
+	}
+	if (insn.id() != ARM64_INS_CMP)
+		return nullptr;
+	++insn;
+
+	const bool branchesWhenEqual = insn.IsBranch(ARM64_CC_EQ);
+	if (!branchesWhenEqual && !insn.IsBranch(ARM64_CC_NE))
+		return nullptr;
+	const AsmIterator next(insn, insn.NextAddress());
+	const auto addrWhenNotBranching = branchesWhenEqual ? notEqualAddr : equalAddr;
+	if (insn.ops(0).imm != (branchesWhenEqual ? equalAddr : notEqualAddr) || ((int64_t)next.address() != addrWhenNotBranching && (!next.IsBranch() || next.ops(0).imm != addrWhenNotBranching)))
+		return nullptr;
+	return std::make_unique<CompareInstr>(insn.Wrap(marker.Take()), CompareInstr::Op::CompareNullableInts, (uint8_t)dart::kCompressedWordSize, CompareInstr::Operand::FromReg(left), CompareInstr::Operand::FromReg(right));
 }
 
 // A flag-setting compare (cmp/cmn/tst) left over after the guard matchers above. A

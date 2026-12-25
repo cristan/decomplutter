@@ -768,11 +768,11 @@ public:
 	const DartAbstractType& type;
 };
 
-// A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a
-// guard idiom. It writes only NZCV, so it keeps register-constant forwarding alive.
+// A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a guard idiom,
+// or all of a comparison of nullable ints.
 class CompareInstr : public ILInstr {
 public:
-	enum class Op { Cmp, Cmn, Tst };
+	enum class Op { Cmp, Cmn, Tst, CompareNullableInts };
 
 	struct Operand {
 		enum Kind { Reg, Imm } kind;
@@ -795,11 +795,16 @@ public:
 		: ILInstr(Compare, addrRange), op(op), width(width), lhs(lhs), rhs(rhs) {}
 
 	virtual RegisterEffect ForwardingEffect() const {
-		return { .read = lhs.kind == Operand::Reg ? lhs.reg : A64::Register{}, .clobbersAll = false };
+		RegisterEffect effect{ .read = lhs.kind == Operand::Reg ? lhs.reg : A64::Register{} };
+		if (op == Op::CompareNullableInts) {
+			effect.written = A64::TMP_REG;
+			effect.clobbered = A64::TMP2_REG;
+		}
+		return effect;
 	}
 
 	virtual std::string ToString() {
-		const char* mnem = op == Op::Cmp ? "cmp" : op == Op::Cmn ? "cmn" : "tst";
+		const char* mnem = op == Op::Cmp ? "cmp" : op == Op::Cmn ? "cmn" : op == Op::Tst ? "tst" : "CompareNullableInts";
 		return std::format("{} {}, {}", mnem, lhs.Name(), rhs.Name());
 	}
 

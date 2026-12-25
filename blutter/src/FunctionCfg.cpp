@@ -268,6 +268,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 				for (auto skipped = i + 1; skipped < n && instrs[skipped].addr < instrs[i].branchTarget; ++skipped)
 					cfg.skippableAddrs.insert(instrs[skipped].addr);
 			}
+			else if (il->Kind() == ILInstr::Compare)
+				addrsOfBranchesWithoutEdge.insert(instrs[i].addr);
 			else if (branchesOutToSlowPath) {
 				addrsOfBranchesWithoutEdge.insert(instrs[i].addr);
 				jumpToSlowPathAt[instrs[i].branchTarget] = il->Start();
@@ -365,7 +367,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
-		ilAtAddr[ilp->Start()] = ilp.get();
+		for (auto i = instrIdxOfAddr.at(ilp->Start()); i < n && instrs[i].addr < ilp->End(); ++i)
+			ilAtAddr[instrs[i].addr] = ilp.get();
 
 	for (int b = 0; b < (int)cfg.blocks.size(); ++b) {
 		const size_t firstInstrIdx = instrIdxOfAddr.at(cfg.blocks[b].startAddr);

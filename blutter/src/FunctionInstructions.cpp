@@ -781,7 +781,10 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 ILInstr* FunctionInstructions::flagsSetterReadBy(const ILInstr* il) const {
 	const auto before = std::span(machineInstrs).subspan(0, indexOf(il->Start())).subspan(firstIndexOfBlock[BlockOf(il->Start())]) | std::views::reverse;
 	const auto setsFlags = std::ranges::find_if(before, &MachineInstr::writesFlags);
-	return setsFlags != before.end() ? InstructionAt(setsFlags->addr) : nullptr;
+	if (setsFlags == before.end())
+		return nullptr;
+	const auto next = std::ranges::upper_bound(il_insns, setsFlags->addr, {}, [](const auto& instruction) { return instruction->Start(); });
+	return std::prev(next)->get();
 }
 
 CompareInstr* FunctionInstructions::CompareReadBy(const ILInstr* il) const {
