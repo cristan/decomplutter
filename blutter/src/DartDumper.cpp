@@ -594,6 +594,8 @@ std::string DartDumper::annotationOf(const AsmText& asmText)
 				auto retCls = app.classes.at(retCid);
 				text += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
 			}
+			if (const auto literal = fn->IsStub() ? std::nullopt : fn->AsFunction()->OnlyReturnedLiteral())
+				text += " (only returns " + *literal + ")";
 		}
 		break;
 	}
