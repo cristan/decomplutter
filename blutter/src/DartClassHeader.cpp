@@ -43,7 +43,7 @@ bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 
 bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated)
 {
-	return !dartCls.Library().isInternal || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
+	return !dartCls.IsInternal() || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
 }
 
 // Returns whether the files of other libraries can import a class by its own name.
@@ -76,8 +76,10 @@ ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb)
 		const auto& named = typeDb.FindOrAdd(typePtr)->Class();
 		if (named.Id() == dart::kInstanceCid || !Util::IsDartIdentifier(named.Name()))
 			return std::nullopt;
-		auto type = dartType(typePtr, typeDb, DartTypeScope{ cls, {}, &dartCls }).value_or(DartCode{ named.Name(), { &named } });
-		if (&named.Library() != &dartCls.Library() && std::ranges::find(dartCls.Library().classes, named.Name(), &DartClass::Name) != dartCls.Library().classes.end())
+		const DartTypeScope scope{ cls, {}, &dartCls };
+		const auto name = scope.NameOf(named);
+		auto type = dartType(typePtr, typeDb, scope).value_or(DartCode{ name, { &named } });
+		if (&named.Library() != &dartCls.Library() && std::ranges::find(dartCls.Library().classes, name, &DartClass::Name) != dartCls.Library().classes.end())
 			type.text += std::format(" /* of {} */", named.Library().url);
 		return type;
 	};
@@ -137,7 +139,6 @@ DartCode typeParameters(DartClass& dartCls, DartTypeDb& typeDb)
 // then a header such as `class MainApp {` for the test app's MainApp, `enum FileStatus {` for LocalSend's FileStatus
 // or `abstract interface class Ref {` for the refena package's Ref.
 // A generic class's header has its type parameters, like `abstract class _UnorderedEquality<E, T extends Iterable<E>> {` in package:collection.
-// For now, returns nothing for the classes the compiler makes for mixins, whose names aren't Dart.
 std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, bool isMixin)
 {
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))

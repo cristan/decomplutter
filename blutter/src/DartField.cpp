@@ -60,7 +60,7 @@ void DartField::Print(std::ostream& of) const
 
 std::string DartField::NameInOtherLibraries() const
 {
-	if (!name.starts_with('_') || cls.Library().isInternal)
+	if (!name.starts_with('_') || cls.IsInternal())
 		return name;
 	return Util::FreePublicName(name, [&](const std::string& candidate) {
 		for (const DartClass* dartCls = &cls; dartCls != nullptr; dartCls = dartCls->Parent())

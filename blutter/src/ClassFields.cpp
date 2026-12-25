@@ -22,13 +22,13 @@ namespace {
 // Returns whether dart/ writes a constructor of the class, other than its FieldsConstructor.
 bool hasConstructorFunction(DartClass& dartCls)
 {
-	return !dartCls.Library().isInternal && std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
+	return !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
 }
 
 // Returns the name of a class's FieldsConstructor: `FR.fromFields` when dart/ writes another constructor `FR`.
 std::string fieldsConstructorName(DartClass& dartCls, bool isDeclared)
 {
-	const bool isNameTaken = !(isDeclared && dartCls.Library().isInternal) && std::ranges::any_of(dartCls.Functions(),
+	const bool isNameTaken = !(isDeclared && dartCls.IsInternal()) && std::ranges::any_of(dartCls.Functions(),
 		[&](const DartFunction* dartFn) { return dartFn->Size() > 0 && dartFn->Name() == dartCls.Name(); });
 	return dartCls.Name() + (isNameTaken ? ".fromFields" : "");
 }
@@ -112,7 +112,7 @@ struct FieldsConstructorDeclaration {
 // Returns whether a class's fields are final and set by a const constructor that the compiler ran or inlined instead of keeping.
 bool lostConstConstructor(DartClass& dartCls)
 {
-	const bool keptConstructor = !dartCls.Library().isInternal && std::ranges::any_of(dartCls.Functions(),
+	const bool keptConstructor = !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(),
 		[](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn) && !dart::Function::Handle(dartFn->Ptr()).IsFactory(); });
 	return std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants) || (dartCls.HasConstConstructor() && !keptConstructor);
 }
@@ -148,7 +148,7 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 {
 	auto* dartCls = app.GetClass(obj.GetClassId());
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
-	const bool isOfApp = !dartCls->Library().isInternal;
+	const bool isOfApp = !dartCls->IsInternal();
 	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
 		return std::nullopt;
 	const auto className = writeClassName(*dartCls, consumed);
@@ -252,7 +252,7 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		offsets.insert(passedFields.begin(), passedFields.end());
 	if (lostConst) {
 		for (const auto* dartField : dartCls.Fields())
-			if (isKnownOnlyFromConstants(dartField) || (dartCls.Library().isInternal && !dartField->IsStatic() && dartCls.FieldParameterName((int32_t)dartField->Offset())))
+			if (isKnownOnlyFromConstants(dartField) || (dartCls.IsInternal() && !dartField->IsStatic() && dartCls.FieldParameterName((int32_t)dartField->Offset())))
 				offsets.insert((int32_t)dartField->Offset());
 		const auto droppedFieldOffsets = dartCls.DroppedFieldOffsets();
 		offsets.insert(droppedFieldOffsets.begin(), droppedFieldOffsets.end());

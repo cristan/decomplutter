@@ -19,8 +19,11 @@ public:
 	DartClass* AddClass(const dart::Class& cls);
 
 	std::string FilePath(const std::string& baseDir);
+	// Whether it is the library where Dart 3.11 and later put the classes made for a `with`.
+	bool IsMixinDeduplication() const;
 
 	uint32_t id; // it is array index. store it in object to get the index quicker
+	// Whether the Dart SDK or Flutter declares it.
 	bool isInternal;
 	const dart::LibraryPtr ptr;
 	std::string url;

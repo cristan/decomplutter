@@ -139,8 +139,8 @@ DartFunction::DartFunction(DartClass& cls, uint64_t epOffset, uint64_t sz)
 
 std::string DartFunction::FullName() const
 {
-	auto& lib = cls.Library();
-	return "[" + lib.url + "] " + cls.Name() + "::" + name;
+	const auto& declaringClass = cls.DeclaringClass();
+	return "[" + declaringClass.Library().url + "] " + declaringClass.Name() + "::" + name;
 }
 
 DartFunction* DartFunction::GetOutermostFunction() const

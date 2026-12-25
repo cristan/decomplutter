@@ -614,7 +614,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		// Classes of the SDK and Flutter that dart/ doesn't declare are written by their own name, even when dart/ can't import them.
 		const std::function<bool(const DartClass&)> isNameable = [&](const DartClass& dartCls) {
-			return &dartCls.Library() == libraryOfPrivateNames || dartCls.Library().isInternal || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
+			return &dartCls.Library() == libraryOfPrivateNames || dartCls.IsInternal() || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
 		};
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);

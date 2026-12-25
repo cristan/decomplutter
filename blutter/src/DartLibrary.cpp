@@ -8,7 +8,9 @@ DartLibrary::DartLibrary(const dart::Library& lib) : ptr(lib.ptr()), topClass(NU
 	dtext = lib.url();
 	url = dtext.ToCString();
 
-	if (lib.is_dart_scheme())
+	if (IsMixinDeduplication())
+		isInternal = false;
+	else if (lib.is_dart_scheme())
 		isInternal = true;
 	else if (url.starts_with("package:flutter/") || url.starts_with("package:flutter_localizations/"))
 		isInternal = true;
@@ -73,6 +75,11 @@ std::string DartLibrary::GetName()
 	std::replace(out.begin(), out.end(), '/', '$');
 
 	return out;
+}
+
+bool DartLibrary::IsMixinDeduplication() const
+{
+	return url == "dart:mixin_deduplication";
 }
 
 DartClass* DartLibrary::AddClass(const dart::Class& cls)

@@ -303,7 +303,7 @@ void DartApp::addFunctionsOf(const DartClass& dartCls)
 {
 	for (auto* dartFn : dartCls.functions) {
 		auto*& atAddress = functions[dartFn->Address()];
-		if (atAddress != nullptr && !atAddress->Class().Library().isInternal)
+		if (atAddress != nullptr && !atAddress->Class().IsInternal())
 			functionsAtTakenAddresses.emplace((intptr_t)atAddress->Ptr(), atAddress);
 		atAddress = dartFn;
 	}
@@ -631,7 +631,7 @@ void DartApp::addFunction(uintptr_t ep_addr, const dart::Function& func)
 		auto dartFn = dartCls.AddFunction(func.ptr());
 		functions[dartFn->Address()] = dartFn;
 	}
-	else if (functionAtAddress->second->Ptr() != func.ptr() && !functionsAtTakenAddresses.contains((intptr_t)func.ptr()) && !dartCls.Library().isInternal)
+	else if (functionAtAddress->second->Ptr() != func.ptr() && !functionsAtTakenAddresses.contains((intptr_t)func.ptr()) && !dartCls.IsInternal())
 		functionsAtTakenAddresses.emplace((intptr_t)func.ptr(), dartCls.AddFunction(func.ptr()));
 }
 
@@ -1147,9 +1147,16 @@ bool DartApp::IsObfuscated() const
 	return std::ranges::any_of(libs, [](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
 }
 
-// In an obfuscated app, classes of different libraries can have the same name, and a class can be called `is`.
+// Obfuscated classes can share a name or be called `is`.
+// In other apps, classes made for a `with` have a `&` in their name.
 void DartApp::renameClassesWithUnusableNames()
 {
+	for (auto* dartCls : classes)
+		if (dartCls != nullptr && !dartCls->IsInternal() && dartCls->Name().find('&') != std::string::npos) {
+			auto newName = dartCls->Name();
+			std::ranges::replace(newName, '&', '_');
+			dartCls->Rename(newName);
+		}
 	if (!IsObfuscated())
 		return;
 	std::vector<DartClass*> publicClasses;
@@ -1161,18 +1168,14 @@ void DartApp::renameClassesWithUnusableNames()
 				publicClasses.push_back(dartCls);
 		}
 	std::ranges::stable_sort(publicClasses, {}, [](const DartClass* dartCls) {
-		return !dartCls->Library().isInternal ? 1 : hasSourceName(*dartCls, true) ? 0 : 2;
+		return !dartCls->IsInternal() ? 1 : hasSourceName(*dartCls, true) ? 0 : 2;
 	});
 	std::unordered_set<std::string> namesOfEarlierClasses;
 	for (auto* dartCls : publicClasses) {
-		if ((namesOfEarlierClasses.insert(dartCls->name).second && !Util::IsKeyword(dartCls->name)) || (dartCls->Library().isInternal && hasSourceName(*dartCls, true)))
+		if ((namesOfEarlierClasses.insert(dartCls->name).second && !Util::IsKeyword(dartCls->name)) || (dartCls->IsInternal() && hasSourceName(*dartCls, true)))
 			continue;
-		dartCls->nameBeforeRenaming = dartCls->name;
 		const auto newName = Util::FreePublicName(dartCls->name, [&](const std::string& name) { return takenNames.contains(name); });
-		for (auto* dartFn : dartCls->Functions())
-			if (isNamedAfterItsClass(*dartFn))
-				dartFn->name.replace(0, dartCls->name.size(), newName);
-		dartCls->name = newName;
+		dartCls->Rename(newName);
 		takenNames.insert(newName);
 	}
 }

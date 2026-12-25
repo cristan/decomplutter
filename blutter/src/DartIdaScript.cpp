@@ -249,6 +249,8 @@ void DartDumper::applyStruct4Ida(std::ostream& of)
 			continue;
 
 		for (auto dartCls : lib->classes) {
+			if (dartCls->IsInternal())
+				continue;
 			for (auto dartFn : dartCls->Functions()) {
 				if (dartFn->PayloadSize() == 0)
 					continue;

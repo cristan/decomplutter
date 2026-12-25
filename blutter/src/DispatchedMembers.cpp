@@ -70,7 +70,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 		arguments.count = 1 + (int)(type.NumParameters() - type.num_implicit_parameters());
 	if (!kPassesArgumentsInRegisters || method.IsMethodExtractor())
 		arguments.areOnStack = true;
-	else if ((method.IsGetterFunction() || method.IsImplicitGetterFunction()) && !cls.Library().isInternal)
+	else if ((method.IsGetterFunction() || method.IsImplicitGetterFunction()) && !cls.IsInternal())
 		arguments.areOnStack = false;
 	if (analyzed != nullptr)
 		arguments.readRegisters = ArgumentRegistersReadBy(*analyzed);

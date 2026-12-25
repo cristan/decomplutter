@@ -212,7 +212,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 
 	for (auto dartFn : dartCls.Functions()) {
 		if (!dartSources.contains(dartFn)) {
-			if (dartFn->Size() > 0 && !dartCls.Library().isInternal)
+			if (dartFn->Size() > 0 && !dartCls.IsInternal())
 				dartClass.functionsWithoutDart.push_back(dartFn);
 			continue;
 		}
@@ -333,6 +333,12 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
+	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
+	for (const auto* dartCls : app.classes)
+		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dartCls->IsInternal() && std::ranges::any_of(dartCls->Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0; })) {
+			auto& names = namesOfClassesWithMethodsOf[dartCls->Mixin()];
+			names += (names.empty() ? "" : ", ") + dartCls->Name();
+		}
 	for (auto dartLib : app.libs) {
 		for (auto dartCls : dartLib->classes) {
 			if (!isDeclaredInDartFolder(*dartCls, isObfuscated))
@@ -343,6 +349,8 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{})
 				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
+			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
+				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
 			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, std::move(enumLines), std::move(header) });
 		}
 	}
@@ -390,8 +398,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const auto headOfClass = classHeads(mixins);
 	std::vector<DartFunction*> functions;
 	for (const auto* dartLib : app.libs)
-		if (!dartLib->isInternal)
-			for (auto* dartCls : dartLib->classes)
+		for (auto* dartCls : dartLib->classes)
+			if (!dartCls->IsInternal())
 				std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
 
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
@@ -413,10 +421,15 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		codeOfFunction.emplace(dartFn, FunctionCode{ .declaration = declarationOf(*dartFn, {}) });
 #endif
 
+	const auto addAliasedClassesOf = [&](const DartCode& code, const DartLibrary& library) {
+		std::ranges::copy_if(code.namedClasses, std::inserter(aliasedClasses, aliasedClasses.end()),
+			[&](const DartClass* named) { return &named->Library() != &library && named->NameInOtherLibraries() != named->Name(); });
+	};
 	for (auto* dartFn : functions) {
 		const auto& code = codeOfFunction.at(dartFn);
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
 		if (code.declaration) {
+			addAliasedClassesOf(*code.declaration, dartFn->Class().Library());
 			dartSources.emplace(dartFn, dartFunctionSource(*code.declaration, *dartFn, code.decompiledBody, code.asmComments, code.callsInitAsync, code.newVariables));
 			if (code.decompiledBody) {
 				addFieldUses(*code.decompiledBody, classes);
@@ -456,6 +469,15 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		}
 	}
 
+	addFieldDeclarations(dartFiles, classes);
+	for (const auto& dartFile : dartFiles)
+		for (const auto& dartClass : dartFile.classes) {
+			if (dartClass.header)
+				addAliasedClassesOf(*dartClass.header, *dartFile.library);
+			for (const auto& declaration : dartClass.declarations)
+				addAliasedClassesOf(declaration, *dartFile.library);
+		}
+
 	for (auto& [_, dartLib, dartClasses] : dartFiles) {
 		DartClassSource aliases;
 		for (auto* dartCls : dartLib->classes)
@@ -464,8 +486,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (!aliases.declarations.empty())
 			dartClasses.push_back(std::move(aliases));
 	}
-
-	addFieldDeclarations(dartFiles, classes);
 
 	const auto writtenFunctions = functionsWrittenInClasses(dartFiles, closures, dartSources);
 	for (auto& dartFile : dartFiles)

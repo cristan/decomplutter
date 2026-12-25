@@ -777,7 +777,7 @@ std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, 
 			const auto* created = allocatesClosure(il.get()) ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
 			return created != nullptr && static_cast<const VarFunctionObject*>(created)->fn == fn;
 		};
-		if (const_cast<DartFnBase*>(fn)->AsFunction()->Class().Library().isInternal || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
+		if (const_cast<DartFnBase*>(fn)->AsFunction()->Class().IsInternal() || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
 			|| std::ranges::count_if(il_insns, createsClosure) != 1)
 			return std::nullopt;
 		consumed.capturingClosures.insert(fn);

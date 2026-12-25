@@ -35,9 +35,14 @@ public:
 	DartField* FindField(intptr_t offset);
 
 	bool IsTopClass() const;
+	void Rename(const std::string& newName);
 	bool HasConstConstructor() const { return is_const_constructor; }
 	uint32_t Id() const { return id; }
 	const DartLibrary& Library() const { return lib; }
+	// Whether the Dart SDK or Flutter declares it or, for a class in dart:mixin_deduplication, its mixin.
+	bool IsInternal() const;
+	// Returns the mixin of the Dart SDK or Flutter that the compiler copied its functions from, or the class itself.
+	const DartClass& DeclaringClass() const;
 	dart::ClassPtr Ptr() const { return ptr; }
 	DartClass* Parent() const { return superCls; }
 	// Returns the mixin of a class that the compiler made for a `with`, or of a `class A = B with C`, or null for other classes.

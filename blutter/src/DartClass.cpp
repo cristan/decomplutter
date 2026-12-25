@@ -3,6 +3,7 @@
 #include "DartClosures.h"
 #include "DartLibrary.h"
 #include "DartFunction.h"
+#include "DartSignature.h"
 #include "Util.h"
 #include <numeric>
 
@@ -271,11 +272,30 @@ DartField* DartClass::FindField(intptr_t offset)
 	return *it;
 }
 
+void DartClass::Rename(const std::string& newName)
+{
+	nameBeforeRenaming = name;
+	for (auto* dartFn : functions)
+		if (isNamedAfterItsClass(*dartFn))
+			dartFn->name.replace(0, name.size(), newName);
+	name = newName;
+}
+
+bool DartClass::IsInternal() const
+{
+	return lib.isInternal || (lib.IsMixinDeduplication() && mixin != nullptr && mixin->IsInternal());
+}
+
+const DartClass& DartClass::DeclaringClass() const
+{
+	return lib.IsMixinDeduplication() && IsInternal() ? *mixin : *this;
+}
+
 bool DartClass::CombinesClasses() const
 {
 	// Dart 3.11 and later have a library for those of the app. In older apps that aren't obfuscated,
 	// they are named after what they combine, like `_ScreenshotState&State&TickerProviderStateMixin`.
-	return lib.url == "dart:mixin_deduplication" || name.find('&') != std::string::npos;
+	return lib.IsMixinDeduplication() || (nameBeforeRenaming.empty() ? name : nameBeforeRenaming).find('&') != std::string::npos;
 }
 
 bool DartClass::IsMadeForMixin() const

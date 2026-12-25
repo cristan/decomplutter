@@ -79,9 +79,19 @@ std::string DartType::ToString(bool showTypeArgs) const
 	return txt;
 }
 
+std::string DartTypeScope::NameOf(const DartClass& named) const
+{
+	if (named.Id() == dart::kVoidCid)
+		return named.Name();
+	if (className)
+		return className(named);
+	const auto* classAround = classWithNames != nullptr ? classWithNames : cls;
+	return classAround == nullptr || &classAround->Library() == &named.Library() ? named.Name() : named.NameInOtherLibraries();
+}
+
 std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) const
 {
-	std::string txt = scope.className && cls.Id() != dart::kVoidCid ? scope.className(cls) : cls.Name();
+	std::string txt = scope.NameOf(cls);
 	// A generic class's type without stored type arguments has `dynamic` for each of them.
 	if (args->Length() == 0 && cls.NumTypeParameters() > 0)
 		txt += "<" + joined(std::vector<std::string>(cls.NumTypeParameters(), "dynamic")) + ">";

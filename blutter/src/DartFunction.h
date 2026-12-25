@@ -124,6 +124,7 @@ private:
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
 
 	friend class DartApp;
+	friend class DartClass;
 };
 
 struct DispatchedMember {

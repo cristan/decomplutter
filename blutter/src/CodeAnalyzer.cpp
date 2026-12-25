@@ -37,7 +37,7 @@ void CodeAnalyzer::AnalyzeAll()
 
 void CodeAnalyzer::Analyze(DartFunction& dartFn)
 {
-	if (dartFn.Class().Library().isInternal || dartFn.Size() == 0 || dartFn.GetAnalyzedData() != nullptr)
+	if (dartFn.Class().IsInternal() || dartFn.Size() == 0 || dartFn.GetAnalyzedData() != nullptr)
 		return;
 
 	// start from PayloadAddress or Address?
