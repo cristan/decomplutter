@@ -1017,9 +1017,6 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<FnParamInfo> params)
 void FunctionAnalyzer::handleVariableInitialization(AsmIterator& insn)
 {
 	while (insn.address() != firstJumpBackTarget) {
-		// Taking in the sentinel's load would move it after SetupParameters, where the SSA sees it as a value the function gets.
-		if (isThreadLoad(insn, "object_sentinel"))
-			break;
 		if (InsnMarker marker(insn); processFrameSlotInstr(insn))
 			break;
 		auto il = processLoadValueInstr(insn);
