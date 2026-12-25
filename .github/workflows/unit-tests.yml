@@ -11,7 +11,7 @@ jobs:
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      # packages/ has the library of the Dart VM, which takes two minutes to build.
+      # packages/ has the library of the Dart VM, which takes two minutes to build, and what decomplutter needs from Flutter's source.
       - uses: actions/cache@v6
         with:
           path: packages

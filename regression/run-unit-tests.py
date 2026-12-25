@@ -52,7 +52,7 @@ def decompile():
     flutter = json.loads(subprocess.check_output(['flutter', '--version', '--machine']))
     shutil.rmtree(work / 'decompiled', ignore_errors=True)
     run(sys.executable, decomplutter / 'blutter.py', '--dart-version', f'{flutter["dartSdkVersion"]}_android_arm64',
-        'compiled/arm64-v8a/app.so', 'decompiled')
+        '--flutter-commit', flutter['frameworkRevision'], 'compiled/arm64-v8a/app.so', 'decompiled')
 
 
 def make_runnable():
