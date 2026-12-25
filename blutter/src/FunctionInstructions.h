@@ -132,7 +132,7 @@ public:
 	// A load from the stack counts only between a dispatch table call and its class id load,
 	// as elsewhere it can bring back a value that the call doesn't take.
 	bool IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const;
-	// A Dart call can return a double in v0, unless it returns its result in r0.
+	// Returns false if a call was the last to overwrite the register on any path, unless that call may return a double in it.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
 	CompareInstr* CompareReadBy(const ILInstr* il) const;

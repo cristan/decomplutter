@@ -19,6 +19,17 @@ Type runtimeType(Object value) => value.runtimeType;
 String objectToString(Object value) => value.toString();
 
 @neverInline
+bool callAfterCallInBranch(Object value, bool isUsed) {
+  if (isUsed) {
+    use(value);
+  }
+  return hasEmptyText(value);
+}
+
+@neverInline
+bool hasEmptyText(Object value) => value.toString().isEmpty;
+
+@neverInline
 int objectHashCode(Object value) => value.hashCode;
 
 @entryPoint
@@ -29,5 +40,6 @@ void exerciseObjects() {
   use(dynamicIndex(unknown()));
   use(runtimeType(unknown()));
   use(objectToString(unknown()));
+  use(callAfterCallInBranch(unknown(), unknown()));
   use(objectHashCode(unknown()));
 }

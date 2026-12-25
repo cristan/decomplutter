@@ -1,0 +1,11 @@
+import 'package:test/test.dart';
+import 'package:testapp/features/objects.dart';
+
+void main() {
+  test('tells whether a text is empty, also when it was used before', () {
+    expect(callAfterCallInBranch('', true), true);
+    expect(callAfterCallInBranch('', false), true);
+    expect(callAfterCallInBranch('LocalSend', true), false);
+    expect(callAfterCallInBranch('LocalSend', false), false);
+  });
+}

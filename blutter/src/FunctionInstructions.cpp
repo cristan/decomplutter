@@ -427,6 +427,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 		return false;
 	};
 	std::set<int> visited;
+	bool isClobberedOnSomePath = false;
 	const std::function<bool(int, size_t)> mayHoldValue = [&](int block, size_t endIndex) {
 		for (size_t index = endIndex; index > firstIndexOfBlock[block]; ) {
 			const auto& instr = machineInstrs[--index];
@@ -438,15 +439,22 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
 			if (callee != nullptr && callee->IsStub() && callee->AsStub()->KeepsRegisters())
 				continue;
-			return reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || returnsInR0(*callee->AsFunction()))) && !readsR0After(index);
+			const bool mayReturnDouble = reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || returnsInR0(*callee->AsFunction()))) && !readsR0After(index);
+			isClobberedOnSomePath |= !mayReturnDouble;
+			return mayReturnDouble;
 		}
 		if (block == 0)
 			return heldAtEntry;
 		if (!visited.insert(block).second)
 			return false;
-		return std::ranges::any_of(blocks[block].preds, [&](int pred) { return cfg.Idom()[pred] != -1 && mayHoldValue(pred, firstIndexOfBlock[pred + 1]); });
+		bool mayHoldAfterAnyPred = false;
+		for (const int pred : blocks[block].preds)
+			if (cfg.Idom()[pred] != -1)
+				mayHoldAfterAnyPred |= mayHoldValue(pred, firstIndexOfBlock[pred + 1]);
+		return mayHoldAfterAnyPred;
 	};
-	return mayHoldValue(BlockOf(addr), indexOf(addr));
+	const bool mayHoldOnSomePath = mayHoldValue(BlockOf(addr), indexOf(addr));
+	return mayHoldOnSomePath && !isClobberedOnSomePath;
 }
 
 ILInstr* FunctionInstructions::flagsSetterReadBy(const ILInstr* il) const {
