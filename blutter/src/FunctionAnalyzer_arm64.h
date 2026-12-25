@@ -175,6 +175,7 @@ private:
 	AsmInstructions& asm_insns;
 	DartApp& app;
 	CodeAnalyzer& codeAnalyzer;
+	uint64_t firstJumpBackTarget{ 0 }; // 0 when no instruction jumps back
 };
 
 bool isThreadLoad(const AsmIterator& insn, std::string_view threadField);

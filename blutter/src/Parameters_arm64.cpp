@@ -20,6 +20,9 @@ static inline void handleExtraDecompressPointer(AsmIterator& insn, arm64_reg reg
 
 StoreLocalResult FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg)
 {
+	if (insn.address() == firstJumpBackTarget)
+		return StoreLocalResult{};
+
 	arm64_reg srcReg = ARM64_REG_INVALID;
 	int offset = 0;
 	auto saved_ins = insn.Current();
@@ -64,8 +67,18 @@ StoreLocalResult FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg
 	return StoreLocalResult{ srcReg, offset };
 }
 
+static uint64_t findFirstJumpBackTarget(const std::vector<MachineInstr>& instrs)
+{
+	uint64_t firstJumpBackTarget = 0;
+	for (const auto& instr : instrs)
+		if (instr.id != ARM64_INS_BL && instr.branchTarget >= instrs.front().addr && instr.branchTarget <= instr.addr && (firstJumpBackTarget == 0 || instr.branchTarget < firstJumpBackTarget))
+			firstJumpBackTarget = instr.branchTarget;
+	return firstJumpBackTarget;
+}
+
 void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAddr)
 {
+	firstJumpBackTarget = findFirstJumpBackTarget(fnInfo->machineInstrs);
 	{
 		auto ilEnter = processEnterFrameInstr(insn);
 		if (!ilEnter) {
@@ -1061,7 +1074,7 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	};
 
 	RegisterAliases aliases;
-	while (true) {
+	while (insn.address() != firstJumpBackTarget) {
 		// Note: no need to check register is not defined before used because this function is called before any register is set
 		if (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 			// src must be undefined
@@ -1187,7 +1200,7 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 
 void FunctionAnalyzer::handleVariableInitialization(AsmIterator& insn)
 {
-	while (true) {
+	while (insn.address() != firstJumpBackTarget) {
 		// Taking in the sentinel's load would move it after SetupParameters, where the SSA sees it as a value the function gets.
 		if (isThreadLoad(insn, "object_sentinel"))
 			break;
@@ -1424,7 +1437,7 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 
 	// before CheckStackOverflow, there might be loading paramters into registers and storing some register to local stack
 	// the parameter might be loaded to a register
-	while (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
+	while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
 		const auto dst_reg = insn.ops(0).reg;
 		const auto offset = insn.ops(1).mem.disp;
 		// A caller that passes every parameter on the stack pushes them in declaration order,
@@ -1447,7 +1460,7 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 		bool progressed = false;
 
 		// moving registers (support short-lived tmp shuffle chains in prologue)
-		while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+		while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
 			aliases.Forget(dstReg);
@@ -1702,7 +1715,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	}
 
 	// saved parameter in stack might be loaded back to the register
-	while (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0) {
+	while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0) {
 		fnInfo->State()->SetRegister(insn.ops(0).reg, fnInfo->State()->GetLocal(insn.ops(1).mem.disp));
 		++insn;
 	}
