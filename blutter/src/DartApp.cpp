@@ -139,14 +139,6 @@ std::optional<int64_t> DartApp::SelectorOffset(const DartFunction& dartFn) const
 	return std::nullopt;
 }
 
-static bool isSameOrSubclass(const DartClass* cls, int64_t ancestorId)
-{
-	for (; cls != nullptr; cls = cls->Parent())
-		if ((int64_t)cls->Id() == ancestorId)
-			return true;
-	return false;
-}
-
 static DispatchedMember memberOf(const dart::Function& method)
 {
 	return { method.UserVisibleNameCString(), method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor() };
@@ -172,7 +164,8 @@ const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 		}
 		for (const auto methodPtr : methods->second) {
 			const auto& method = dart::Function::Handle(methodPtr);
-			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
+			const auto* declaring = classes[method.Owner().untag()->id()];
+			if ((receiverClass != declaring && !receiverClass->IsSubclassOf(*declaring)) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
 			targets.methods[memberOf(method)].push_back(methodPtr);
 		}
