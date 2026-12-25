@@ -10,8 +10,8 @@
 #include <iterator>
 #include <ranges>
 
-EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown)
-	: code(code), operations(operations), contexts(contexts), shown(shown) {
+EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown, bool writesIntCalculations)
+	: code(code), operations(operations), contexts(contexts), shown(shown), writesIntCalculations(writesIntCalculations) {
 	for (const auto& [read, value] : code.Reaching().useOf)
 		readAddrsOfValue[value].push_back(read.first);
 }
@@ -67,6 +67,12 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 			computed.push_back(def->second);
 	};
 	ILInstr* il = code.InstructionAt(readAddr);
+	if (const SsaValue* calculated = WritableCalculatedInt(il)) {
+		// An int that is read more than once gets a variable.
+		if (IsReadOnce(calculated))
+			computed.push_back(calculated);
+		return computed;
+	}
 	switch (il->Kind()) {
 	case ILInstr::BoxInt64:
 		add(readAddr, static_cast<BoxInt64Instr*>(il)->objReg);

@@ -121,13 +121,10 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 
 std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& consumed) {
 	const auto operandAt = [&](const CompareInstr::Operand& operand) {
-		return operand.kind == CompareInstr::Operand::Reg ? calculationOperand(il->Start(), operand.reg, consumed) : literal(operand.Name());
+		return operand.kind == CompareInstr::Operand::Reg ? calculationOperand(il->Start(), operand.reg, consumed) : literal(describesUnwritableValues ? operand.Name() : std::to_string(operand.imm));
 	};
 	switch (il->Kind()) {
 	case ILInstr::BinaryOp: {
-		using Op = BinaryOpInstr::Op;
-		static const std::unordered_map<Op, int> precedences{ { Op::Add, kAdditivePrecedence }, { Op::Sub, kAdditivePrecedence }, { Op::Mul, kMultiplicativePrecedence }, { Op::SDiv, kMultiplicativePrecedence },
-			{ Op::And, kBitwiseAndPrecedence }, { Op::Or, kBitwiseOrPrecedence }, { Op::Xor, kBitwiseXorPrecedence }, { Op::Shl, kShiftPrecedence }, { Op::LShr, kShiftPrecedence }, { Op::AShr, kShiftPrecedence } };
 		auto* binary = static_cast<BinaryOpInstr*>(il);
 		if (auto negated = negatedBool(binary, consumed))
 			return negated;
@@ -135,15 +132,15 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		const auto rhs = operandAt(binary->rhs);
 		if (!lhs || !rhs)
 			return std::nullopt;
-		if (binary->op == Op::UDiv)
+		if (binary->op == BinaryOpInstr::Op::UDiv)
 			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
-		const int precedence = precedences.at(binary->op);
+		const int precedence = callPrecedence(binary->infixOperator());
 		return Expression{ operandText(*lhs, precedence) + " " + binary->infixOperator() + " " + operandText(*rhs, precedence + 1), precedence };
 	}
 	case ILInstr::UnaryOp: {
 		auto* unary = static_cast<UnaryOpInstr*>(il);
 		const auto operand = calculationOperand(il->Start(), unary->srcReg, consumed);
-		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrefixPrecedence), kPrefixPrecedence }) : std::nullopt;
+		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence }) : std::nullopt;
 	}
 	case ILInstr::Select: {
 		auto* select = static_cast<SelectInstr*>(il);
@@ -519,6 +516,12 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			return Expression{ WithIntConversion(*code.DefinitionOf(value), number->text), kPrimaryPrecedence };
 		return number;
 	}
+	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && order.WritableCalculatedInt(il) != nullptr) {
+		auto calculation = ComputedValue(il, consumed);
+		if (calculation)
+			consumed.instructions.insert(il->Start());
+		return calculation;
+	}
 	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && (il->Kind() == ILInstr::Select || il->Kind() == ILInstr::BinaryOp)) {
 		auto computed = il->Kind() == ILInstr::Select ? selectedValue(static_cast<SelectInstr*>(il), consumed) : negatedBool(static_cast<BinaryOpInstr*>(il), consumed);
 		if (computed)
@@ -636,7 +639,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || isPartOfDoubleExpression(instruction)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || isPartOfDoubleExpression(instruction)
 			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
@@ -859,6 +862,8 @@ bool FunctionValues::IsThis(SsaValue* value) {
 bool FunctionValues::isKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
 		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
+	if (const ILInstr* definition = code.DefinitionOf(value); definition != nullptr && order.WritableCalculatedInt(definition) != nullptr)
+		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
 }

@@ -86,6 +86,8 @@ set(SRCS
     FunctionValues.h
     InheritedSignature.cpp
     InheritedSignature.h
+    IntCalculation.cpp
+    IntCalculation.h
     LateFieldRead.cpp
     LateFieldRead.h
     ListLiteral.cpp

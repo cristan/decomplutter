@@ -14,7 +14,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParam
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
-	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly), nullChecks(code, order),
+	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
 	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, typesOfClassIds, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
 	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersAt, dispatchTargetsAt, names, order, values, arguments),
 	asmWriter(code, params, isRecovered, values, contexts, shownAssembly) {
@@ -140,6 +140,15 @@ void FunctionStatements::writeCalls() {
 				statementsOnlyForVariables.insert(il->Start());
 				const std::string op(1, binary->op);
 				addStatementWithResult(il->Start(), DartCall{ text->text }, number, callResultName(op), text->precedence);
+			}
+			continue;
+		}
+		if (SsaValue* calculated = order.WritableCalculatedInt(il)) {
+			Consumed calculationConsumed;
+			if (const auto calculation = order.IsReadOnce(calculated) ? std::nullopt : values.ObjectValue(calculated, calculationConsumed)) {
+				consume(il->Start(), calculationConsumed);
+				addStatementWithResult(il->Start(), DartCall{ calculation->text }, calculated, VariableNameForIntCalculation(il), calculation->precedence);
+				statementsOnlyForVariables.insert(il->Start());
 			}
 			continue;
 		}

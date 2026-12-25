@@ -1,4 +1,5 @@
 #pragma once
+#include "IntCalculation.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -17,7 +18,10 @@ struct SsaValue;
 // Where a function uses its values, and what may run before that.
 class EvaluationOrder {
 public:
-	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown);
+	EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown, bool writesIntCalculations);
+
+	// Returns the int that the instruction calculates when it can be written as Dart, or null.
+	SsaValue* WritableCalculatedInt(const ILInstr* il) const { return writesIntCalculations ? CalculatedInt(code, il) : nullptr; }
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
@@ -40,6 +44,7 @@ private:
 	const Operations& operations;
 	FunctionContexts& contexts;
 	const ShownAssembly& shown;
+	bool writesIntCalculations;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOfValue;
 
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
