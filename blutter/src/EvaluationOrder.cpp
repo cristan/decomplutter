@@ -10,6 +10,14 @@
 #include <iterator>
 #include <ranges>
 
+static size_t timesInDartOf(const Operation& operation, const SsaValue* value) {
+	return std::ranges::count(operation.ReadValues(), value);
+}
+
+static void addMissing(std::vector<const Operation*>& operations, const std::vector<const Operation*>& added) {
+	std::ranges::copy_if(added, std::back_inserter(operations), [&](const Operation* operation) { return std::ranges::find(operations, operation) == operations.end(); });
+}
+
 EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown, bool writesIntCalculations)
 	: code(code), operations(operations), contexts(contexts), shown(shown), writesIntCalculations(writesIntCalculations) {
 	for (const auto& [read, value] : code.Reaching().useOf)
@@ -37,6 +45,7 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 
 std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	std::vector<uint64_t> addrs;
+	std::vector<const Operation*> readingOperations;
 	const auto& reaching = code.Reaching();
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
@@ -52,9 +61,13 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 				continue;
 			if (RunsLateFieldInitializer(code.InstructionAt(readAddr)))
 				continue;
-			const auto* operation = operations.Containing(readAddr);
-			addrs.push_back(operation != nullptr ? operation->StatementAddr() : readAddr);
+			const auto containing = operations.AllContaining(readAddr);
+			addMissing(readingOperations, containing);
+			if (containing.empty())
+				addrs.push_back(readAddr);
 		}
+	for (const auto* operation : readingOperations)
+		addrs.insert(addrs.end(), std::max<size_t>(1, timesInDartOf(*operation, value)), operation->StatementAddr());
 	for (const auto& [use, usedValue] : reaching.registerAtCall)
 		if (usedValue == value)
 			addrs.push_back(use.first);
@@ -75,14 +88,21 @@ bool EvaluationOrder::IsUsedOnceInItsLoop(const SsaValue* value) const {
 
 bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
 	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
+	std::vector<const Operation*> readingOperations;
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
 			ILInstr* reader = code.InstructionAt(readAddr);
 			if ((ConvertsInt(reader) || reader->Kind() == ILInstr::Int64ToDouble) && !std::ranges::all_of(valuesComputedFromReadAt(readAddr), [&](const SsaValue* converted) { return IsReadOnce(converted); }))
 				return false;
+			if (const auto containing = operations.AllContaining(readAddr); !containing.empty()) {
+				addMissing(readingOperations, containing);
+				continue;
+			}
 			const auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(readAddr, ILInstr::BinaryDoubleOp);
 			readCount += binary != nullptr && binary->lhsReg == binary->rhsReg ? 2 : 1;
 		}
+	for (const auto* operation : readingOperations)
+		readCount += timesInDartOf(*operation, value);
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
 	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
 	return readCount == 1;

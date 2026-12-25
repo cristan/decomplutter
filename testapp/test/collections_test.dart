@@ -19,6 +19,10 @@ void main() {
     expect(listIndexAssignment([443, 53317], -1), [-1, 53317]);
   });
 
+  test('names a season by its number', () {
+    expect([constListIndex(1), constListIndex(3)], ['spring', 'autumn']);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

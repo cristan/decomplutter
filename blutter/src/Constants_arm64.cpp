@@ -251,7 +251,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		case dart::kConstSetCid: {
 			std::set<const DartClass*> namedClasses;
 			if (const auto text = dartConstant(app, obj, false, false, namedClasses))
-				return new VarConstant(*text, std::move(namedClasses));
+				return new VarConstant(*text, std::move(namedClasses), obj.IsArray() ? std::optional(dart::Array::Cast(obj).Length()) : std::nullopt);
 			if (const auto comment = dartConstant(app, obj, false, true, namedClasses))
 				return new VarExpression(*comment);
 			if (obj.GetClassId() == dart::kArrayCid || obj.GetClassId() == dart::kImmutableArrayCid)

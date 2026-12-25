@@ -34,6 +34,9 @@ List<int> listIndexAssignment(List<int> numbers, int value) {
 }
 
 @neverInline
+String constListIndex(int index) => const ['winter', 'spring', 'summer', 'autumn'][index];
+
+@neverInline
 List<int> listAdd(List<int> numbers, int value) {
   numbers.add(value);
   return numbers;
@@ -192,6 +195,7 @@ void exerciseCollections() {
   use(listFilled(unknown()));
   use(listIndex(unknown()));
   use(listIndexAssignment(unknown(), unknown()));
+  use(constListIndex(unknown()));
   use(listAdd(unknown(), unknown()));
   use(listLength(unknown()));
   use(listFirst(unknown()));

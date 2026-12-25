@@ -54,6 +54,24 @@ LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
 	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;
 }
 
+// A hash table keeps other small ints where lists and typed data keep their length,
+// but code mostly reads several of its fields.
+bool FunctionInstructions::ReadsLength(const LoadFieldInstr& load) const {
+	const auto offset = [](const LoadFieldInstr& read) -> intptr_t { return (int32_t)read.offset + dart::kHeapObjectTag; };
+	const SsaValue* object = ValueReadAt(load.Start(), load.objReg);
+	const bool isTypedDataLength = offset(load) == dart::TypedDataBase::length_offset();
+	const bool isArgumentsDescriptor = object == nullptr || object->kind == SsaValue::LiveIn;
+	if (!load.isKnownSmi || (offset(load) != dart::String::length_offset() && offset(load) != dart::Array::length_offset() && (!isTypedDataLength || isArgumentsDescriptor)))
+		return false;
+	return std::ranges::none_of(il_insns, [&](const auto& il) {
+		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+		if (other == nullptr || offset(*other) == offset(load) || ValueReadAt(other->Start(), other->objReg) != object)
+			return false;
+		static const std::set<intptr_t> smiFields{ dart::LinkedHashBase::hash_mask_offset(), dart::LinkedHashBase::used_data_offset(), dart::LinkedHashBase::deleted_keys_offset() };
+		return (other->isKnownSmi && smiFields.contains(offset(*other))) || (isTypedDataLength && offset(*other) == dart::LinkedHashBase::data_offset());
+	});
+}
+
 bool FunctionInstructions::MayUnboxDouble(const LoadFieldInstr& load) {
 	return load.dstReg.IsDecimal() && load.offset == kFieldOffsetOfDoubleValue;
 }

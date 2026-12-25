@@ -179,7 +179,6 @@ private:
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
-	bool isLengthRead(const LoadFieldInstr& load) const;
 	bool mayBeTypedData(SsaValue* object);
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);

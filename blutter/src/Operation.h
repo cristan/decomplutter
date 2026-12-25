@@ -83,13 +83,15 @@ public:
 	Operations Without(const std::set<uint64_t>& instructionAddrs) const;
 	// Returns the operation that is written at the address, or null.
 	const Operation* WrittenAt(uint64_t addr) const;
-	// Returns the operation that the instruction at the address is part of, or null.
+	// Returns an operation that the instruction at the address is part of, or null.
 	const Operation* Containing(uint64_t addr) const;
+	// Several reads of a growable list's elements can share the load of its array.
+	std::vector<const Operation*> AllContaining(uint64_t addr) const;
 	// Returns the first check of the value's type, or null.
 	const TypeCheck* TypeCheckOf(const SsaValue* value) const;
 
 private:
-	std::unordered_map<uint64_t, std::shared_ptr<const Operation>> operationOfInstruction;
+	std::unordered_multimap<uint64_t, std::shared_ptr<const Operation>> operationsOfInstruction;
 	std::unordered_map<const SsaValue*, const TypeCheck*> typeCheckOfValue;
 };
 
@@ -108,6 +110,9 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 // Returns the string interpolation that the call computes, such as `"Hello, ${arg0}!"`,
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
+
+// Adds the reads of list elements, each with the checks that it does itself.
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);

@@ -1,0 +1,310 @@
+#include "pch.h"
+#include "CapturedThis.h"
+#include "FunctionInstructions.h"
+#include "DartFunction.h"
+#include "Operation.h"
+#include "il.h"
+#include <algorithm>
+#include <ranges>
+#include <unordered_set>
+
+namespace {
+
+struct RegisterRead {
+	uint64_t addr;
+	A64::Register reg;
+};
+
+struct ListIndex {
+	std::optional<RegisterRead> read;
+	SsaValue* value;
+	std::optional<int64_t> constant;
+
+	bool operator==(const ListIndex& other) const { return constant ? constant == other.constant : value == other.value && value != nullptr; }
+};
+
+// A growable list keeps its elements in an array, which dataLoad loads.
+// For a list that is an array itself, dataLoad is null.
+struct List {
+	SsaValue* object;
+	RegisterRead read;
+	LoadFieldInstr* dataLoad;
+};
+
+// A comparison of an index with a length, after which the code throws a RangeError when the index is negative or too large.
+struct IndexCheck {
+	const CompareInstr* compare;
+	ILInstr* branch;
+	ILInstr* throwingCall;
+	ListIndex index;
+	SsaValue* length;
+};
+
+struct ListAccess {
+	ILInstr* il;
+	SsaValue* array;
+	List list;
+	ListIndex index;
+	// The check that `list[index]` does itself, or nothing when there is none that can be left out.
+	std::optional<IndexCheck> check;
+};
+
+std::optional<DartText> listElementText(const List& list, const ListIndex& index, const ValueWriter& writeValue, Consumed& consumed) {
+	const auto listText = writeValue(list.read.addr, list.read.reg, consumed);
+	const auto indexText = index.constant ? std::optional(literal(std::to_string(*index.constant))) : writeValue(index.read->addr, index.read->reg, consumed);
+	return listText && indexText ? std::optional(operandText(*listText, kPrimaryPrecedence) + "[" + indexText->text + "]") : std::nullopt;
+}
+
+std::vector<SsaValue*> listAndIndexValues(const List& list, const ListIndex& index) {
+	return index.constant ? std::vector{ list.object } : std::vector{ list.object, index.value };
+}
+
+class ListElementRead : public Operation {
+public:
+	ListElementRead(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, SsaValue* element, const List& list, const ListIndex& index)
+		: Operation(instructionAddrs, statementAddr, element, "element"), list(list), index(index) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
+		auto element = listElementText(list, index, writeValue, consumed);
+		return element ? std::optional(DartCall{ std::move(*element) }) : std::nullopt;
+	}
+
+	std::vector<SsaValue*> ReadValues() const override { return listAndIndexValues(list, index); }
+
+private:
+	List list;
+	ListIndex index;
+};
+
+ListIndex indexIn(const FunctionInstructions& code, uint64_t addr, A64::Register reg) {
+	SsaValue* value = code.ValueReadAt(addr, reg);
+	return { RegisterRead{ addr, reg }, value, Immediate(value != nullptr ? code.LoadedConstant(value) : code.ConstantReadAt(addr, reg)) };
+}
+
+intptr_t offsetInObject(uint32_t offsetFromTaggedPointer) {
+	return (int32_t)offsetFromTaggedPointer + dart::kHeapObjectTag;
+}
+
+bool isListElement(const ArrayOp& arrayOp) {
+	return arrayOp.arrType == ArrayOp::List && arrayOp.size == dart::kCompressedWordSize;
+}
+
+bool mayResizeGrowableList(ILInstr* il) {
+	if (il->Kind() != ILInstr::StoreField)
+		return callsOrStoresField(il);
+	const auto offset = offsetInObject(static_cast<StoreFieldInstr*>(il)->offset);
+	return offset == dart::GrowableObjectArray::length_offset() || offset == dart::GrowableObjectArray::data_offset();
+}
+
+class ListAccessFinder {
+public:
+	ListAccessFinder(const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts) : code(code) {
+		for (const auto& il : code.All())
+			if (auto* load = code.InstructionOfKindAt<LoadFieldInstr>(il->Start(), ILInstr::LoadField); load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset())
+				if (SsaValue* object = code.ValueReadAt(load->Start(), load->objReg); object != nullptr && code.ReadsLength(*load) && !(thisClass != nullptr && contexts.PathsToThis(object).contains(FieldPath{})))
+					objectsWithLength.insert(object);
+	}
+
+	std::optional<ListAccess> AccessBy(ILInstr* il) const {
+		switch (il->Kind()) {
+		case ILInstr::LoadArrayElement: {
+			auto* load = static_cast<LoadArrayElementInstr*>(il);
+			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx)) : std::nullopt;
+		}
+		case ILInstr::LoadField: {
+			auto* load = static_cast<LoadFieldInstr*>(il);
+			return !load->dstReg.IsDecimal() ? accessAtOffset(il, load->objReg, offsetInObject(load->offset), load->size) : std::nullopt;
+		}
+		default:
+			return std::nullopt;
+		}
+	}
+
+	// Returns whether the instruction loads the length of a list or the array of a growable one.
+	bool LoadsPartOfList(ILInstr* il) const {
+		auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
+		return load != nullptr && (offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() || (offsetInObject(load->offset) == dart::Array::length_offset() && code.ReadsLength(*load)));
+	}
+
+private:
+	const FunctionInstructions& code;
+	std::unordered_set<const SsaValue*> objectsWithLength;
+
+	LoadFieldInstr* lengthLoadOf(SsaValue* length) const {
+		ILInstr* definition = code.DefinitionOf(length);
+		SsaValue* loaded = definition != nullptr && definition->Kind() == ILInstr::LoadInt32 ? code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg) : length;
+		auto* load = loaded != nullptr ? code.FieldLoadOf(loaded) : nullptr;
+		return load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset() && code.ReadsLength(*load) ? load : nullptr;
+	}
+
+	ListIndex indexOf(ILInstr* il, const VarStorage& index) const {
+		return index.kind == VarStorage::Register ? indexIn(code, il->Start(), index.reg) : ListIndex{ {}, nullptr, index.offset };
+	}
+
+	LoadFieldInstr* dataLoadOf(const SsaValue* array) const {
+		auto* load = array != nullptr ? code.FieldLoadOf(array) : nullptr;
+		return load != nullptr && offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() ? load : nullptr;
+	}
+
+	// Another class can have a field at this offset,
+	// so a check or a growable list has to show that the object is an array.
+	std::optional<ListAccess> accessAtOffset(ILInstr* il, A64::Register objReg, intptr_t offset, uint32_t size) const {
+		if (size != dart::kCompressedWordSize || offset < dart::Array::data_offset())
+			return std::nullopt;
+		const auto access = accessAt(il, objReg, { {}, nullptr, (offset - dart::Array::data_offset()) / dart::kCompressedWordSize });
+		return access && (access->list.dataLoad != nullptr || access->check) ? access : std::nullopt;
+	}
+
+	std::optional<ListAccess> accessAt(ILInstr* il, A64::Register arrReg, const ListIndex& index) const {
+		SsaValue* array = code.ValueReadAt(il->Start(), arrReg);
+		if (array == nullptr || (index.constant ? code.ClassIdOfCreatedList(array) != dart::kIllegalCid : index.value == nullptr))
+			return std::nullopt;
+		const List arrayItself{ array, { il->Start(), arrReg }, nullptr };
+		const auto checkOfArray = checkBefore(il, arrayItself, index);
+		auto* dataLoad = dataLoadOf(array);
+		SsaValue* owner = dataLoad != nullptr ? code.ValueReadAt(dataLoad->Start(), dataLoad->objReg) : nullptr;
+		if (checkOfArray || owner == nullptr)
+			return ListAccess{ il, array, arrayItself, index, checkOfArray };
+		const List list{ owner, { dataLoad->Start(), dataLoad->objReg }, dataLoad };
+		const auto checkOfList = checkBefore(il, list, index);
+		const bool isGrowable = code.ClassIdOfCreatedList(owner) == dart::kGrowableObjectArrayCid || (objectsWithLength.contains(owner) && !objectsWithLength.contains(array));
+		if (!checkOfList && !isGrowable)
+			return ListAccess{ il, array, arrayItself, index, {} };
+		return isUnchangedBetween(list, dataLoad->Start(), il->Start()) ? std::optional(ListAccess{ il, array, list, index, checkOfList }) : std::nullopt;
+	}
+
+	// Returns the check that `list[index]` does itself,
+	// or nothing when there is none or something with an effect runs after it.
+	std::optional<IndexCheck> checkBefore(ILInstr* access, const List& list, const ListIndex& index) const {
+		const auto preventsMerging = [](const auto& il) { return callsOrStoresField(il.get()) || il->Kind() == ILInstr::StoreArrayElement; };
+		uint64_t end = access->Start();
+		std::set<int> visited;
+		for (int block = code.BlockOf(end); visited.insert(block).second; ) {
+			const auto preds = code.Cfg().ReachablePreds(block);
+			if (preds.size() != 1 || std::ranges::any_of(code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, end), preventsMerging))
+				return std::nullopt;
+			block = preds.front();
+			end = code.Cfg().BlockEnd(block);
+			if (const auto check = indexCheckAtEndOf(block); check && check->index == index && isLengthOf(list, check->length, check->compare->Start()))
+				return check;
+		}
+		return std::nullopt;
+	}
+
+	std::optional<IndexCheck> indexCheckAtEndOf(int block) const {
+		auto* branch = code.InstructionOfKindAt<ConditionalBranchInstr>(code.InstructionsIn(block).back()->Start(), ILInstr::ConditionalBranch);
+		if (branch == nullptr || branch->form != ConditionalBranchInstr::Form::Flags || branch->cc != ARM64_CC_HS)
+			return std::nullopt;
+		const auto* compare = code.CompareReadBy(branch);
+		if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || compare->width != sizeof(int64_t) || compare->rhs.kind != CompareInstr::Operand::Reg)
+			return std::nullopt;
+		const auto errorInstructions = code.InstructionsIn(code.BlockOf(branch->trueTarget));
+		const auto throwingCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
+			return IsCallTo(il.get(), "RangeErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "RangeErrorSharedWithFPURegsStub");
+		});
+		if (throwingCall == errorInstructions.end())
+			return std::nullopt;
+		return IndexCheck{ compare, branch, throwingCall->get(), indexIn(code, compare->Start(), compare->lhs.reg), code.ValueReadAt(compare->Start(), compare->rhs.reg) };
+	}
+
+	bool isUnchangedBetween(const List& list, uint64_t from, uint64_t to) const {
+		return list.dataLoad == nullptr || !code.AnyInstructionBetween(from, to, mayResizeGrowableList);
+	}
+
+	// Returns whether the value is the length that the list has at the address.
+	bool isLengthOf(const List& list, SsaValue* length, uint64_t addr) const {
+		std::set<const SsaValue*> visited;
+		const std::function<bool(SsaValue*, uint64_t)> isLengthAt = [&](SsaValue* value, uint64_t readAddr) {
+			value = finalReplacement(value);
+			if (value->kind == SsaValue::Phi) {
+				ILInstr* firstInstruction = code.InstructionsIn(value->block).front().get();
+				if ((list.dataLoad != nullptr && mayResizeGrowableList(firstInstruction)) || !isUnchangedBetween(list, firstInstruction->Start(), readAddr))
+					return false;
+				const auto preds = code.Cfg().ReachablePreds(value->block);
+				return !visited.insert(value).second || std::ranges::all_of(std::views::iota(size_t{ 0 }, preds.size()), [&](size_t i) { return isLengthAt(value->operands[i], code.Cfg().BlockEnd(preds[i]) - 1); });
+			}
+			if (const auto* load = lengthLoadOf(value))
+				return code.ValueReadAt(load->Start(), load->objReg) == list.object && isUnchangedBetween(list, load->Start(), readAddr);
+			const auto* constant = code.LoadedConstant(list.object);
+			const auto constantLength = constant != nullptr && constant->RawTypeId() == VarValue::DartConstant ? static_cast<const VarConstant*>(constant)->listLength : std::nullopt;
+			return constantLength && Immediate(code.LoadedConstant(value)) == constantLength;
+		};
+		return length != nullptr && isLengthAt(length, addr);
+	}
+};
+
+// An operation whose loads aren't added yet.
+// A load is part of it when only operations read the result.
+struct FoundOperation {
+	std::set<uint64_t> instructionAddrs;
+	std::vector<SsaValue*> computedValues;
+	std::function<std::unique_ptr<Operation>(const std::set<uint64_t>& instructionAddrs)> create;
+};
+
+}  // namespace
+
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts) {
+	const ListAccessFinder accesses(code, thisClass, contexts);
+	std::vector<FoundOperation> foundOperations;
+	// The load of a growable list's array looks like a read of an array's first element,
+	// so these are skipped below.
+	std::set<const ILInstr*> dataLoads;
+	std::vector<ListAccess> elementAccesses;
+	for (const auto& il : code.All())
+		if (const auto access = code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr ? accesses.AccessBy(il.get()) : std::nullopt) {
+			elementAccesses.push_back(*access);
+			dataLoads.insert(access->list.dataLoad);
+		}
+	std::set<const CompareInstr*> usedChecks;
+	for (auto& access : elementAccesses) {
+		if (dataLoads.contains(access.il))
+			continue;
+		if (access.check && !usedChecks.insert(access.check->compare).second)
+			access.check.reset();
+		const uint64_t accessAddr = access.il->Start();
+		FoundOperation operation{ { accessAddr }, { access.array }, {} };
+		if (const auto& check = access.check) {
+			operation.instructionAddrs.insert({ check->compare->Start(), check->branch->Start(), check->throwingCall->Start() });
+			operation.computedValues.push_back(check->length);
+		}
+		const uint64_t statementAddr = access.check ? access.check->compare->Start() : accessAddr;
+		const auto loaded = code.Reaching().defOf.lower_bound({ accessAddr, 0 });
+		if (loaded == code.Reaching().defOf.end() || loaded->first.first != accessAddr)
+			continue;
+		SsaValue* element = loaded->second;
+		operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index); };
+		foundOperations.push_back(std::move(operation));
+	}
+	if (foundOperations.empty())
+		return;
+
+	std::set<uint64_t> addrsOfOperations;
+	for (const auto& operation : foundOperations)
+		addrsOfOperations.insert(operation.instructionAddrs.begin(), operation.instructionAddrs.end());
+	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOf;
+	for (const auto* reads : { &code.Reaching().useOf, &code.Reaching().registerAtCall })
+		for (const auto& [read, value] : *reads)
+			readAddrsOf[value].push_back(read.first);
+	for (const auto& [addr, value] : code.Reaching().returnOf)
+		readAddrsOf[value].push_back(addr);
+	const auto isReadOnlyByOperations = [&](const SsaValue* value) {
+		return std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrsOfOperations.contains(addr); }) && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0;
+	};
+	for (auto& operation : foundOperations) {
+		// The loop also visits the values that it adds.
+		for (size_t i = 0; i < operation.computedValues.size(); ++i) {
+			const SsaValue* value = operation.computedValues[i];
+			ILInstr* definition = code.DefinitionOf(value);
+			const bool isPart = definition != nullptr && isReadOnlyByOperations(value)
+				&& (definition->Kind() == ILInstr::LoadInt32 || accesses.LoadsPartOfList(definition));
+			if (!isPart)
+				continue;
+			operation.instructionAddrs.insert(definition->Start());
+			addrsOfOperations.insert(definition->Start());
+			if (definition->Kind() == ILInstr::LoadInt32)
+				operation.computedValues.insert(operation.computedValues.begin() + i + 1, code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg));
+		}
+	}
+	for (const auto& operation : foundOperations)
+		operations.Add(operation.create(operation.instructionAddrs));
+}

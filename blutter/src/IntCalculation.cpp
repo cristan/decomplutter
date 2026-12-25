@@ -63,6 +63,7 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 		switch (reader->Kind()) {
 		case ILInstr::BoxInt64: return true;
 		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);
+		case ILInstr::LoadArrayElement: return (int)static_cast<const LoadArrayElementInstr*>(reader)->arrReg != read.first.second;
 		default: return CalculatedInt(code, reader) != nullptr;
 		}
 	};

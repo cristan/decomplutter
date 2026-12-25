@@ -179,13 +179,14 @@ struct VarUnlinkedCall : public VarValue {
 
 // A constant from the object pool that Dart can write: a const list, map or set, like `const <String, String>{"Accept": "*/*"}`.
 struct VarConstant : public VarValue {
-	explicit VarConstant(std::string text, std::set<const DartClass*> namedClasses)
-		: VarValue(DartConstant, true), text(std::move(text)), namedClasses(std::move(namedClasses)) {}
+	explicit VarConstant(std::string text, std::set<const DartClass*> namedClasses, std::optional<int64_t> listLength)
+		: VarValue(DartConstant, true), text(std::move(text)), namedClasses(std::move(namedClasses)), listLength(listLength) {}
 	virtual std::string ToString() const { return text; }
 
 	std::string text;
 	// The classes text names, such as those of its type arguments and enum values.
 	std::set<const DartClass*> namedClasses;
+	std::optional<int64_t> listLength;
 };
 
 // object instance

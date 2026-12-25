@@ -776,7 +776,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	if (order.MayChangeBeforeRead(value, load, readAddr))
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
-	const bool isLength = isLengthRead(*load);
+	const bool isLength = code.ReadsLength(*load);
 	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && ((load->isKnownSmi && !isLength) || isRecordParameter(object))))
 		return std::nullopt;
 	std::optional<DartText> field;
@@ -788,24 +788,6 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	consumed.instructions.insert(load->Start());
 	return Expression{ std::move(*field), kPrimaryPrecedence };
-}
-
-// A hash table keeps other small ints where lists and typed data keep their length,
-// but code mostly reads several of its fields.
-bool FunctionValues::isLengthRead(const LoadFieldInstr& load) const {
-	const auto offset = [](const LoadFieldInstr& read) -> intptr_t { return (int32_t)read.offset + dart::kHeapObjectTag; };
-	const SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
-	const bool isTypedDataLength = offset(load) == dart::TypedDataBase::length_offset();
-	const bool isArgumentsDescriptor = object == nullptr || object->kind == SsaValue::LiveIn;
-	if (!load.isKnownSmi || (offset(load) != dart::String::length_offset() && offset(load) != dart::Array::length_offset() && (!isTypedDataLength || isArgumentsDescriptor)))
-		return false;
-	return std::ranges::none_of(il_insns, [&](const auto& il) {
-		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
-		if (other == nullptr || offset(*other) == offset(load) || code.ValueReadAt(other->Start(), other->objReg) != object)
-			return false;
-		static const std::set<intptr_t> smiFields{ dart::LinkedHashBase::hash_mask_offset(), dart::LinkedHashBase::used_data_offset(), dart::LinkedHashBase::deleted_keys_offset() };
-		return (other->isKnownSmi && smiFields.contains(offset(*other))) || (isTypedDataLength && offset(*other) == dart::LinkedHashBase::data_offset());
-	});
 }
 
 std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const {
@@ -837,7 +819,7 @@ std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaVa
 		return std::nullopt;
 	if (const auto variable = contexts.VariableAt(load))
 		return variable->name;
-	if (isLengthRead(*load))
+	if (code.ReadsLength(*load))
 		return "length";
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 	Consumed ignored;
