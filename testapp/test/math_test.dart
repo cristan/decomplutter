@@ -46,4 +46,18 @@ void main() {
     expect(doubleLessThan(double.nan, 0.1), false);
     expect(doubleLessThan(0.1, double.nan), false);
   });
+
+  test('keeps a number between 0 and 100', () {
+    expect(intClamp(-1) == 0, true);
+    expect(intClamp(1) == 1, true);
+    expect(intClamp(53317) == 100, true);
+  });
+
+  test('subtracts the second number from the first', () {
+    expect([intSubtraction(443, 53317)], [-52874]);
+  });
+
+  test('gives the lowest whole number when adding 1 to the highest', () {
+    expect([intAddition(9223372036854775807, 1)], [-9223372036854775808]);
+  });
 }
