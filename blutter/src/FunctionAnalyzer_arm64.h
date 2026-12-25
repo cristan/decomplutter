@@ -78,6 +78,14 @@ public:
 
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
+	void handleVariableInitialization(AsmIterator& insn);
+	bool mightBeFirstParamOffset(int offset) const;
+#ifndef BLUTTER_DART_SINGLE_SNAPSHOT
+	void handleClosureContext(AsmIterator& insn, arm64_reg firstParamReg);
+	void handleDelayedTypeArguments(AsmIterator& insn, arm64_reg firstParamReg);
+#endif
+	void handleParameterMovesAndStores(AsmIterator& insn);
+	void setFinalParameterLocations();
 	std::unique_ptr<SetupParametersInstr> processPrologueParametersInstr(AsmIterator& insn, uint64_t endPrologueAddr);
 
 	std::unique_ptr<EnterFrameInstr> processEnterFrameInstr(AsmIterator& insn);

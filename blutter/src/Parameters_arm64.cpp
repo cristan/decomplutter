@@ -1185,6 +1185,352 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs
 	}
 }
 
+void FunctionAnalyzer::handleVariableInitialization(AsmIterator& insn)
+{
+	while (true) {
+		// Taking in the sentinel's load would move it after SetupParameters, where the SSA sees it as a value the function gets.
+		if (isThreadLoad(insn, "object_sentinel"))
+			break;
+		auto il = processLoadValueInstr(insn);
+		if (!il)
+			break;
+		fnInfo->State()->SetRegister(il->dstReg, il->val.Value());
+		fnInfo->Vars()->pending_ils.push_back(std::move(il));
+	}
+}
+
+bool FunctionAnalyzer::mightBeFirstParamOffset(int offset) const
+{
+	if (offset <= sizeof(void*))
+		return false;
+	if (dartFn->NumParam() != 0) {
+		if (offset != dartFn->FirstParamOffset())
+			return false;
+	}
+	else if (offset != fnInfo->asmTexts.MaxParamStackOffset())
+		return false;
+	return true;
+}
+
+#ifndef BLUTTER_DART_SINGLE_SNAPSHOT
+void FunctionAnalyzer::handleClosureContext(AsmIterator& insn, arm64_reg firstParamReg)
+{
+	if (!(dartFn->IsClosure() && insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_Closure_context_offset - dart::kHeapObjectTag))
+		return;
+
+	const auto arg1Reg = [&] {
+		if (fnInfo->params.numFixedParam > 0) {
+			return fnInfo->params[0].valReg;
+		}
+		else {
+			// closure without saving function arguments
+			INSN_ASSERT(fnInfo->params.empty());
+			return A64::Register{ firstParamReg };
+		}
+	}();
+
+	if (arg1Reg.IsSet()) {
+		INSN_ASSERT(A64::Register{ insn.ops(1).mem.base } == arg1Reg);
+		const auto contextReg = ToCapstoneReg(insn.ops(0).reg);
+		++insn;
+
+		handleDecompressPointer(insn, contextReg);
+		fnInfo->closureContextReg = contextReg;
+		// as of now, track only function parameters, so clear the context register as if it is freed
+		fnInfo->State()->ClearRegister(fnInfo->closureContextReg);
+
+		const auto storeContextRes = handleStoreLocal(insn, contextReg);
+		if (storeContextRes.fpOffset != 0) {
+			// save ArgumentsDescriptor to stack
+			fnInfo->closureContextLocalOffset = storeContextRes.fpOffset;
+		}
+	}
+}
+
+void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg firstParamReg)
+{
+	if (!dartFn->IsClosure())
+		return;
+
+	const auto save_ins = insn.Current();
+
+	const auto arg1Reg = [&] {
+		//int32_t stack_offset = 0;
+		arm64_reg a1reg = ARM64_REG_INVALID;
+		if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && mightBeFirstParamOffset(insn.ops(1).mem.disp)) {
+			//stack_offset = insn.ops(1).mem.disp;
+			a1reg = insn.ops(0).reg;
+			++insn;
+		}
+		if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_Closure_delayed_type_arguments_offset - dart::kHeapObjectTag) {
+			if (a1reg != ARM64_REG_INVALID) {
+				// TODO: calculate a number of function parameter
+				return A64::Register{ a1reg };
+			}
+			else if (fnInfo->params.numFixedParam > 0) {
+				return fnInfo->params[0].valReg;
+			}
+			else {
+				// closure without saving function arguments
+				INSN_ASSERT(fnInfo->params.empty());
+				return A64::Register{ firstParamReg };
+			}
+		}
+		return A64::Register{};
+	}();
+
+	if (arg1Reg.IsSet() && A64::Register{ insn.ops(1).mem.base } == arg1Reg) {
+		fnInfo->State()->SetRegister(arg1Reg, fnInfo->Vars()->ValParam(0));
+		auto delayedTypeArgReg = ToCapstoneReg(insn.ops(0).reg);
+		++insn;
+
+		handleDecompressPointer(insn, delayedTypeArgReg);
+
+#ifdef NO_METHOD_EXTRACTOR_STUB
+		// in this commit, THR::empty_type_arguments is introduced and used here
+		INSN_ASSERT(insn.id() == ARM64_INS_LDR);
+		INSN_ASSERT(insn.ops(1).mem.base == CSREG_DART_THR && insn.ops(1).mem.disp == dart::Thread::empty_type_arguments_offset());
+		A64::Register emptyTypeArgReg = insn.ops(0).reg;
+		++insn;
+#else
+		auto ppEmptyTypeArg = getObjectPoolInstruction(insn);
+		INSN_ASSERT(ppEmptyTypeArg.IsSet());
+		INSN_ASSERT(ppEmptyTypeArg.item.ValueTypeId() == dart::kTypeArgumentsCid);
+		A64::Register emptyTypeArgReg = ppEmptyTypeArg.dstReg;
+#endif
+
+		INSN_ASSERT(insn.id() == ARM64_INS_CMP);
+		INSN_ASSERT(ToCapstoneReg(insn.ops(0).reg) == delayedTypeArgReg);
+		INSN_ASSERT(A64::Register{ insn.ops(1).reg } == emptyTypeArgReg);
+		fnInfo->State()->ClearRegister(emptyTypeArgReg);
+		++insn;
+
+		if (fnInfo->typeArgumentReg.IsSet() && insn.IsBranch(ARM64_CC_NE)) {
+			// handle type argument from ArgumentsDescriptor and Closure
+			const auto neAddr = insn.ops(0).imm;
+			++insn;
+
+			// if (delayedTypeArg == nullTypeArg)
+			//   tmp = typeArg_from_ArgsDesc
+			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
+			INSN_ASSERT(A64::Register{ insn.ops(1).reg } == fnInfo->typeArgumentReg);
+			const auto tmpReg = insn.ops(0).reg;
+			fnInfo->State()->ClearRegister(tmpReg);
+			++insn;
+
+			if (insn.address() == neAddr) {
+				delayedTypeArgReg = tmpReg;
+				fnInfo->typeArgumentReg = tmpReg;
+			}
+			else {
+				INSN_ASSERT(insn.IsBranch());
+				const auto contAddr = insn.ops(0).imm;
+				++insn;
+
+				INSN_ASSERT(insn.address() == neAddr);
+
+				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
+				INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
+				INSN_ASSERT(insn.ops(0).reg == tmpReg);
+				delayedTypeArgReg = insn.ops(0).reg;
+				++insn;
+
+				// no check because delayedTypeArgReg is a result of selection between type argument from ArgumentsDescript and Closure
+				fnInfo->typeArgumentReg = delayedTypeArgReg;
+
+				INSN_ASSERT(insn.address() == contAddr);
+			}
+		}
+		else {
+			INSN_ASSERT(insn.IsBranch(ARM64_CC_EQ));
+			const auto contAddr = insn.ops(0).imm;
+			++insn;
+
+			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
+			INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
+			delayedTypeArgReg = insn.ops(0).reg;
+			++insn;
+
+			INSN_ASSERT(!fnInfo->typeArgumentReg.IsSet() || fnInfo->typeArgumentReg == A64::Register{ delayedTypeArgReg });
+			fnInfo->typeArgumentReg = delayedTypeArgReg;
+
+			INSN_ASSERT(insn.address() == contAddr);
+		}
+
+		// as of now, track only function parameters, so clear the type argument register as if it is freed
+		fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
+	}
+	else {
+		insn.SetCurrent(save_ins);
+	}
+}
+#endif
+
+void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
+{
+	RegisterAliases aliases;
+	std::unordered_map<int32_t, int> incomingParamIdxByReg;
+	std::unordered_set<int> usedParamIdx;
+	const auto findExistingParamIdx = [&](A64::Register reg) {
+		for (int i = 0; i < fnInfo->params.NumParam(); i++) {
+			if (fnInfo->params[i].valReg == reg || fnInfo->params[i].paramReg == reg)
+				return i;
+		}
+		return -1;
+	};
+	const auto ensureIncomingParamValue = [&](A64::Register reg) -> VarValue* {
+		const auto rootReg = aliases.OriginalOf(reg);
+		if (!isAllowedParameterRegister(rootReg))
+			return nullptr;
+
+		int paramIdx = -1;
+		const auto key = (int32_t)rootReg.value();
+		const auto it = incomingParamIdxByReg.find(key);
+		if (it != incomingParamIdxByReg.end()) {
+			paramIdx = it->second;
+		}
+		else {
+			paramIdx = findExistingParamIdx(rootReg);
+			if (paramIdx < 0) {
+				for (int i = 0; i < fnInfo->params.NumParam(); i++) {
+					if (usedParamIdx.find(i) == usedParamIdx.end()) {
+						paramIdx = i;
+						break;
+					}
+				}
+			}
+			if (paramIdx < 0) {
+				paramIdx = fnInfo->params.NumParam();
+				fnInfo->params.add(FnParamInfo{ rootReg });
+			}
+			else if (!fnInfo->params[paramIdx].valReg.IsSet()) {
+				fnInfo->params[paramIdx].valReg = rootReg;
+			}
+			incomingParamIdxByReg[key] = paramIdx;
+			usedParamIdx.insert(paramIdx);
+		}
+		return fnInfo->Vars()->ValParam(paramIdx);
+	};
+	const auto resolveParamValueFromReg = [&](A64::Register reg) -> VarValue* {
+		if (auto val = fnInfo->State()->GetValue(reg); val != nullptr)
+			return val;
+		const auto rootReg = aliases.OriginalOf(reg);
+		if (rootReg != reg) {
+			if (auto val = fnInfo->State()->GetValue(rootReg); val != nullptr)
+				return val;
+		}
+		return ensureIncomingParamValue(rootReg);
+	};
+
+	// before CheckStackOverflow, there might be loading paramters into registers and storing some register to local stack
+	// the parameter might be loaded to a register
+	while (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
+		const auto dst_reg = insn.ops(0).reg;
+		const auto offset = insn.ops(1).mem.disp;
+		// A caller that passes every parameter on the stack pushes them in declaration order,
+		// so the slot right above the saved fp and lr holds the last one.
+		const int paramIdx = dartFn->NumParam() - 1 - (offset - (int)sizeof(void*) * 2) / (int)sizeof(void*);
+		if (paramIdx < 0)
+			break;
+		++insn;
+		if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == dst_reg && insn.ops(1).mem.disp > 0) {
+			// load parameter to load a object field
+			// TODO: it might be load this object field to a register
+			--insn;
+			break;
+		}
+		fnInfo->State()->SetRegister(dst_reg, fnInfo->Vars()->ValParam(paramIdx));
+	}
+	handleVariableInitialization(insn);
+
+	while (true) {
+		bool progressed = false;
+
+		// moving registers (support short-lived tmp shuffle chains in prologue)
+		while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+			const A64::Register srcReg = insn.ops(1).reg;
+			const A64::Register dstReg = insn.ops(0).reg;
+			aliases.Forget(dstReg);
+			auto val = resolveParamValueFromReg(srcReg);
+			if (val == nullptr) {
+				const auto rootReg = aliases.OriginalOf(srcReg);
+				if (!isTmpForwardingRegister(rootReg)) {
+					aliases.Clear();
+					break;
+				}
+				// unresolved tmp forwarding yet, keep alias and continue.
+				aliases.Set(dstReg, rootReg);
+				fnInfo->State()->ClearRegister(dstReg);
+			}
+			else {
+				const auto rootReg = aliases.OriginalOf(srcReg);
+				fnInfo->State()->SetRegister(dstReg, val);
+				if (dstReg != srcReg)
+					fnInfo->State()->ClearRegister(srcReg);
+				aliases.Set(dstReg, rootReg);
+			}
+			++insn;
+			progressed = true;
+		}
+
+		// the value might be saved to stack as if it is a local variable but with fixed negative offset from FP
+		while (true) {
+			const auto storeRes = handleStoreLocal(insn);
+			if (storeRes.fpOffset == 0)
+				break;
+			progressed = true;
+
+			const auto srcReg = A64::Register{ storeRes.srcReg };
+			if (fnInfo->typeArgumentReg == srcReg)
+				continue;
+			if (fnInfo->closureContextReg == srcReg) {
+				fnInfo->closureContextLocalOffset = storeRes.fpOffset;
+			}
+			else {
+				auto val = resolveParamValueFromReg(srcReg);
+				if (val != nullptr) {
+					fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+				}
+				// unknown spill source: gracefully degrade and continue.
+			}
+		}
+
+		if (!progressed || insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch())
+			break;
+	}
+}
+
+void FunctionAnalyzer::setFinalParameterLocations()
+{
+	const auto ensureParamInfoSize = [&](int idx) {
+		while (fnInfo->params.NumParam() <= idx) {
+			fnInfo->params.add(FnParamInfo{});
+		}
+	};
+	// clear all valRegs in param first
+	for (auto& param : fnInfo->params.params) {
+		param.valReg = A64::Register{};
+		param.localOffset = 0;
+	}
+	const auto& local_vars = fnInfo->State()->local_vars;
+	for (auto i = 0; i < local_vars.size(); i++) {
+		const auto local = local_vars[i];
+		if (local && local->RawTypeId() == VarValue::Parameter) {
+			const auto idx = local->AsParam()->idx;
+			ensureParamInfoSize(idx);
+			fnInfo->params[idx].localOffset = AnalyzingState::indexToLocalOffset(i);
+		}
+	}
+	auto& regs = fnInfo->State()->regs;
+	for (auto i = 0; i < A64::Register::kNumberOfRegisters; i++) {
+		if (regs[i] && regs[i]->RawTypeId() == VarValue::Parameter) {
+			const auto idx = regs[i]->AsParam()->idx;
+			ensureParamInfoSize(idx);
+			fnInfo->params[idx].valReg = A64::Register::Value{ i };
+		}
+	}
+}
+
 std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParametersInstr(AsmIterator& insn, uint64_t endPrologueAddr)
 {
 	// reversing of PrologueBuilder::BuildPrologue() which compose of 3 functions
@@ -1203,19 +1549,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	auto firstParamReg = ARM64_REG_INVALID;
 	InsnMarker marker(insn);
 
-	const auto handleInitialization = [&] {
-		while (true) {
-			// Taking in the sentinel's load would move it after SetupParameters, where the SSA sees it as a value the function gets.
-			if (isThreadLoad(insn, "object_sentinel"))
-				break;
-			auto il = processLoadValueInstr(insn);
-			if (!il)
-				break;
-			fnInfo->State()->SetRegister(il->dstReg, il->val.Value());
-			fnInfo->Vars()->pending_ils.push_back(std::move(il));
-		}
-	};
-
 	// initialize synthetic :suspend_state
 	// it might be async or sync* function e.g. https://github.com/flutter/flutter/blob/3.16.5/packages/flutter/lib/src/widgets/overlay.dart#L305
 	// ref: compiler/backend/flow_graph_compiler_arm64.cc - FlowGraphCompiler::EmitPrologue()
@@ -1226,18 +1559,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		}
 		return false;
 	}();
-
-	const auto mightBeFirstParamOffset = [&](int offset) {
-		if (offset <= sizeof(void*))
-			return false;
-		if (dartFn->NumParam() != 0) {
-			if (offset != dartFn->FirstParamOffset())
-				return false;
-		}
-		else if (offset != fnInfo->asmTexts.MaxParamStackOffset())
-			return false;
-		return true;
-	};
 
 	if (needSuspendState || dartFn->IsAsync()) {
 		if (dartFn->IsAsync())
@@ -1274,7 +1595,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		handleParameterRegisters(insn);
 
 		if (dartFn->IsClosure()) {
-			handleInitialization();
+			handleVariableInitialization(insn);
 
 			// if no saving function arguments (no optional parameter), a first argument MUST be loaded first.
 			if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
@@ -1388,39 +1709,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
 	// PrologueBuilder::BuildClosureContextHandling()
-	// closure context handling
 	// TODO: Dart 3.13 replaced Closure's fixed context_offset with a variable-length
 	// elements[] region, so this fixed-offset analysis no longer applies. Disabled for now.
-	if (dartFn->IsClosure() && insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_Closure_context_offset - dart::kHeapObjectTag) {
-		const auto arg1Reg = [&] {
-			if (fnInfo->params.numFixedParam > 0) {
-				return fnInfo->params[0].valReg;
-			}
-			else {
-				// closure without saving function arguments
-				INSN_ASSERT(fnInfo->params.empty());
-				return A64::Register{ firstParamReg };
-			}
-			}();
-
-			if (arg1Reg.IsSet()) {
-				INSN_ASSERT(A64::Register{ insn.ops(1).mem.base } == arg1Reg);
-				const auto contextReg = ToCapstoneReg(insn.ops(0).reg);
-				++insn;
-
-				handleDecompressPointer(insn, contextReg);
-				fnInfo->closureContextReg = contextReg;
-				// as of now, track only function parameters, so clear the context register as if it is freed
-				fnInfo->State()->ClearRegister(fnInfo->closureContextReg);
-
-				const auto storeContextRes = handleStoreLocal(insn, contextReg);
-				if (storeContextRes.fpOffset != 0) {
-					// save ArgumentsDescriptor to stack
-					fnInfo->closureContextLocalOffset = storeContextRes.fpOffset;
-				}
-			}
-	}
-
+	handleClosureContext(insn, firstParamReg);
 #endif
 
 	// TypeArgument from Arguments Descriptor might be used
@@ -1428,288 +1719,17 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		handleArgumentsDescriptorTypeArguments(insn);
 
 	if (endPrologueAddr != 0 && insn.address() < endPrologueAddr)
-		handleInitialization();
+		handleVariableInitialization(insn);
 
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
-	// closure delayed type arguments
 	// TODO: Dart 3.13 moved the delayed type arguments into Closure's elements[]; the old
 	// fixed AOT_Closure_delayed_type_arguments_offset is gone. Disabled for now.
-	if (dartFn->IsClosure()) {
-		const auto save_ins = insn.Current();
-
-		const auto arg1Reg = [&] {
-			//int32_t stack_offset = 0;
-			arm64_reg a1reg = ARM64_REG_INVALID;
-			if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && mightBeFirstParamOffset(insn.ops(1).mem.disp)) {
-				//stack_offset = insn.ops(1).mem.disp;
-				a1reg = insn.ops(0).reg;
-				++insn;
-			}
-			if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == AOT_Closure_delayed_type_arguments_offset - dart::kHeapObjectTag) {
-				if (a1reg != ARM64_REG_INVALID) {
-					// TODO: calculate a number of function parameter
-					return A64::Register{ a1reg };
-				}
-				else if (fnInfo->params.numFixedParam > 0) {
-					return fnInfo->params[0].valReg;
-				}
-				else {
-					// closure without saving function arguments
-					INSN_ASSERT(fnInfo->params.empty());
-					return A64::Register{ firstParamReg };
-				}
-			}
-			return A64::Register{};
-		}();
-
-		if (arg1Reg.IsSet() && A64::Register{ insn.ops(1).mem.base } == arg1Reg) {
-			fnInfo->State()->SetRegister(arg1Reg, fnInfo->Vars()->ValParam(0));
-			auto delayedTypeArgReg = ToCapstoneReg(insn.ops(0).reg);
-			++insn;
-
-			handleDecompressPointer(insn, delayedTypeArgReg);
-
-#ifdef NO_METHOD_EXTRACTOR_STUB
-			// in this commit, THR::empty_type_arguments is introduced and used here
-			INSN_ASSERT(insn.id() == ARM64_INS_LDR);
-			INSN_ASSERT(insn.ops(1).mem.base == CSREG_DART_THR && insn.ops(1).mem.disp == dart::Thread::empty_type_arguments_offset());
-			A64::Register emptyTypeArgReg = insn.ops(0).reg;
-			++insn;
-#else
-			auto ppEmptyTypeArg = getObjectPoolInstruction(insn);
-			INSN_ASSERT(ppEmptyTypeArg.IsSet());
-			INSN_ASSERT(ppEmptyTypeArg.item.ValueTypeId() == dart::kTypeArgumentsCid);
-			A64::Register emptyTypeArgReg = ppEmptyTypeArg.dstReg;
+	handleDelayedTypeArguments(insn, firstParamReg);
 #endif
 
-			INSN_ASSERT(insn.id() == ARM64_INS_CMP);
-			INSN_ASSERT(ToCapstoneReg(insn.ops(0).reg) == delayedTypeArgReg);
-			INSN_ASSERT(A64::Register{ insn.ops(1).reg } == emptyTypeArgReg);
-			fnInfo->State()->ClearRegister(emptyTypeArgReg);
-			++insn;
-
-			if (fnInfo->typeArgumentReg.IsSet() && insn.IsBranch(ARM64_CC_NE)) {
-				// handle type argument from ArgumentsDescriptor and Closure
-				const auto neAddr = insn.ops(0).imm;
-				++insn;
-
-				// if (delayedTypeArg == nullTypeArg)
-				//   tmp = typeArg_from_ArgsDesc
-				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-				INSN_ASSERT(A64::Register{ insn.ops(1).reg } == fnInfo->typeArgumentReg);
-				const auto tmpReg = insn.ops(0).reg;
-				fnInfo->State()->ClearRegister(tmpReg);
-				++insn;
-
-				if (insn.address() == neAddr) {
-					delayedTypeArgReg = tmpReg;
-					fnInfo->typeArgumentReg = tmpReg;
-				}
-				else {
-					INSN_ASSERT(insn.IsBranch());
-					const auto contAddr = insn.ops(0).imm;
-					++insn;
-
-					INSN_ASSERT(insn.address() == neAddr);
-
-					INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-					INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
-					INSN_ASSERT(insn.ops(0).reg == tmpReg);
-					delayedTypeArgReg = insn.ops(0).reg;
-					++insn;
-
-					// no check because delayedTypeArgReg is a result of selection between type argument from ArgumentsDescript and Closure
-					fnInfo->typeArgumentReg = delayedTypeArgReg;
-
-					INSN_ASSERT(insn.address() == contAddr);
-				}
-			}
-			else {
-				INSN_ASSERT(insn.IsBranch(ARM64_CC_EQ));
-				const auto contAddr = insn.ops(0).imm;
-				++insn;
-
-				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-				INSN_ASSERT(insn.ops(1).reg == delayedTypeArgReg);
-				delayedTypeArgReg = insn.ops(0).reg;
-				++insn;
-
-				INSN_ASSERT(!fnInfo->typeArgumentReg.IsSet() || fnInfo->typeArgumentReg == A64::Register{ delayedTypeArgReg });
-				fnInfo->typeArgumentReg = delayedTypeArgReg;
-
-				INSN_ASSERT(insn.address() == contAddr);
-			}
-
-			// as of now, track only function parameters, so clear the type argument register as if it is freed
-			fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
-		}
-		else {
-			insn.SetCurrent(save_ins);
-		}
-	}
-#endif
-
-	if (insn.address() < endPrologueAddr) {
-		RegisterAliases aliases;
-		std::unordered_map<int32_t, int> incomingParamIdxByReg;
-		std::unordered_set<int> usedParamIdx;
-		const auto findExistingParamIdx = [&](A64::Register reg) {
-			for (int i = 0; i < fnInfo->params.NumParam(); i++) {
-				if (fnInfo->params[i].valReg == reg || fnInfo->params[i].paramReg == reg)
-					return i;
-			}
-			return -1;
-		};
-		const auto ensureIncomingParamValue = [&](A64::Register reg) -> VarValue* {
-			const auto rootReg = aliases.OriginalOf(reg);
-			if (!isAllowedParameterRegister(rootReg))
-				return nullptr;
-
-			int paramIdx = -1;
-			const auto key = (int32_t)rootReg.value();
-			const auto it = incomingParamIdxByReg.find(key);
-			if (it != incomingParamIdxByReg.end()) {
-				paramIdx = it->second;
-			}
-			else {
-				paramIdx = findExistingParamIdx(rootReg);
-				if (paramIdx < 0) {
-					for (int i = 0; i < fnInfo->params.NumParam(); i++) {
-						if (usedParamIdx.find(i) == usedParamIdx.end()) {
-							paramIdx = i;
-							break;
-						}
-					}
-				}
-				if (paramIdx < 0) {
-					paramIdx = fnInfo->params.NumParam();
-					fnInfo->params.add(FnParamInfo{ rootReg });
-				}
-				else if (!fnInfo->params[paramIdx].valReg.IsSet()) {
-					fnInfo->params[paramIdx].valReg = rootReg;
-				}
-				incomingParamIdxByReg[key] = paramIdx;
-				usedParamIdx.insert(paramIdx);
-			}
-			return fnInfo->Vars()->ValParam(paramIdx);
-		};
-		const auto resolveParamValueFromReg = [&](A64::Register reg) -> VarValue* {
-			if (auto val = fnInfo->State()->GetValue(reg); val != nullptr)
-				return val;
-			const auto rootReg = aliases.OriginalOf(reg);
-			if (rootReg != reg) {
-				if (auto val = fnInfo->State()->GetValue(rootReg); val != nullptr)
-					return val;
-			}
-			return ensureIncomingParamValue(rootReg);
-		};
-
-		// before CheckStackOverflow, there might be loading paramters into registers and storing some register to local stack
-		// the parameter might be loaded to a register
-		while (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
-			const auto dst_reg = insn.ops(0).reg;
-			const auto offset = insn.ops(1).mem.disp;
-			// A caller that passes every parameter on the stack pushes them in declaration order,
-			// so the slot right above the saved fp and lr holds the last one.
-			const int paramIdx = dartFn->NumParam() - 1 - (offset - (int)sizeof(void*) * 2) / (int)sizeof(void*);
-			if (paramIdx < 0)
-				break;
-			++insn;
-			if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.base == dst_reg && insn.ops(1).mem.disp > 0) {
-				// load parameter to load a object field
-				// TODO: it might be load this object field to a register
-				--insn;
-				break;
-			}
-			fnInfo->State()->SetRegister(dst_reg, fnInfo->Vars()->ValParam(paramIdx));
-		}
-		handleInitialization();
-
-		while (true) {
-			bool progressed = false;
-
-			// moving registers (support short-lived tmp shuffle chains in prologue)
-			while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
-				const A64::Register srcReg = insn.ops(1).reg;
-				const A64::Register dstReg = insn.ops(0).reg;
-				aliases.Forget(dstReg);
-				auto val = resolveParamValueFromReg(srcReg);
-				if (val == nullptr) {
-					const auto rootReg = aliases.OriginalOf(srcReg);
-					if (!isTmpForwardingRegister(rootReg)) {
-						aliases.Clear();
-						break;
-					}
-					// unresolved tmp forwarding yet, keep alias and continue.
-					aliases.Set(dstReg, rootReg);
-					fnInfo->State()->ClearRegister(dstReg);
-				}
-				else {
-					const auto rootReg = aliases.OriginalOf(srcReg);
-					fnInfo->State()->SetRegister(dstReg, val);
-					if (dstReg != srcReg)
-						fnInfo->State()->ClearRegister(srcReg);
-					aliases.Set(dstReg, rootReg);
-				}
-				++insn;
-				progressed = true;
-			}
-
-			// the value might be saved to stack as if it is a local variable but with fixed negative offset from FP
-			while (true) {
-				const auto storeRes = handleStoreLocal(insn);
-				if (storeRes.fpOffset == 0)
-					break;
-				progressed = true;
-
-				const auto srcReg = A64::Register{ storeRes.srcReg };
-				if (fnInfo->typeArgumentReg == srcReg)
-					continue;
-				if (fnInfo->closureContextReg == srcReg) {
-					fnInfo->closureContextLocalOffset = storeRes.fpOffset;
-				}
-				else {
-					auto val = resolveParamValueFromReg(srcReg);
-					if (val != nullptr) {
-						fnInfo->State()->SetLocal(storeRes.fpOffset, val);
-					}
-					// unknown spill source: gracefully degrade and continue.
-				}
-			}
-
-			if (!progressed || insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch())
-				break;
-		}
-	}
-
-	// set all parameter register value and local variable
-	const auto ensureParamInfoSize = [&](int idx) {
-		while (fnInfo->params.NumParam() <= idx) {
-			fnInfo->params.add(FnParamInfo{});
-		}
-	};
-	// clear all valRegs in param first
-	for (auto& param : fnInfo->params.params) {
-		param.valReg = A64::Register{};
-		param.localOffset = 0;
-	}
-	const auto& local_vars = fnInfo->State()->local_vars;
-	for (auto i = 0; i < local_vars.size(); i++) {
-		const auto local = local_vars[i];
-		if (local && local->RawTypeId() == VarValue::Parameter) {
-			const auto idx = local->AsParam()->idx;
-			ensureParamInfoSize(idx);
-			fnInfo->params[idx].localOffset = AnalyzingState::indexToLocalOffset(i);
-		}
-	}
-	auto& regs = fnInfo->State()->regs;
-	for (auto i = 0; i < A64::Register::kNumberOfRegisters; i++) {
-		if (regs[i] && regs[i]->RawTypeId() == VarValue::Parameter) {
-			const auto idx = regs[i]->AsParam()->idx;
-			ensureParamInfoSize(idx);
-			fnInfo->params[idx].valReg = A64::Register::Value{ i };
-		}
-	}
+	if (insn.address() < endPrologueAddr)
+		handleParameterMovesAndStores(insn);
+	setFinalParameterLocations();
 
 	if (insn.Current() == marker.Insn())
 		return nullptr;
