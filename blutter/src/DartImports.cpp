@@ -24,6 +24,14 @@ std::string uriToImport(const std::string& url)
 	return std::regex_search(url, directory, inSourceDirectory) ? std::format("package:flutter/{}.dart", directory[1].str()) : url;
 }
 
+std::string joined(const std::set<std::string>& names)
+{
+	std::string text;
+	for (const auto& name : names)
+		text += (text.empty() ? "" : ", ") + name;
+	return text;
+}
+
 }  // namespace
 
 // Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
@@ -89,13 +97,22 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport)
 {
 	std::string imports;
-	for (const auto& [uri, names] : namesOfImport) {
-		std::string shown;
-		for (const auto& name : names)
-			shown += (shown.empty() ? "" : ", ") + name;
-		imports += std::format("import '{}' show {};\n", uri, shown);
-	}
+	for (const auto& [uri, names] : namesOfImport)
+		imports += std::format("import '{}' show {};\n", uri, joined(names));
 	return imports;
+}
+
+// Returns comments such as `// Classes of dart:_internal that aren't imported: LateError`.
+std::string commentOnClassesThatCantBeImported(const std::set<const DartClass*>& namedClasses, bool isObfuscated)
+{
+	std::map<std::string, std::set<std::string>> namesOfLibrary;
+	for (const auto dartCls : namedClasses)
+		if (dartCls->Library().ptr != nullptr && !isDeclaredInDartFolder(*dartCls, isObfuscated) && !isNameableOutsideItsLibrary(*dartCls, isObfuscated))
+			namesOfLibrary[dartCls->Library().url].insert(dartCls->Name());
+	std::string comment;
+	for (const auto& [url, names] : namesOfLibrary)
+		comment += std::format("// Classes of {} that aren't imported: {}\n", url, joined(names));
+	return comment;
 }
 
 // Returns the pubspec.yaml of dart/. Its SDK constraint starts at the major and minor version of dartVersion, the app's Dart version,

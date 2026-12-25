@@ -490,7 +490,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
 		std::filesystem::create_directories(path.parent_path());
-		std::ofstream(path) << (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << code.text;
+		std::ofstream(path) << (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);

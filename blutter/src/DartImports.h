@@ -15,4 +15,5 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	const std::set<const DartField*>& namedTopLevelVariables, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
 	const std::unordered_set<const DartClass*>& declaredClasses, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated);
 std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport);
+std::string commentOnClassesThatCantBeImported(const std::set<const DartClass*>& namedClasses, bool isObfuscated);
 std::string pubspec(std::string_view dartVersion, const std::set<std::string>& importedUris);

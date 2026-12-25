@@ -491,11 +491,9 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			clues.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
-		// A private class of the SDK or Flutter that dart/ doesn't declare is written by its private name, which no file of dart/ can use.
+		// Classes of the SDK and Flutter that dart/ doesn't declare are written by their own name, even when dart/ can't import them.
 		const std::function<bool(const DartClass&)> isNameable = [&](const DartClass& dartCls) {
-			const bool isPrivateClassOfSdkOrFlutter = dartCls.Name().starts_with('_') && dartCls.Library().isInternal;
-			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
-				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
+			return &dartCls.Library() == libraryOfPrivateNames || dartCls.Library().isInternal || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
 		};
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);
