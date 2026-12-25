@@ -170,12 +170,16 @@ std::string DartFunction::ConstructorName() const
 	return name.substr(std::min(cls.Name().size() + 1, name.size()));
 }
 
-bool DartFunction::OnlyReturnsNull() const
+std::optional<std::string> DartFunction::OnlyReturnedLiteral() const
 {
 	constexpr uint32_t moveNullToR0 = 0xaa0003e0 | (dart::NULL_REG << 16);
+	constexpr auto addToNullInR0 = [](uint32_t offset) { return 0x91000000 | (offset << 10) | (dart::NULL_REG << 5); };
 	constexpr uint32_t returnToCaller = 0xd65f03c0;
+	static const std::unordered_map<uint32_t, std::string> literalOfInstruction{
+		{ moveNullToR0, "null" }, { addToNullInR0(dart::kTrueOffsetFromNull), "true" }, { addToNullInR0(dart::kFalseOffsetFromNull), "false" } };
 	const auto* instructions = reinterpret_cast<const uint32_t*>(MemAddress());
-	return instructions[0] == moveNullToR0 && instructions[1] == returnToCaller;
+	const auto literal = literalOfInstruction.find(instructions[0]);
+	return literal != literalOfInstruction.end() && instructions[1] == returnToCaller ? std::optional(literal->second) : std::nullopt;
 }
 
 void DartFunction::PrintHead(std::ostream& of) const

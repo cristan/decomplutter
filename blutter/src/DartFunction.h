@@ -94,7 +94,8 @@ public:
 	// Returns the part of a constructor's name after its class, such as `of` for `List.of`, which is empty for an unnamed one.
 	std::string ConstructorName() const;
 
-	bool OnlyReturnsNull() const;
+	// Returns `null`, `true` or `false` when that is all the function does.
+	std::optional<std::string> OnlyReturnedLiteral() const;
 	const std::vector<const DartClass*>& OverridingClasses() const { return overridingClasses; }
 
 	void PrintHead(std::ostream& of) const;

@@ -550,7 +550,7 @@ private:
 				}
 			else
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
-			if (fn->OnlyReturnsNull())
+			if (fn->OnlyReturnedLiteral())
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 		}
 		if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {

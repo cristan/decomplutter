@@ -27,8 +27,8 @@ bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value)
 }
 
 std::string sharedCodeComment(const DartFunction& target) {
-	if (target.OnlyReturnsNull())
-		return "/* ignores its arguments and returns null */";
+	if (const auto literal = target.OnlyReturnedLiteral())
+		return "/* ignores its arguments and returns " + *literal + " */";
 	std::set<std::string> sharingNames;
 	for (const auto* fn : target.CallableFunctionsWithItsCode())
 		sharingNames.insert(nameWithClass(*fn));
@@ -51,7 +51,7 @@ bool CallWriter::receiverMayRun(CallInstr* call, DartFunction& fn) {
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
 	auto* target = call->GetFunction()->AsFunction();
-	if (target->OnlyReturnsNull())
+	if (target->OnlyReturnedLiteral())
 		return nullptr;
 	if (target->Name() == "__unknown_function__")
 		return target;
@@ -106,7 +106,7 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	}
 	const auto name = std::format("fn_{:#x}", target->Address());
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
-	if (!target->OnlyReturnsNull() && !mayRunFunctionInDartFolder(call))
+	if (target->OnlyReturnedLiteral() != "null" && !mayRunFunctionInDartFolder(call))
 		consumed.addrsOfFunctionsWithoutName.insert(target->Address());
 	return DirectCallText{ DartCall{ name + sharedCodeComment(*target) + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
 }

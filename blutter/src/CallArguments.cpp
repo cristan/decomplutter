@@ -94,7 +94,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiv
 		arguments = describedArguments(call, *described, 0, argumentsConsumed);
 	}
 	else if (!described && !code.HasStackArguments(call)) {
-		const auto known = target.OnlyReturnsNull() ? std::nullopt : argumentRegisters(target, call);
+		const auto known = target.OnlyReturnedLiteral() ? std::nullopt : argumentRegisters(target, call);
 		const auto registers = known.value_or(registersUpToLastWrittenFor(call));
 		const auto nextRegister = dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size()) | std::views::take(1);
 		arguments = argumentsInRegisters(call, registers, argumentsConsumed);
