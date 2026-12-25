@@ -1,23 +1,17 @@
 #pragma once
 #include "DartCode.h"
 #include "DartEmitter.h"
-#include "DartSignature.h"
 #include <optional>
 #include <set>
 #include <string>
-#include <vector>
 
 struct FunctionCode {
 	// Empty when dart/ doesn't need the function's assembly.
 	std::string asmComments;
 	std::optional<DartCode> declaration;
 	std::optional<DecompiledBody> decompiledBody;
-	std::optional<DartCode> inferredType;
-	ArgumentCounts argumentCountsFromCallers;
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
-	std::set<int> namedArgNumbers;
-	std::vector<DartCode> defaultValueSuffixes;
 	EmitterStats stats;
 };
 

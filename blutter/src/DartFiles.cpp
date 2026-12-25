@@ -393,7 +393,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			for (auto* dartCls : dartLib->classes)
 				std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
 
-	const auto declarationOf = [&](DartFunction& dartFn, const FunctionCode& code) -> std::optional<DartCode> {
+	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
 		if ((!headOfClass.at(&dartFn.Class()).header && !isClosure) || dartFn.Size() <= 0)
 			return std::nullopt;
@@ -401,8 +401,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			&& std::ranges::none_of(dartFn.Class().Functions(),
 				[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn.Name(); });
 		const auto selector = app.SelectorOffset(dartFn);
-		return dartSignature(dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
-			selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0, code.defaultValueSuffixes,
+		return dartSignature(dartFn, onlyExistsAsTearOff, clues, selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0,
 			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
 #ifndef NO_CODE_ANALYSIS

@@ -20,6 +20,13 @@ struct ArgumentCounts {
 	int typeArguments = 0;
 };
 
+struct SignatureClues {
+	std::optional<DartCode> inferredType;
+	ArgumentCounts argumentCountsFromCallers;
+	std::set<int> namedArgNumbers;
+	std::vector<DartCode> defaultValueSuffixes;
+};
+
 // What a function whose type the app lost shows of its explicit parameters.
 struct ParametersInRegisters {
 	int count;
@@ -35,6 +42,5 @@ bool isAnonymous(const DartFunction& closure);
 std::string closureName(const DartFunction& closure, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn);
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
-	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
-	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, int numParamsOfSelector,
+	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);

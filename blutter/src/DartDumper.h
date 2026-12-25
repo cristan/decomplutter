@@ -17,6 +17,7 @@ struct FunctionCode;
 struct DecompilationContext;
 struct Captures;
 struct ContextWrites;
+struct SignatureClues;
 class FunctionContexts;
 class FunctionInstructions;
 #endif
@@ -51,9 +52,9 @@ private:
 	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
 		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure, std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders);
 	std::string annotationOf(const AsmText& asmText);
-	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
+	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
-		const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
+		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);

@@ -376,7 +376,7 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 
 // Returns the first line of a function's Dart source,
 // such as `int area(int arg0, int arg1)` for the test app's area function.
-// A return type the compiled app lost is inferredType, the type the function's code shows it returns, when it shows one.
+// A return type the compiled app lost is clues.inferredType, the type the function's code shows it returns, when it shows one.
 // Other types the app lost, and types that ToDartSyntax returns nothing for, such as type parameters the code can't name, become `dynamic`.
 // An instance method, getter or operator is written without that `dynamic` return type,
 // so that Dart gives it the return type of the member it overrides, if any, like `bool` for an operator `==`.
@@ -397,15 +397,14 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 // which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const std::set<int>& namedArgNumbers,
-	const std::optional<DartCode>& inferredType, const ArgumentCounts& argumentCountsFromCallers, int numParamsOfSelector,
-	const std::vector<DartCode>& defaultValueSuffixes, const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, int numParamsOfSelector,
+	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
 {
-	DartCode returnType = inferredType.value_or(DartCode{ "dynamic" });
+	DartCode returnType = clues.inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
-		const int paramCount = argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
-		const auto params = parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, namedArgNumbers, !argumentCountsFromCallers.onStack) });
-		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
+		const int paramCount = clues.argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
+		const auto params = parametersWithOptionalOnes(dartFn, clues.namedArgNumbers, clues.defaultValueSuffixes).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, clues.namedArgNumbers, !clues.argumentCountsFromCallers.onStack) });
+		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(clues.argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
@@ -458,22 +457,22 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		typeParamList.text += ">";
 	}
 	else if (canDeclareTypeParameters(dartFn) && sig.IsNull())
-		typeParamList.text = namelessTypeParameters(argumentCountsFromCallers.typeArguments);
+		typeParamList.text = namelessTypeParameters(clues.argumentCountsFromCallers.typeArguments);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
-	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, namedArgNumbers, defaultValueSuffixes) : std::nullopt;
+	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, clues.namedArgNumbers, clues.defaultValueSuffixes) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
-		: argumentCountsFromCallers.onStack ? dynamicParameters(*argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters(), dartFn)
-		: parametersWithoutType(dartFn, inRegisters.count, namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+		: clues.argumentCountsFromCallers.onStack ? dynamicParameters(*clues.argumentCountsFromCallers.onStack - (int)func.NumImplicitParameters(), dartFn)
+		: parametersWithoutType(dartFn, inRegisters.count, clues.namedArgNumbers, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
 	bool usesInheritedSignature = false;
 	if (sig.IsNull() && inherited && !withOptionalOnes) {
-		const int knownCount = std::max({ inRegisters.count, argumentCountsFromCallers.onStack.value_or(0) - (int)func.NumImplicitParameters(), namedArgNumbers.empty() ? 0 : *namedArgNumbers.rbegin() + 1 });
+		const int knownCount = std::max({ inRegisters.count, clues.argumentCountsFromCallers.onStack.value_or(0) - (int)func.NumImplicitParameters(), clues.namedArgNumbers.empty() ? 0 : *clues.namedArgNumbers.rbegin() + 1 });
 		usesInheritedSignature = knownCount <= (int)inherited->parameters.size();
 		if (usesInheritedSignature) {
 			params = inheritedParameters(*inherited, dartFn);
 			// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
 			const auto inheritedType = inherited->returnType.value_or(returnType);
-			if (!inferredType || (inheritedType.text != "void" && inheritedType.text != "dynamic"))
+			if (!clues.inferredType || (inheritedType.text != "void" && inheritedType.text != "dynamic"))
 				returnType = inheritedType;
 		}
 	}
@@ -487,12 +486,12 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		const bool isInstanceTearOff = signatureFunc.IsImplicitInstanceClosureFunction();
 		const auto names = explicitParameterNames(sig, dartFn);
 		const auto defaultValueSuffixAt = [&](int position) -> DartCode {
-			for (size_t i = 0; i < defaultValueSuffixes.size(); ++i) {
+			for (size_t i = 0; i < clues.defaultValueSuffixes.size(); ++i) {
 				const auto& param = dartFn.GetAnalyzedData()->params.params[i];
 				// As an optional parameter, `String? city` already means `String? city = null`.
 				if (param.val && param.val->RawTypeId() != dart::kNullCid
 					&& (sig.HasOptionalNamedParameters() ? param.name == names[position] : param.position == position))
-					return defaultValueSuffixes[i];
+					return clues.defaultValueSuffixes[i];
 			}
 			return {};
 		};
