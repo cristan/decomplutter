@@ -290,6 +290,11 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 		const auto& signature = signatureOf(fn);
 		if (!signature.IsNull() && signature.NumParameters() == signature.num_implicit_parameters())
 			passed = CallArguments::PassedArguments{};
+		else if (std::ranges::any_of(std::array{
+			"clear", "moveNext", "existsSync", "lengthSync", "unscheduleTick", "scheduleTick", "getBounds",
+			"_close$Method$FfiNative", "_reset$Method$FfiNative", "_restore$Method$FfiNative", "_save$Method$FfiNative"
+		}, [&](const char* name) { return fn.Name() == name; }))
+			passed = CallArguments::PassedArguments{};
 	}
 	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
