@@ -130,7 +130,7 @@ std::optional<int> HighestArgumentCount(dart::FunctionPtr methodPtr, const DartA
 std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) {
 	const auto inRegisters = argumentsInRegisters.find(call->Start());
 	const auto passed = inRegisters != argumentsInRegisters.end() ? argumentsPassedBy(call, code, inRegisters->second) : std::nullopt;
-	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !app.DispatchTable().DispatchTargetsAt(call->Offset()).hasUnknownMethod;
+	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !app.DispatchTable().TargetsAt(call->Offset()).hasUnknownMethod;
 	std::set<DispatchedMember> members, membersReadingDescriptor;
 	const auto& argumentsOfMembers = argumentsOfMembersAt(call->Offset());
 	const bool isResultUsed = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start()) && usesResultAsObject(code, call);
@@ -153,7 +153,7 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 const std::map<DispatchedMember, std::vector<MethodArguments>>& DispatchedMembers::argumentsOfMembersAt(int64_t offset) {
 	const auto [known, isNew] = argumentsOfMembersAtOffset.try_emplace(offset);
 	if (isNew)
-		for (const auto& [member, methods] : app.DispatchTable().DispatchedMembersAt(offset))
+		for (const auto& [member, methods] : app.DispatchTable().MembersAt(offset))
 			for (const auto method : methods)
 				known->second[member].push_back(argumentsOf(method, app));
 	return known->second;

@@ -271,7 +271,7 @@ ArgumentCountNarrower::ArgumentCountNarrower(const DartApp& app, std::unordered_
 					(arguments.*order.indexesWithArgument).insert(index);
 	}
 	for (auto& [offset, called] : dispatchedCodeAtOffset) {
-		for (auto* entry : app.DispatchTable().DispatchEntriesAt(offset)) {
+		for (auto* entry : app.DispatchTable().EntriesAt(offset)) {
 			if (entry == nullptr || entry->IsStub())
 				called.hasUnknownCode = true;
 			else
@@ -463,7 +463,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
 			if (callee == nullptr) {
 				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
-				const auto& members = app.DispatchTable().DispatchedMembersAt(dispatchOffset);
+				const auto& members = app.DispatchTable().MembersAt(dispatchOffset);
 				const auto isReadByMember = [&](A64::Register reg) {
 					return std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
 						auto* fn = app.FunctionOf(dart::Function::Handle(method));
@@ -526,12 +526,12 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			&& (!isAnalyzed || fn->AsFunction()->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
 	};
 	const auto areCertain = [&](const Leftovers& leftovers) {
-		const auto& members = app.DispatchTable().DispatchedMembersAt(leftovers.dispatchOffset);
+		const auto& members = app.DispatchTable().MembersAt(leftovers.dispatchOffset);
 		return !members.empty() && std::ranges::none_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
 	};
 	const auto shareCountsAtOffsets = [&] {
 		for (const auto& [offset, calls] : callsAtOffset)
-			if (!DartDispatchTable::UnrelatedMethodsOftenShare(offset) || app.DispatchTable().DispatchedMembersAt(offset).size() == 1)
+			if (!DartDispatchTable::UnrelatedMethodsOftenShare(offset) || app.DispatchTable().MembersAt(offset).size() == 1)
 				shareArgumentCounts(calls);
 	};
 	shareCountsAtOffsets();

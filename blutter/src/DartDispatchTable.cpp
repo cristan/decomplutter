@@ -75,7 +75,7 @@ std::optional<int64_t> DartDispatchTable::SelectorOffset(const DartFunction& dar
 	return std::nullopt;
 }
 
-const DispatchTargets& DartDispatchTable::DispatchTargetsAt(int64_t offset) const
+const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 {
 	const auto [known, isNew] = dispatchTargetsAtOffset.try_emplace(offset);
 	auto& targets = known->second;
@@ -104,7 +104,7 @@ const DispatchTargets& DartDispatchTable::DispatchTargetsAt(int64_t offset) cons
 	return targets;
 }
 
-std::set<DartFnBase*> DartDispatchTable::DispatchEntriesAt(int64_t offset) const
+std::set<DartFnBase*> DartDispatchTable::EntriesAt(int64_t offset) const
 {
 	std::unordered_set<uint64_t> addrs;
 	for (const auto* receiverClass : classes) {
@@ -125,10 +125,10 @@ bool DartDispatchTable::UnrelatedMethodsOftenShare(int64_t dispatchOffset)
 	return dispatchOffset != 0 && dispatchOffset <= dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
 }
 
-const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTable::DispatchedMembersAt(int64_t offset) const
+const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTable::MembersAt(int64_t offset) const
 {
 	const auto [known, isNew] = dispatchedMembersAtOffset.try_emplace(offset);
-	const auto& targets = DispatchTargetsAt(offset);
+	const auto& targets = TargetsAt(offset);
 	// A call at an offset that unrelated methods share can reach one without a name.
 	if (!isNew || (UnrelatedMethodsOftenShare(offset) && targets.hasUnknownMethod))
 		return known->second;

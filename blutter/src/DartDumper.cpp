@@ -259,7 +259,7 @@ void DartDumper::findWhetherReturnedIntsAreUnboxed(DecompilationContext& context
 			return {};
 		const auto offset = static_cast<GdtCallInstr*>(il)->Offset();
 		const auto [known, isNew] = functionsAtOffset.try_emplace(offset);
-		if (const auto& targets = app.DispatchTable().DispatchTargetsAt(offset); isNew && !targets.hasUnknownMethod)
+		if (const auto& targets = app.DispatchTable().TargetsAt(offset); isNew && !targets.hasUnknownMethod)
 			for (const auto& methods : targets.methods | std::views::values)
 				for (const auto method : methods)
 					if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub() && withEvenNumber.contains(fn->AsFunction()))
@@ -632,7 +632,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		clues.namedArgNumbers = contexts.CapturedArgNumbers();
 		const std::function<ClassesInIdRanges(const ClassIdRange&)> classesWithIds = [&](const ClassIdRange& range) { return app.ClassesWithIds({ range }); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
-		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTable().DispatchTargetsAt(offset); };
+		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTable().TargetsAt(offset); };
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()

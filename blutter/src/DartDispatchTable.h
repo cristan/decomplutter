@@ -42,14 +42,14 @@ public:
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
 	// Returns the methods at the offset of the dispatch table:
 	// for each concrete class, the method that its entry runs when the class inherits it and the method's selector fits the offset.
-	const DispatchTargets& DispatchTargetsAt(int64_t offset) const;
+	const DispatchTargets& TargetsAt(int64_t offset) const;
 	// Returns the code that concrete classes run at this dispatch table offset, null for unknown code.
 	// Entries that only throw a null error are skipped.
-	std::set<DartFnBase*> DispatchEntriesAt(int64_t offset) const;
+	std::set<DartFnBase*> EntriesAt(int64_t offset) const;
 	static bool UnrelatedMethodsOftenShare(int64_t dispatchOffset);
 	// Returns the methods at the offset by name,
 	// or none when a call with the offset likely reaches one that lost its name.
-	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DispatchedMembersAt(int64_t offset) const;
+	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& MembersAt(int64_t offset) const;
 
 private:
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
