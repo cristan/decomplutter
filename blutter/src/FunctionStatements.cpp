@@ -8,6 +8,14 @@
 #include <sstream>
 #include <utility>
 
+static std::string calculationName(const ILInstr* il) {
+	switch (il->Kind()) {
+	case ILInstr::CallMathFunction: return callResultName(static_cast<const CallMathFunctionInstr*>(il)->function.name);
+	case ILInstr::BinaryDoubleOp: return callResultName(std::string(1, static_cast<const BinaryDoubleOpInstr*>(il)->op));
+	default: return VariableNameForIntCalculation(il);
+	}
+}
+
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
@@ -131,23 +139,11 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
-		if (auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(il->Start(), ILInstr::BinaryDoubleOp)) {
-			SsaValue* number = code.Reaching().defOf.at({ il->Start(), (int)binary->dstReg });
-			Consumed numberConsumed;
-			const auto text = order.IsReadOnce(number) ? std::nullopt : values.ObjectValue(number, numberConsumed);
-			if (text) {
-				consume(il->Start(), numberConsumed);
-				statementsOnlyForVariables.insert(il->Start());
-				const std::string op(1, binary->op);
-				addStatementWithResult(il->Start(), DartCall{ text->text }, number, callResultName(op), text->precedence);
-			}
-			continue;
-		}
-		if (SsaValue* calculated = order.WritableCalculatedInt(il)) {
+		if (SsaValue* calculated = order.CalculationResult(il)) {
 			Consumed calculationConsumed;
 			if (const auto calculation = order.IsReadOnce(calculated) ? std::nullopt : values.ObjectValue(calculated, calculationConsumed)) {
 				consume(il->Start(), calculationConsumed);
-				addStatementWithResult(il->Start(), DartCall{ calculation->text }, calculated, VariableNameForIntCalculation(il), calculation->precedence);
+				addStatementWithResult(il->Start(), DartCall{ calculation->text }, calculated, calculationName(il), calculation->precedence);
 				statementsOnlyForVariables.insert(il->Start());
 			}
 			continue;

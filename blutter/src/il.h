@@ -80,6 +80,7 @@ public:
 		NegateDouble,
 		Int64ToDouble,
 		CompareDouble,
+		CallMathFunction,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -978,4 +979,30 @@ public:
 
 	A64::Register lhsReg;
 	A64::Register rhsReg;
+};
+
+struct MathFunction {
+	enum class Kind { TopLevel, Method, Operator };
+
+	std::string name;
+	Kind kind = Kind::TopLevel;
+	// `max(1, 0.5)` returns an int, unlike `max(1.0, 0.5)`.
+	bool needsDoubleArguments = false;
+};
+
+class CallMathFunctionInstr : public ILInstr {
+public:
+	CallMathFunctionInstr(AddrRange addrRange, MathFunction function, A64::Register dstReg, std::vector<A64::Register> argumentRegs, bool clobbersRegisters)
+		: ILInstr(CallMathFunction, addrRange), function(std::move(function)), dstReg(dstReg), argumentRegs(std::move(argumentRegs)), clobbersRegisters(clobbersRegisters) {}
+
+	virtual std::string ToString() {
+		if (function.kind == MathFunction::Kind::Operator)
+			return std::format("{} = {} {} {}", dstReg.Name(), argumentRegs[0].Name(), function.name, argumentRegs[1].Name());
+		return std::format("{} = {}({})", dstReg.Name(), function.name, RegisterNames(argumentRegs));
+	}
+
+	MathFunction function;
+	A64::Register dstReg;
+	std::vector<A64::Register> argumentRegs;
+	bool clobbersRegisters;
 };

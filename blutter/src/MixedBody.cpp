@@ -220,6 +220,7 @@ private:
 		case ILInstr::Compare:
 		case ILInstr::CompareDouble:
 		case ILInstr::BinaryDoubleOp:
+		case ILInstr::CallMathFunction:
 		case ILInstr::NegateDouble:
 		case ILInstr::Int64ToDouble:
 			return true;

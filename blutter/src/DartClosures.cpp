@@ -105,7 +105,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 {
 	const auto& source = sources.at(dartFn);
 	const auto& library = dartFn->Class().Library();
-	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables };
+	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables, source.usesMathLibrary };
 	std::unordered_map<const DartFnBase*, std::string> dartOfClosure;
 	std::string closuresText;
 	enclosing.push_back(dartFn);
@@ -121,6 +121,7 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 				result.namedClasses.merge(closureSource.namedClasses);
 				result.namedFunctions.merge(closureSource.namedFunctions);
 				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
+				result.usesMathLibrary |= closureSource.usesMathLibrary;
 			}
 	}
 	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url)

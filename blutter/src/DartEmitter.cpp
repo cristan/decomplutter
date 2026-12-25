@@ -37,6 +37,7 @@ static bool needsNoStatement(ILInstr* il) {
 	case ILInstr::Return:
 	case ILInstr::MoveReg:
 	case ILInstr::BinaryDoubleOp:
+	case ILInstr::CallMathFunction:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::CompareDouble:
@@ -161,6 +162,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 
 	DecompiledBody body;
 	body.namedFunctions = consumed.namedFunctions;
+	body.usesMathLibrary = consumed.usesMathLibrary;
 	for (const auto& [addr, call] : callAt) {
 		if (call.fieldsConstructorCall)
 			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);

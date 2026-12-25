@@ -205,6 +205,7 @@ bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
 bool FunctionInstructions::MayReturnValue(ILInstr* il) const {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
+		|| (il->Kind() == ILInstr::CallMathFunction && static_cast<CallMathFunctionInstr*>(il)->clobbersRegisters)
 		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || IsCallTo(il, "OptimizedIdenticalWithNumberCheckStub");
 }
 

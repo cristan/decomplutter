@@ -258,6 +258,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),
+		decompiledBody && decompiledBody->usesMathLibrary,
 		decompiledBody ? decompiledBody->capturingClosures : std::set<const DartFnBase*>(), std::move(declarationWithValue) };
 }
 
@@ -1078,6 +1079,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		std::set<const DartClass*> namedClasses;
 		std::set<DartFunction*> namedFunctions;
 		std::set<const DartField*> namedTopLevelVariables;
+		bool usesMathLibrary = false;
 		for (const auto& dartClass : dartClasses) {
 			std::string declarations;
 			for (const auto& declaration : dartClass.declarations) {
@@ -1096,6 +1098,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				namedClasses.merge(source.namedClasses);
 				namedFunctions.merge(source.namedFunctions);
 				namedTopLevelVariables.merge(source.namedTopLevelVariables);
+				usesMathLibrary |= source.usesMathLibrary;
 			}
 			for (const auto dartFn : dartClass.functionsWithoutDart) {
 				if (const auto wrapped = wrappedFunction(*dartFn); wrapped != nullptr && functionsWithDart.contains(wrapped))
@@ -1110,6 +1113,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 							namedClasses.merge(closureSource.namedClasses);
 							namedFunctions.merge(closureSource.namedFunctions);
 							namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
+							usesMathLibrary |= closureSource.usesMathLibrary;
 						}
 				file << (dartClass.header ? Util::IndentedByTwo(source) : source);
 			}
@@ -1120,7 +1124,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, aliasedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
-		std::ofstream(dartFile) << importDirectives(namesOfImport) << file.str();
+		std::ofstream(dartFile) << (usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << file.str();
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);

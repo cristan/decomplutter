@@ -23,7 +23,7 @@ bool hasFixedMeaning(int reg) {
 
 bool takesArgumentsInRegisters(ILInstr* il) {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::CallLeafRuntime || (callee != nullptr && !callee->IsStub());
+	return il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
 }
 
 // The text of a list or object leaves out some of its contents, which the assembly that loads it shows.
@@ -117,8 +117,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			const auto written = writers.size() == 1 && *writers.begin() != nullptr ? reaching.defOf.find({ (*writers.begin())->Start(), (int)reg }) : reaching.defOf.end();
 			add(reg, il->Start(), held != reaching.furtherRegisterAtCall.end() && !isLeftByCall ? held->second : written != reaching.defOf.end() ? written->second : nullptr);
 		};
-		if (il->Kind() != ILInstr::CallLeafRuntime)
-			addWhenWritten(A64::Register::R4);
+		addWhenWritten(A64::Register::R4);
 		for (const auto fpuRegister : dart::DartCallingConvention::kFpuRegistersForArgs)
 			addWhenWritten(A64::Register::Value(A64::Register::V0 + (int)fpuRegister));
 	}

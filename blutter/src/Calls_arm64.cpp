@@ -31,7 +31,24 @@ DartFnBase* FunctionAnalyzer::getBranchLinkTarget(AsmIterator& insn)
 	return &objPoolInstr.item.Get<VarFunctionCode>()->fn;
 }
 
-std::unique_ptr<CallLeafRuntimeInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& insn)
+static std::unique_ptr<ILInstr> leafRuntimeCall(AddrRange range, int64_t thrOffset)
+{
+	using Kind = MathFunction::Kind;
+	static const std::unordered_map<std::string, MathFunction> mathFunctions{
+		{ "LibcSin", { "sin" } }, { "LibcCos", { "cos" } }, { "LibcTan", { "tan" } }, { "LibcAsin", { "asin" } }, { "LibcAcos", { "acos" } },
+		{ "LibcAtan", { "atan" } }, { "LibcAtan2", { "atan2" } }, { "LibcExp", { "exp" } }, { "LibcLog", { "log" } },
+		{ "LibcRound", { "roundToDouble", Kind::Method } }, { "LibcFloor", { "floorToDouble", Kind::Method } }, { "LibcCeil", { "ceilToDouble", Kind::Method } },
+		{ "LibcTrunc", { "truncateToDouble", Kind::Method } }, { "LibcFmod", { "remainder", Kind::Method } }, { "DartModulo", { "%", Kind::Operator } } };
+	const auto function = mathFunctions.find(GetThreadOffsetName(thrOffset));
+	if (function == mathFunctions.end())
+		return std::make_unique<CallLeafRuntimeInstr>(range, thrOffset);
+	std::vector<A64::Register> arguments{ A64::Register::V0 };
+	if (GetThreadLeafFunction(thrOffset)->params == "double, double")
+		arguments.push_back(A64::Register::V1);
+	return std::make_unique<CallMathFunctionInstr>(range, function->second, A64::Register::V0, std::move(arguments), true);
+}
+
+std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& insn)
 {
 	// CCallInstr::EmitNativeCode()
 	// Note: since Dart 3.5, CCallInstr::EmitNativeCode() is removed
@@ -91,7 +108,7 @@ std::unique_ptr<CallLeafRuntimeInstr> FunctionAnalyzer::processCallLeafRuntime(A
 				// remove previous EnterFrame
 				fnInfo->RemoveLastIL();
 
-				return std::make_unique<CallLeafRuntimeInstr>(insn.Wrap(marker.Take()), thr_offset);
+				return leafRuntimeCall(insn.Wrap(marker.Take()), thr_offset);
 			}
 		}
 	}

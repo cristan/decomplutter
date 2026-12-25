@@ -60,4 +60,33 @@ void main() {
   test('gives the lowest whole number when adding 1 to the highest', () {
     expect([intAddition(9223372036854775807, 1)], [-9223372036854775808]);
   });
+
+  test('gives the angle of a point left of the origin', () {
+    expect(mathAtan2(0.5, -0.5), 2.356194490192345);
+    expect(mathAtan2(-0.5, -0.5), -2.356194490192345);
+    expect(mathAtan2(-0.0, -0.5), -3.141592653589793);
+  });
+
+  test('gives the sine of a negative angle', () {
+    expect(mathSin(-0.5), -0.479425538604203);
+  });
+
+  test('gives the square root, which a negative number does not have', () {
+    expect(mathSqrt(0.25), 0.5);
+    expect(mathSqrt(-0.5).isNaN, true);
+  });
+
+  test('gives the larger of two numbers, or no number when one is missing', () {
+    expect(mathMax(-0.5, 0.5), 0.5);
+    expect(mathMax(0.5, -0.5), 0.5);
+    expect(1 / mathMax(0.0, -0.0), double.infinity);
+    expect(1 / mathMax(-0.0, 0.0), double.infinity);
+    expect(mathMax(0.5, double.nan).isNaN, true);
+  });
+
+  test('gives a rest that is never negative, or no number when dividing by zero', () {
+    expect(doubleModulo(-0.5, 360.0), 359.5);
+    expect(doubleModulo(360.5, 360.0), 0.5);
+    expect(doubleModulo(0.5, 0.0).isNaN, true);
+  });
 }

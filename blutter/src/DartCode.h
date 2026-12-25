@@ -18,6 +18,7 @@ struct DartCode {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	bool usesMathLibrary = false;
 };
 
 // A function's Dart source without indentation, split where the source of the closures written inside it goes.
@@ -27,6 +28,7 @@ struct DartFunctionSource {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	bool usesMathLibrary = false;
 	std::set<const DartFnBase*> capturingClosures;
 	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
 	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.

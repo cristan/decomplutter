@@ -607,6 +607,15 @@ private:
 			defineRegister((int)negate->dstReg, block, addr);
 			break;
 		}
+		case ILInstr::CallMathFunction: {
+			auto* call = static_cast<CallMathFunctionInstr*>(il);
+			for (const auto reg : call->argumentRegs)
+				useRegister((int)reg, block, addr);
+			if (call->clobbersRegisters)
+				clobber(block, addr);
+			defineRegister((int)call->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::CompareDouble: {
 			auto* compare = static_cast<CompareDoubleInstr*>(il);
 			useRegister((int)compare->lhsReg, block, addr);
@@ -806,9 +815,7 @@ private:
 		case ILInstr::Return:
 			break;
 		case ILInstr::CallLeafRuntime:
-			recordFpuRegistersAtCall(block, addr);
 			clobber(block, addr);
-			defineRegister(A64::Register::V0, block, addr);   // where the math functions among these return their result
 			break;
 		default: {
 			const auto effect = il->ForwardingEffect();

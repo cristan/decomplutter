@@ -63,6 +63,7 @@ struct Consumed {
 	std::set<const DartClass*> aliasedClasses;
 	std::set<const DartFnBase*> capturingClosures;
 	std::set<DartFunction*> namedFunctions;
+	bool usesMathLibrary = false;
 
 	void add(const ReturnValueRender& render);
 	void merge(Consumed& other) {
@@ -77,6 +78,7 @@ struct Consumed {
 		aliasedClasses.merge(other.aliasedClasses);
 		capturingClosures.merge(other.capturingClosures);
 		namedFunctions.merge(other.namedFunctions);
+		usesMathLibrary |= other.usesMathLibrary;
 	}
 };
 

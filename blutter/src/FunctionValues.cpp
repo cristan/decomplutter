@@ -661,6 +661,7 @@ std::optional<std::string> FunctionValues::createdOrLiteralType(SsaValue* value)
 bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
 	switch (il->Kind()) {
 	case ILInstr::BinaryDoubleOp:
+	case ILInstr::CallMathFunction:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::CompareDouble:
@@ -972,10 +973,7 @@ std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Cons
 	ILInstr* il = code.DefinitionOf(value);
 	const auto operand = [&](A64::Register reg) { return ObjectAt(il->Start(), reg, consumed); };
 	// Dart converts an int operand of these operators to a double, unless both are ints. Its int / always gives a double.
-	const auto operandWithoutConversion = [&](A64::Register reg) {
-		auto* convert = conversionFromInt(il->Start(), reg);
-		return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : operand(reg);
-	};
+	const auto operandWithoutConversion = [&](A64::Register reg) { return numberBeforeConversion(il->Start(), reg, consumed); };
 	std::optional<Expression> written;
 	switch (il != nullptr ? il->Kind() : ILInstr::Unknown) {
 	case ILInstr::BinaryDoubleOp: {
@@ -987,6 +985,9 @@ std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Cons
 			written = Expression{ operandText(*lhs, precedence) + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
 		break;
 	}
+	case ILInstr::CallMathFunction:
+		written = mathCall(*static_cast<CallMathFunctionInstr*>(il), consumed);
+		break;
 	case ILInstr::NegateDouble:
 		if (const auto negated = operand(static_cast<NegateDoubleInstr*>(il)->srcReg))
 			written = Expression{ "-" + operandText(*negated, kPrimaryPrecedence), kPrefixPrecedence };
@@ -1042,10 +1043,31 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 	return callee != nullptr && !callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble);
 }
 
-// A body mixed with assembly shows every conversion.
-Int64ToDoubleInstr* FunctionValues::conversionFromInt(uint64_t addr, A64::Register reg) const {
+// Returns the int that the double was converted from, or else the double. A body mixed with assembly shows every conversion.
+std::optional<Expression> FunctionValues::numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	const SsaValue* value = shown.textOf == nullptr ? code.ValueReadAt(addr, reg) : nullptr;
-	return value != nullptr && value->kind == SsaValue::Def ? code.InstructionOfKindAt<Int64ToDoubleInstr>(value->defAddr, ILInstr::Int64ToDouble) : nullptr;
+	const auto* convert = value != nullptr && value->kind == SsaValue::Def ? code.InstructionOfKindAt<Int64ToDoubleInstr>(value->defAddr, ILInstr::Int64ToDouble) : nullptr;
+	return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : ObjectAt(addr, reg, consumed);
+}
+
+std::optional<Expression> FunctionValues::mathCall(const CallMathFunctionInstr& call, Consumed& consumed) {
+	const auto& function = call.function;
+	std::vector<Expression> arguments;
+	for (const auto reg : call.argumentRegs) {
+		const bool isReceiver = function.kind != MathFunction::Kind::TopLevel && arguments.empty();
+		auto argument = function.needsDoubleArguments || isReceiver ? ObjectAt(call.Start(), reg, consumed) : numberBeforeConversion(call.Start(), reg, consumed);
+		if (!argument)
+			return std::nullopt;
+		arguments.push_back(std::move(*argument));
+	}
+	if (function.kind == MathFunction::Kind::Operator)
+		return Expression{ operandText(arguments[0], kMultiplicativePrecedence) + " " + function.name + " " + operandText(arguments[1], kMultiplicativePrecedence + 1), kMultiplicativePrecedence };
+	consumed.usesMathLibrary |= function.kind == MathFunction::Kind::TopLevel;
+	DartText text = function.kind == MathFunction::Kind::TopLevel ? "math." + function.name + "(" + arguments[0].text : operandText(arguments[0], kPrimaryPrecedence) + "." + function.name + "(";
+	if (arguments.size() == 2)
+		text += (function.kind == MathFunction::Kind::TopLevel ? ", " : "") + arguments[1].text;
+	// Dart declares pow to return a num.
+	return Expression{ text + (function.name == "pow" ? ").toDouble()" : ")"), kPrimaryPrecedence };
 }
 
 // `!(a < b)` isn't `a >= b` when one of them is NaN.
@@ -1059,12 +1081,8 @@ std::optional<Condition> FunctionValues::conditionOfDoubles(CompareDoubleInstr* 
 		{ ARM64_CC_EQ, { "==", "==", false } }, { ARM64_CC_NE, { "==", "==", true } }, { ARM64_CC_GT, { ">", "<", false } }, { ARM64_CC_LE, { ">", "<", true } },
 		{ ARM64_CC_GE, { ">=", "<=", false } }, { ARM64_CC_LT, { ">=", "<=", true } }, { ARM64_CC_MI, { "<", ">", false } }, { ARM64_CC_PL, { "<", ">", true } },
 		{ ARM64_CC_LS, { "<=", ">=", false } }, { ARM64_CC_HI, { "<=", ">=", true } } };
-	const auto operand = [&](A64::Register reg) {
-		auto* convert = conversionFromInt(compare->Start(), reg);
-		return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : ObjectAt(compare->Start(), reg, consumed);
-	};
-	const auto lhs = operand(compare->lhsReg);
-	const auto rhs = operand(compare->rhsReg);
+	const auto lhs = numberBeforeConversion(compare->Start(), compare->lhsReg, consumed);
+	const auto rhs = numberBeforeConversion(compare->Start(), compare->rhsReg, consumed);
 	if (!lhs || !rhs)
 		return std::nullopt;
 	consumed.instructions.insert(compare->Start());

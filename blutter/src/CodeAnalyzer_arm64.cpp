@@ -58,7 +58,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processLeaveFrameInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processAllocateStackInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCheckStackOverflowInstr,
-	(AsmMatcherFn) &FunctionAnalyzer::processCallLeafRuntime,
+	&FunctionAnalyzer::processCallLeafRuntime,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallThroughLrInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processTestTypeInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processObjectPoolInstr,
@@ -82,6 +82,7 @@ static const AsmMatcherFn matcherFns[] = {
 	&FunctionAnalyzer::processFrameSlotInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveArgumentInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadStackSlotInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processPowInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	&FunctionAnalyzer::processDoubleInstr,
@@ -235,8 +236,46 @@ std::unique_ptr<MoveRegInstr> FunctionAnalyzer::processMoveValueInstr(AsmIterato
 	return std::make_unique<MoveRegInstr>(insn.Wrap(ins0_addr), A64::Register{ dst }, A64::Register{ src });
 }
 
+std::unique_ptr<CallMathFunctionInstr> FunctionAnalyzer::processPowInstr(AsmIterator& insn)
+{
+	// From InvokeDoublePow()
+	if (insn.id() != ARM64_INS_FMOV || insn.ops(0).reg != ARM64_REG_D30 || insn.ops(1).reg != ARM64_REG_D0)
+		return nullptr;
+	InsnMarker marker(insn);
+	++insn;
+	if (insn.id() != ARM64_INS_FMOV || insn.ops(0).reg != ARM64_REG_D0 || insn.ops(1).type != ARM64_OP_FP || insn.ops(1).fp != 1.0)
+		return nullptr;
+	++insn;
+	if (insn.id() != ARM64_INS_FCMP || insn.ops(0).reg != ARM64_REG_D1 || insn.ops(1).type != ARM64_OP_FP)
+		return nullptr;
+	++insn;
+	INSN_ASSERT(insn.IsBranch(ARM64_CC_VS));
+	++insn;
+	INSN_ASSERT(insn.IsBranch(ARM64_CC_EQ));
+	const auto end = (uint64_t)insn.ops(0).imm;
+	for (bool callsPow = false; insn.address() < end || !callsPow; ++insn) {
+		INSN_ASSERT(insn.address() < end);
+		callsPow |= isThreadLoad(insn, "LibcPow");
+	}
+	return std::make_unique<CallMathFunctionInstr>(insn.Wrap(marker.Take()), MathFunction{ .name = "pow", .needsDoubleArguments = true },
+		A64::Register::V0, std::vector<A64::Register>{ A64::Register::V0, A64::Register::V1 }, true);
+}
+
 std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 {
+	const auto ins0_addr = insn.address();
+	if (insn.id() == ARM64_INS_FSQRT && isDoubleRegister(insn.ops(0).reg)) {
+		const A64::Register dstReg{ insn.ops(0).reg }, srcReg{ insn.ops(1).reg };
+		++insn;
+		return std::make_unique<CallMathFunctionInstr>(insn.Wrap(ins0_addr), MathFunction{ "sqrt" }, dstReg, std::vector{ srcReg }, false);
+	}
+	if ((insn.id() == ARM64_INS_FMAX || insn.id() == ARM64_INS_FMIN) && insn.ops(0).vas == ARM64_VAS_2D) {
+		const MathFunction function{ .name = insn.id() == ARM64_INS_FMAX ? "max" : "min", .needsDoubleArguments = true };
+		const A64::Register dstReg{ insn.ops(0).reg };
+		std::vector<A64::Register> arguments{ insn.ops(1).reg, insn.ops(2).reg };
+		++insn;
+		return std::make_unique<CallMathFunctionInstr>(insn.Wrap(ins0_addr), function, dstReg, std::move(arguments), false);
+	}
 	static const std::unordered_map<unsigned int, char> binaryOperators{
 		{ ARM64_INS_FADD, '+' }, { ARM64_INS_FSUB, '-' }, { ARM64_INS_FMUL, '*' }, { ARM64_INS_FDIV, '/' } };
 	const auto binaryOperator = binaryOperators.find(insn.id());
@@ -250,7 +289,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 	const auto srcReg = A64::Register{ insn.ops(1).reg };
 	const auto id = insn.id();
 	const auto rhs = insn.ops(2).reg;
-	const auto ins0_addr = insn.address();
 	++insn;
 	if (binaryOperator != binaryOperators.end())
 		return std::make_unique<BinaryDoubleOpInstr>(insn.Wrap(ins0_addr), binaryOperator->second, dstReg, srcReg, A64::Register{ rhs });

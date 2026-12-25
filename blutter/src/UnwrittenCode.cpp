@@ -124,7 +124,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::Call: return kindOfCall(static_cast<CallInstr*>(il)->GetFunction());
 	case ILInstr::GdtCall: return kindOfDispatchCall(dispatchTargetsAt(static_cast<GdtCallInstr*>(il)->Offset()));
 	case ILInstr::ClosureCall: return "closure call";
-	case ILInstr::CallLeafRuntime: return "math or runtime call";
+	case ILInstr::CallLeafRuntime: return "runtime call";
 	case ILInstr::FfiCall: return "native call";
 	case ILInstr::LoadValue: return "constant";
 	case ILInstr::LoadField: return "field read";
@@ -144,6 +144,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp: return "int arithmetic";
 	case ILInstr::BinaryDoubleOp:
+	case ILInstr::CallMathFunction:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble: return "double arithmetic";
 	default: return "unrecognized assembly";

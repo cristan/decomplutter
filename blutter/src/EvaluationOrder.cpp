@@ -16,6 +16,22 @@ EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operati
 		readAddrsOfValue[value].push_back(read.first);
 }
 
+SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
+	A64::Register dstReg;
+	switch (il->Kind()) {
+	case ILInstr::BinaryDoubleOp:
+		dstReg = static_cast<const BinaryDoubleOpInstr*>(il)->dstReg;
+		break;
+	case ILInstr::CallMathFunction:
+		dstReg = static_cast<const CallMathFunctionInstr*>(il)->dstReg;
+		break;
+	default:
+		return WritableCalculatedInt(il);
+	}
+	const auto result = code.Reaching().defOf.find({ il->Start(), (int)dstReg });
+	return result != code.Reaching().defOf.end() ? result->second : nullptr;
+}
+
 std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	std::vector<uint64_t> addrs;
 	const auto& reaching = code.Reaching();
@@ -67,10 +83,9 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 			computed.push_back(def->second);
 	};
 	ILInstr* il = code.InstructionAt(readAddr);
-	if (const SsaValue* calculated = WritableCalculatedInt(il)) {
-		// An int that is read more than once gets a variable.
-		if (IsReadOnce(calculated))
-			computed.push_back(calculated);
+	if (const SsaValue* result = CalculationResult(il)) {
+		if (IsReadOnce(result))
+			computed.push_back(result);
 		return computed;
 	}
 	switch (il->Kind()) {
@@ -82,11 +97,6 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 		break;
 	case ILInstr::LoadClassId:
 		add(readAddr, static_cast<LoadClassIdInstr*>(il)->cidReg);
-		break;
-	case ILInstr::BinaryDoubleOp:
-		// A result that is read more often gets a variable.
-		if (const auto result = code.Reaching().defOf.find({ readAddr, (int)static_cast<BinaryDoubleOpInstr*>(il)->dstReg }); result != code.Reaching().defOf.end() && IsReadOnce(result->second))
-			computed.push_back(result->second);
 		break;
 	case ILInstr::NegateDouble:
 		add(readAddr, static_cast<NegateDoubleInstr*>(il)->dstReg);

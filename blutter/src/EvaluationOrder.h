@@ -22,6 +22,8 @@ public:
 
 	// Returns the int that the instruction calculates when it can be written as Dart, or null.
 	SsaValue* WritableCalculatedInt(const ILInstr* il) const { return writesIntCalculations ? CalculatedInt(code, il) : nullptr; }
+	// Returns the result of a calculation, which gets a variable if it is read more than once, or null.
+	SsaValue* CalculationResult(const ILInstr* il) const;
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
