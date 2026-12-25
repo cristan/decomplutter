@@ -91,6 +91,10 @@ void main() {
     expect(doubleModulo(0.5, 0.0).isNaN, true);
   });
 
+  test('gives how many times a number fits in another, without the rest', () {
+    expect([doubleTruncatingDivision(360.5, 0.5), doubleTruncatingDivision(-0.5, 360.0), doubleTruncatingDivision(3000000000.5, 0.5)], [721, 0, 6000000001]);
+  });
+
   test('rounds to the nearest whole number, and halves away from zero', () {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });

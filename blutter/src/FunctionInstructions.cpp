@@ -138,7 +138,7 @@ void FunctionInstructions::findBoxedDoubles() {
 			objectsUsedOtherwise.insert(object);
 	}
 	for (const auto& [read, value] : reaching.useOf)
-		if (const auto* store = StoreInBoxedDouble(value); store != nullptr && read.first != store->Start() && (read.first < store->Start() || BlockOf(read.first) != BlockOf(store->Start())))
+		if (const auto* store = StoreInBoxedDouble(value); store != nullptr && read.first != store->Start() && !AlwaysRunsBefore(store->Start(), read.first))
 			objectsUsedOtherwise.insert(value);
 	for (const SsaValue* object : objectsUsedOtherwise)
 		storeInBoxedDouble.erase(object);
