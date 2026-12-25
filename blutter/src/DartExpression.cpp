@@ -35,7 +35,35 @@ Condition eitherOf(const Condition& first, const Condition& second) {
 		operands(negatedFirst, kLogicalAndPrecedence) + " && " + operands(negatedSecond, kLogicalAndPrecedence), kLogicalOrPrecedence, kLogicalAndPrecedence };
 }
 
+Condition Condition::Negated() const {
+	Condition negated{ opposite, text, precedenceOfOpposite, precedence, comparedToNull };
+	if (negated.comparedToNull)
+		negated.comparedToNull->holdsForNull = !negated.comparedToNull->holdsForNull;
+	return negated;
+}
+
+Condition comparisonToNull(const Expression& operand, const SsaValue* value, bool holdsForNull) {
+	auto condition = comparison(operandText(operand, kEqualityPrecedence + 1), holdsForNull ? "==" : "!=", "null");
+	condition.comparedToNull = { operand, value, holdsForNull };
+	return condition;
+}
+
+static std::optional<Expression> choiceForNull(const Condition::NullComparison& comparison, const Expression& whereTrue, const Expression& whereFalse) {
+	const auto& [operand, value, holdsForNull] = comparison;
+	const auto& whereNull = holdsForNull ? whereTrue : whereFalse;
+	const auto& whereNotNull = holdsForNull ? whereFalse : whereTrue;
+	const bool givesNull = whereNull.text == DartText("null");
+	const auto afterValue = whereNotNull.text.AfterDartOf(value);
+	if (afterValue == DartText())
+		return givesNull ? operand : Expression{ .text = operandText(operand, kIfNullPrecedence) + " ?? " + operandText(whereNull, kIfNullPrecedence), .precedence = kIfNullPrecedence, .isBool = operand.isBool && whereNull.isBool };
+	const bool readsMember = afterValue && whereNotNull.precedence == kPrimaryPrecedence && (afterValue->WithoutPrefix(".") || afterValue->WithoutPrefix("["));
+	return givesNull && readsMember ? std::optional(Expression{ operandText(operand, kPrimaryPrecedence) + "?" + *afterValue, kPrimaryPrecedence }) : std::nullopt;
+}
+
 Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse) {
+	if (condition.comparedToNull)
+		if (auto written = choiceForNull(*condition.comparedToNull, whereTrue, whereFalse))
+			return std::move(*written);
 	const DartText alwaysTrue = "true", alwaysFalse = "false";
 	if (whereTrue.text == alwaysTrue && whereFalse.text == alwaysFalse)
 		return valueOf(condition);

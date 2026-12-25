@@ -51,9 +51,18 @@ struct Condition {
 	DartText opposite;
 	int precedence = kEqualityPrecedence;
 	int precedenceOfOpposite = kEqualityPrecedence;
+	// What it compares to null, if that is all it does.
+	struct NullComparison {
+		Expression operand;
+		const SsaValue* value;
+		bool holdsForNull;
+	};
+	std::optional<NullComparison> comparedToNull = {};
 
-	Condition Negated() const { return { opposite, text, precedenceOfOpposite, precedence }; }
+	Condition Negated() const;
 };
+
+Condition comparisonToNull(const Expression& operand, const SsaValue* value, bool holdsForNull);
 
 Condition eitherOf(const Condition& first, const Condition& second);
 

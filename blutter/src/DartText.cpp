@@ -39,6 +39,23 @@ std::optional<DartText> DartText::WithoutPrefix(std::string_view prefix) const
 	return rest;
 }
 
+void DartText::MarkAsDartOf(const SsaValue* value)
+{
+	const auto* lastText = std::get_if<std::string>(&pieces.back());
+	valuesAtStart.push_back({ value, pieces.size(), lastText != nullptr ? lastText->size() : 0 });
+}
+
+std::optional<DartText> DartText::AfterDartOf(const SsaValue* value) const
+{
+	const auto end = std::ranges::find(valuesAtStart, value, &EndOfValue::value);
+	if (end == valuesAtStart.end())
+		return std::nullopt;
+	const auto* lastText = std::get_if<std::string>(&pieces[end->pieceCount - 1]);
+	DartText rest = lastText != nullptr ? lastText->substr(end->sizeOfLastPiece) : "";
+	rest.pieces.insert(rest.pieces.end(), pieces.begin() + end->pieceCount, pieces.end());
+	return rest;
+}
+
 int DartText::UseCount(const DartFnBase* closure) const
 {
 	return (int)std::ranges::count(pieces, Piece{ closure });

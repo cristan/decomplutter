@@ -92,6 +92,7 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
 	Consumed valueConsumed;
 	if (auto object = writableValue(value, valueConsumed)) {
+		object->text.MarkAsDartOf(WritesIntConversion(value) ? value : withoutIntConversion(value));
 		consumed.merge(valueConsumed);
 		return object;
 	}
@@ -195,7 +196,7 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		return std::nullopt;
 	if (compare->rhs.IsNull()) {
 		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
+		return value ? std::optional(comparisonToNull(*value, code.ValueReadAt(compare->Start(), compare->lhs.reg), op->second == "==")) : std::nullopt;
 	}
 	if (compare->width != 8) {
 		if (isCalculated(compare, compare->lhs) || isCalculated(compare, compare->rhs))

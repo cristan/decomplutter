@@ -68,6 +68,15 @@ int promotionByTypeTest(Object value) {
 @neverInline
 List<String> nullAwareElements(String? first, String second) => [?first, second];
 
+@neverInline
+Object? ifNullInConditionalExpression(bool isSet, Object? setting) => isSet ? setting ?? false : false;
+
+@neverInline
+String? takeLast(List<String> names) => names.isEmpty ? null : names.removeLast();
+
+@neverInline
+String? sameCallAfterNullCheck(List<String> names) => takeLast(names) == null ? 'none' : takeLast(names);
+
 @entryPoint
 void exerciseNullability() {
   use(nullableReturn(unknown()));
@@ -86,4 +95,6 @@ void exerciseNullability() {
   use(nullAwareAssignment(unknown()));
   use(promotionByTypeTest(unknown()));
   use(nullAwareElements(unknown(), unknown()));
+  use(ifNullInConditionalExpression(unknown(), unknown()));
+  use(sameCallAfterNullCheck(unknown()));
 }

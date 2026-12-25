@@ -22,4 +22,20 @@ void main() {
     expect(nullAwareElements(null, 'DCIM'), ['DCIM']);
     expect(nullAwareElements('Documents', 'DCIM'), ['Documents', 'DCIM']);
   });
+
+  test('has no length for a missing name', () {
+    expect(nullAwareAccess(hiddenFromCompiler(null)), null);
+    expect(nullAwareAccess(hiddenFromCompiler('DCIM')), 4);
+  });
+
+  test('gives false for a setting that is turned off or has no value', () {
+    expect(ifNullInConditionalExpression(hiddenFromCompiler(true), hiddenFromCompiler('dark')), 'dark');
+    expect(ifNullInConditionalExpression(hiddenFromCompiler(true), hiddenFromCompiler(null)), false);
+    expect(ifNullInConditionalExpression(hiddenFromCompiler(false), hiddenFromCompiler('dark')), false);
+  });
+
+  test('gives the name before the last one, or "none" without names', () {
+    expect(sameCallAfterNullCheck(['Documents', 'DCIM']), 'Documents');
+    expect(sameCallAfterNullCheck([]), 'none');
+  });
 }
