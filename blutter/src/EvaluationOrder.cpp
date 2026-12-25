@@ -103,26 +103,35 @@ bool EvaluationOrder::IsUsedOnceInItsLoop(const SsaValue* value) const {
 	return useAddrs.size() + std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 1 && std::ranges::none_of(useAddrs, isInOtherLoop);
 }
 
-bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
+size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
 	std::vector<const Operation*> readingOperations;
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
 			ILInstr* reader = code.InstructionAt(readAddr);
-			if ((ConvertsInt(reader) || reader->Kind() == ILInstr::Int64ToDouble) && !std::ranges::all_of(valuesComputedFromReadAt(readAddr), [&](const SsaValue* converted) { return IsReadOnce(converted); }))
-				return false;
-			if (const auto containing = operations.AllContaining(readAddr); !containing.empty()) {
+			const bool isConversion = ConvertsInt(reader) || reader->Kind() == ILInstr::Int64ToDouble;
+			if (const auto containing = operations.AllContaining(readAddr); !containing.empty() && !isConversion) {
 				addMissing(readingOperations, containing);
 				continue;
 			}
 			const auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(readAddr, ILInstr::BinaryDoubleOp);
-			readCount += binary != nullptr && binary->lhsReg == binary->rhsReg ? 2 : 1;
+			const size_t timesInExpression = binary != nullptr && binary->lhsReg == binary->rhsReg ? 2 : 1;
+			auto computed = CalculationResult(reader) == nullptr ? valuesComputedFromReadAt(readAddr) : std::vector<const SsaValue*>{};
+			const auto loaded = reader->Kind() == ILInstr::LoadField ? code.Reaching().defOf.find({ readAddr, (int)static_cast<LoadFieldInstr*>(reader)->dstReg }) : code.Reaching().defOf.end();
+			if (loaded != code.Reaching().defOf.end())
+				computed = { loaded->second };
+			if (std::ranges::count(computed, value) != 0)
+				continue;
+			size_t timesExpressionRead = 0;
+			for (const SsaValue* computedValue : computed)
+				timesExpressionRead += TimesRead(computedValue);
+			readCount += timesInExpression * std::max<size_t>(1, timesExpressionRead);
 		}
 	for (const auto* operation : readingOperations)
 		readCount += timesInDartOf(*operation, value);
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
 	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
-	return readCount == 1;
+	return readCount;
 }
 
 // A conversion to int throws for NaN and infinity, so it doesn't move into a branch or past a call or store.

@@ -72,6 +72,8 @@ Expression valueOf(const Condition& condition);
 
 Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse);
 
+std::optional<Expression> choiceForNull(const Condition::NullComparison& comparison, const Expression& whereTrue, const Expression& whereFalse);
+
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs);
 
 // What the expressions written as Dart take from a function's code:
@@ -128,10 +130,9 @@ struct DartCall {
 	DartText text;
 	const DartClass* namedClass = nullptr;
 	std::optional<std::string> resultVariable;
+	size_t timesResultRead = 0;
 	int precedence = kPrimaryPrecedence;
 	std::optional<Condition> equality;
-	// Follows text when the result is used, such as ` ?? "light"`.
-	DartText ifNullSuffix;
 	// Set when it calls a FieldsConstructor.
 	std::optional<FieldsConstructorCall> fieldsConstructorCall;
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.

@@ -36,7 +36,8 @@ public:
 	std::vector<uint64_t> EndsOfPathsJoining(const SsaValue* value) const;
 
 	bool IsUsedOnceInItsLoop(const SsaValue* value) const;
-	bool IsReadOnce(const SsaValue* value) const;
+	size_t TimesRead(const SsaValue* value) const;
+	bool IsReadOnce(const SsaValue* value) const { return TimesRead(value) == 1; }
 	bool IsWrittenWhereRead(ILInstr* calculation) const;
 
 	bool MayChangeFieldsBetween(uint64_t from, uint64_t to) const;

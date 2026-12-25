@@ -24,6 +24,11 @@ void main() {
     expect([replacedName(blue, hiddenFromCompiler(false)), blue.name], [null, 'blue']);
   });
 
+  test('says none for a theme that keeps its name', () {
+    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', hiddenFromCompiler(true)), 'dark');
+    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', hiddenFromCompiler(false)), 'none');
+  });
+
   test('an upload can get its folder after it is created', () {
     expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
   });

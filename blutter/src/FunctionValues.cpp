@@ -489,29 +489,6 @@ SsaValue* FunctionValues::CallResultOnlyAwaited(const ILInstr* await) const {
 	return value;
 }
 
-std::optional<NullReplacement> FunctionValues::ReplacementOfNull(const SsaValue* value, Consumed& consumed) const {
-	const auto& blocks = cfg.Blocks();
-	const int block = code.BlockOf(value->defAddr);
-	const auto branch = code.EqualityBranchAtEndOf(block);
-	if (!branch || !branch->compare->rhs.IsNull() || order.UseAddrs(value) != std::vector{ branch->compare->Start() }
-		|| std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 1)
-		return std::nullopt;
-	const int nullBlock = code.BlockOf(branch->targetWhereEqual);
-	if (blocks[nullBlock].preds != std::vector{ block } || blocks[nullBlock].succs.size() != 1)
-		return std::nullopt;
-	const int joinBlock = blocks[nullBlock].succs[0];
-	const auto& preds = blocks[joinBlock].preds;
-	if (preds.size() != 2)
-		return std::nullopt;
-	// A phi has its operands in the order of the predecessors of its block.
-	const int nullIndex = preds[0] == nullBlock ? 0 : 1;
-	SsaValue* result = *std::ranges::find(value->users, nullptr, &SsaValue::replacedBy);
-	if (result->block != joinBlock || finalReplacement(result->operands[1 - nullIndex]) != value)
-		return std::nullopt;
-	const auto fallback = constantOrParameter(finalReplacement(result->operands[nullIndex]), consumed);
-	return fallback ? std::optional(NullReplacement{ result, " ?? " + fallback->text }) : std::nullopt;
-}
-
 std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILInstr* load, Consumed& consumed) {
 	const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
 	if (def == reaching.defOf.end())

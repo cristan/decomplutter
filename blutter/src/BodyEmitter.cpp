@@ -11,14 +11,6 @@
 #include <ranges>
 #include <utility>
 
-namespace {
-
-DartText returnStatement(const DartText& value) {
-	return "return " + value + ";";
-}
-
-}  // namespace
-
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
 	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
 	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
@@ -44,17 +36,17 @@ void BodyEmitter::computeReturns() {
 			continue;
 		Consumed objectConsumed;
 		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, EmitterOutcome::Closure, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ *tearOff, EmitterOutcome::Closure, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
 			continue;
 		}
 		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, EmitterOutcome::Literal, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ *object, EmitterOutcome::Literal, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
 			continue;
 		}
 		if (const auto number = values.ReturnedInt(returnValue->second)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ std::to_string(*number), EmitterOutcome::Literal, { returnValue->second->defAddr } });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ literal(std::to_string(*number)), EmitterOutcome::Literal, { returnValue->second->defAddr } });
 			consumed.instructions.insert(returnValue->second->defAddr);
 			continue;
 		}
@@ -67,7 +59,7 @@ void BodyEmitter::computeReturns() {
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
 		const auto outcome = isRecordOrRecordField ? EmitterOutcome::Record : isField ? EmitterOutcome::Field : isClosure ? EmitterOutcome::Closure : objectConsumed.joinedValues.empty() ? EmitterOutcome::Boxed : EmitterOutcome::JoinedValue;
-		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, outcome, objectConsumed.instructions });
+		computedReturnOfBlock.emplace(block, ComputedReturn{ *object, outcome, objectConsumed.instructions });
 		consumed.merge(objectConsumed);
 	}
 }
@@ -218,7 +210,7 @@ bool BodyEmitter::leadsToOtherBlockAfter(const Loop& loop, int blockAfter) const
 
 void BodyEmitter::declareJoinedValues(const std::vector<SsaValue*>& joinedValues, std::vector<DartStatement>& out) const {
 	for (SsaValue* value : joinedValues)
-		out.push_back({ .kind = DartStatement::Declare, .text = values.VariableOfJoinedValue(value).type, .variables = { values.VariableOfJoinedValue(value).name } });
+		out.push_back({ .kind = DartStatement::Declare, .text = values.VariableOfJoinedValue(value).type, .variables = { values.VariableOfJoinedValue(value).name }, .timesRead = values.TimesRead(value) });
 }
 
 void BodyEmitter::writeFrom(int block, std::vector<DartStatement>& out) {
@@ -344,21 +336,22 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 	const auto inBlock = [&](const auto& statementAt) {
 		return std::ranges::subrange(statementAt.lower_bound(blocks[block].startAddr), statementAt.lower_bound(cfg.BlockEnd(block)));
 	};
-	std::map<uint64_t, DartText> textAt;
+	std::map<uint64_t, DartStatement> statementAt;
 	for (const auto& [addr, call] : inBlock(callAt))
-		textAt.emplace(addr, withResultVariable(call) + ";");
+		statementAt.emplace(addr, call.resultVariable ? DartStatement{ .kind = DartStatement::Assign, .text = "final", .variables = { *call.resultVariable }, .timesRead = call.timesResultRead, .value = resultOf(call) }
+			: DartStatement{ .kind = DartStatement::Simple, .text = call.text + ";" });
 	for (const auto& [addr, store] : inBlock(storeAt))
-		textAt.emplace(addr, store + ";");
+		statementAt.emplace(addr, DartStatement{ .kind = DartStatement::Simple, .text = store + ";" });
 	for (const auto& [addr, comment] : inBlock(unsetFieldCommentAt))
-		textAt.emplace(addr, comment);
+		statementAt.emplace(addr, DartStatement{ .kind = DartStatement::Simple, .text = comment });
 	std::vector<DartStatement> statements;
-	for (auto& [addr, text] : textAt) {
-		std::set<uint64_t> instructionAddrs{ addr };
-		if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())
-			instructionAddrs.insert(others->second.begin(), others->second.end());
-		if (HasUnknownArguments(text))
-			instructionAddrs.clear();
-		statements.push_back({ .kind = DartStatement::Simple, .text = std::move(text), .instructionAddrs = std::move(instructionAddrs) });
+	for (auto& [addr, statement] : statementAt) {
+		if (!HasUnknownArguments(statement.text) && !HasUnknownArguments(statement.value.text)) {
+			statement.instructionAddrs = { addr };
+			if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())
+				statement.instructionAddrs.insert(others->second.begin(), others->second.end());
+		}
+		statements.push_back(std::move(statement));
 	}
 	return statements;
 }
@@ -409,16 +402,16 @@ std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consume
 }
 
 bool BodyEmitter::endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const {
-	const auto call = values.ResultVariable(value) ? callAt.find(values.StatementAddr(value)) : callAt.end();
-	return call != callAt.end() && !statements.empty() && statements.back().text == withResultVariable(call->second) + ";";
+	const auto variable = values.ResultVariable(value);
+	return variable && callAt.contains(values.StatementAddr(value)) && !statements.empty() && statements.back().kind == DartStatement::Assign && statements.back().variables == std::vector{ *variable };
 }
 
-std::optional<DartText> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs) {
+std::optional<Expression> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs) {
 	if (value == nullptr || !endsWithCallFor(value, out))
 		return std::nullopt;
 	instructionAddrs.merge(out.back().instructionAddrs);
 	out.pop_back();
-	return resultOf(callAt.at(values.StatementAddr(value))).text;
+	return resultOf(callAt.at(values.StatementAddr(value)));
 }
 
 void BodyEmitter::moveCallAtEndIntoAssignment(int from, int to, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& assignments) {
@@ -455,7 +448,7 @@ void BodyEmitter::moveCallAtEndIntoCondition(int block, DartStatement& ifStateme
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	std::set<uint64_t> instructionAddrs;
-	const auto appendReturn = [&](DartText text) { out.push_back({ .kind = DartStatement::Return, .text = std::move(text), .instructionAddrs = std::move(instructionAddrs) }); };
+	const auto appendReturn = [&](Expression value) { out.push_back({ .kind = DartStatement::Return, .value = std::move(value), .instructionAddrs = std::move(instructionAddrs) }); };
 	const auto retAddr = retAddrOfBlock.find(block);
 	if (retAddr == retAddrOfBlock.end()) {
 		const auto instructions = code.InstructionsIn(block);
@@ -471,7 +464,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 				instructionAddrs = std::move(out.back().instructionAddrs);
 				out.pop_back();
 				const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out, instructionAddrs);
-				appendReturn(thrownCall ? "throw " + *thrownCall + ";" : thrown);
+				out.push_back({ .kind = DartStatement::Return, .text = thrownCall ? "throw " + thrownCall->text + ";" : thrown, .instructionAddrs = std::move(instructionAddrs) });
 			}
 		}
 		return;
@@ -481,27 +474,26 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		Consumed returnConsumed;
 		const auto text = asmWriter.Write(code.InstructionAt(retAddr->second), returnConsumed);
 		if (text)
-			appendReturn(returnStatement(*text));
+			appendReturn({ *text, kPrimaryPrecedence });
 		else
 			allReturnsWritten = false;
 		return;
 	}
 	if (isGenerativeConstructor) {
-		appendReturn(ReturnWithoutValue);
+		out.push_back({ .kind = DartStatement::Return, .text = ReturnWithoutValue, .instructionAddrs = std::move(instructionAddrs) });
 		return;
 	}
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
 		stats.outcomes.push_back(EmitterOutcome::ReturnedCall);
-		const auto returnedCall = takeCallAtEnd(returnValue, out, instructionAddrs);
-		const DartText returned = returnedCall ? *returnedCall : *resultVariable;
-		appendReturn(returnStatement(values.WritesIntConversion(returnValue) ? WithIntConversion(*code.DefinitionOf(returnValue), returned) : returned));
+		const auto returned = takeCallAtEnd(returnValue, out, instructionAddrs).value_or(literal(*resultVariable));
+		appendReturn(values.WritesIntConversion(returnValue) ? Expression{ WithIntConversion(*code.DefinitionOf(returnValue), returned.text), kPrimaryPrecedence } : returned);
 		return;
 	}
 	if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 		stats.outcomes.push_back(computed->second.outcome);
 		instructionAddrs.insert(computed->second.instructionAddrs.begin(), computed->second.instructionAddrs.end());
-		appendReturn(returnStatement(computed->second.text));
+		appendReturn(computed->second.value);
 		return;
 	}
 
@@ -532,5 +524,5 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 	consumed.add(value);
-	appendReturn(returnStatement(value.text));
+	appendReturn(literal(value.text));
 }

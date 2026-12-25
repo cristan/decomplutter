@@ -48,7 +48,7 @@ Condition comparisonToNull(const Expression& operand, const SsaValue* value, boo
 	return condition;
 }
 
-static std::optional<Expression> choiceForNull(const Condition::NullComparison& comparison, const Expression& whereTrue, const Expression& whereFalse) {
+std::optional<Expression> choiceForNull(const Condition::NullComparison& comparison, const Expression& whereTrue, const Expression& whereFalse) {
 	const auto& [operand, value, holdsForNull] = comparison;
 	const auto& whereNull = holdsForNull ? whereTrue : whereFalse;
 	const auto& whereNotNull = holdsForNull ? whereFalse : whereTrue;
@@ -110,13 +110,11 @@ std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArgument
 }
 
 Expression resultOf(const DartCall& call) {
-	if (call.ifNullSuffix != DartText())
-		return { call.text + call.ifNullSuffix, kIfNullPrecedence };
 	return call.equality && call.equality->text == call.text ? valueOf(*call.equality) : Expression{ call.text, call.precedence };
 }
 
 DartText withResultVariable(const DartCall& call) {
-	return call.resultVariable ? "final " + *call.resultVariable + " = " + call.text + call.ifNullSuffix : call.text;
+	return call.resultVariable ? "final " + *call.resultVariable + " = " + call.text : call.text;
 }
 
 std::string fromFirstLetter(const std::string& name) {

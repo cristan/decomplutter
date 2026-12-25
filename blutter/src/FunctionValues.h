@@ -25,12 +25,6 @@ struct Loop;
 class NullChecks;
 struct ShownAssembly;
 
-// The result of `value ?? fallback`, and the Dart after the value, such as ` ?? "light"`.
-struct NullReplacement {
-	SsaValue* result;
-	DartText ifNullSuffix;
-};
-
 struct CheckedReadStatement {
 	DartText text;
 	SsaValue* value;
@@ -117,7 +111,8 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
-	bool IsReadOnce(SsaValue* value) const { return order.IsReadOnce(withoutIntConversion(value)); }
+	size_t TimesRead(SsaValue* value) const { return order.TimesRead(withoutIntConversion(value)); }
+	bool IsReadOnce(SsaValue* value) const { return TimesRead(value) == 1; }
 	// Returns whether the Dart of the value has `unboxed(…)` or `boxed(…)` in it.
 	bool WritesIntConversion(SsaValue* value) const;
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
@@ -131,8 +126,6 @@ public:
 	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
 	// nothing else uses the result, and no other call or field store runs in between.
 	SsaValue* CallResultOnlyAwaited(const ILInstr* await) const;
-	// Returns the replacement when the code only uses the value as `value ?? fallback`, and the fallback can be written as Dart.
-	std::optional<NullReplacement> ReplacementOfNull(const SsaValue* value, Consumed& consumed) const;
 
 private:
 	const FunctionInstructions& code;

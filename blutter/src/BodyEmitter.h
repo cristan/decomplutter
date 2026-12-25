@@ -20,7 +20,7 @@ inline const DartText ReturnWithoutValue = "return;";
 
 // The Dart of a value a function returns that it computes, and what EmitterStats counts it as.
 struct ComputedReturn {
-	DartText text;
+	Expression value;
 	EmitterOutcome outcome;
 	std::set<uint64_t> instructionAddrs;
 };
@@ -89,7 +89,7 @@ private:
 	// Returns whether the branch jumps past an instruction that is shown as assembly.
 	bool skipsAssembly(int block) const;
 	bool endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const;
-	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
+	std::optional<Expression> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
 	void moveCallAtEndIntoAssignment(int from, int to, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& assignments);
 	void moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out);
 	bool isJoin(int block) const;

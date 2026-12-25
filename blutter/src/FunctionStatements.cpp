@@ -42,10 +42,10 @@ void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementCons
 
 void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence) {
 	Consumed checksConsumed;
-	if (call.ifNullSuffix == DartText() && nullChecks.ConsumeCheckOfResult(result, addr, checksConsumed))
+	if (nullChecks.ConsumeCheckOfResult(result, addr, checksConsumed))
 		call = { .text = operandText({ call.text, std::exchange(precedence, kPrimaryPrecedence) }, kPrimaryPrecedence) + "!" };
 	const auto* typeCheck = operations.TypeCheckOf(result);
-	if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
+	if (typeCheck != nullptr && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
 		if (const auto cast = typeCheck->Cast({ call.text, precedence }, values.ObjectValueWriter(), names.WriterOfClassNames(), checksConsumed)) {
 			call.text = *cast;
 			precedence = kRelationalPrecedence;
@@ -59,13 +59,8 @@ void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, Ss
 }
 
 void FunctionStatements::addCall(uint64_t addr, DartCall call, Consumed& callConsumed, const std::string& suggestedName, int precedence) {
-	SsaValue* result = code.ResultOfCallAt(addr);
-	if (const auto replacement = values.ReplacementOfNull(result, callConsumed)) {
-		call.ifNullSuffix = replacement->ifNullSuffix;
-		result = replacement->result;
-	}
 	consume(addr, callConsumed);
-	addStatementWithResult(addr, std::move(call), result, suggestedName, precedence);
+	addStatementWithResult(addr, std::move(call), code.ResultOfCallAt(addr), suggestedName, precedence);
 }
 
 void FunctionStatements::addAssembly(ILInstr* il) {
@@ -105,12 +100,9 @@ void FunctionStatements::writeCalls() {
 					callAt.emplace(describesUnwritableValues ? operation->AssemblyCommentAddr() : il->Start(), std::move(*written));
 					continue;
 				}
-				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);
-				if (replacement)
-					written->ifNullSuffix = replacement->ifNullSuffix;
 				operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
 				consume(il->Start(), operationConsumed);
-				addStatementWithResult(il->Start(), std::move(*written), replacement ? replacement->result : operation->Result(), operation->SuggestedName());
+				addStatementWithResult(il->Start(), std::move(*written), operation->Result(), operation->SuggestedName());
 			}
 			continue;
 		}
@@ -296,8 +288,11 @@ void FunctionStatements::writeStores() {
 }
 
 void FunctionStatements::DeclareResults() {
-	for (SsaValue* result : consumed.results)
-		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
+	for (SsaValue* result : consumed.results) {
+		auto& call = callAt.at(values.StatementAddr(result));
+		call.resultVariable = values.ResultVariable(result);
+		call.timesResultRead = values.TimesRead(result);
+	}
 	std::erase_if(callAt, [&](const auto& entry) { return statementsOnlyForVariables.contains(entry.first) && !entry.second.resultVariable; });
 }
 

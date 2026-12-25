@@ -185,6 +185,9 @@ String? replacedName(ThemeDescription description, bool isReplaced) {
   return name;
 }
 
+@neverInline
+String replacedNameOrNone(ThemeDescription description, bool isReplaced) => replacedName(description, isReplaced) ?? 'none';
+
 class ParentClass {
   String? value;
 
@@ -380,6 +383,7 @@ void exerciseClasses() {
   use(instanceMethodReadingTopLevel(unknown()));
   use(fieldStores());
   use(replacedName(unknown(), unknown()));
+  use(replacedNameOrNone(unknown(), unknown()));
   final child = ChildClass()..overriddenMethod();
   use(child.localFunctionNamedLikeInheritedMethod());
   use(child.value);

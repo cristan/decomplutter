@@ -10,7 +10,7 @@ struct DartStatement {
 		Simple,
 		Declare,  // the variable, with text as its type
 		Assign,   // the value to the variables, after text when that declares the variable, of which there is then one
-		Return,   // text, which leaves the function
+		Return,   // leaves the function with the value, or is text such as `return;`
 		If,       // body when condition holds, and elseBody otherwise
 		Labeled,  // body, which a Break to the same block leaves
 		Break,
@@ -20,6 +20,7 @@ struct DartStatement {
 	} kind;
 	DartText text;
 	std::vector<std::string> variables = {};
+	size_t timesRead = 0;
 	Expression value = {};
 	std::optional<Condition> condition;
 	// The block of the code after the Labeled statement, or the loop's header.
@@ -41,7 +42,7 @@ DartStatement WithMergedTests(DartStatement ifStatement);
 // Returns nothing unless the statements have exactly one Break to the block, and it is outside loops.
 std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock);
 
-// Writes if statements whose branches only set the same variables as `? :`, and declares variables where they are first set.
+// Writes if statements that only choose a value as `? :`, and moves values into a next statement that only returns, assigns or tests them.
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header);

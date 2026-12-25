@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <span>
+#include <tuple>
 #include <utility>
 
 namespace {
@@ -127,8 +129,10 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 	for (const auto& statement : statements)
 		switch (statement.kind) {
 		case DartStatement::Simple:
-		case DartStatement::Return:
 			texts.push_back(statement.text);
+			break;
+		case DartStatement::Return:
+			texts.push_back(statement.value.text == DartText() ? statement.text : "return " + statement.value.text + ";");
 			break;
 		case DartStatement::Declare:
 			texts.push_back(statement.text + " " + statement.variables.front() + ";");
@@ -221,42 +225,68 @@ std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vect
 	return breakCount(statements, block) == 1 && replaceBreak(replaced, block, codeOfBlock) ? std::optional(std::move(replaced)) : std::nullopt;
 }
 
-static std::optional<DartStatement> assignmentOfChoice(const DartStatement& ifStatement) {
-	const auto isAssignment = [](const std::vector<DartStatement>& statements) { return statements.size() == 1 && statements.front().kind == DartStatement::Assign && statements.front().value.precedence > kConditionalPrecedence; };
-	if (ifStatement.kind != DartStatement::If || !isAssignment(ifStatement.body) || !isAssignment(ifStatement.elseBody))
+static std::optional<DartStatement> assignmentOfChoice(const DartStatement& ifStatement, const Expression* comparedValue = nullptr) {
+	const auto isAssignment = [](const std::vector<DartStatement>& statements) { return statements.size() == 1 && statements.front().kind == DartStatement::Assign && statements.front().text == DartText() && statements.front().value.precedence > kConditionalPrecedence; };
+	if (!isAssignment(ifStatement.body) || !isAssignment(ifStatement.elseBody))
 		return std::nullopt;
 	auto assignment = ifStatement.body.front();
 	const auto& otherAssignment = ifStatement.elseBody.front();
 	if (assignment.variables != otherAssignment.variables)
 		return std::nullopt;
-	assignment.value = choice(*ifStatement.condition, assignment.value, otherAssignment.value);
+	const auto& condition = *ifStatement.condition;
+	const auto value = comparedValue != nullptr ? choiceForNull({ *comparedValue, condition.comparedToNull->value, condition.comparedToNull->holdsForNull }, assignment.value, otherAssignment.value) : choice(condition, assignment.value, otherAssignment.value);
+	if (!value)
+		return std::nullopt;
+	assignment.value = *value;
 	assignment.instructionAddrs = InstructionAddrsOf({ ifStatement });
 	return assignment;
 }
 
-static void declareWhereAssigned(std::vector<DartStatement>& statements) {
-	for (auto declaration = statements.begin(); declaration != statements.end(); ) {
-		const auto& variable = declaration->variables;
-		const auto assignsVariable = [&](const DartStatement& statement) { return assigns({ statement }, variable.front()); };
-		const auto assignment = declaration->kind == DartStatement::Declare ? std::find_if(declaration, statements.end(), assignsVariable) : statements.end();
-		if (assignment == statements.end() || assignment->kind != DartStatement::Assign || assignment->variables != variable) {
-			++declaration;
-			continue;
-		}
-		assignment->text = std::any_of(std::next(assignment), statements.end(), assignsVariable) ? declaration->text : "final";
-		declaration = statements.erase(declaration);
-	}
+static void moveLastValueInto(DartStatement& next, std::vector<DartStatement>& statements) {
+	const auto last = std::ranges::find_if(statements.rbegin(), statements.rend(), [](const DartStatement& statement) { return statement.kind != DartStatement::Declare; });
+	if (last == statements.rend() || last->kind != DartStatement::Assign || last->text != DartText("final"))
+		return;
+	const auto& [value, timesRead] = std::tie(last->value, last->timesRead);
+	const DartText variable = last->variables.front();
+	const bool isIf = next.kind == DartStatement::If;
+	if ((timesRead == 1 || next.kind == DartStatement::Return) && next.value.text == variable)
+		next.value = value;
+	else if (timesRead == 1 && isIf && next.condition->text == variable)
+		next.condition = conditionThat(value);
+	else if (timesRead == 1 && isIf && next.condition->opposite == variable)
+		next.condition = conditionThat(value).Negated();
+	else if (auto assignment = timesRead == 2 && value.precedence > kConditionalPrecedence && isIf && next.condition->comparedToNull && next.condition->comparedToNull->operand.text == variable ? assignmentOfChoice(next, &value) : std::nullopt)
+		next = std::move(*assignment);
+	else
+		return;
+	next.instructionAddrs.merge(last->instructionAddrs);
+	statements.erase(std::next(last).base());
+}
+
+static void declareWhereAssigned(DartStatement& assignment, std::vector<DartStatement>& before, std::span<const DartStatement> after) {
+	const auto assignsVariable = [&](const DartStatement& statement) { return assigns({ statement }, assignment.variables.front()); };
+	const auto declaration = std::ranges::find_if(before, [&](const DartStatement& statement) { return statement.kind == DartStatement::Declare && statement.variables == assignment.variables; });
+	if (declaration == before.end() || std::any_of(declaration, before.end(), assignsVariable))
+		return;
+	assignment.text = std::ranges::any_of(after, assignsVariable) ? declaration->text : "final";
+	assignment.timesRead = declaration->timesRead;
+	before.erase(declaration);
 }
 
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements) {
-	for (auto& statement : statements) {
+	std::vector<DartStatement> written;
+	for (size_t i = 0; i < statements.size(); ++i) {
+		auto statement = std::move(statements[i]);
 		statement.body = WithChoicesAsValues(std::move(statement.body));
 		statement.elseBody = WithChoicesAsValues(std::move(statement.elseBody));
-		if (auto assignment = assignmentOfChoice(statement))
+		moveLastValueInto(statement, written);
+		if (auto assignment = statement.kind == DartStatement::If ? assignmentOfChoice(statement) : std::nullopt)
 			statement = std::move(*assignment);
+		if (statement.kind == DartStatement::Assign)
+			declareWhereAssigned(statement, written, std::span(statements).subspan(i + 1));
+		written.push_back(std::move(statement));
 	}
-	declareWhereAssigned(statements);
-	return statements;
+	return written;
 }
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header) {
