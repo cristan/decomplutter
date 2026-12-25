@@ -15,8 +15,6 @@ std::string kindOfStub(const DartStub& stub) {
 		return "object creation";
 	// The first part that the stub's name has counts: `InstantiateTypeNonNullableClassTypeParameter` also has `Null`.
 	static const std::vector<std::pair<std::string, std::string>> kindOfNamePart{
-		{ "Subtype", "type check" },
-		{ "InstanceOf", "type check" },
 		{ "InstantiateType", "generic type argument" },
 		{ "Closure", "closure creation" },
 		{ "Context", "closure creation" },
@@ -127,7 +125,8 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::CompareDouble:
 	case ILInstr::ConditionalBranch: return "condition";
 	case ILInstr::BranchIfSmi:
-	case ILInstr::TestType: return "type check";
+	case ILInstr::TestType:
+	case ILInstr::InstanceOf: return "type check";
 	case ILInstr::Select: return "value that depends on a condition";
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp: return "int arithmetic";

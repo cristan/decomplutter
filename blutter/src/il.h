@@ -72,6 +72,7 @@ public:
 		StoreStaticField,
 		WriteBarrier,
 		TestType,
+		InstanceOf,
 		Compare,
 		ConditionalBranch,
 		BinaryOp,
@@ -745,6 +746,18 @@ public:
 	// The name that the TypeError gives the value, such as a parameter's or field's name.
 	// Empty for a cast.
 	std::string valueName;
+};
+
+class InstanceOfInstr : public ILInstr {
+public:
+	InstanceOfInstr(AddrRange addrRange, const DartAbstractType& type) : ILInstr(InstanceOf, addrRange), type(type) {}
+
+	virtual std::string ToString() {
+		return std::format("{0} = {0} is {1}", instanceReg.Name(), type.ToString());
+	}
+
+	static constexpr A64::Register instanceReg{ dart::TypeTestABI::kInstanceReg };
+	const DartAbstractType& type;
 };
 
 // A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a

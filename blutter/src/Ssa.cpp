@@ -62,10 +62,6 @@ Var SlotVar(int offset) {
 	return var;
 }
 
-bool isSubtypeTestCacheStub(DartFnBase* callee) {
-	return callee != nullptr && callee->IsStub() && callee->AsStub()->IsSubtypeTestCache();
-}
-
 class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
@@ -535,12 +531,6 @@ private:
 	void applyCall(ILInstr* il, int block, uint64_t addr) {
 		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 		useStubArguments(callee, block, addr);
-		if (isSubtypeTestCacheStub(callee)) {
-			// The stub follows TypeTestABI: its result is in kSubtypeTestCacheResultReg, and it may change kNonPreservedAbiRegisters.
-			clobberTypeTestRegisters(block, addr);
-			defineRegister((int)dart::TypeTestABI::kSubtypeTestCacheResultReg, block, addr);
-			return;
-		}
 		if (callee != nullptr && !callee->IsStub()) {
 			auto* fn = callee->AsFunction();
 			if (const auto argumentRegisters = ArgumentRegistersOf(*fn)) {
@@ -778,6 +768,13 @@ private:
 			clobberTypeTestRegisters(block, addr);
 			break;
 		}
+		case ILInstr::InstanceOf:
+			useRegister((int)InstanceOfInstr::instanceReg, block, addr);
+			useRegister((int)dart::TypeTestABI::kInstantiatorTypeArgumentsReg, block, addr);
+			useRegister((int)dart::TypeTestABI::kFunctionTypeArgumentsReg, block, addr);
+			clobber(block, addr);
+			defineRegister((int)dart::TypeTestABI::kInstanceOfResultReg, block, addr);
+			break;
 		case ILInstr::BranchIfSmi: {
 			auto* branch = static_cast<BranchIfSmiInstr*>(il);
 			useRegister((int)branch->objReg, block, addr);

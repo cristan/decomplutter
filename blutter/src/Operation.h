@@ -14,6 +14,7 @@ class CallInstr;
 class DartAbstractType;
 class FunctionInstructions;
 class ILInstr;
+class InstanceOfInstr;
 class LoadFieldInstr;
 class TestTypeInstr;
 class FunctionContexts;
@@ -147,6 +148,9 @@ std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& c
 
 // Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
 void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
+
+// Returns null when the type or value can't be written.
+std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);

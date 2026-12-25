@@ -225,7 +225,7 @@ std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const
 	const bool isLeftAssociative = precedence > kRelationalPrecedence;
 	const auto lhs = operandText(receiver, isLeftAssociative ? precedence : precedence + 1);
 	const auto rhs = operandText(passed->arguments[0], precedence + 1);
-	return DartCall{ .text = lhs + " " + name + " " + rhs, .equality = name == "==" ? std::optional(comparison(lhs, name, rhs)) : std::nullopt };
+	return DartCall{ .text = lhs + " " + name + " " + rhs, .condition = name == "==" ? std::optional(comparison(lhs, name, rhs)) : std::nullopt };
 }
 
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {

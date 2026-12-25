@@ -57,6 +57,7 @@ public:
 		: fnInfo{ fnInfo }, dartFn{ dartFn }, asm_insns{ asm_insns }, app{ app }, codeAnalyzer{ codeAnalyzer } {}
 
 	void asm2il();
+	void joinInstanceOfTestsWithCache();
 
 	// returns an instruction after the prologue
 	void handlePrologue(AsmIterator& insItr, uint64_t endPrologueAddr);

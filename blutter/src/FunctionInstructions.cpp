@@ -283,7 +283,7 @@ bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
 
 bool FunctionInstructions::MayReturnValue(ILInstr* il) const {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
+	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall || il->Kind() == ILInstr::InstanceOf || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
 		|| (il->Kind() == ILInstr::CallMathFunction && static_cast<CallMathFunctionInstr*>(il)->clobbersRegisters)
 		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || IsCallTo(il, "OptimizedIdenticalWithNumberCheckStub");
 }
@@ -572,7 +572,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			return nullptr;
 		const auto next = std::ranges::upper_bound(il_insns, instr.addr, {}, &ILInstr::Start);
 		ILInstr* il = next != il_insns.begin() ? std::prev(next)->get() : nullptr;
-		return il != nullptr && il->Range().Has(instr.addr) && (isCall(il) || il->Kind() == ILInstr::InitAsync || il->Kind() == ILInstr::TestType) ? il : nullptr;
+		return il != nullptr && il->Range().Has(instr.addr) && (isCall(il) || il->Kind() == ILInstr::InitAsync || il->Kind() == ILInstr::TestType || il->Kind() == ILInstr::InstanceOf) ? il : nullptr;
 	};
 	const auto readsR0After = [&](size_t callIndex) {
 		const size_t blockEnd = firstIndexOfBlock[BlockOf(machineInstrs[callIndex].addr) + 1];
@@ -593,7 +593,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			if (instr.writes[reg])
 				return true;
 			auto* call = callAt(instr);
-			if (call == nullptr || cfg.IsSkippable(instr.addr))
+			if (call == nullptr || (cfg.IsSkippable(instr.addr) && call->Kind() != ILInstr::InstanceOf))
 				continue;
 			auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
 			if (callee != nullptr && callee->IsStub() && callee->AsStub()->KeepsRegisters())

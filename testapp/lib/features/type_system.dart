@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'classes.dart';
@@ -212,6 +213,9 @@ class Labeled<T> {
   final T label;
 
   Labeled(this.label);
+
+  @neverInline
+  bool isLabelOrFuture(Object? value) => value is FutureOr<T>;
 }
 
 @neverInline
@@ -274,6 +278,9 @@ String shortMethodsOfSubclasses(Medium medium) => medium.icon;
 bool isCheckOfGeneric(Object value) => value is List<String>;
 
 @neverInline
+bool isCheckOfListOfInt(Object value) => value is List<int>;
+
+@neverInline
 String asCast(Object value) => value as String;
 
 @neverInline
@@ -281,6 +288,12 @@ Square asCastOfClass(Shape shape) => shape as Square;
 
 @neverInline
 bool isHttpError(Object? error) => error is HttpException;
+
+@neverInline
+bool isCheckOfException(Object? error) => error is Exception;
+
+@neverInline
+bool isCheckOfNullableException(Object? error) => error is Exception?;
 
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
@@ -309,6 +322,7 @@ void exerciseTypeSystem() {
   use(genericClass(unknown()));
   use(withoutLabel());
   use(readOfGenericField(unknown()));
+  use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));
@@ -317,7 +331,10 @@ void exerciseTypeSystem() {
   use(shortMethodsOfSubclasses(unknown()));
   use(isCheckOfClass(unknown()));
   use(isCheckOfGeneric(unknown()));
+  use(isCheckOfListOfInt(unknown()));
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
   use(isHttpError(unknown()));
+  use(isCheckOfException(unknown()));
+  use(isCheckOfNullableException(unknown()));
 }

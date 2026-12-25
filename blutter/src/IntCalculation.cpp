@@ -166,6 +166,7 @@ bool HoldsObject(const FunctionInstructions& code, const SsaValue* value) {
 		switch (reader->Kind()) {
 		case ILInstr::LoadInt32:
 		case ILInstr::LoadClassId:
+		case ILInstr::InstanceOf:
 			return true;
 		case ILInstr::LoadField: return isReadFrom(static_cast<const LoadFieldInstr*>(reader)->objReg);
 		case ILInstr::StoreField: {

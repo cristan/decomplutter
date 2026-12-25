@@ -102,7 +102,8 @@ void FunctionStatements::writeCalls() {
 				}
 				operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
 				consume(il->Start(), operationConsumed);
-				addStatementWithResult(il->Start(), std::move(*written), operation->Result(), operation->SuggestedName());
+				const int precedence = written->precedence;
+				addStatementWithResult(il->Start(), std::move(*written), operation->Result(), operation->SuggestedName(), precedence);
 			}
 			continue;
 		}

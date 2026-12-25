@@ -50,7 +50,6 @@ public:
 	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const;
 	// Returns the class of the list that the stub creates, or kIllegalCid when it doesn't create one.
 	intptr_t CreatedListClassId() const;
-	bool IsSubtypeTestCache() const { return name.starts_with("Subtype") && name.ends_with("TestCache"); }
 
 	// some stub might contain multiple of duplicated stubs
 	// this functionality is needed only for DartStub (no subclasses)

@@ -1024,6 +1024,9 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {
 	if (isKnownInt(value) || !joinedInto.insert(value).second)
 		return false;
+	const ILInstr* definition = code.DefinitionOf(value);
+	if (definition != nullptr && definition->Kind() == ILInstr::InstanceOf)
+		return true;
 	const auto returnsBool = [](const dart::FunctionType& type) {
 		const auto& returnType = dart::AbstractType::Handle(type.IsNull() ? dart::Object::dynamic_type().ptr() : type.result_type());
 		return returnType.IsBoolType() && !returnType.IsNullable();

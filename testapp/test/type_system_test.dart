@@ -10,6 +10,18 @@ void main() {
     expect(isHttpError(null), false);
   });
 
+  test('tells an exception from an error', () {
+    expect(isCheckOfException(const HttpException('404')), true);
+    expect(isCheckOfException(StateError('No element')), false);
+    expect(isCheckOfException(null), false);
+  });
+
+  test('counts null as a nullable exception, but not an error', () {
+    expect(isCheckOfNullableException(const HttpException('404')), true);
+    expect(isCheckOfNullableException(StateError('No element')), false);
+    expect(isCheckOfNullableException(null), true);
+  });
+
   test('reports success or failure with its message', () {
     expect(sealedClassSwitch(Success('Finished')), 'Success: Finished');
     expect(sealedClassSwitch(Failure('The recipient has rejected the request.')), 'Failure: The recipient has rejected the request.');
@@ -28,6 +40,23 @@ void main() {
   test('tells a text from a list', () {
     expect(isCheck('LocalSend'), true);
     expect(isCheck(['LocalSend']), false);
+  });
+
+  test('tells a list of texts from a list of numbers and from a text', () {
+    expect(isCheckOfGeneric(['LocalSend']), true);
+    expect(isCheckOfGeneric([599]), false);
+    expect(isCheckOfGeneric('LocalSend'), false);
+  });
+
+  test('does not take a number for a list of numbers', () {
+    expect(isCheckOfListOfInt(2), false);
+  });
+
+  test('takes a text as a text label, now or in the future, but not a number', () {
+    expect(Labeled('DCIM').isLabelOrFuture('Music'), true);
+    expect(Labeled('DCIM').isLabelOrFuture((() async => 'Music')()), true);
+    expect(Labeled('DCIM').isLabelOrFuture(599), false);
+    expect(Labeled('DCIM').isLabelOrFuture((() async => 599)()), false);
   });
 
   test('has a different icon for each kind of file', () {

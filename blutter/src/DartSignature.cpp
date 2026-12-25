@@ -17,7 +17,7 @@ namespace {
 
 // What produced a value a function returns, as far as it shows the value's type.
 struct ReturnedValue {
-	enum Kind { Constant, CallResult, BoxedOrTaggedInt, UnboxedDouble, Unknown } kind;
+	enum Kind { Constant, CallResult, BoxedOrTaggedInt, UnboxedDouble, Bool, Unknown } kind;
 	VarValue* constant = nullptr;
 	DartFnBase* callee = nullptr;
 };
@@ -53,6 +53,9 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 	case ILInstr::BoxInt64:
 	case ILInstr::DoubleToInt:
 		out.push_back({ ReturnedValue::BoxedOrTaggedInt });
+		return;
+	case ILInstr::InstanceOf:
+		out.push_back({ ReturnedValue::Bool });
 		return;
 	case ILInstr::Select: {
 		auto* select = static_cast<SelectInstr*>(il);
@@ -129,6 +132,8 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		return DartCode{ "int" };
 	case ReturnedValue::UnboxedDouble:
 		return DartCode{ "double" };
+	case ReturnedValue::Bool:
+		return DartCode{ "bool" };
 	case ReturnedValue::CallResult: {
 		if (returned.callee == nullptr || returned.callee->IsStub())
 			return std::nullopt;

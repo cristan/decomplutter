@@ -135,6 +135,8 @@ std::string FunctionAssembly::ilBodyOf(ILInstr* il) const
 
 std::string FunctionAssembly::TextOf(ILInstr* il) const
 {
+	if (il->Kind() == ILInstr::InstanceOf)
+		return ilBodyOf(il);
 	const auto instrs = code.MachineInstructionsOf(il);
 	const auto& asmText = analyzed.asmTexts.AtAddr(il->Start());
 	if (instrs.size() != 1 || (il->Kind() == ILInstr::LoadValue && asmText.dataType == AsmText::PoolOffset)) {

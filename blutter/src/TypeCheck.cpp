@@ -157,3 +157,41 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 	const uint64_t statementAddr = *instructionAddrs->begin();
 	return std::make_unique<TypeCheck>(test, value, *type, withLoadOfTypeArguments(code, *instructionAddrs, test->Start(), *type), statementAddr);
 }
+
+namespace {
+
+class InstanceOfTest : public Operation {
+public:
+	InstanceOfTest(const std::set<uint64_t>& instructionAddrs, uint64_t testAddr, SsaValue* value, const CheckedType& type, SsaValue* result)
+		: Operation(instructionAddrs, testAddr, result, nameOfResult(type.Type())), value(value), type(type) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
+		const auto valueText = writeValue(StatementAddr(), InstanceOfInstr::instanceReg, consumed);
+		const auto typeText = valueText ? type.Write(writeValue, writeClassName, consumed) : std::nullopt;
+		if (!typeText)
+			return std::nullopt;
+		const auto operand = operandText(*valueText, kRelationalPrecedence + 1);
+		const Condition isInstance{ operand + " is " + *typeText, operand + " is! " + *typeText, kRelationalPrecedence, kRelationalPrecedence };
+		return DartCall{ .text = isInstance.text, .precedence = isInstance.precedence, .condition = isInstance };
+	}
+
+	std::vector<SsaValue*> ReadValues() const override { return type.ReadValues(value); }
+
+private:
+	SsaValue* value;
+	CheckedType type;
+
+	static std::string nameOfResult(const DartAbstractType& type) {
+		return type.IsType() ? "is" + capitalized(fromFirstLetter(static_cast<const DartType&>(type).Class().Name())) : "isInstance";
+	}
+};
+
+}  // namespace
+
+std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, const DartClass* thisClass, FunctionContexts& contexts) {
+	SsaValue* value = code.ValueReadAt(test->Start(), InstanceOfInstr::instanceReg);
+	const auto type = CheckedType::At(code, test->Start(), test->type, thisClass, contexts);
+	if (value == nullptr || !type)
+		return nullptr;
+	return std::make_unique<InstanceOfTest>(withLoadOfTypeArguments(code, { test->Start() }, test->Start(), *type), test->Start(), value, *type, code.ResultOfCallAt(test->Start()));
+}

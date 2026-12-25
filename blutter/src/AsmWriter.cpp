@@ -97,7 +97,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		for (const auto reg : isKnown ? std::vector<int>{ returned->var.reg } : std::vector<int>{ A64::Register::R0, A64::Register::V0 })
 			add(A64::Register::Value(reg), il->Start(), isKnown ? returned : nullptr);
 	}
-	for (const auto& instr : il->Kind() != ILInstr::LoadValue ? code.MachineInstructionsOf(il) : std::span<const MachineInstr>{})
+	for (const auto& instr : il->Kind() != ILInstr::LoadValue && il->Kind() != ILInstr::InstanceOf ? code.MachineInstructionsOf(il) : std::span<const MachineInstr>{})
 		for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg) {
 			if (instr.reads[reg] && !hasFixedMeaning(reg))
 				add(A64::Register::Value(reg), il->Start(), nullptr);

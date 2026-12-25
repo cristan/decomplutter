@@ -410,6 +410,44 @@ std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processTestTypeInstr(AsmIterato
 	return std::make_unique<TestTypeInstr>(insn.Wrap(marker.Take()), *type, name && *name != " in type cast" ? *name : "");
 }
 
+// From FlowGraphCompiler::GenerateInstanceOf()
+// ...  (checks that jump to is_instance or is_not_instance when they know the answer)
+// 0xcd5c04: add  x8, PP, #0x1d, lsl #12  (PP+0x1d1c0 - Type: Iterable)
+// 0xcd5c08: ldr  x8, [x8, #0x1c0]
+// 0xcd5c0c: add  x3, PP, #0x1d, lsl #12  (PP+0x1d1c8 - SubtypeTestCache)
+// 0xcd5c10: ldr  x3, [x3, #0x1c8]
+// 0xcd5c14: ldr  lr, [PP, #0x460]  (PP+0x460 - Stub: InstanceOf)
+// 0xcd5c18: ldur  lr, [lr, #7]
+// 0xcd5c1c: blr  lr
+// 0xcd5c20: b  #0xcd5c30
+// 0xcd5c24: add  x0, NULL, #0x30  (is_not_instance: false)
+// 0xcd5c28: b  #0xcd5c30
+// 0xcd5c2c: add  x0, NULL, #0x20  (is_instance: true)
+void FunctionAnalyzer::joinInstanceOfTestsWithCache()
+{
+	auto& il_insns = fnInfo->il_insns;
+	for (size_t callIndex = 0; callIndex < il_insns.size(); ++callIndex) {
+		if (!IsCallTo(il_insns[callIndex].get(), "InstanceOfStub"))
+			continue;
+		const auto& type = *typeIn(*il_insns[callIndex - 2]->GetRegisterLoad().value);
+		const auto* whereNotInstance = il_insns[callIndex + 2].get();
+		const auto* whereInstance = il_insns[callIndex + 4].get();
+		const uint64_t end = whereInstance->End();
+		const auto firstLoadOrBranch = std::ranges::find_if(il_insns, [&](const auto& il) {
+			const auto* loaded = il->GetRegisterLoad().value;
+			const auto target = il->Kind() == ILInstr::BranchIfSmi ? (uint64_t)static_cast<BranchIfSmiInstr*>(il.get())->branchAddr
+				: il->Kind() == ILInstr::ConditionalBranch ? static_cast<ConditionalBranchInstr*>(il.get())->trueTarget : 0;
+			return target == whereNotInstance->Start() || target == whereInstance->Start() || (loaded != nullptr && loaded->RawTypeId() == dart::kSubtypeTestCacheCid);
+		});
+		const bool readsFlags = (*firstLoadOrBranch)->Kind() == ILInstr::ConditionalBranch && static_cast<ConditionalBranchInstr*>(firstLoadOrBranch->get())->form == ConditionalBranchInstr::Form::Flags;
+		const auto first = readsFlags ? std::prev(firstLoadOrBranch) : firstLoadOrBranch;
+		AddrRange range((*first)->Start(), end);
+		callIndex = first - il_insns.begin();
+		*first = std::make_unique<InstanceOfInstr>(range, type);
+		il_insns.erase(std::next(first), std::ranges::find(il_insns, end, [](const auto& il) { return il->Start(); }));
+	}
+}
+
 std::unique_ptr<BranchIfSmiInstr> FunctionAnalyzer::processBranchIfSmiInstr(AsmIterator& insn)
 {
 	if (insn.id() == ARM64_INS_TBZ && insn.ops(1).imm == dart::kSmiTag && dart::kCompressedWordSize == GetCsRegSize(insn.ops(0).reg)) {
@@ -852,6 +890,7 @@ void FunctionAnalyzer::asm2il()
 			++insn;
 		}
 	} while (!insn.IsEnd());
+	joinInstanceOfTestsWithCache();
 }
 
 void CodeAnalyzer::asm2il(DartFunction* dartFn, AsmInstructions& asm_insns)
