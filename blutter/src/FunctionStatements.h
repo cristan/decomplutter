@@ -24,8 +24,8 @@ public:
 	// nameOfClosure has the names by which the function can refer to the closures written inside it.
 	FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
 		const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
-		const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
 

@@ -7,6 +7,7 @@
 #include "DartImports.h"
 #include "DartSignature.h"
 #include "DartThreadInfo.h"
+#include "DispatchedMembers.h"
 #include "CallArguments.h"
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
@@ -683,13 +684,13 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const std::function<std::vector<const DartClass*>(int64_t, int64_t)> typesOfClassIds = [&](int64_t firstId, int64_t lastId) { return app.TypesOfClassIds(firstId, lastId); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
 		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
-		const std::function<const std::set<DispatchedMember>&(int64_t)> dispatchedMembersAt = [&](int64_t offset) -> const auto& { return app.DispatchedMembersAt(offset); };
+		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return DispatchedMembersOf(call, code, app); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersAt, context.argumentsOfDispatchCall, typesOfClassIds,
-				staticFieldAt, dispatchTargetsAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, typesOfClassIds,
+				staticFieldAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
@@ -731,7 +732,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const auto methodNamesOf = [&](ILInstr* il) -> std::string {
 			if (il->Kind() != ILInstr::GdtCall)
 				return {};
-			const auto& members = app.DispatchedMembersAt(static_cast<GdtCallInstr*>(il)->Offset());
+			const auto members = dispatchedMembersOf(static_cast<GdtCallInstr*>(il));
 			std::string text;
 			for (const auto& member : members)
 				text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);

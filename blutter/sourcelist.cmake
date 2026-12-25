@@ -67,6 +67,8 @@ set(SRCS
     Disassembler.h
     Disassembler_arm64.cpp
     Disassembler_arm64.h
+    DispatchedMembers.cpp
+    DispatchedMembers.h
     ElfHelper.cpp
     ElfHelper.h
     EvaluationOrder.cpp

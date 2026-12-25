@@ -18,44 +18,6 @@
 
 namespace {
 
-bool mayTakeArguments(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
-	const auto& func = dart::Function::Handle(target.method);
-	if (func.IsGetterFunction() || func.IsImplicitGetterFunction() || func.IsSetterFunction() || func.IsImplicitSetterFunction())
-		return false;
-	const auto& withType = dart::Function::Handle(functionWithType(func));
-	return withType.signature() == dart::FunctionType::null() || withType.AreValidArguments(arguments, nullptr);
-}
-
-// A call passes an arguments descriptor only through a selector with a generic method or one with optional parameters,
-// and type arguments only to a generic one.
-bool mayHaveOptionalOrTypeParameters(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
-	const auto& withType = dart::Function::Handle(functionWithType(dart::Function::Handle(target.method)));
-	if (withType.signature() == dart::FunctionType::null())
-		return true;
-	return arguments.TypeArgsLen() != 0 ? withType.IsGeneric() : withType.IsGeneric() || withType.HasOptionalParameters();
-}
-
-// An offset can hold the methods of unrelated selectors, such as String.contains and LocalSend's runFix.
-// The methods of one selector have one name, but one of them can have optional parameters that another doesn't.
-std::optional<std::string> nameOfTargetTakingArguments(const std::vector<DispatchTarget>& targets, const dart::ArgumentsDescriptor& arguments) {
-	std::set<std::string> takingNames, namesWithDescriptor;
-	for (const auto& target : targets) {
-		const bool takes = mayTakeArguments(target, arguments);
-		const bool withDescriptor = mayHaveOptionalOrTypeParameters(target, arguments);
-		if (target.name.empty()) {
-			if (takes && withDescriptor)
-				return std::nullopt;
-			continue;
-		}
-		if (takes)
-			takingNames.insert(target.name);
-		if (withDescriptor)
-			namesWithDescriptor.insert(target.name);
-	}
-	std::erase_if(takingNames, [&](const std::string& name) { return !namesWithDescriptor.contains(name); });
-	return takingNames.size() == 1 ? std::optional(*takingNames.begin()) : std::nullopt;
-}
-
 bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value) {
 	return std::ranges::any_of(code.All(), [&](const auto& il) {
 		auto* compare = il->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(il.get()) : nullptr;
@@ -241,15 +203,10 @@ std::optional<DartText> CallWriter::memberCallText(const Expression& receiver, c
 }
 
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {
-	const auto& members = dispatchedMembersAt(call->Offset());
+	const auto members = dispatchedMembersOf(call);
 	if (members.empty())
 		return DispatchedMember{ std::format("method_{}{:x}", call->Offset() < 0 ? "minus_" : "", std::abs(call->Offset())) };
-	if (members.size() == 1)
-		return *members.begin();
-	const auto& descriptor = dart::Array::Handle(arguments.ArgumentsDescriptor(call));
-	const auto& targets = dispatchTargetsAt(call->Offset());
-	const auto name = !descriptor.IsNull() && targets ? nameOfTargetTakingArguments(*targets, dart::ArgumentsDescriptor(descriptor)) : std::nullopt;
-	return name ? std::optional(DispatchedMember{ *name }) : std::nullopt;
+	return members.size() == 1 ? std::optional(*members.begin()) : std::nullopt;
 }
 
 std::optional<CallWriter::CallText> CallWriter::ClosureCall(ClosureCallInstr* call, Consumed& consumed) {

@@ -19,10 +19,9 @@ struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt,
-		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
 		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), thisClass(thisClass), dispatchedMembersAt(dispatchedMembersAt), dispatchTargetsAt(dispatchTargetsAt),
+		: code(code), thisClass(thisClass), dispatchedMembersOf(dispatchedMembersOf),
 		names(names), order(order), values(values), arguments(arguments) {}
 
 	struct DirectCallText {
@@ -51,8 +50,7 @@ public:
 private:
 	const FunctionInstructions& code;
 	const DartClass* thisClass;
-	const std::function<const std::set<DispatchedMember>&(int64_t offset)>& dispatchedMembersAt;
-	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
+	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf;
 	const DartNames& names;
 	const EvaluationOrder& order;
 	FunctionValues& values;
