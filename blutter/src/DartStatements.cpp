@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <utility>
 
 namespace {
 
@@ -25,6 +26,48 @@ bool containsJump(const std::vector<DartStatement>& statements, DartStatement::K
 	});
 }
 
+int breakCount(const std::vector<DartStatement>& statements, int block) {
+	int count = 0;
+	for (const auto& statement : statements)
+		count += (jumpsTo(statement, DartStatement::Break, block) ? 1 : 0) + breakCount(statement.body, block) + breakCount(statement.elseBody, block);
+	return count;
+}
+
+bool areSame(const DartText& text, const DartText& other) {
+	return text == other && !HasUnknownArguments(text);
+}
+
+bool areSame(const std::vector<DartStatement>& statements, const std::vector<DartStatement>& others) {
+	return std::ranges::equal(statements, others, [](const DartStatement& statement, const DartStatement& other) {
+		return statement.kind == other.kind && areSame(statement.text, other.text) && statement.block == other.block
+			&& areSame(statement.condition ? statement.condition->text : DartText(), other.condition ? other.condition->text : DartText())
+			&& areSame(statement.body, other.body) && areSame(statement.elseBody, other.elseBody);
+	});
+}
+
+bool replaceBreak(std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock) {
+	for (auto statement = statements.begin(); statement != statements.end(); ++statement) {
+		if (jumpsTo(*statement, DartStatement::Break, block)) {
+			statements.insert(statements.erase(statement), codeOfBlock.begin(), codeOfBlock.end());
+			return true;
+		}
+		if (statement->kind == DartStatement::Loop)
+			continue;
+		const bool isWholeBody = statement->body.size() == 1 && jumpsTo(statement->body.front(), DartStatement::Break, block);
+		if (!replaceBreak(statement->body, block, codeOfBlock) && !replaceBreak(statement->elseBody, block, codeOfBlock))
+			continue;
+		if (statement->kind == DartStatement::If) {
+			if (isWholeBody) {
+				std::swap(statement->body, statement->elseBody);
+				statement->condition = statement->condition->Negated();
+			}
+			*statement = WithMergedTests(std::move(*statement));
+		}
+		return true;
+	}
+	return false;
+}
+
 // Returns whether a loop inside the statements has a jump in it that needs the label of the loop around them.
 bool needsLabel(const std::vector<DartStatement>& statements, int header, bool isInInnerLoop = false) {
 	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
@@ -45,7 +88,7 @@ bool canReachEnd(const std::vector<DartStatement>& statements) {
 	case DartStatement::If:
 		return canReachEnd(last.body) || canReachEnd(last.elseBody);
 	case DartStatement::Loop:
-		return last.condition != DartText() || containsJump(last.body, DartStatement::BreakLoop, last.block);
+		return last.condition || containsJump(last.body, DartStatement::BreakLoop, last.block);
 	case DartStatement::Return:
 	case DartStatement::Break:
 	case DartStatement::BreakLoop:
@@ -74,16 +117,16 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 			break;
 		case DartStatement::If: {
 			if (statement.body.empty()) {
-				texts.push_back("if (" + statement.oppositeCondition + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
+				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
 				break;
 			}
-			const auto ifText = "if (" + statement.condition + ") {\n" + indentedTexts(statement.body, innermostHeader) + "}";
+			const auto ifText = "if (" + statement.condition->text + ") {\n" + indentedTexts(statement.body, innermostHeader) + "}";
 			if (!canReachEnd(statement.body)) {
 				texts.push_back(ifText);
 				std::ranges::move(textsInLoop(statement.elseBody, innermostHeader), std::back_inserter(texts));
 			}
 			else if (statement.elseBody.size() == 1 && statement.elseBody.front().kind == DartStatement::BreakLoop) {
-				texts.push_back("if (" + statement.oppositeCondition + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
+				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
 				std::ranges::move(textsInLoop(statement.body, innermostHeader), std::back_inserter(texts));
 			}
 			else {
@@ -98,7 +141,7 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 			texts.push_back(std::format("break block{};", statement.block));
 			break;
 		case DartStatement::Loop:
-			texts.push_back((needsLabel(statement.body, statement.block) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition == DartText() ? DartText("true") : statement.condition) + ") {\n")
+			texts.push_back((needsLabel(statement.body, statement.block) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition ? statement.condition->text : "true") + ") {\n")
 				+ indentedTexts(statement.body, statement.block) + "}");
 			break;
 		case DartStatement::BreakLoop:
@@ -128,6 +171,35 @@ std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statemen
 	return { DartStatement{ .kind = DartStatement::Labeled, .block = block, .body = std::move(statements) } };
 }
 
+DartStatement WithMergedTests(DartStatement ifStatement) {
+	auto& condition = ifStatement.condition;
+	const auto isTest = [](const std::vector<DartStatement>& statements) { return statements.size() == 1 && statements.front().kind == DartStatement::If; };
+	const auto merge = [&](std::vector<DartStatement>& nested, std::vector<DartStatement>& other, bool isInBody) {
+		if (!isTest(nested) || other.empty())
+			return false;
+		DartStatement test = nested.front();
+		const bool sharesBody = areSame(test.body, other);
+		if (!sharesBody && !areSame(test.elseBody, other))
+			return false;
+		// The shared code runs when either test leads to it.
+		const auto first = isInBody ? condition->Negated() : *condition;
+		const auto second = sharesBody ? *test.condition : test.condition->Negated();
+		const auto leadsToOther = eitherOf(first, second);
+		condition = isInBody ? leadsToOther.Negated() : leadsToOther;
+		ifStatement.instructionAddrs.merge(test.instructionAddrs);
+		other.front().instructionAddrs.merge(InstructionAddrsOf(sharesBody ? test.body : test.elseBody));
+		nested = sharesBody ? std::move(test.elseBody) : std::move(test.body);
+		return true;
+	};
+	while (merge(ifStatement.body, ifStatement.elseBody, true) || merge(ifStatement.elseBody, ifStatement.body, false)) {}
+	return ifStatement;
+}
+
+std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock) {
+	auto replaced = statements;
+	return breakCount(statements, block) == 1 && replaceBreak(replaced, block, codeOfBlock) ? std::optional(std::move(replaced)) : std::nullopt;
+}
+
 DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 	removeJumpsAtEnd(body, DartStatement::Continue, header);
 	DartStatement loop{ .kind = DartStatement::Loop, .block = header, .body = std::move(body) };
@@ -137,7 +209,7 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 	const auto test = loop.body.front();
 	if (!onlyBreaks(test.body) && !onlyBreaks(test.elseBody))
 		return loop;
-	loop.condition = onlyBreaks(test.body) ? test.oppositeCondition : test.condition;
+	loop.condition = onlyBreaks(test.body) ? test.condition->Negated() : test.condition;
 	loop.instructionAddrs = test.instructionAddrs;
 	auto repeated = onlyBreaks(test.body) ? test.elseBody : test.body;
 	repeated.insert(repeated.end(), std::make_move_iterator(loop.body.begin() + 1), std::make_move_iterator(loop.body.end()));

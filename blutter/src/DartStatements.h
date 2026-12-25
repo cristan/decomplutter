@@ -1,6 +1,7 @@
 #pragma once
-#include "DartText.h"
+#include "DartExpression.h"
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -16,8 +17,7 @@ struct DartStatement {
 		Continue,
 	} kind;
 	DartText text;
-	DartText condition;
-	DartText oppositeCondition;
+	std::optional<Condition> condition;
 	// The block of the code after the Labeled statement, or the loop's header.
 	int block = -1;
 	std::vector<DartStatement> body;
@@ -30,6 +30,12 @@ std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statemen
 
 // Removes the Breaks to the block that end the statements, and labels the statements when other Breaks to it remain.
 std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statements, int block);
+
+// Merges an if statement with another that is all one of its branches has, when both lead to the same code.
+DartStatement WithMergedTests(DartStatement ifStatement);
+
+// Returns nothing unless the statements have exactly one Break to the block, and it is outside loops.
+std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock);
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header);
 

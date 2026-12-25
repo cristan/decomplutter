@@ -257,10 +257,16 @@ void BodyEmitter::writeBlockAndDominated(int block, std::vector<DartStatement>& 
 		if (!isJoin(dominated) || isWrittenAfterOpenLoop(dominated))
 			continue;
 		const auto start = out.begin() + firstAfterBlock;
-		auto leadingToJoin = WithLabelIfNeeded({ std::make_move_iterator(start), std::make_move_iterator(out.end()) }, dominated);
+		std::vector<DartStatement> leadingToJoin{ std::make_move_iterator(start), std::make_move_iterator(out.end()) };
 		out.erase(start, out.end());
-		std::ranges::move(leadingToJoin, std::back_inserter(out));
-		writeFrom(dominated, out);
+		std::vector<DartStatement> codeOfJoin;
+		writeFrom(dominated, codeOfJoin);
+		if (auto replaced = WithCodeInPlaceOfBreak(leadingToJoin, dominated, codeOfJoin)) {
+			std::ranges::move(*replaced, std::back_inserter(out));
+			continue;
+		}
+		std::ranges::move(WithLabelIfNeeded(std::move(leadingToJoin), dominated), std::back_inserter(out));
+		std::ranges::move(codeOfJoin, std::back_inserter(out));
 	}
 }
 
@@ -278,10 +284,10 @@ void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out
 	const int notTaken = succs[1];
 	if (conditionOfBlock.contains(block) || blocksWithUnwrittenCondition.contains(block)) {
 		// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
-		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].opposite, .oppositeCondition = conditionOfBlock[block].text, .instructionAddrs = instructionsOfCondition[block] };
+		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].Negated(), .instructionAddrs = instructionsOfCondition[block] };
 		writeJump(block, notTaken, ifStatement.body);
 		writeJump(block, taken, ifStatement.elseBody);
-		out.push_back(std::move(ifStatement));
+		out.push_back(WithMergedTests(std::move(ifStatement)));
 		return;
 	}
 	// A null check branches to the code that throws, and a type check branches past its call.

@@ -49,5 +49,6 @@ void main() {
     expect(switchOnInt(3), 'Midweek');
     expect(switchOnInt(6), 'Weekend');
     expect(switchOnInt(7), 'Weekend');
+    expect(switchOnInt(8), 'Midweek');
   });
 }
