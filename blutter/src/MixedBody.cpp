@@ -190,6 +190,11 @@ private:
 		return readers;
 	}
 
+	bool isResultOfUnwrittenCall(const SsaValue* value) const {
+		ILInstr* definition = code.DefinitionOf(value);
+		return definition != nullptr && code.MayReturnValue(definition) && missing.contains({ definition->Start(), definition });
+	}
+
 	bool isWritable(SsaValue* value) {
 		Consumed ignored;
 		return statements.Values().ObjectValue(value, ignored).has_value();
@@ -198,7 +203,7 @@ private:
 	std::vector<SsaValue*> unwritableValuesReadBy(ILInstr* il) {
 		if (const auto* operation = operations.Containing(il->Start())) {
 			auto values = operation->ReadValues();
-			std::erase_if(values, [&](SsaValue* value) { return isWritable(value) || statements.Values().LoadedConstant(value) != nullptr; });
+			std::erase_if(values, [&](SsaValue* value) { return statements.Values().LoadedConstant(value) != nullptr || (isWritable(value) && !isResultOfUnwrittenCall(value)); });
 			if (!values.empty())
 				return values;
 		}
