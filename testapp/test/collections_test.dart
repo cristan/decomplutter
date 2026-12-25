@@ -62,6 +62,11 @@ void main() {
     ]);
   });
 
+  test('tells how far the latitude moved since the last time', () {
+    typedListInTopLevelVariable(52.25);
+    expect(typedListInTopLevelVariable(51.75), -0.5);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

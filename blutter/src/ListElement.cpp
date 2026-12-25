@@ -24,11 +24,22 @@ struct ListIndex {
 };
 
 // A growable list keeps its elements in an array, which dataLoad loads.
-// For a list that is an array itself, dataLoad is null.
+// For typed data or a list that is an array itself, dataLoad is null.
 struct List {
 	SsaValue* object;
 	RegisterRead read;
 	LoadFieldInstr* dataLoad;
+	bool isTypedData = false;
+
+	intptr_t LengthOffset() const { return isTypedData ? dart::TypedDataBase::length_offset() : dart::Array::length_offset(); }
+};
+
+struct TypedDataElement {
+	A64::Register arrReg;
+	VarStorage index;
+	bool hasSmiIndex;
+	// The register that the element is loaded in or stored from.
+	A64::Register reg;
 };
 
 // A comparison of an index with a length, after which the code throws a RangeError when the index is negative or too large.
@@ -168,25 +179,34 @@ public:
 			if (auto* load = code.InstructionOfKindAt<LoadFieldInstr>(il->Start(), ILInstr::LoadField); load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset())
 				if (SsaValue* object = code.ValueReadAt(load->Start(), load->objReg); object != nullptr && code.ReadsLength(*load) && !(thisClass != nullptr && contexts.PathsToThis(object).contains(FieldPath{})))
 					objectsWithLength.insert(object);
+		for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
+			if (const auto check = indexCheckAtEndOf(block))
+				if (const auto* load = check->length != nullptr ? lengthLoadOf(check->length, dart::TypedDataBase::length_offset()) : nullptr)
+					typedDataWithCheck.insert(code.ValueReadAt(load->Start(), load->objReg));
+		for (const auto& il : code.All())
+			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il.get()) : std::nullopt; element && element->reg != A64::Register::ZR)
+				holdsDoubles.emplace(code.ValueReadAt(il->Start(), element->arrReg), element->reg.IsDecimal());
 	}
 
 	std::optional<ListAccess> AccessBy(ILInstr* il) const {
 		switch (il->Kind()) {
 		case ILInstr::LoadArrayElement: {
 			auto* load = static_cast<LoadArrayElementInstr*>(il);
-			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx, load->arrayOp.hasSmiIndex)) : std::nullopt;
+			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx, load->arrayOp.hasSmiIndex)) : typedDataAccessBy(il);
 		}
 		case ILInstr::StoreArrayElement: {
 			auto* store = static_cast<StoreArrayElementInstr*>(il);
-			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx, store->arrayOp.hasSmiIndex)) : std::nullopt;
+			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx, store->arrayOp.hasSmiIndex)) : typedDataAccessBy(il);
 		}
 		case ILInstr::LoadField: {
 			auto* load = static_cast<LoadFieldInstr*>(il);
-			return !load->dstReg.IsDecimal() ? accessAtOffset(il, load->objReg, offsetInObject(load->offset), load->size) : std::nullopt;
+			const auto access = !load->dstReg.IsDecimal() ? accessAtOffset(il, load->objReg, offsetInObject(load->offset), load->size) : std::nullopt;
+			return access ? access : typedDataAccessBy(il);
 		}
 		case ILInstr::StoreField: {
 			auto* store = static_cast<StoreFieldInstr*>(il);
-			return !store->valReg.IsDecimal() ? accessAtOffset(il, store->objReg, offsetInObject(store->offset), store->size) : std::nullopt;
+			const auto access = !store->valReg.IsDecimal() ? accessAtOffset(il, store->objReg, offsetInObject(store->offset), store->size) : std::nullopt;
+			return access ? access : typedDataAccessBy(il);
 		}
 		default:
 			return std::nullopt;
@@ -216,7 +236,7 @@ public:
 		SsaValue* capacity = branch->compare->rhs.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(branch->compare->Start(), branch->compare->rhs.reg) : nullptr;
 		if (compared != length)
 			std::swap(compared, capacity);
-		auto* capacityLoad = capacity != nullptr ? lengthLoadOf(capacity) : nullptr;
+		auto* capacityLoad = capacity != nullptr ? lengthLoadOf(capacity, dart::Array::length_offset()) : nullptr;
 		SsaValue* oldArray = capacityLoad != nullptr ? code.ValueReadAt(capacityLoad->Start(), capacityLoad->objReg) : nullptr;
 		auto* oldArrayLoad = dataLoadOf(oldArray);
 		if (compared != length || oldArrayLoad == nullptr || code.ValueReadAt(oldArrayLoad->Start(), oldArrayLoad->objReg) != list.object || !isUnchangedBetween(list, oldArrayLoad->Start(), branch->compare->Start()))
@@ -251,21 +271,31 @@ public:
 			{ array, newSmiLength, newLength, capacity, length, oldArray } };
 	}
 
+	std::string ZeroIn(const SsaValue* typedData) const { return holdsDoubles.at(typedData) ? "0.0" : "0"; }
+
 	// Returns whether the instruction loads the length of a list or the array of a growable one.
 	bool LoadsPartOfList(ILInstr* il) const {
 		auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
-		return load != nullptr && (offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() || (offsetInObject(load->offset) == dart::Array::length_offset() && code.ReadsLength(*load)));
+		if (load == nullptr)
+			return false;
+		const auto offset = offsetInObject(load->offset);
+		return offset == dart::GrowableObjectArray::data_offset() || ((offset == dart::Array::length_offset() || offset == dart::TypedDataBase::length_offset()) && code.ReadsLength(*load));
 	}
 
 private:
 	const FunctionInstructions& code;
 	std::unordered_set<const SsaValue*> objectsWithLength;
+	// The typed data of which the code compares an index with the length.
+	std::unordered_set<const SsaValue*> typedDataWithCheck;
+	// Whether the elements are doubles.
+	// Has no typed data in which the code only stores zeros, as 0 and 0.0 are the same bits.
+	std::unordered_map<const SsaValue*, bool> holdsDoubles;
 
-	LoadFieldInstr* lengthLoadOf(SsaValue* length) const {
+	LoadFieldInstr* lengthLoadOf(SsaValue* length, intptr_t lengthOffset) const {
 		ILInstr* definition = code.DefinitionOf(length);
 		SsaValue* loaded = definition != nullptr && definition->Kind() == ILInstr::LoadInt32 ? code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg) : length;
 		auto* load = loaded != nullptr ? code.FieldLoadOf(loaded) : nullptr;
-		return load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset() && code.ReadsLength(*load) ? load : nullptr;
+		return load != nullptr && offsetInObject(load->offset) == lengthOffset && code.ReadsLength(*load) ? load : nullptr;
 	}
 
 	ListIndex indexOf(ILInstr* il, const VarStorage& index, bool isSmi) const {
@@ -329,6 +359,53 @@ private:
 		return isUnchangedBetween(list, dataLoad->Start(), il->Start()) ? std::optional(ListAccess{ il, array, list, index, checkOfList }) : std::nullopt;
 	}
 
+	// Returns the element of typed data that the instruction loads or stores if its object is typed data, which the caller has to check.
+	std::optional<TypedDataElement> typedDataElement(ILInstr* il) const {
+		// The 16 bytes of an element of a list such as Float32x4List aren't a number.
+		constexpr uint32_t maxNumberSize = sizeof(double);
+		const auto atOffset = [](A64::Register arrReg, intptr_t offset, uint32_t size, A64::Register reg) {
+			const intptr_t offsetInElements = offset - dart::UntaggedTypedData::payload_offset();
+			// Other typed data has fields of 32 bits where a list like `Uint32List` keeps its elements.
+			const bool mayBeField = size == dart::kCompressedWordSize && !reg.IsDecimal();
+			return offsetInElements >= 0 && offsetInElements % size == 0 && !mayBeField && size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, VarStorage::NewSmallImm(offsetInElements / size), false, reg }) : std::nullopt;
+		};
+		const auto atIndex = [](A64::Register arrReg, const VarStorage& index, const ArrayOp& arrayOp, A64::Register reg) {
+			const bool isElement = arrayOp.arrType == ArrayOp::Unknown ? index.kind == VarStorage::Register || arrayOp.size < dart::kCompressedWordSize
+				: arrayOp.arrType != ArrayOp::List && arrayOp.arrType != ArrayOp::String;
+			return isElement && arrayOp.size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, index, arrayOp.hasSmiIndex, reg }) : std::nullopt;
+		};
+		switch (il->Kind()) {
+		case ILInstr::LoadArrayElement: {
+			auto* load = static_cast<LoadArrayElementInstr*>(il);
+			return atIndex(load->arrReg, load->idx, load->arrayOp, load->dstReg);
+		}
+		case ILInstr::StoreArrayElement: {
+			auto* store = static_cast<StoreArrayElementInstr*>(il);
+			return atIndex(store->arrReg, store->idx, store->arrayOp, store->valReg);
+		}
+		case ILInstr::LoadField: {
+			auto* load = static_cast<LoadFieldInstr*>(il);
+			return atOffset(load->objReg, offsetInObject(load->offset), load->size, load->dstReg);
+		}
+		case ILInstr::StoreField: {
+			auto* store = static_cast<StoreFieldInstr*>(il);
+			return atOffset(store->objReg, offsetInObject(store->offset), store->size, store->valReg);
+		}
+		default:
+			return std::nullopt;
+		}
+	}
+
+	std::optional<ListAccess> typedDataAccessBy(ILInstr* il) const {
+		const auto element = typedDataElement(il);
+		SsaValue* typedData = element ? code.ValueReadAt(il->Start(), element->arrReg) : nullptr;
+		if (!typedDataWithCheck.contains(typedData) || (element->reg == A64::Register::ZR && !holdsDoubles.contains(typedData)))
+			return std::nullopt;
+		const auto index = indexOf(il, element->index, element->hasSmiIndex);
+		const List list{ typedData, { il->Start(), element->arrReg }, nullptr, true };
+		return index.constant || index.value != nullptr ? std::optional(ListAccess{ il, typedData, list, index, checkBefore(il, list, index) }) : std::nullopt;
+	}
+
 	// Returns the check that `list[index]` does itself,
 	// or nothing when there is none or something with an effect runs after it.
 	std::optional<IndexCheck> checkBefore(ILInstr* access, const List& list, const ListIndex& index) const {
@@ -385,7 +462,7 @@ private:
 				const auto preds = code.Cfg().ReachablePreds(value->block);
 				return !visited.insert(value).second || std::ranges::all_of(std::views::iota(size_t{ 0 }, preds.size()), [&](size_t i) { return isLengthAt(value->operands[i], code.Cfg().BlockEnd(preds[i]) - 1); });
 			}
-			if (const auto* load = lengthLoadOf(value))
+			if (const auto* load = lengthLoadOf(value, list.LengthOffset()))
 				return code.ValueReadAt(load->Start(), load->objReg) == list.object && isUnchangedBetween(list, load->Start(), readAddr);
 			const auto* constant = code.LoadedConstant(list.object);
 			const auto constantLength = constant != nullptr && constant->RawTypeId() == VarValue::Collection ? static_cast<const VarCollection*>(constant)->ListLength() : std::nullopt;
@@ -402,6 +479,17 @@ struct FoundOperation {
 	std::vector<SsaValue*> computedValues;
 	std::function<std::unique_ptr<Operation>(const std::set<uint64_t>& instructionAddrs)> create;
 };
+
+// Typed data holds an int itself, where other lists hold twice a small int.
+FilledArray::Element elementStoredInTypedData(const FunctionInstructions& code, FnParams& params, bool isRecovered, const SsaValue* typedData, ILInstr* store, A64::Register valReg, const std::string& zero) {
+	const uint64_t storeAddr = store->Start();
+	SsaValue* value = code.ValueReadAt(storeAddr, valReg);
+	const uint32_t size = store->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(store)->arrayOp.size : static_cast<StoreFieldInstr*>(store)->size;
+	const auto number = code.ConstantIntStoredInTypedData(storeAddr, valReg, size, code.ClassIdOfCreatedList(typedData));
+	if (!number && valReg != A64::Register::ZR)
+		return StoredElement(code, params, isRecovered, storeAddr, valReg);
+	return { storeAddr, valReg, value, { number ? std::to_string(*number) : zero, true, ReturnValueKind::Literal } };
+}
 
 bool checksStoredValue(const FunctionInstructions& code, const TypeCheck& check, const FilledArray::Element& stored) {
 	const auto* constant = code.LoadedConstant(check.Value());
@@ -470,7 +558,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		}
 		const uint64_t statementAddr = access.check ? access.check->compare->Start() : accessAddr;
 		if (const auto valReg = storedRegister(access.il)) {
-			const auto stored = StoredElement(code, params, isRecovered, accessAddr, *valReg);
+			const auto stored = access.list.isTypedData ? elementStoredInTypedData(code, params, isRecovered, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, params, isRecovered, accessAddr, *valReg);
 			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, statementAddr);
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
 		}

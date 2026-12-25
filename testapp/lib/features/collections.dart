@@ -222,6 +222,15 @@ List<Float32List> typedListOfFloats() {
   return [weights];
 }
 
+final _coordinates = Float64List(2);
+
+@neverInline
+double typedListInTopLevelVariable(double latitude) {
+  final change = latitude - _coordinates[0];
+  _coordinates[0] = latitude;
+  return change;
+}
+
 @neverInline
 int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 
@@ -285,6 +294,7 @@ void exerciseCollections() {
   use(typedListIndexAssignment(unknown()));
   use(listFilledIndexAssignment(unknown()));
   use(typedListOfFloats());
+  use(typedListInTopLevelVariable(unknown()));
   use(typedListRead(unknown()));
   use(byteDataRead(unknown()));
 }

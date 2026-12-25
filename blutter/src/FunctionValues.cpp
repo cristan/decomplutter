@@ -334,7 +334,7 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 	if (const auto* definition = stored != nullptr ? code.DefinitionOf(stored) : nullptr; store->size == 4 && (store->valReg.IsDecimal() || (definition != nullptr && definition->Kind() == ILInstr::LoadInt32)))
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (object != nullptr && store->size == 4 && code.ConstantIntStoredBy(*store) && mayBeTypedData(object))
+	if (object != nullptr && store->size == 4 && (int32_t)store->offset + dart::kHeapObjectTag >= dart::UntaggedTypedData::payload_offset() && (store->valReg == A64::Register::ZR || code.ConstantIntStoredBy(*store)) && mayBeTypedData(object))
 		return std::nullopt;
 	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
 	const auto value = field ? storesZeroDouble(code.ClassIdOfCreatedList(object), store->valReg) ? "0.0" : storedValue(*store, consumed) : std::nullopt;
