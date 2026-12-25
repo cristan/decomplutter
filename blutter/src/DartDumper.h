@@ -5,8 +5,10 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 
 struct ArgumentCounts;
+struct ClassHead;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct DartCode;
@@ -42,13 +44,18 @@ private:
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
+	std::unordered_map<const DartClass*, ClassHead> classHeads(const std::unordered_set<const DartClass*>& mixins);
+	void declareVariablesWithoutFieldObject(const std::set<const DartField*>& variables);
 #ifndef NO_CODE_ANALYSIS
+	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
+		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure, std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders);
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
+	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
