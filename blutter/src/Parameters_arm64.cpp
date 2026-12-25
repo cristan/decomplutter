@@ -923,8 +923,6 @@ static bool isAllowedParameterRegister(A64::Register reg)
 class RegisterAliases {
 public:
 	void Set(A64::Register copy, A64::Register original) { originalOf[copy] = original; }
-	void Forget(A64::Register reg) { originalOf.erase(reg); }
-	void Clear() { originalOf.clear(); }
 	A64::Register OriginalOf(A64::Register reg) const {
 		for (int i = 0; i < 8; i++) {
 			const auto original = originalOf.find(reg);
@@ -938,11 +936,6 @@ public:
 private:
 	std::unordered_map<int, A64::Register> originalOf;
 };
-
-static bool isTmpForwardingRegister(A64::Register reg)
-{
-	return reg == A64::Register::TMP || reg == A64::Register::TMP2 || reg == A64::Register::VTMP;
-}
 
 // Returns the parameter registers that a function reads before writing them,
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
@@ -1003,17 +996,8 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	// since Dart 3.4, some function call might use register for passing parameters
 	// a function moves or stores some of these parameter registers in its prologue, and reads the others in the register they arrive in
 
-	// assume there is only 2 cases
-	// - mov to dstReg
-	// - mov to TMP then mov to dstReg
 	std::vector<TmpParamReg> paramRegs;
 	const auto getParamReg = [&](A64::Register reg) -> TmpParamReg& {
-		// check from dstReg first because it is the current owner
-		for (auto& param : paramRegs) {
-			if (param.dstReg == reg)
-				return param;
-		}
-		// next from srcReg in case of previous used
 		for (auto& param : paramRegs) {
 			if (param.reg == reg)
 				return param;
@@ -1026,46 +1010,24 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	while (insn.address() != firstJumpBackTarget) {
 		// Note: no need to check register is not defined before used because this function is called before any register is set
 		if (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
-			// src must be undefined
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
 			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
-			const bool isResolvedParamReg = isAllowedParameterRegister(resolvedSrcReg);
-			const bool isResolvedTmpReg = isTmpForwardingRegister(resolvedSrcReg);
-			if (!isResolvedParamReg && !isResolvedTmpReg)
+			if (!isAllowedParameterRegister(resolvedSrcReg))
 				break;
 
-			// kill-on-overwrite for alias tracking
-			aliases.Forget(dstReg);
-
-			if (isResolvedParamReg) {
-				auto& param = getParamReg(resolvedSrcReg);
-				if (param.dstReg.IsSet()) {
-					// dstReg is already set. if using same source, ignore them
-					// TODO: multiple dstReg
-					if (param.reg == resolvedSrcReg && (srcReg == resolvedSrcReg || param.dstReg == srcReg)) {
-						aliases.Set(dstReg, resolvedSrcReg);
-						++insn;
-						continue;
-					}
-					if (param.dstReg != srcReg && param.dstReg != resolvedSrcReg)
-						break;
-				}
+			auto& param = getParamReg(resolvedSrcReg);
+			if (!param.dstReg.IsSet())
 				param.dstReg = dstReg;
-				aliases.Set(dstReg, resolvedSrcReg);
-			}
-			else {
-				// keep forwarding alias only; no parameter binding until source is resolved.
-				aliases.Set(dstReg, resolvedSrcReg);
-			}
-
+			// TODO: multiple dstReg
+			else if (srcReg != resolvedSrcReg)
+				break;
+			aliases.Set(dstReg, resolvedSrcReg);
 			++insn;
 		}
 		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP) {
-			// src must be undefined, but might be used with mov instruction
-			const A64::Register srcReg = insn.ops(0).reg;
-			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
-			if (fnInfo->State()->GetValue(srcReg) != nullptr || !isAllowedParameterRegister(resolvedSrcReg))
+			const auto resolvedSrcReg = aliases.OriginalOf(insn.ops(0).reg);
+			if (!isAllowedParameterRegister(resolvedSrcReg))
 				break;
 
 			const int offset = insn.ops(1).mem.disp;
@@ -1319,58 +1281,12 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 
 void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 {
-	RegisterAliases aliases;
-	std::unordered_map<int32_t, int> incomingParamIdxByReg;
-	std::unordered_set<int> usedParamIdx;
-	const auto findExistingParamIdx = [&](A64::Register reg) {
-		for (int i = 0; i < fnInfo->params.NumParam(); i++) {
-			if (fnInfo->params[i].valReg == reg || fnInfo->params[i].paramReg == reg)
-				return i;
-		}
-		return -1;
-	};
-	const auto ensureIncomingParamValue = [&](A64::Register reg) -> VarValue* {
-		const auto rootReg = aliases.OriginalOf(reg);
-		if (!isAllowedParameterRegister(rootReg))
-			return nullptr;
-
-		int paramIdx = -1;
-		const auto key = (int32_t)rootReg.value();
-		const auto it = incomingParamIdxByReg.find(key);
-		if (it != incomingParamIdxByReg.end()) {
-			paramIdx = it->second;
-		}
-		else {
-			paramIdx = findExistingParamIdx(rootReg);
-			if (paramIdx < 0) {
-				for (int i = 0; i < fnInfo->params.NumParam(); i++) {
-					if (usedParamIdx.find(i) == usedParamIdx.end()) {
-						paramIdx = i;
-						break;
-					}
-				}
-			}
-			if (paramIdx < 0) {
-				paramIdx = fnInfo->params.NumParam();
-				fnInfo->params.add(FnParamInfo{ rootReg });
-			}
-			else if (!fnInfo->params[paramIdx].valReg.IsSet()) {
-				fnInfo->params[paramIdx].valReg = rootReg;
-			}
-			incomingParamIdxByReg[key] = paramIdx;
-			usedParamIdx.insert(paramIdx);
-		}
-		return fnInfo->Vars()->ValParam(paramIdx);
-	};
-	const auto resolveParamValueFromReg = [&](A64::Register reg) -> VarValue* {
-		if (auto val = fnInfo->State()->GetValue(reg); val != nullptr)
+	const auto valueIn = [&](A64::Register reg) -> VarValue* {
+		if (auto* val = fnInfo->State()->GetValue(reg))
 			return val;
-		const auto rootReg = aliases.OriginalOf(reg);
-		if (rootReg != reg) {
-			if (auto val = fnInfo->State()->GetValue(rootReg); val != nullptr)
-				return val;
-		}
-		return ensureIncomingParamValue(rootReg);
+		const auto& params = fnInfo->params.params;
+		const auto param = std::ranges::find(params, reg, &FnParamInfo::paramReg);
+		return param != params.end() ? fnInfo->Vars()->ValParam((int)(param - params.begin())) : nullptr;
 	};
 
 	// before CheckStackOverflow, there might be loading paramters into registers and storing some register to local stack
@@ -1401,25 +1317,11 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 		while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
-			aliases.Forget(dstReg);
-			auto val = resolveParamValueFromReg(srcReg);
-			if (val == nullptr) {
-				const auto rootReg = aliases.OriginalOf(srcReg);
-				if (!isTmpForwardingRegister(rootReg)) {
-					aliases.Clear();
-					break;
-				}
-				// unresolved tmp forwarding yet, keep alias and continue.
-				aliases.Set(dstReg, rootReg);
-				fnInfo->State()->ClearRegister(dstReg);
-			}
-			else {
-				const auto rootReg = aliases.OriginalOf(srcReg);
-				fnInfo->State()->SetRegister(dstReg, val);
-				if (dstReg != srcReg)
-					fnInfo->State()->ClearRegister(srcReg);
-				aliases.Set(dstReg, rootReg);
-			}
+			auto* val = valueIn(srcReg);
+			if (val == nullptr)
+				break;
+			fnInfo->State()->ClearRegister(srcReg);
+			fnInfo->State()->SetRegister(dstReg, val);
 			++insn;
 			progressed = true;
 		}
@@ -1436,19 +1338,12 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 				fnInfo->typeArgumentLocalOffset = storeRes.fpOffset;
 				continue;
 			}
-			if (fnInfo->closureContextReg == srcReg) {
-				fnInfo->closureContextLocalOffset = storeRes.fpOffset;
-			}
-			else {
-				auto val = resolveParamValueFromReg(srcReg);
-				if (val != nullptr) {
-					fnInfo->State()->SetLocal(storeRes.fpOffset, val);
-				}
-				// unknown spill source: gracefully degrade and continue.
-			}
+			if (auto* val = valueIn(srcReg))
+				fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+			// unknown spill source: gracefully degrade and continue.
 		}
 
-		if (!progressed || insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch())
+		if (!progressed)
 			break;
 	}
 }
