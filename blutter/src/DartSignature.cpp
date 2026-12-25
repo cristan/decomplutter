@@ -18,7 +18,7 @@ namespace {
 
 // What produced a value a function returns, as far as it shows the value's type.
 struct ReturnedValue {
-	enum Kind { Constant, CallResult, BoxedOrTaggedInt, UnboxedDouble, Bool, Unknown } kind;
+	enum Kind { Constant, CallResult, Int, UnboxedDouble, Bool, Unknown } kind;
 	VarValue* constant = nullptr;
 	DartFnBase* callee = nullptr;
 };
@@ -53,7 +53,7 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 		return;
 	case ILInstr::BoxInt64:
 	case ILInstr::DoubleToInt:
-		out.push_back({ ReturnedValue::BoxedOrTaggedInt });
+		out.push_back({ ReturnedValue::Int });
 		return;
 	case ILInstr::InstanceOf:
 		out.push_back({ ReturnedValue::Bool });
@@ -69,7 +69,7 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 		return;
 	}
 	case ILInstr::BinaryOp:
-		out.push_back({ MayMakeSmi(il) ? ReturnedValue::BoxedOrTaggedInt : ReturnedValue::Unknown });
+		out.push_back({ MayMakeSmi(il) || CalculatedInt(code, il) != nullptr ? ReturnedValue::Int : ReturnedValue::Unknown });
 		return;
 	default:
 		out.push_back({ ReturnedValue::Unknown });
@@ -125,7 +125,7 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		case dart::kStringCid: return DartCode{ "String" };
 		}
 		return std::nullopt;
-	case ReturnedValue::BoxedOrTaggedInt:
+	case ReturnedValue::Int:
 		return DartCode{ "int" };
 	case ReturnedValue::UnboxedDouble:
 		return DartCode{ "double" };
