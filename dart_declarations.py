@@ -119,6 +119,7 @@ class Library:
     declarations: dict[str, Declaration] = field(default_factory=dict)
     constants: dict[str, Field] = field(default_factory=dict)
     functions: list[Function] = field(default_factory=list)
+    names: set[str] = field(default_factory=set)
 
 
 def end_of_string(source: str, start: int, quote: str) -> int:
@@ -169,6 +170,7 @@ class Parser:
         self.source = source
         self.library = library
         self.tokens = tokenize(source)
+        library.names.update(token.text for token in self.tokens if token.kind == 'name')
         self.at = 0
         self.parts = []
 

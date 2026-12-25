@@ -80,7 +80,7 @@ bool CallWriter::mayRunFunctionInDartFolder(CallInstr* call) {
 	const auto& callable = target->CallableFunctionsWithItsCode();
 	if (callable.empty())
 		return target->Ptr() == dart::Function::null() || (isNonImplicitClosure(*target) && target->GetAnalyzedData() != nullptr);
-	return std::ranges::any_of(callable, [&](DartFunction* fn) { return !fn->Class().IsInternal() && receiverMayRun(call, *fn); });
+	return std::ranges::any_of(callable, [&](DartFunction* fn) { return fn->GetAnalyzedData() != nullptr && receiverMayRun(call, *fn); });
 }
 
 std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call, Consumed& consumed) {

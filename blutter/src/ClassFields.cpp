@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "ClassFields.h"
-#include "DartClassHeader.h"
 #include "DartCode.h"
 #include "DartSignature.h"
 #include "DartLiterals.h"
@@ -22,13 +21,13 @@ namespace {
 // Returns whether dart/ writes a constructor of the class, other than its FieldsConstructor.
 bool hasConstructorFunction(DartClass& dartCls)
 {
-	return !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
+	return std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
 }
 
-// Returns the name of a class's FieldsConstructor: `FR.fromFields` when dart/ writes another constructor `FR`.
-std::string fieldsConstructorName(DartClass& dartCls, bool isDeclared)
+// Returns the name of a class's FieldsConstructor: `FR.fromFields` when the app kept another constructor `FR`.
+std::string fieldsConstructorName(DartClass& dartCls)
 {
-	const bool isNameTaken = !(isDeclared && dartCls.IsInternal()) && std::ranges::any_of(dartCls.Functions(),
+	const bool isNameTaken = std::ranges::any_of(dartCls.Functions(),
 		[&](const DartFunction* dartFn) { return dartFn->Size() > 0 && dartFn->Name() == dartCls.Name(); });
 	return dartCls.Name() + (isNameTaken ? ".fromFields" : "");
 }
@@ -113,7 +112,7 @@ struct FieldsConstructorDeclaration {
 // Returns whether a class's fields are final and set by a const constructor that the compiler ran or inlined instead of keeping.
 bool lostConstConstructor(DartClass& dartCls)
 {
-	const bool keptConstructor = !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(),
+	const bool keptConstructor = std::ranges::any_of(dartCls.Functions(),
 		[](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn) && !dart::Function::Handle(dartFn->Ptr()).IsFactory(); });
 	return std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants) || (dartCls.HasConstConstructor() && !keptConstructor);
 }
@@ -321,13 +320,13 @@ DartCode typeOfConstantValues(const DartField& dartField)
 }
 
 // Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
-std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated)
+std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
 		for (auto* dartCls : dartLib->classes)
 			if (Util::IsDartIdentifier(dartCls->Name()))
-				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls, isDeclaredInDartFolder(*dartCls, isObfuscated)) });
+				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
 	}
 	return constructors;
 }
@@ -356,7 +355,7 @@ void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)
 // Returns whether a class's FieldsConstructor is the constructor without a name that its subclasses call.
 bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 {
-	return fieldsConstructorName(dartCls, true) == dartCls.Name();
+	return fieldsConstructorName(dartCls) == dartCls.Name();
 }
 
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
@@ -418,7 +417,7 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 		std::string parameters;
 		for (const auto& [prefix, name, isRequired] : constructor->parameters)
 			parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", prefix, name);
-		declarations.push_back(DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls, true), parameters.empty() ? "" : "{" + parameters + "}",
+		declarations.push_back(DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}",
 			constructor->callsSuperFromFields ? " : super.fromFields()" : "") });
 	}
 	return declarations;

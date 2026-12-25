@@ -459,12 +459,12 @@ std::string DartDumper::getPoolObjectDescription(intptr_t offset)
 		uintptr_t start = 0;
 		auto name = dart::NativeSymbolResolver::LookupSymbolName(pc, &start);
 		if (name != NULL) {
-			auto txt = std::format("[pp+{:#x}] NativeFn: {} at {:#x}", offset, name, pc);
+			auto txt = std::format("[pp+{:#x}] NativeFn: {}", offset, name);
 			dart::NativeSymbolResolver::FreeSymbolName(name);
 			return txt;
 		}
 		else {
-			return std::format("[pp+{:#x}] NativeFn: [no name] at {:#x}", offset, pc);
+			return std::format("[pp+{:#x}] NativeFn: [no name]", offset);
 		}
 	}
 	else {

@@ -452,6 +452,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     source = DartSource(sdk_lib_dir, flutter_dir)
     lines = []
     for library in source.all_libraries():
+        lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:

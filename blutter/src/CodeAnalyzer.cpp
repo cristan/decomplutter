@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "FunctionInstructions.h"
 #include <ranges>
@@ -28,12 +29,12 @@ AnalyzedFnData::AnalyzedFnData(const DartApp& app, DartFunction& dartFn, AsmText
 
 void CodeAnalyzer::AnalyzeAll()
 {
+	const bool isObfuscated = app.IsObfuscated();
 	for (auto lib : app.libs) {
 		for (auto cls : lib->classes) {
-			if (cls->IsInternal())
-				continue;
 			for (auto dartFn : cls->Functions())
-				Analyze(*dartFn);
+				if (isWrittenInDartFolder(*dartFn, isObfuscated))
+					Analyze(*dartFn);
 		}
 	}
 	// Functions of the SDK whose names are lost are in the recovered library, but their closures still belong to the SDK.

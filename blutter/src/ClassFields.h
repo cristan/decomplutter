@@ -39,7 +39,7 @@ struct ClassesWithFields {
 
 std::string dartFieldComment(const dart::Field& field);
 DartCode typeOfConstantValues(const DartField& dartField);
-std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated);
+std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs);
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);
 // Returns the object or small int that a constant object holds in a field other than an unboxed int or double.

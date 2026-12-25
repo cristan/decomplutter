@@ -745,7 +745,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			if (!argumentsOnStack)
 				argumentsOnStack = 1;
 		}
-	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs, isObfuscated);
+	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));

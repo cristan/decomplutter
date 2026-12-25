@@ -248,9 +248,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 	else if (objType == dart::ObjectPool::EntryType::kNativeFunction) {
 		// Native-function pool entries show up more often on recent Dart VMs.
 		// Don't abort whole-file analysis; emit a placeholder expression instead.
-		auto imm = pool.RawValueAt(idx);
-		auto txt = std::format("NativeFunction_{:#x}", (uintptr_t)imm);
-		return new VarExpression(txt);
+		return new VarExpression("NativeFunction");
 	}
 	else {
 		throw std::runtime_error(std::format("unknown pool object type: {}", (int)objType).c_str());

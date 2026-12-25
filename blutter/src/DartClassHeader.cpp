@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartClassHeader.h"
+#include "DartClosures.h"
 #include "DartCode.h"
 #include "DartEmitter.h"
 #include "Util.h"
@@ -44,6 +45,19 @@ bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated)
 {
 	return !dartCls.IsInternal() || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
+}
+
+bool hasSourceName(const DartFunction& dartFn, bool isObfuscated)
+{
+	auto name = dartFn.Name().substr(dartFn.Name().rfind('.') + 1);
+	if (name.ends_with('='))
+		name.pop_back();
+	return !isObfuscated || !Util::IsDartIdentifier(name) || dartFn.Class().Library().sourceNames.contains(name);
+}
+
+bool isWrittenInDartFolder(const DartFunction& dartFn, bool isObfuscated)
+{
+	return isDeclaredInDartFolder(dartFn.Class(), isObfuscated) || (!isNonImplicitClosure(dartFn) && !hasSourceName(dartFn, isObfuscated));
 }
 
 // Returns whether the files of other libraries can import a class by its own name.

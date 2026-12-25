@@ -194,7 +194,7 @@ struct DartFile {
 };
 
 // Returns the source of the class, when it has any, and of the extensions whose members the compiler made functions of the class.
-std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
+std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
 	const auto& [isTopLevel, enumDeclarations, classHeader] = head;
 	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
@@ -210,7 +210,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 
 	for (auto dartFn : dartCls.Functions()) {
 		if (!dartSources.contains(dartFn)) {
-			if (dartFn->Size() > 0 && !dartCls.IsInternal())
+			if (dartFn->Size() > 0 && isWrittenInDartFolder(*dartFn, isObfuscated))
 				dartClass.functionsWithoutDart.push_back(dartFn);
 			continue;
 		}
@@ -334,7 +334,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 	auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
-	const auto fieldsConstructorOfClassId = fieldsConstructors(app.libs, isObfuscated);
+	const auto fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
 	for (const auto* dartCls : app.classes)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dartCls->IsInternal() && std::ranges::any_of(dartCls->Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0; })) {
@@ -343,14 +343,15 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 		}
 	for (auto dartLib : app.libs) {
 		for (auto dartCls : dartLib->classes) {
-			if (!isDeclaredInDartFolder(*dartCls, isObfuscated))
+			const bool isDeclared = isDeclaredInDartFolder(*dartCls, isObfuscated);
+			if (!isDeclared && std::ranges::none_of(dartCls->Functions(), [&](const DartFunction* dartFn) { return dartFn->Size() > 0 && isWrittenInDartFolder(*dartFn, isObfuscated); }))
 				continue;
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
-			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
+			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : isDeclared ? dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls)) : std::nullopt;
 			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
 				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
 		}
 	}
 	return headOfClass;
@@ -429,14 +430,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<DartFunction*> functions;
 	for (const auto* dartLib : app.libs)
 		for (auto* dartCls : dartLib->classes)
-			if (!dartCls->IsInternal())
-				std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
+			std::ranges::copy_if(dartCls->Functions(), std::back_inserter(functions), [&](const DartFunction* dartFn) { return isWrittenInDartFolder(*dartFn, isObfuscated); });
 
-	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [](DartFunction* dartFn) { return dartFn->Class().IsInternal() && dartFn->GetAnalyzedData() != nullptr; });
+	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [&](DartFunction* dartFn) { return !isWrittenInDartFolder(*dartFn, isObfuscated) && dartFn->GetAnalyzedData() != nullptr; });
 
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
-		if ((!isClosure && !headOfClass.at(&dartFn.Class()).header) || dartFn.Size() <= 0)
+		if (dartFn.Size() <= 0 || (!isClosure && !headOfClass.at(&dartFn.Class()).header))
 			return std::nullopt;
 		const bool onlyExistsAsTearOff = dartFn.IsClosure() && !isClosure && dartFn.ParentFunction() == nullptr
 			&& std::ranges::none_of(dartFn.Class().Functions(),
@@ -487,7 +487,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartLib->ptr == nullptr)
 			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
 		if (dartLib->isInternal)
-			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Classes of {} that the obfuscator seems to have renamed, without their functions.", dartLib->url) } } });
+			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Only part of {}: classes and functions whose names may be obfuscated, and some variables.", dartLib->url) } } });
 		for (auto dartCls : classesOfFile) {
 			const auto& head = headOfClass.at(dartCls);
 			if (head.header && !head.isTopLevel) {
@@ -495,7 +495,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (!mixins.contains(dartCls) && !classHierarchy(*dartCls, *app.TypeDb()).superclasses.empty())
 					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
 			}
-			std::ranges::move(classSources(*dartCls, head, dartSources), std::back_inserter(dartClasses));
+			std::ranges::move(classSources(*dartCls, head, dartSources, isObfuscated), std::back_inserter(dartClasses));
 		}
 
 		if (!dartClasses.empty()) {

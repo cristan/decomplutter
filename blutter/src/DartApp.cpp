@@ -1105,6 +1105,9 @@ void DartApp::LoadSdkFactories(const std::filesystem::path& path)
 void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 {
 	sourceClasses = readSourceClasses(path);
+	auto sourceNames = readSourceNames(path);
+	for (auto* dartLib : libs)
+		dartLib->sourceNames = std::move(sourceNames[dartLib->url]);
 	for (auto* dartCls : classes) {
 		if (dartCls == nullptr)
 			continue;
