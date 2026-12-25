@@ -265,11 +265,11 @@ ArgumentCountNarrower::ArgumentCountNarrower(const DartApp& app, std::unordered_
 void ArgumentCountNarrower::findUses(const DartApp& app, DartFunction& fn, std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall)
 {
 	std::unordered_map<uint64_t, DispatchCall> dispatchCallAt;
-	std::set<uint64_t> closureCallAddrs;
+	std::set<uint64_t> addrsOfCallsWithAllArgumentsOnStack;
 	for (const auto& il : fn.GetAnalyzedData()->il_insns) {
 		const auto branchAddr = il->End() - sizeof(uint32_t);
-		if (il->Kind() == ILInstr::ClosureCall)
-			closureCallAddrs.insert(branchAddr);
+		if (il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall)
+			addrsOfCallsWithAllArgumentsOnStack.insert(branchAddr);
 		const auto passed = il->Kind() == ILInstr::GdtCall ? argumentsOfDispatchCall.find(il->Start()) : argumentsOfDispatchCall.end();
 		if (passed == argumentsOfDispatchCall.end())
 			continue;
@@ -287,8 +287,7 @@ void ArgumentCountNarrower::findUses(const DartApp& app, DartFunction& fn, std::
 					use.callees.push_back(callee->AsFunction());
 				else if (const auto dispatchCall = dispatchCallAt.find(callAddr); dispatchCall != dispatchCallAt.end())
 					use.dispatchCalls.push_back(dispatchCall->second);
-				// A closure takes all its arguments on the stack.
-				else if (!closureCallAddrs.contains(callAddr))
+				else if (!addrsOfCallsWithAllArgumentsOnStack.contains(callAddr))
 					use.isPassedToUnknownCode = true;
 			}
 			if (use.mayBeRead || use.isPassedToUnknownCode || !use.callees.empty() || !use.dispatchCalls.empty())

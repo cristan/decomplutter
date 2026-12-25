@@ -114,13 +114,10 @@ struct VarString : public VarValue {
 };
 
 struct VarFunctionCode : public VarValue {
-	explicit VarFunctionCode(DartFnBase& fn, std::string dynamicCallSelector = {})
-		: VarValue(dart::kFunctionCid, true), fn(fn), dynamicCallSelector(std::move(dynamicCallSelector)) {}
-	virtual std::string ToString() const { return dynamicCallSelector.empty() ? fn.FullName() : fn.FullName() + ", the dynamic call of " + dynamicCallSelector; }
+	explicit VarFunctionCode(DartFnBase& fn) : VarValue(dart::kFunctionCid, true), fn(fn) {}
+	virtual std::string ToString() const { return fn.FullName(); }
 
 	DartFnBase& fn;
-	// When fn is the target of a dynamic call, the name of what it calls, like `dyn:toInt`. Empty otherwise.
-	std::string dynamicCallSelector;
 };
 
 // A Function object, which code loads to create a closure.

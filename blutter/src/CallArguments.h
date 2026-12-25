@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-class ClosureCallInstr;
+class DynamicCallInstr;
 class GdtCallInstr;
 class DartFunction;
 class DartNames;
@@ -44,14 +44,13 @@ public:
 	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, Consumed& consumed);
 	bool PassesReceiverInRegister(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
-	// Dart passes a closure all its arguments as objects on the stack, after the closure itself.
-	DartText ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed);
+	std::optional<Expression> DynamicReceiver(DynamicCallInstr* call, Consumed& consumed);
+	// Closure calls and dynamic calls pass all arguments as objects on the stack, after the closure or receiver.
+	std::optional<PassedArguments> ArgumentsOnStack(ILInstr* call, Consumed& consumed);
 	std::optional<Expression> ExtensionGetterReceiver(CallInstr* call, Consumed& consumed);
 	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
 	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
 	std::optional<Expression> StackObject(ILInstr* call, int slot, Consumed& consumed);
-	// Returns null when the call doesn't pass one.
-	dart::ArrayPtr ArgumentsDescriptor(const ILInstr* call) const;
 
 private:
 	struct DescribedArguments {

@@ -128,6 +128,8 @@ public:
 	// Returns whether an instruction for which the predicate holds can run after the one at `from` last ran and before the one at `to` does.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;
+	// Returns null when the call doesn't pass one.
+	dart::ArrayPtr ArgumentsDescriptor(const ILInstr* call) const;
 	// Returns the slot, counted in words above SP, in which the call passes its receiver.
 	std::optional<int> SlotOfReceiver(const GdtCallInstr* call) const;
 	// Returns the slot, counted in words above SP, of the first argument that the call passes on the stack.

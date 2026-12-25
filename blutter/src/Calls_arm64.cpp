@@ -278,6 +278,39 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 	return nullptr;
 }
 
+// FlowGraphCompiler::EmitInstanceCallAOT(): r0 gets the receiver from the stack, lr the stub and r5 the UnlinkedCall after it in the object pool.
+std::unique_ptr<DynamicCallInstr> FunctionAnalyzer::processDynamicCallInstr(AsmIterator& insn)
+{
+	if (insn.id() != ARM64_INS_LDR || insn.writeback() || insn.ops(0).reg != ARM64_REG_X0 || insn.ops(1).mem.base != CSREG_DART_SP)
+		return nullptr;
+	InsnMarker marker(insn);
+	++insn;
+	const auto poolAddr = insn.address();
+	int64_t poolOffset = 0;
+	arm64_reg base = CSREG_DART_PP;
+	for (; insn.id() == ARM64_INS_ADD && insn.ops(0).reg == CSREG_DART_TMP && insn.ops(1).reg == base && insn.ops(2).type == ARM64_OP_IMM; ++insn) {
+		poolOffset += insn.ops(2).imm << insn.ops(2).shift.value;
+		base = CSREG_DART_TMP;
+	}
+	if (insn.id() != ARM64_INS_LDP || insn.ops(0).reg != CSREG_DART_LR || insn.ops(1).reg != ARM64_REG_X5 || insn.ops(2).mem.base != base)
+		return nullptr;
+	poolOffset += insn.ops(2).mem.disp;
+	++insn;
+	if (insn.id() != ARM64_INS_BLR || insn.ops(0).reg != CSREG_DART_LR)
+		return nullptr;
+	++insn;
+	const auto& unlinkedCall = dart::Object::Handle(app.GetObjectPool().ObjectAt(dart::ObjectPool::IndexFromOffset(poolOffset) + 1));
+	INSN_ASSERT(unlinkedCall.IsUnlinkedCall());
+	const std::string name = dart::String::Handle(dart::UnlinkedCall::Cast(unlinkedCall).target_name()).ToCString();
+	const auto* clearedDescriptor = fnInfo->LastIL();
+	INSN_ASSERT(clearedDescriptor->GetRegisterLoad().reg == A64::Register::R4);
+	const auto start = clearedDescriptor->Start();
+	fnInfo->RemoveLastIL();
+	setAsmTextDataPool(poolAddr, poolOffset);
+	marker.Take();
+	return std::make_unique<DynamicCallInstr>(insn.Wrap(start), name.substr(0, name.find('@')).substr(name.starts_with("dyn:") ? 4 : 0), dart::UnlinkedCall::Cast(unlinkedCall).arguments_descriptor());
+}
+
 // A blr that Dart makes after mov sp, SP, which switches to the native stack,
 // with at most stores to the thread (such as its vm_tag) in between.
 std::unique_ptr<FfiCallInstr> FunctionAnalyzer::processFfiCallInstr(AsmIterator& insn)

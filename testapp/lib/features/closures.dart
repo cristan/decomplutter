@@ -123,6 +123,9 @@ String? Function(String) instanceTearOff() => Settings().valueOf;
 @neverInline
 Settings Function() constructorTearOff() => Settings.new;
 
+@neverInline
+String untypedFunctionCall(Function address) => address('https', '0.0.0.0', port: 8080);
+
 @entryPoint
 void exerciseClosures() {
   use(closureInStaticField(unknown(), unknown()));
@@ -146,4 +149,5 @@ void exerciseClosures() {
   use(genericFunctionTearOff());
   use(instanceTearOff());
   use(constructorTearOff());
+  use(untypedFunctionCall(unknown()));
 }

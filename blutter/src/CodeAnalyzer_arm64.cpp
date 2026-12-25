@@ -65,6 +65,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadValueNoObjectPoolInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDecompressPointerInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processClosureCallInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processDynamicCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processSaveRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadSavedRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processInitAsyncInstr,

@@ -8,6 +8,10 @@ void main() {
     expect(closureInStaticField('https', '0.0.0.0'), 'https://0.0.0.0:8080/api/localsend/v2/prepare-upload');
   });
 
+  test('passes the scheme, host and port in the right order', () {
+    expect(untypedFunctionCall((String scheme, String host, {required int port}) => '$scheme://$host:$port'), 'https://0.0.0.0:8080');
+  });
+
   test('remembers the number to multiply by', () {
     expect(closureCapturingDouble(0.5)(-0.5), -0.25);
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);

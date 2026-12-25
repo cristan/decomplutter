@@ -97,6 +97,7 @@ public:
 	std::unique_ptr<LoadValueInstr> processLoadValueNoObjectPoolInstr(AsmIterator& insn);
 	std::unique_ptr<LoadValueInstr> processLoadValueInstr(AsmIterator& insn);
 	std::unique_ptr<ClosureCallInstr> processClosureCallInstr(AsmIterator& insn);
+	std::unique_ptr<DynamicCallInstr> processDynamicCallInstr(AsmIterator& insn);
 	std::unique_ptr<MoveRegInstr> processMoveRegInstr(AsmIterator& insn);
 	std::unique_ptr<DecompressPointerInstr> processDecompressPointerInstr(AsmIterator& insn);
 	std::unique_ptr<SaveRegisterInstr> processSaveRegisterInstr(AsmIterator& insn);

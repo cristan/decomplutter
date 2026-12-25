@@ -8,7 +8,7 @@
 #include <ranges>
 
 static bool isCall(ILInstr* il) {
-	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall
+	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.id == ARM64_INS_BLR);
 }
 
@@ -147,7 +147,7 @@ SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) con
 }
 
 SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
-	if (kPassesArgumentsInRegisters)
+	if (kPassesArgumentsInRegisters && call->Kind() != ILInstr::DynamicCall)
 		return ArgumentIn(call, A64::Register::R1);
 	const auto slot = SlotOfFirstStackArgument(call);
 	if (!slot)
@@ -250,7 +250,7 @@ bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
 
 bool FunctionInstructions::MayReturnValue(ILInstr* il) const {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
+	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
 		|| (il->Kind() == ILInstr::CallMathFunction && static_cast<CallMathFunctionInstr*>(il)->clobbersRegisters)
 		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || IsCallTo(il, "OptimizedIdenticalWithNumberCheckStub");
 }
@@ -383,8 +383,16 @@ std::optional<int> FunctionInstructions::SlotOfFirstStackArgument(const ILInstr*
 	return reaching.stackArgumentAtCall.contains({ call->Start(), slot }) ? std::optional(slot) : std::nullopt;
 }
 
+dart::ArrayPtr FunctionInstructions::ArgumentsDescriptor(const ILInstr* call) const {
+	switch (call->Kind()) {
+	case ILInstr::ClosureCall: return static_cast<const ClosureCallInstr*>(call)->argumentsDescriptor;
+	case ILInstr::DynamicCall: return static_cast<const DynamicCallInstr*>(call)->argumentsDescriptor;
+	default: return ArgumentsDescriptorIn(ConstantReadAt(call->Start(), A64::Register::R4));
+	}
+}
+
 std::optional<int> FunctionInstructions::SlotOfTypeArguments(const ILInstr* call) const {
-	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(ConstantReadAt(call->Start(), A64::Register::R4)));
+	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptor(call));
 	if (descriptor.IsNull() || dart::ArgumentsDescriptor(descriptor).TypeArgsLen() == 0)
 		return std::nullopt;
 	return (int)dart::ArgumentsDescriptor(descriptor).Size();

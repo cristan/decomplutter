@@ -54,7 +54,7 @@ DartFunction* CallWriter::calledFunction(CallInstr* call) {
 		return nullptr;
 	if (target->Name() == "__unknown_function__")
 		return target;
-	const bool passesDescriptor = arguments.ArgumentsDescriptor(call) != dart::Array::null();
+	const bool passesDescriptor = code.ArgumentsDescriptor(call) != dart::Array::null();
 	const SsaValue* result = code.ResultOfCallAt(call->Start());
 	const bool usesResult = !order.UseAddrs(result).empty() || std::ranges::count(result->users, nullptr, &SsaValue::replacedBy) != 0;
 	std::vector<DartFunction*> callable, runnable;
@@ -200,7 +200,21 @@ std::optional<CallWriter::CallText> CallWriter::ClosureCall(ClosureCallInstr* ca
 	if (!closure)
 		return std::nullopt;
 	const auto name = values.NameOf(code.ValueReadAt(call->Start(), A64::Register::R0));
-	return CallText{ operandText(*closure, kPrimaryPrecedence) + arguments.ClosureArgumentPart(call, consumed), name.value_or("closure") };
+	return CallText{ operandText(*closure, kPrimaryPrecedence) + CallArguments::Text(arguments.ArgumentsOnStack(call, consumed)), name.value_or("closure") };
+}
+
+std::optional<CallWriter::CallText> CallWriter::DynamicCall(DynamicCallInstr* call, Consumed& consumed) {
+	const auto receiver = arguments.DynamicReceiver(call, consumed);
+	if (!receiver)
+		return std::nullopt;
+	const auto passed = arguments.ArgumentsOnStack(call, consumed);
+	const auto name = call->selector.substr(call->selector.find(':') + 1);
+	if (call->selector == "implicit:call")
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + CallArguments::Text(passed), name };
+	if (call->selector.starts_with("get:"))
+		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + name, name };
+	const auto text = memberCallText(*receiver, call->selector.starts_with("set:") ? name + "=" : name, passed);
+	return text ? std::optional(CallText{ *text, name }) : std::nullopt;
 }
 
 // Returns the Dart of a call to a member of an extension as dart/ declares it:

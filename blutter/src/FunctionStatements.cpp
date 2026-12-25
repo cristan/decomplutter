@@ -128,6 +128,12 @@ void FunctionStatements::writeCalls() {
 				addCall(il->Start(), DartCall{ closureCall->text }, callConsumed, callResultName(closureCall->calleeName));
 			continue;
 		}
+		if (il->Kind() == ILInstr::DynamicCall) {
+			Consumed callConsumed;
+			if (const auto dynamicCall = calls.DynamicCall(static_cast<DynamicCallInstr*>(il), callConsumed))
+				addCall(il->Start(), DartCall{ dynamicCall->text }, callConsumed, callResultName(dynamicCall->calleeName), callPrecedence(dynamicCall->calleeName));
+			continue;
+		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
 			Consumed readConsumed;
 			auto read = values.LateFieldReadStatement(il, readConsumed);

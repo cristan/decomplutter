@@ -825,6 +825,7 @@ private:
 		case ILInstr::Call:
 		case ILInstr::GdtCall:
 		case ILInstr::ClosureCall:
+		case ILInstr::DynamicCall:
 			applyCall(il, block, addr);
 			break;
 		case ILInstr::AllocateObject: {

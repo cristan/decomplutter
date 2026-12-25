@@ -13,6 +13,12 @@ void main() {
     expect(objectToString(443), '443');
   });
 
+  test('counts the letters of a text, puts it in capitals and takes the first of a list', () {
+    expect(dynamicPropertyGet('LocalSend') == 9, true);
+    expect(dynamicMethodCall('dark'), 'DARK');
+    expect(dynamicIndex(['ar', 'en']), 'ar');
+  });
+
   test('tells the name alias from another name', () {
     expect(symbolComparison(#alias), true);
     expect(symbolComparison(#port), false);

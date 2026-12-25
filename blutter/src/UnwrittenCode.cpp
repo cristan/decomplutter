@@ -102,19 +102,6 @@ std::string UnwrittenCode::kindOfUnknown(const MachineInstr& instr) const {
 	// The compiler puts a `brk` after a call that never returns.
 	if (instr.id == ARM64_INS_BRK)
 		return "throw or other call that never returns";
-	const auto isDynamicCallTarget = [&](A64::Register reg) {
-		const auto* constant = code.ConstantReadAt(instr.addr, reg);
-		return constant != nullptr && constant->RawTypeId() == dart::kFunctionCid && !static_cast<const VarFunctionCode*>(constant)->dynamicCallSelector.empty();
-	};
-	// A dynamic call loads its target as a constant, or with an `ldp` from the constant's address in the object pool.
-	if (instr.id == ARM64_INS_LDP && instr.writes[A64::Register::LR] && isDynamicCallTarget(A64::TMP_REG))
-		return "dynamic call";
-	if (instr.id == ARM64_INS_BLR) {
-		if (isDynamicCallTarget(A64::Register::LR))
-			return "dynamic call";
-		if (const auto* load = code.LastWriteOfRegister(A64::Register::LR, instr.addr); load != nullptr && load->id == ARM64_INS_LDP)
-			return kindOfUnknown(*load);
-	}
 	return std::format("unrecognized instruction `{}`", GetCsInstructionName((arm64_insn)instr.id));
 }
 
@@ -124,6 +111,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::Call: return kindOfCall(static_cast<CallInstr*>(il)->GetFunction());
 	case ILInstr::GdtCall: return kindOfDispatchCall(dispatchTargetsAt(static_cast<GdtCallInstr*>(il)->Offset()));
 	case ILInstr::ClosureCall: return "closure call";
+	case ILInstr::DynamicCall: return "dynamic call";
 	case ILInstr::CallLeafRuntime: return "runtime call";
 	case ILInstr::FfiCall: return "native call";
 	case ILInstr::LoadValue: return "constant";
@@ -190,7 +178,11 @@ std::vector<SsaValue*> UnwrittenCode::valuesReadBy(ILInstr* il) const {
 	std::vector<SsaValue*> values;
 	for (auto use = uses.lower_bound({ il->Start(), 0 }); use != uses.end() && use->first.first < il->End(); ++use)
 		values.push_back(use->second);
-	if (il->Kind() == ILInstr::Call) {
+	if (il->Kind() == ILInstr::DynamicCall) {
+		if (SsaValue* receiver = code.FirstArgument(il))
+			values.push_back(receiver);
+	}
+	else if (il->Kind() == ILInstr::Call) {
 		auto* callee = static_cast<CallInstr*>(il)->GetFunction();
 		SsaValue* receiver = callee->IsStub() || callee->AsFunction()->IsStatic() ? nullptr : code.FirstArgument(il);
 		if (receiver != nullptr)

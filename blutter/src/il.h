@@ -43,6 +43,7 @@ public:
 		CallLeafRuntime,
 		LoadValue,
 		ClosureCall,
+		DynamicCall,
 		MoveReg,
 		DecompressPointer,
 		SaveRegister,
@@ -247,6 +248,20 @@ public:
 	}
 
 	dart::ArrayPtr argumentsDescriptor;
+};
+
+class DynamicCallInstr : public ILInstr {
+public:
+	DynamicCallInstr(AddrRange addrRange, std::string selector, dart::ArrayPtr argumentsDescriptor)
+		: ILInstr(DynamicCall, addrRange), selector(std::move(selector)), argumentsDescriptor(argumentsDescriptor) {}
+
+	virtual std::string ToString() {
+		return "r0 = dynamic call of " + selector + ", arguments descriptor " + VarArray(argumentsDescriptor).ToString();
+	}
+
+	// Such as `toInt`, `get:length`, `set:length`, or `implicit:call` for `callback(1)` on a `dynamic callback`.
+	const std::string selector;
+	const dart::ArrayPtr argumentsDescriptor;
 };
 
 class DecompressPointerInstr : public ILInstr {

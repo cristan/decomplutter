@@ -11,6 +11,7 @@
 class CallInstr;
 class ClosureCallInstr;
 class DartNames;
+class DynamicCallInstr;
 class EvaluationOrder;
 class FunctionInstructions;
 class FunctionValues;
@@ -45,6 +46,7 @@ public:
 	// on the object the call's class id was loaded from.
 	std::optional<CallText> DispatchCall(GdtCallInstr* call, Consumed& consumed);
 	std::optional<CallText> ClosureCall(ClosureCallInstr* call, Consumed& consumed);
+	std::optional<CallText> DynamicCall(DynamicCallInstr* call, Consumed& consumed);
 
 private:
 	const FunctionInstructions& code;

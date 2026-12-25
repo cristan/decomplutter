@@ -119,17 +119,21 @@ std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunct
 	return expression ? std::optional(Receiver{ std::move(*expression), value }) : std::nullopt;
 }
 
-DartText CallArguments::ClosureArgumentPart(ClosureCallInstr* call, Consumed& consumed) {
+std::optional<Expression> CallArguments::DynamicReceiver(DynamicCallInstr* call, Consumed& consumed) {
+	return StackObject(call, argumentsInDescriptor(call)->count - 1, consumed);
+}
+
+std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOnStack(ILInstr* call, Consumed& consumed) {
 	const auto described = *argumentsInDescriptor(call);
 	Consumed argumentsConsumed;
 	const auto typesText = typeArgumentPart(call, described, argumentsConsumed);
 	std::vector<std::optional<Expression>> arguments;
 	for (int i = 1; i < described.count; ++i)
 		arguments.push_back(withName(described.names[i], StackObject(call, described.count - 1 - i, argumentsConsumed)));
-	const auto passed = withTypeArguments(typesText, arguments);
+	auto passed = withTypeArguments(typesText, arguments);
 	if (passed)
 		consumed.merge(argumentsConsumed);
-	return Text(passed);
+	return passed;
 }
 
 SsaValue* CallArguments::ObjectWithPassedTypeArguments(CallInstr* call) const {
@@ -138,12 +142,6 @@ SsaValue* CallArguments::ObjectWithPassedTypeArguments(CallInstr* call) const {
 	SsaValue* object = isOnStack ? valueInStackSlot(call, 0) : code.ArgumentIn(call, A64::Register::R2);
 	auto* load = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr;
 	return load != nullptr && code.ValueReadAt(load->Start(), load->objReg) == object ? object : nullptr;
-}
-
-dart::ArrayPtr CallArguments::ArgumentsDescriptor(const ILInstr* call) const {
-	if (call->Kind() == ILInstr::ClosureCall)
-		return static_cast<const ClosureCallInstr*>(call)->argumentsDescriptor;
-	return ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4));
 }
 
 std::optional<std::vector<A64::Register>> CallArguments::argumentRegisters(DartFunction& fn, const ILInstr* call) const {
@@ -211,7 +209,7 @@ std::optional<int> CallArguments::explicitStackArgumentCount(DartFunction& fn, c
 }
 
 std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescriptor(const ILInstr* call) const {
-	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptor(call));
+	const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(call));
 	if (descriptor.IsNull())
 		return std::nullopt;
 	const dart::ArgumentsDescriptor arguments(descriptor);
@@ -290,7 +288,7 @@ SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
 }
 
 std::optional<int> CallArguments::argumentCountIfAllOnStack(DartFunction& fn, const ILInstr* call) const {
-	const auto slot = ArgumentsDescriptor(call) == dart::Array::null() ? code.SlotOfFirstStackArgument(call) : std::nullopt;
+	const auto slot = code.ArgumentsDescriptor(call) == dart::Array::null() ? code.SlotOfFirstStackArgument(call) : std::nullopt;
 	if (!slot)
 		return std::nullopt;
 	const auto known = kOperators.find(fn.Name());
