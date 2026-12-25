@@ -40,4 +40,9 @@ void main() {
   test('a new temperature is 0.0 degrees Celsius', () {
     expect(createWithZeroDouble(), 'Celsius: 0.0');
   });
+
+  test('a car with seven seats has four wheels', () {
+    final car = subclassOfClassWithFactory(7);
+    expect([car.seats, car.wheels], [7, 4]);
+  });
 }

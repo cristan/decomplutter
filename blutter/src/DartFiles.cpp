@@ -262,9 +262,12 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 				moveInheritedFields(*dartCls, classes);
 				// A call of a class's FieldsConstructor passes on the fields of its superclass to that one's.
 				if (const auto calls = directConstructorCalls.find(dartCls); calls != directConstructorCalls.end())
-					for (; superclass != nullptr && hasUnnamedFieldsConstructor(*superclass); superclass = classes.DeclaredSuperclass(*superclass))
-						for (const auto& passedFields : calls->second)
-							classes.constructorCallsOfClass[superclass].push_back({ passedFields.begin(), passedFields.lower_bound(superclass->Size()) });
+					for (; superclass != nullptr; superclass = classes.DeclaredSuperclass(*superclass))
+						for (const auto& passedFields : calls->second) {
+							std::set<int32_t> superclassFields{ passedFields.begin(), passedFields.lower_bound(superclass->Size()) };
+							if (!superclassFields.empty() || hasUnnamedFieldsConstructor(*superclass))
+								classes.constructorCallsOfClass[superclass].push_back(std::move(superclassFields));
+						}
 			}
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)

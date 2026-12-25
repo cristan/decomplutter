@@ -330,6 +330,27 @@ class Logger {
 @neverInline
 Logger singletonFactory() => Logger();
 
+class Vehicle {
+  final int wheels;
+
+  Vehicle.withWheels(this.wheels);
+
+  @neverInline
+  factory Vehicle(String name) => name == 'bicycle' ? Vehicle.withWheels(2) : Car(5);
+}
+
+class Car extends Vehicle {
+  final int seats;
+
+  Car(this.seats) : super.withWheels(4);
+}
+
+@neverInline
+Vehicle factoryOfSuperclass(String name) => Vehicle(name);
+
+@neverInline
+Car subclassOfClassWithFactory(int seats) => Car(seats);
+
 class PlatformInterface {
   static PlatformInterface _instance = PlatformInterface();
 
@@ -394,6 +415,8 @@ void exerciseClasses() {
   use(superConstructorCall(unknown()));
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
+  use(factoryOfSuperclass(unknown()));
+  use(subclassOfClassWithFactory(unknown()));
   use(staticMethodCall(unknown()));
   use(instanceMethodCall(unknown(), unknown()));
   use(instanceMethodIgnoringReceiver(unknown(), unknown(), unknown()));

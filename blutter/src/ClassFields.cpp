@@ -106,6 +106,7 @@ struct FieldsConstructorDeclaration {
 		bool isRequired;
 	};
 	bool isConst;
+	bool callsSuperFromFields;
 	std::vector<Parameter> parameters;
 };
 
@@ -247,7 +248,7 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartClass& dartCls, const ClassesWithFields& classes)
 {
 	auto* superclass = classes.DeclaredSuperclass(dartCls);
-	const auto superConstructor = superclass != nullptr && hasUnnamedFieldsConstructor(*superclass) ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
+	const auto superConstructor = superclass != nullptr ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
 
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
 	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
@@ -268,7 +269,8 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		const auto droppedFieldOffsets = dartCls.DroppedFieldOffsets();
 		offsets.insert(droppedFieldOffsets.begin(), droppedFieldOffsets.end());
 	}
-	FieldsConstructorDeclaration constructor{ lostConst && (superclass == nullptr || (superConstructor && superConstructor->isConst)) };
+	FieldsConstructorDeclaration constructor{ lostConst && (superclass == nullptr || (superConstructor && superConstructor->isConst)),
+		superConstructor && !hasUnnamedFieldsConstructor(*superclass) };
 	const auto superParameters = superConstructor ? superConstructor->parameters : std::vector<FieldsConstructorDeclaration::Parameter>{};
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
@@ -416,7 +418,8 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 		std::string parameters;
 		for (const auto& [prefix, name, isRequired] : constructor->parameters)
 			parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", prefix, name);
-		declarations.push_back(DartCode{ std::format("{}{}({});", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls, true), parameters.empty() ? "" : "{" + parameters + "}") });
+		declarations.push_back(DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls, true), parameters.empty() ? "" : "{" + parameters + "}",
+			constructor->callsSuperFromFields ? " : super.fromFields()" : "") });
 	}
 	return declarations;
 }
