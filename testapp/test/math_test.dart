@@ -95,6 +95,10 @@ void main() {
     expect([doubleTruncatingDivision(360.5, 0.5), doubleTruncatingDivision(-0.5, 360.0), doubleTruncatingDivision(3000000000.5, 0.5)], [721, 0, 6000000001]);
   });
 
+  test('adds two numbers, whole or not', () {
+    expect([numAddition(443, 80), numAddition(443, -0.1)], [523, 442.9]);
+  });
+
   test('rounds to the nearest whole number, and halves away from zero', () {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });

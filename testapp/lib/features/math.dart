@@ -58,6 +58,9 @@ double doubleWithConstants(double a) => a * 1.5 - 0.25;
 double intPlusDouble(int a, double b) => a + b;
 
 @neverInline
+double numPlusDouble(num a, double b) => a + b;
+
+@neverInline
 num numAddition(num a, num b) => a + b;
 
 @neverInline
@@ -206,6 +209,7 @@ void exerciseMath() {
   use(doubleNegation(unknown()));
   use(doubleWithConstants(unknown()));
   use(intPlusDouble(unknown(), unknown()));
+  use(numPlusDouble(unknown(), unknown()));
   use(numAddition(unknown(), unknown()));
   use(intLessThan(unknown(), unknown()));
   use(intLessThanOrEqual(unknown(), unknown()));

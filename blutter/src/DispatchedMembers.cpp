@@ -52,6 +52,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 	const auto& cls = *app.GetClass(method.Owner().untag()->id());
 	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
 	const auto* source = cls.SourceMethod(method.UserVisibleNameCString());
+	const auto& smiClass = *app.GetClass(dart::kSmiCid);
 	auto* registered = app.FunctionOf(method);
 	auto* analyzed = registered != nullptr && !registered->IsStub() && registered->AsFunction()->GetAnalyzedData() != nullptr ? registered->AsFunction() : nullptr;
 	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
@@ -60,6 +61,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 		.isRegularMethodOutsideSdk = method.IsRegularFunction() && !declaring.Library().url.starts_with("dart:"),
 		.count = argumentCountFromKind(method),
 		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
+		.isMethodOfSmi = &cls == &smiClass || smiClass.IsSubclassOf(cls),
 	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
 		arguments.haveNoOptionalOrTypeParameters = true;
@@ -134,7 +136,12 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 	std::set<DispatchedMember> members, membersReadingDescriptor;
 	const auto& argumentsOfMembers = argumentsOfMembersAt(call->Offset());
 	const bool isResultUsed = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start()) && usesResultAsObject(code, call);
+	const auto isOfSmi = [](const auto& memberAndMethods) { return std::ranges::any_of(memberAndMethods.second, &MethodArguments::isMethodOfSmi); };
+	const auto* classIdLoad = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
+	const bool mayReceiveSmi = classIdLoad != nullptr && classIdLoad->mayBeSmi && std::ranges::any_of(argumentsOfMembers, isOfSmi);
 	for (const auto& [member, methods] : argumentsOfMembers) {
+		if (mayReceiveSmi && std::ranges::none_of(methods, &MethodArguments::isMethodOfSmi))
+			continue;
 		if (isResultUsed && std::ranges::all_of(methods, &MethodArguments::isKnownToReturnVoid))
 			continue;
 		if (passed && !anyMayTake(methods, *passed))

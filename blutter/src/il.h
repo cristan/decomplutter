@@ -507,7 +507,7 @@ public:
 
 class LoadClassIdInstr : public ILInstr {
 public:
-	LoadClassIdInstr(AddrRange addrRange, A64::Register objReg, A64::Register cidReg) : ILInstr(LoadClassId, addrRange), objReg(objReg), cidReg(cidReg) {}
+	LoadClassIdInstr(AddrRange addrRange, A64::Register objReg, A64::Register cidReg, bool mayBeSmi) : ILInstr(LoadClassId, addrRange), objReg(objReg), cidReg(cidReg), mayBeSmi(mayBeSmi) {}
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = objReg, .written = cidReg }; }
 
@@ -517,6 +517,7 @@ public:
 
 	A64::Register objReg;
 	A64::Register cidReg;
+	bool mayBeSmi;
 };
 
 class LoadTaggedClassIdMayBeSmiInstr : public ILInstr {

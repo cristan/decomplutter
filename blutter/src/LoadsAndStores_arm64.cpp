@@ -130,11 +130,13 @@ std::unique_ptr<LoadClassIdInstr> FunctionAnalyzer::processLoadClassIdInstr(AsmI
 {
 	const auto loadOfClassId = [&](uint64_t startAddr, A64::Register objReg, A64::Register cidReg) {
 		auto& il_insns = fnInfo->il_insns;
+		bool mayBeSmi = false;
 		if (const auto* smiClassId = loadOfSmiClassId(il_insns, objReg, cidReg, dart::kSmiCid, insn.address())) {
+			mayBeSmi = true;
 			startAddr = smiClassId->Start();
 			il_insns.resize(il_insns.size() - 2);
 		}
-		return std::make_unique<LoadClassIdInstr>(insn.Wrap(startAddr), objReg, cidReg);
+		return std::make_unique<LoadClassIdInstr>(insn.Wrap(startAddr), objReg, cidReg, mayBeSmi);
 	};
 	if (insn.id() == ARM64_INS_LDUR && insn.ops(1).mem.disp == -1 && kUntaggedObjectClassIdTagPos == 12) {
 		// 0x21cb10: ldur  x1, [x0, #-1]  ; load object tag
