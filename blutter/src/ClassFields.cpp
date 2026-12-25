@@ -162,7 +162,7 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 		const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
 		if (type == "double")
 			return renderDartDouble(std::bit_cast<double>(bits));
-		return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
+		return type == "int" || type == "num" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
 	}
 	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writeClassName, consumed);
 }
@@ -308,7 +308,10 @@ DartCode typeOfConstantValues(const DartField& dartField)
 		auto type = dartTypeOfValue(*valueType->AsType());
 		types.emplace(type.text, std::move(type));
 	}
-	// The bits of a small double, such as 0.0, look like those of an int.
+	// `num` comes from a zero, which fits an int and a double, so the other values decide.
+	if (types.size() > 1)
+		types.erase("num");
+	// The bits of a small double look like those of an int.
 	if (types.size() == 2 && types.contains("int") && types.contains("double"))
 		types = { { "", DartCode{ dartField.cls.UnboxedFieldsBitmap().Get(dartField.Offset() / dart::kCompressedWordSize) ? "double" : "num" } } };
 	if (types.size() != 1)

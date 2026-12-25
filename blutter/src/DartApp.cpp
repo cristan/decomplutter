@@ -1353,7 +1353,10 @@ void DartApp::walkObject(dart::Object& obj)
 			// it is rare to find integer that larger than 0x1000_0000_0000_0000
 			//   while double is very common because of exponent value
 			// to know exact type (int or double), we have to check from register type in assembly
-			if (bits <= 0x1000000000000000 || bits >= 0xffffffffffff0000) {
+			if (bits == 0) {
+				dartCls->AddField(offset, typeDb->Get(dart::kNumberCid));
+			}
+			else if (bits <= 0x1000000000000000 || bits >= 0xffffffffffff0000) {
 				dartCls->AddField(offset, typeDb->Get(dart::kMintCid));
 			}
 			else {
