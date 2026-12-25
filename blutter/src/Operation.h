@@ -35,6 +35,7 @@ public:
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
+	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 
 	uint64_t StatementAddr() const { return statementAddr; }
 	SsaValue* Result() const { return result; }
@@ -111,8 +112,8 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
-// Adds the reads of list elements, each with the checks that it does itself.
-void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts);
+// Adds the reads and writes of list elements, each with the checks that it does itself.
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);

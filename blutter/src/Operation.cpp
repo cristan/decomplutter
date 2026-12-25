@@ -83,6 +83,6 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
 			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
 				operations.AddTypeCheck(std::move(check));
-	AddListOperations(operations, code, thisClass, contexts);
+	AddListOperations(operations, code, params, isRecovered, thisClass, contexts);
 	return operations;
 }

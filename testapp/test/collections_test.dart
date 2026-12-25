@@ -23,6 +23,10 @@ void main() {
     expect([constListIndex(1), constListIndex(3)], ['spring', 'autumn']);
   });
 
+  test('replaces the second name in a copied list', () {
+    expect(copiedListIndexAssignment(['Documents', 'DCIM', 'Music'], 1, 'Pictures'), ['Documents', 'Pictures', 'Music']);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

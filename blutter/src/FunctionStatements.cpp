@@ -98,7 +98,7 @@ void FunctionStatements::writeCalls() {
 				if (operation->Result() == nullptr) {
 					operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
 					consume(il->Start(), operationConsumed);
-					callAt.emplace(describesUnwritableValues ? *operation->InstructionAddrs().rbegin() : il->Start(), std::move(*written));
+					callAt.emplace(describesUnwritableValues ? operation->AssemblyCommentAddr() : il->Start(), std::move(*written));
 					continue;
 				}
 				const auto replacement = values.ReplacementOfNull(operation->Result(), operationConsumed);

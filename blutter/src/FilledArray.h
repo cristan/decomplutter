@@ -25,6 +25,9 @@ struct FilledArray {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// Returns what the instruction at the address stores in a list, given the register it stores.
+FilledArray::Element StoredElement(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t storeAddr, A64::Register valReg);
+
 // Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
 std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call);
 

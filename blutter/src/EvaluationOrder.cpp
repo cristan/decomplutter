@@ -234,10 +234,13 @@ bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* v
 	});
 }
 
-// Returns whether the instruction may change a field that the function reads.
-// The stores of an operation or a boxed double go to a new object.
+// Returns whether il may change what the function reads.
+// Stores in a boxed double or by an operation with a result fill a new object.
 bool EvaluationOrder::mayChangeFields(ILInstr* il) const {
-	if (il->Kind() == ILInstr::StoreField && (operations.Containing(il->Start()) != nullptr || code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il))
+	const auto* operation = operations.Containing(il->Start());
+	if (il->Kind() == ILInstr::StoreArrayElement)
+		return operation == nullptr || operation->Result() == nullptr;
+	if (il->Kind() == ILInstr::StoreField && ((operation != nullptr && operation->Result() != nullptr) || code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il))
 		return false;
 	return callsOrStoresField(il);
 }

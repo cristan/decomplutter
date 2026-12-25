@@ -59,6 +59,12 @@ std::vector<SsaValue*> listAndIndexValues(const List& list, const ListIndex& ind
 	return index.constant ? std::vector{ list.object } : std::vector{ list.object, index.value };
 }
 
+std::vector<SsaValue*> withStoredValue(std::vector<SsaValue*> values, const FilledArray::Element& stored) {
+	if (stored.value != nullptr)
+		values.push_back(stored.value);
+	return values;
+}
+
 class ListElementRead : public Operation {
 public:
 	ListElementRead(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, SsaValue* element, const List& list, const ListIndex& index)
@@ -74,6 +80,26 @@ public:
 private:
 	List list;
 	ListIndex index;
+};
+
+class ListElementWrite : public Operation {
+public:
+	ListElementWrite(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const List& list, const ListIndex& index, FilledArray::Element stored)
+		: Operation(instructionAddrs, statementAddr, nullptr, {}), list(list), index(index), stored(std::move(stored)) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
+		const auto element = listElementText(list, index, writeValue, consumed);
+		const auto storedText = element ? ElementText(stored, writeValue, consumed) : std::nullopt;
+		return storedText ? std::optional(DartCall{ *element + " = " + *storedText }) : std::nullopt;
+	}
+
+	std::vector<SsaValue*> ReadValues() const override { return withStoredValue(listAndIndexValues(list, index), stored); }
+	uint64_t AssemblyCommentAddr() const override { return stored.storeAddr; }
+
+private:
+	List list;
+	ListIndex index;
+	FilledArray::Element stored;
 };
 
 ListIndex indexIn(const FunctionInstructions& code, uint64_t addr, A64::Register reg) {
@@ -96,6 +122,18 @@ bool mayResizeGrowableList(ILInstr* il) {
 	return offset == dart::GrowableObjectArray::length_offset() || offset == dart::GrowableObjectArray::data_offset();
 }
 
+// Returns the register that the instruction stores, or nothing when it loads something.
+std::optional<A64::Register> storedRegister(ILInstr* il) {
+	switch (il->Kind()) {
+	case ILInstr::StoreArrayElement:
+		return static_cast<StoreArrayElementInstr*>(il)->valReg;
+	case ILInstr::StoreField:
+		return static_cast<StoreFieldInstr*>(il)->valReg;
+	default:
+		return std::nullopt;
+	}
+}
+
 class ListAccessFinder {
 public:
 	ListAccessFinder(const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts) : code(code) {
@@ -111,9 +149,17 @@ public:
 			auto* load = static_cast<LoadArrayElementInstr*>(il);
 			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx)) : std::nullopt;
 		}
+		case ILInstr::StoreArrayElement: {
+			auto* store = static_cast<StoreArrayElementInstr*>(il);
+			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx)) : std::nullopt;
+		}
 		case ILInstr::LoadField: {
 			auto* load = static_cast<LoadFieldInstr*>(il);
 			return !load->dstReg.IsDecimal() ? accessAtOffset(il, load->objReg, offsetInObject(load->offset), load->size) : std::nullopt;
+		}
+		case ILInstr::StoreField: {
+			auto* store = static_cast<StoreFieldInstr*>(il);
+			return !store->valReg.IsDecimal() ? accessAtOffset(il, store->objReg, offsetInObject(store->offset), store->size) : std::nullopt;
 		}
 		default:
 			return std::nullopt;
@@ -176,7 +222,11 @@ private:
 	// Returns the check that `list[index]` does itself,
 	// or nothing when there is none or something with an effect runs after it.
 	std::optional<IndexCheck> checkBefore(ILInstr* access, const List& list, const ListIndex& index) const {
-		const auto preventsMerging = [](const auto& il) { return callsOrStoresField(il.get()) || il->Kind() == ILInstr::StoreArrayElement; };
+		const bool isWrite = access->Kind() == ILInstr::StoreArrayElement || access->Kind() == ILInstr::StoreField;
+		// A write is written where its check is, so no element or field may be read in between.
+		const auto preventsMerging = [&](const auto& il) {
+			return callsOrStoresField(il.get()) || il->Kind() == ILInstr::StoreArrayElement || (isWrite && (il->Kind() == ILInstr::LoadArrayElement || (il->Kind() == ILInstr::LoadField && il.get() != list.dataLoad)));
+		};
 		uint64_t end = access->Start();
 		std::set<int> visited;
 		for (int block = code.BlockOf(end); visited.insert(block).second; ) {
@@ -187,6 +237,8 @@ private:
 			end = code.Cfg().BlockEnd(block);
 			if (const auto check = indexCheckAtEndOf(block); check && check->index == index && isLengthOf(list, check->length, check->compare->Start()))
 				return check;
+			if (isWrite)
+				return std::nullopt;
 		}
 		return std::nullopt;
 	}
@@ -243,7 +295,7 @@ struct FoundOperation {
 
 }  // namespace
 
-void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts) {
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts) {
 	const ListAccessFinder accesses(code, thisClass, contexts);
 	std::vector<FoundOperation> foundOperations;
 	// The load of a growable list's array looks like a read of an array's first element,
@@ -268,11 +320,17 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			operation.computedValues.push_back(check->length);
 		}
 		const uint64_t statementAddr = access.check ? access.check->compare->Start() : accessAddr;
-		const auto loaded = code.Reaching().defOf.lower_bound({ accessAddr, 0 });
-		if (loaded == code.Reaching().defOf.end() || loaded->first.first != accessAddr)
-			continue;
-		SsaValue* element = loaded->second;
-		operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index); };
+		if (const auto valReg = storedRegister(access.il)) {
+			const auto stored = StoredElement(code, params, isRecovered, accessAddr, *valReg);
+			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
+		}
+		else {
+			const auto loaded = code.Reaching().defOf.lower_bound({ accessAddr, 0 });
+			if (loaded == code.Reaching().defOf.end() || loaded->first.first != accessAddr)
+				continue;
+			SsaValue* element = loaded->second;
+			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index); };
+		}
 		foundOperations.push_back(std::move(operation));
 	}
 	if (foundOperations.empty())

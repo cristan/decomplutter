@@ -46,31 +46,24 @@ std::optional<ElementStore> elementStore(ILInstr* il) {
 }
 
 // Returns the Dart of an int that the code loads as an immediate in its tagged form, which is twice its value.
-std::optional<ReturnValueRender> smiLiteral(VarValue* value) {
-	if (value == nullptr || value->RawTypeId() != dart::kIntegerCid || static_cast<VarInteger*>(value)->intTypeId != VarValue::NativeInt)
+std::optional<ReturnValueRender> smiLiteral(const VarValue* value) {
+	if (value == nullptr || value->RawTypeId() != dart::kIntegerCid || static_cast<const VarInteger*>(value)->intTypeId != VarValue::NativeInt)
 		return std::nullopt;
-	return ReturnValueRender{ std::to_string(static_cast<VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
+	return ReturnValueRender{ std::to_string(static_cast<const VarInteger*>(value)->val >> dart::kSmiTagSize), true, ReturnValueKind::Literal };
 }
 
-// A value in a scratch register the SSA does not track is known only when precedingInstr, the
-// instruction right before the store, loaded it.
-FilledArray::Element storedElement(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t storeAddr, A64::Register valReg, ILInstr* precedingInstr) {
+}  // namespace
+
+FilledArray::Element StoredElement(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t storeAddr, A64::Register valReg) {
 	if (valReg == A64::NULL_REG)
 		return { storeAddr, valReg, nullptr, { "null", true, ReturnValueKind::Literal } };
 	if (valReg == A64::Register::ZR)
 		return { storeAddr, valReg, nullptr, { "0", true, ReturnValueKind::Literal } };
-	if (SsaValue* value = code.ValueReadAt(storeAddr, valReg)) {
-		const auto* def = code.DefinitionOf(value);
-		const auto smi = def != nullptr ? smiLiteral(def->GetRegisterLoad().value) : std::nullopt;
-		return { storeAddr, valReg, value, smi ? *smi : RenderReturnValue(code, params, isRecovered, value) };
-	}
-	const auto load = precedingInstr->GetRegisterLoad();
-	VarValue* constant = load.reg.IsSet() && load.reg == valReg ? load.value : nullptr;
-	const auto smi = smiLiteral(constant);
-	return { storeAddr, valReg, nullptr, smi ? *smi : RenderConstant(constant) };
+	SsaValue* value = code.ValueReadAt(storeAddr, valReg);
+	if (const auto smi = smiLiteral(value != nullptr ? code.LoadedConstant(value) : code.ConstantReadAt(storeAddr, valReg)))
+		return { storeAddr, valReg, value, *smi };
+	return { storeAddr, valReg, value, value != nullptr ? RenderReturnValue(code, params, isRecovered, value) : RenderConstant(code.ConstantReadAt(storeAddr, valReg)) };
 }
-
-}  // namespace
 
 std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call) {
 	const auto& reaching = code.Reaching();
@@ -103,7 +96,7 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, F
 		const auto target = reaching.useOf.find({ storeAddr, (int)store->arrReg });
 		if (target == reaching.useOf.end() || target->second != array)
 			continue;
-		if (!elementAt.emplace(store->index, storedElement(code, params, isRecovered, storeAddr, store->valReg, il_insns[i - 1].get())).second)
+		if (!elementAt.emplace(store->index, StoredElement(code, params, isRecovered, storeAddr, store->valReg)).second)
 			return std::nullopt;
 		filled.instructionAddrs.insert(storeAddr);
 	}
