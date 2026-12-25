@@ -712,8 +712,13 @@ private:
 			for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg)
 				if (instr.reads[reg])
 					useRegister(reg, block, addr);
+			if (instr.id == ARM64_INS_BLR) {
+				stackArgumentsOfNextCall.clear();
+				registerArgumentCountOfNextCall.reset();
+				clobber(block, addr);
+			}
 			for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg)
-				if (instr.writes[reg])
+				if (instr.writes[reg] || (instr.id == ARM64_INS_BLR && reg == A64::Register::R0))
 					defineRegister(reg, block, addr);
 			break;
 		}
