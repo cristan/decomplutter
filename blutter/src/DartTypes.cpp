@@ -174,6 +174,8 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	// In a class's code, a class type parameter's index is its position among the class's type arguments,
 	// where those of its superclasses come first, and base is where the class's own start.
 	const auto* cls = scope.cls;
+	if (cls == nullptr && scope.namesByIndex)
+		return std::format("X{}", index - base) + suffix;
 	if (cls == nullptr || base != cls->FirstTypeParameterIndex() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
 	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle((scope.classWithNames != nullptr ? scope.classWithNames : cls)->Ptr()).type_parameters());

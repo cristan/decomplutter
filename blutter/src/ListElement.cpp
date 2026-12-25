@@ -398,11 +398,41 @@ struct FoundOperation {
 	std::function<std::unique_ptr<Operation>(const std::set<uint64_t>& instructionAddrs)> create;
 };
 
+bool checksStoredValue(const FunctionInstructions& code, const TypeCheck& check, const FilledArray::Element& stored) {
+	const auto* constant = code.LoadedConstant(check.Value());
+	return check.Value() == stored.value || (stored.reg == A64::NULL_REG && constant != nullptr && constant->RawTypeId() == dart::kNullCid);
+}
+
+// Returns whether the code always gets from one address to the other without an effect, unless it throws an error on the way.
+bool leadsToWithoutEffect(const FunctionInstructions& code, uint64_t from, uint64_t to) {
+	std::set<int> visited;
+	for (int block = code.BlockOf(from); visited.insert(block).second; from = code.Cfg().Blocks()[block].startAddr) {
+		const bool isLast = block == code.BlockOf(to) && from <= to;
+		const auto instructions = code.InstructionsBetween(from, isLast ? to : code.Cfg().BlockEnd(block));
+		if (std::ranges::any_of(instructions, [](const auto& il) { return callsOrStoresField(il.get()) || il->Kind() == ILInstr::StoreArrayElement; }))
+			return false;
+		if (isLast)
+			return true;
+		auto next = code.Cfg().Blocks()[block].succs;
+		std::erase_if(next, [&](int succ) { return code.Cfg().EndsInThrowingStubCall(succ); });
+		if (next.size() != 1)
+			return false;
+		block = next.front();
+	}
+	return false;
+}
+
 }  // namespace
 
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts) {
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
 	const ListAccessFinder accesses(code, thisClass, contexts);
 	std::vector<FoundOperation> foundOperations;
+	const auto addrsWithCheckOfStoredValue = [&](std::set<uint64_t> instructionAddrs, const SsaValue* list, const FilledArray::Element& stored, uint64_t statementAddr) {
+		const auto check = std::ranges::find_if(typeChecks, [&](const auto& typeCheck) { return typeCheck->ChecksElementTypeOf(list) && checksStoredValue(code, *typeCheck, stored) && leadsToWithoutEffect(code, typeCheck->Test()->End(), statementAddr); });
+		if (check != typeChecks.end())
+			instructionAddrs.insert((*check)->InstructionAddrs().begin(), (*check)->InstructionAddrs().end());
+		return instructionAddrs;
+	};
 	// The load of a growable list's array looks like a read of an array's first element,
 	// so these are skipped below.
 	std::set<const ILInstr*> dataLoads;
@@ -413,7 +443,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			elementStoresOfAdds.insert(il->Start());
 			dataLoads.insert(add->list.dataLoad);
 			const auto added = StoredElement(code, params, isRecovered, il->Start(), static_cast<StoreArrayElementInstr*>(il.get())->valReg);
-			foundOperations.push_back({ add->instructionAddrs, add->computedValues, [=](const auto& addrs) { return std::make_unique<ListAdd>(addrs, add->compare->Start(), add->list, added); } });
+			foundOperations.push_back({ addrsWithCheckOfStoredValue(add->instructionAddrs, add->list.object, added, add->compare->Start()), add->computedValues, [=](const auto& addrs) { return std::make_unique<ListAdd>(addrs, add->compare->Start(), add->list, added); } });
 		}
 	std::vector<ListAccess> elementAccesses;
 	for (const auto& il : instructionsWithoutOperation)
@@ -436,6 +466,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		const uint64_t statementAddr = access.check ? access.check->compare->Start() : accessAddr;
 		if (const auto valReg = storedRegister(access.il)) {
 			const auto stored = StoredElement(code, params, isRecovered, accessAddr, *valReg);
+			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, statementAddr);
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
 		}
 		else {
@@ -443,6 +474,10 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			if (loaded == code.Reaching().defOf.end() || loaded->first.first != accessAddr)
 				continue;
 			SsaValue* element = loaded->second;
+			// An element always has the type of its list's elements.
+			for (const auto& typeCheck : typeChecks)
+				if (typeCheck->Value() == element && typeCheck->ChecksElementTypeOf(access.list.object))
+					operation.instructionAddrs.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index); };
 		}
 		foundOperations.push_back(std::move(operation));

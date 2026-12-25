@@ -17,4 +17,22 @@ void main() {
   test('adds up the numbers in a list', () {
     expect([forEachWithClosure([]), forEachWithClosure([-1]), forEachWithClosure([-1, 443, 53317])], [0, -1, 53759]);
   });
+
+  test('replaces each number by the total so far', () {
+    expect(elementsChangedInLoop([]), []);
+    expect(elementsChangedInLoop([443]), [443]);
+    expect(elementsChangedInLoop([443, -1, 53317]), [443, 442, 53759]);
+  });
+
+  test('lists the numbers before the first negative one', () {
+    expect(addInLoopUntilBreak([]), []);
+    expect(addInLoopUntilBreak([-1, 443]), []);
+    expect(addInLoopUntilBreak([443, 53317, -1]), ['443', '53317']);
+    expect(addInLoopUntilBreak([443, 53317]), ['443', '53317']);
+  });
+
+  test('keeps a list without negative numbers as it is', () {
+    expect(listChangedDuringForIn([]), []);
+    expect(listChangedDuringForIn([443, 53317]), [443, 53317]);
+  });
 }

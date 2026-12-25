@@ -106,6 +106,38 @@ String breakOutOfNestedLoops(List<List<int>> rows, int wanted) {
 }
 
 @neverInline
+List<int> elementsChangedInLoop(List<int> numbers) {
+  final totals = numbers.toList();
+  for (var index = 1; index < totals.length; index++) {
+    totals[index] += totals[index - 1];
+  }
+  return totals;
+}
+
+@neverInline
+List<String> addInLoopUntilBreak(List<int> numbers) {
+  final positive = <String>[];
+  for (final number in numbers.toList()) {
+    if (number < 0) {
+      break;
+    }
+    positive.add('$number');
+  }
+  return positive;
+}
+
+@neverInline
+List<int> listChangedDuringForIn(List<int> numbers) {
+  final remaining = [...numbers];
+  for (final number in remaining) {
+    if (number < 0) {
+      remaining.remove(number);
+    }
+  }
+  return remaining;
+}
+
+@neverInline
 int forEachWithClosure(List<int> numbers) {
   var total = 0;
   numbers.forEach((number) {
@@ -135,6 +167,9 @@ void exerciseLoops() {
   use(continueInLoop(unknown()));
   use(returnFromLoop(unknown(), unknown()));
   use(breakOutOfNestedLoops(unknown(), unknown()));
+  use(elementsChangedInLoop(unknown()));
+  use(addInLoopUntilBreak(unknown()));
+  use(listChangedDuringForIn(unknown()));
   use(forEachWithClosure(unknown()));
   use(loopOverMap(unknown()));
 }

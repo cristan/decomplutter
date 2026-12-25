@@ -13,6 +13,7 @@
 class CallInstr;
 class FunctionInstructions;
 class ILInstr;
+class LoadFieldInstr;
 class TestTypeInstr;
 class FunctionContexts;
 
@@ -58,14 +59,17 @@ private:
 // A type check of an `as`, or one that Dart does itself for a covariant parameter or a `dynamic` value.
 class TypeCheck : public Operation {
 public:
-	TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs);
+	TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner);
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override;
-	std::vector<SsaValue*> ReadValues() const override { return { value }; }
+	std::vector<SsaValue*> ReadValues() const override { return typeArgumentsOwner != nullptr ? std::vector{ value, typeArgumentsOwner } : std::vector{ value }; }
 
+	const TestTypeInstr* Test() const { return test; }
+	SsaValue* Value() const { return value; }
+	bool ChecksElementTypeOf(const SsaValue* list) const { return typeArgumentsOwner == list && typeText == "X0"; }
 	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
 	std::string NameOr(const std::string& otherName) const;
-	DartText Cast(const Expression& valueText, Consumed& consumed) const;
+	std::optional<DartText> Cast(const Expression& valueText, const ValueWriter& writeValue, Consumed& consumed) const;
 	bool IsForDouble() const { return typeText == "double" || typeText == "double?"; }
 
 private:
@@ -73,6 +77,10 @@ private:
 	SsaValue* value;
 	std::string typeText;
 	std::set<const DartClass*> namedClasses;
+	// Where the type arguments come from: their load and the object that has them.
+	// Null when the type needs no such object.
+	const LoadFieldInstr* typeArgumentsLoad;
+	SsaValue* typeArgumentsOwner;
 };
 
 // The operations found in a function.
@@ -112,8 +120,8 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
-// Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it does itself.
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts);
+// Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);

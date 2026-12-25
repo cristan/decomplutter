@@ -19,6 +19,8 @@ struct DartTypeScope {
 	std::vector<std::string> functionTypeParams;
 	// The class whose type parameters give those of cls their names, when not cls itself.
 	const DartClass* classWithNames{ nullptr };
+	// Whether to name the type parameters of an unknown class by their position, such as `X0` for its first one.
+	bool namesByIndex{ false };
 };
 
 // Returns the name that dart/ gives a type parameter, which is `is_` when the obfuscator named it `is`.

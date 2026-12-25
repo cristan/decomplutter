@@ -45,7 +45,7 @@ std::vector<const Operation*> Operations::AllContaining(uint64_t addr) const {
 }
 
 void Operations::AddTypeCheck(std::unique_ptr<TypeCheck> check) {
-	typeCheckOfValue.emplace(check->ReadValues().front(), check.get());
+	typeCheckOfValue.emplace(check->Value(), check.get());
 	Add(std::move(check));
 }
 
@@ -79,10 +79,14 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
 				operations.Add(std::move(interpolation));
 		}
+	std::vector<std::unique_ptr<TypeCheck>> typeChecks;
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
 			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
-				operations.AddTypeCheck(std::move(check));
-	AddListOperations(operations, code, params, isRecovered, thisClass, contexts);
+				typeChecks.push_back(std::move(check));
+	AddListOperations(operations, code, params, isRecovered, thisClass, contexts, typeChecks);
+	for (auto& check : typeChecks)
+		if (operations.Containing(check->Test()->Start()) == nullptr)
+			operations.AddTypeCheck(std::move(check));
 	return operations;
 }

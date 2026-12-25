@@ -8,21 +8,26 @@
 #include "il.h"
 #include <algorithm>
 
-TypeCheck::TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs)
-	: Operation(instructionAddrs, *instructionAddrs.begin(), nullptr, ""), test(test), value(value), typeText(std::move(typeText)), namedClasses(std::move(namedClasses)) {}
+TypeCheck::TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
+	: Operation(instructionAddrs, statementAddr, nullptr, ""), test(test), value(value), typeText(std::move(typeText)), namedClasses(std::move(namedClasses)), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
 
 std::optional<DartCall> TypeCheck::Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const {
 	const auto valueText = writeValue(test->Start(), TestTypeInstr::instanceReg, consumed);
-	return valueText ? std::optional(DartCall{ Cast(*valueText, consumed) }) : std::nullopt;
+	auto cast = valueText ? Cast(*valueText, writeValue, consumed) : std::nullopt;
+	return cast ? std::optional(DartCall{ std::move(*cast) }) : std::nullopt;
 }
 
 std::string TypeCheck::NameOr(const std::string& otherName) const {
 	return Util::IsDartIdentifier(test->valueName) ? test->valueName : otherName;
 }
 
-DartText TypeCheck::Cast(const Expression& valueText, Consumed& consumed) const {
+std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, Consumed& consumed) const {
+	const auto cast = operandText(valueText, kRelationalPrecedence + 1) + " as " + typeText;
+	const auto owner = typeArgumentsLoad != nullptr ? writeValue(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg, consumed) : std::nullopt;
+	if (typeArgumentsLoad != nullptr && !owner)
+		return std::nullopt;
 	consumed.namedClasses.insert(namedClasses.begin(), namedClasses.end());
-	return operandText(valueText, kRelationalPrecedence + 1) + " as " + typeText;
+	return owner ? cast + " /* of " + owner->text + " */" : cast;
 }
 
 static bool canBePartOfTypeCheck(ILInstr* il) {
@@ -71,6 +76,28 @@ static std::optional<std::set<uint64_t>> instructionsOfCheck(const FunctionInstr
 	return addrs;
 }
 
+// Returns the addresses of a branch that skips the check of values other than null,
+// which the compiler knows to be of the type.
+static std::optional<std::set<uint64_t>> addrsOfNullTestBeforeCheck(const FunctionInstructions& code, const SsaValue* value, const std::set<uint64_t>& instructionAddrs, const TestTypeInstr* test) {
+	const auto& cfg = code.Cfg();
+	const int startBlock = code.BlockOf(*instructionAddrs.begin());
+	const auto preds = cfg.ReachablePreds(startBlock);
+	const auto branch = preds.size() == 1 ? code.EqualityBranchAtEndOf(preds.front()) : std::nullopt;
+	if (!branch || !branch->compare->rhs.IsNull() || code.BlockOf(branch->targetWhereEqual) != startBlock || code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg) != value)
+		return std::nullopt;
+	const auto& succs = cfg.Blocks()[preds.front()].succs;
+	const auto beforeCheck = code.InstructionsBetween(cfg.Blocks()[startBlock].startAddr, *instructionAddrs.begin());
+	const bool skipsOnlyCheck = succs.size() == 2 && std::ranges::all_of(succs, [&](int succ) { return succ == startBlock || cfg.Blocks()[succ].startAddr == (uint64_t)test->End(); });
+	if (!skipsOnlyCheck || !std::ranges::all_of(beforeCheck, [](const auto& il) { return canBePartOfTypeCheck(il.get()); }))
+		return std::nullopt;
+	return std::set{ (uint64_t)branch->compare->Start(), cfg.Blocks()[preds.front()].branch->terminatorAddr };
+}
+
+static bool isReadOnlyBy(const FunctionInstructions& code, const SsaValue* value, const std::set<uint64_t>& instructionAddrs) {
+	const auto isOtherRead = [&](const auto& read) { return read.second == value && !instructionAddrs.contains(read.first.first); };
+	return std::ranges::none_of(code.Reaching().useOf, isOtherRead) && std::ranges::none_of(code.Reaching().registerAtCall, isOtherRead) && value->users.empty();
+}
+
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts) {
 	SsaValue* value = code.ValueReadAt(test->Start(), TestTypeInstr::instanceReg);
 	SsaValue* typeArguments = code.ValueReadAt(test->Start(), A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg });
@@ -79,7 +106,14 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 	auto* typeArgumentsLoad = code.FieldLoadOf(typeArguments);
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
 		&& contexts.PathsToThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg)).contains(FieldPath{});
-	const auto typeText = test->type.ToDartSyntax(DartTypeScope{ usesTypeArgumentsOfThis ? thisClass : nullptr });
+	auto typeText = test->type.ToDartSyntax(DartTypeScope{ usesTypeArgumentsOfThis ? thisClass : nullptr });
+	SsaValue* typeArgumentsOwner = nullptr;
+	if (!typeText && typeArgumentsLoad != nullptr && !usesTypeArgumentsOfThis) {
+		typeText = test->type.ToDartSyntax(DartTypeScope{ .namesByIndex = true });
+		typeArgumentsOwner = code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg);
+		if (typeArgumentsOwner == nullptr)
+			return nullptr;
+	}
 	if (!typeText)
 		return nullptr;
 	uint64_t startAddr = 0;
@@ -89,8 +123,15 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 			return nullptr;
 		startAddr = std::max(startAddr, write->addr);
 	}
-	const auto instructionAddrs = instructionsOfCheck(code, test, startAddr);
+	auto instructionAddrs = instructionsOfCheck(code, test, startAddr);
 	if (!instructionAddrs || !instructionAddrs->contains(startAddr) || instructionAddrs->contains(value->defAddr))
 		return nullptr;
-	return std::make_unique<TypeCheck>(test, value, *typeText, test->type.NamedClasses(), *instructionAddrs);
+	if (const auto addrs = addrsOfNullTestBeforeCheck(code, value, *instructionAddrs, test))
+		instructionAddrs->insert(addrs->begin(), addrs->end());
+	const uint64_t statementAddr = *instructionAddrs->begin();
+	if (typeArgumentsOwner == nullptr)
+		typeArgumentsLoad = nullptr;
+	else if (isReadOnlyBy(code, typeArguments, *instructionAddrs))
+		instructionAddrs->insert(typeArgumentsLoad->Start());
+	return std::make_unique<TypeCheck>(test, value, *typeText, test->type.NamedClasses(), *instructionAddrs, statementAddr, typeArgumentsLoad, typeArgumentsOwner);
 }

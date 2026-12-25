@@ -46,8 +46,10 @@ void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, Ss
 		call = { .text = operandText({ call.text, std::exchange(precedence, kPrimaryPrecedence) }, kPrimaryPrecedence) + "!" };
 	const auto* typeCheck = operations.TypeCheckOf(result);
 	if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
-		call.text = typeCheck->Cast({ call.text, precedence }, checksConsumed);
-		checksConsumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
+		if (const auto cast = typeCheck->Cast({ call.text, precedence }, values.ObjectValueWriter(), checksConsumed)) {
+			call.text = *cast;
+			checksConsumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
+		}
 	}
 	consume(addr, checksConsumed);
 	values.AddNamedResult(result, addr, typeCheck != nullptr ? typeCheck->NameOr(suggestedName) : suggestedName, call.createdType);
