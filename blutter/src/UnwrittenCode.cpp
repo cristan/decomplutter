@@ -135,12 +135,16 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::StoreArrayElement: return "list element write";
 	case ILInstr::AllocateObject: return static_cast<AllocateObjectInstr*>(il)->dartCls.Id() == dart::kDoubleCid ? "double value" : "object creation";
 	case ILInstr::Compare:
+	case ILInstr::CompareDouble:
 	case ILInstr::ConditionalBranch: return "condition";
 	case ILInstr::BranchIfSmi:
 	case ILInstr::TestType: return "type check";
 	case ILInstr::Select: return "value that depends on a condition";
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp: return "int arithmetic";
+	case ILInstr::BinaryDoubleOp:
+	case ILInstr::NegateDouble:
+	case ILInstr::Int64ToDouble: return "double arithmetic";
 	default: return "unrecognized assembly";
 	}
 }

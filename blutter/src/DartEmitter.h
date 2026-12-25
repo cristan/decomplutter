@@ -104,11 +104,8 @@ struct DecompiledBody {
 
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
 	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
-
-// Returns whether the function may return an unboxed double at retAddr, which it does in d0 instead of r0.
-bool ReturnsInD0(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs, uint64_t retAddr);
 
 std::string UnimplementedStatement(uint64_t fnAddr);
 

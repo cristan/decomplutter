@@ -47,6 +47,7 @@ private:
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
+	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);

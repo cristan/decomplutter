@@ -123,11 +123,23 @@ void FunctionStatements::writeCalls() {
 			if (!read && il->Kind() == ILInstr::LoadField) {
 				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il), readConsumed);
 				if (read && operations.TypeCheckOf(read->value) == nullptr)
-					changedFieldReads.insert(il->Start());
+					statementsOnlyForVariables.insert(il->Start());
 			}
 			if (read) {
 				consume(il->Start(), readConsumed);
 				addStatementWithResult(il->Start(), DartCall{ read->text }, read->value, *read->suggestedName);
+			}
+			continue;
+		}
+		if (auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(il->Start(), ILInstr::BinaryDoubleOp)) {
+			SsaValue* number = code.Reaching().defOf.at({ il->Start(), (int)binary->dstReg });
+			Consumed numberConsumed;
+			const auto text = order.IsReadOnce(number) ? std::nullopt : values.ObjectValue(number, numberConsumed);
+			if (text) {
+				consume(il->Start(), numberConsumed);
+				statementsOnlyForVariables.insert(il->Start());
+				const std::string op(1, binary->op);
+				addStatementWithResult(il->Start(), DartCall{ text->text }, number, callResultName(op), text->precedence);
 			}
 			continue;
 		}
@@ -223,7 +235,10 @@ void FunctionStatements::writeStores() {
 		Consumed storeConsumed;
 		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
 		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
-		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !asmWriter.Shows(object->defAddr);
+		const bool isObjectShown = object != nullptr && asmWriter.Shows(object->defAddr);
+		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore)
+			continue;
+		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !isObjectShown;
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
@@ -250,7 +265,7 @@ void FunctionStatements::writeStores() {
 void FunctionStatements::DeclareResults() {
 	for (SsaValue* result : consumed.results)
 		callAt.at(values.StatementAddr(result)).resultVariable = values.ResultVariable(result);
-	std::erase_if(callAt, [&](const auto& entry) { return changedFieldReads.contains(entry.first) && !entry.second.resultVariable; });
+	std::erase_if(callAt, [&](const auto& entry) { return statementsOnlyForVariables.contains(entry.first) && !entry.second.resultVariable; });
 }
 
 std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments() {

@@ -1,5 +1,6 @@
 #pragma once
 #include "DartLiterals.h"
+#include "SourceClasses.h"
 #include "Operation.h"
 #include "Ssa.h"
 #include "il.h"
@@ -166,6 +167,7 @@ private:
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
+	const SourceClass::Field* sourceFieldOf(SsaValue* value);
 	const DartClass* declaredClassOf(SsaValue* value);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	bool isKnownClosure(SsaValue* value) const;
@@ -175,6 +177,11 @@ private:
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	SsaValue* withoutIntConversion(SsaValue* value) const;
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
-	std::optional<Expression> boxedDouble(SsaValue* value, Consumed& consumed);
-	std::optional<Expression> doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed);
+	std::optional<Expression> doubleExpression(SsaValue* value, Consumed& consumed);
+	bool isPartOfDoubleExpression(ILInstr* il) const;
+	bool unboxesDouble(const LoadFieldInstr& load);
+	// Returns whether the code shows that the object is a double or null.
+	bool isKnownDouble(SsaValue* object, std::set<SsaValue*>& visited);
+	Int64ToDoubleInstr* conversionFromInt(uint64_t addr, A64::Register reg) const;
+	std::optional<Condition> conditionOfDoubles(CompareDoubleInstr* compare, arm64_cc cc, Consumed& consumed);
 };

@@ -16,8 +16,6 @@ struct VarValue;
 struct Expression {
 	DartText text;
 	int precedence;
-	// Whether it is an int that a double is computed from: Dart's int / takes it as it is, and the other operators after toDouble().
-	bool isInt = false;
 	bool equalsOnlyItself = false;
 };
 

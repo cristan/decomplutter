@@ -15,10 +15,9 @@
 
 namespace {
 
-// What produced a value a function returns, as far as it shows the value's type:
-// a constant, the result of a direct call, or an int the function boxed or tagged itself.
+// What produced a value a function returns, as far as it shows the value's type.
 struct ReturnedValue {
-	enum Kind { Constant, CallResult, BoxedOrTaggedInt, Unknown } kind;
+	enum Kind { Constant, CallResult, BoxedOrTaggedInt, UnboxedDouble, Unknown } kind;
 	VarValue* constant = nullptr;
 	DartFnBase* callee = nullptr;
 };
@@ -38,6 +37,10 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 	ILInstr* il = code.DefinitionOf(value);
 	if (il == nullptr) {
 		out.push_back({ ReturnedValue::Unknown });
+		return;
+	}
+	if (il->Kind() != ILInstr::Call && A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal()) {
+		out.push_back({ ReturnedValue::UnboxedDouble });
 		return;
 	}
 	switch (il->Kind()) {
@@ -123,6 +126,8 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		return std::nullopt;
 	case ReturnedValue::BoxedOrTaggedInt:
 		return DartCode{ "int" };
+	case ReturnedValue::UnboxedDouble:
+		return DartCode{ "double" };
 	case ReturnedValue::CallResult: {
 		if (returned.callee == nullptr || returned.callee->IsStub())
 			return std::nullopt;
@@ -211,6 +216,13 @@ DartCode inheritedParameters(const InheritedSignature& inherited, DartFunction& 
 	return params;
 }
 
+std::string commentOnOtherParameters(DartFunction& dartFn)
+{
+	const auto* analyzed = dartFn.GetAnalyzedData();
+	const bool isOrderKnown = analyzed == nullptr || std::ranges::none_of(analyzed->params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal() && !param.position; });
+	return isOrderKnown ? " /* other parameters unknown */" : " /* order and other parameters unknown */";
+}
+
 // Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
 std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, const std::set<int>& namedArgNumbers, bool mayHaveMoreParameters)
 {
@@ -219,7 +231,7 @@ std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, 
 		paramCount = std::max(paramCount, *namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
-	return std::format("[{}]{}", dynamicParameters(paramCount, dartFn), mayHaveMoreParameters ? " /* other parameters unknown */" : "");
+	return std::format("[{}]{}", dynamicParameters(paramCount, dartFn), mayHaveMoreParameters ? commentOnOtherParameters(dartFn) : "");
 }
 
 std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, const std::vector<DartCode>& defaultValueSuffixes)
@@ -245,7 +257,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
 		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
-	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : " /* other parameters unknown */"), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : commentOnOtherParameters(dartFn)), { optional });
 }
 
 }  // namespace
@@ -279,9 +291,6 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, con
 	for (const auto& il : code.All()) {
 		if (il->Kind() != ILInstr::Return)
 			continue;
-		// A function returning a double returns it in the floating-point register d0, not in r0, where other values come back.
-		if (ReturnsInD0(code.Cfg(), machineInstrs, il->Start()))
-			return std::nullopt;
 		const auto returnValue = code.Reaching().returnOf.find(il->Start());
 		if (returnValue == code.Reaching().returnOf.end())
 			return std::nullopt;

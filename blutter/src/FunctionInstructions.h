@@ -74,6 +74,9 @@ public:
 	ILInstr* DefinitionOf(const SsaValue* value) const;
 	// Returns the instruction that loads the value from a field, or null when the value comes from something else.
 	LoadFieldInstr* FieldLoadOf(const SsaValue* value) const;
+	// Objects of other classes can have an unboxed double where a boxed double has its value.
+	static bool MayUnboxDouble(const LoadFieldInstr& load);
+	StoreFieldInstr* StoreInBoxedDouble(const SsaValue* value) const;
 
 	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.
 	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;
@@ -102,7 +105,6 @@ public:
 	// By address, except that a block comes after all blocks that lead to it from outside its loop.
 	std::vector<ILInstr*> InExecutionOrder() const;
 	std::span<const MachineInstr> MachineInstructionsOf(const ILInstr* il) const;
-	bool MayReturnInD0(uint64_t retAddr) const;
 	bool IsReachable(uint64_t addr) const { return BlockOf(addr) >= 0 && cfg.Idom()[BlockOf(addr)] != -1; }
 	bool MayReturnValue(ILInstr* il) const;
 	bool ReadsFlags(const ILInstr* il) const;
@@ -132,6 +134,7 @@ public:
 	CompareInstr* CompareReadBy(const ILInstr* il) const;
 	LoadClassIdInstr* ClassIdLoadReadAt(uint64_t addr, A64::Register reg) const;
 	std::optional<ClassIdTest> ClassIdTestReadBy(const ILInstr* il, arm64_cc cc) const;
+	CompareDoubleInstr* DoubleCompareReadBy(const ILInstr* il) const;
 	bool IsNestedSelect(const SelectInstr* select) const;
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
@@ -147,9 +150,13 @@ private:
 	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
 	std::vector<size_t> firstIndexOfBlock;
 	mutable std::map<std::pair<int, bool>, std::vector<bool>> blocksReachedFrom;
+	std::unordered_map<const SsaValue*, StoreFieldInstr*> storeInBoxedDouble;
+
+	void findBoxedDoubles();
 
 	const std::vector<bool>& reachedBlocks(int start, bool forward) const;
 	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
+	ILInstr* flagsSetterReadBy(const ILInstr* il) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
 };

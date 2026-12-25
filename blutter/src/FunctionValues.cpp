@@ -24,10 +24,17 @@ std::string fieldNameFromOffset(int32_t offset) {
 	return std::format("field_{:x}", offset);
 }
 
-Expression asDouble(const Expression& value) {
-	if (!value.isInt)
-		return value;
-	return { operandText(value, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
+const SourceClass::Method* sourceMethodOf(const DartFunction& fn) {
+	const auto* sourceClass = fn.Class().Source();
+	if (sourceClass == nullptr)
+		return nullptr;
+	const auto method = sourceClass->methods.find(fn.Name());
+	return method != sourceClass->methods.end() ? &method->second : nullptr;
+}
+
+DartFunction* calledFunction(ILInstr* il) {
+	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && !callee->IsStub() ? callee->AsFunction() : nullptr;
 }
 
 // Returns the type a variable needs to hold values of these types:
@@ -165,6 +172,8 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed) {
 	static const std::unordered_map<arm64_cc, std::string> signedOperators{
 		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
+	if (auto* compareDouble = code.DoubleCompareReadBy(il))
+		return conditionOfDoubles(compareDouble, cc, consumed);
 	CompareInstr* compare = code.CompareReadBy(il);
 	const auto op = signedOperators.find(cc);
 	if (const auto test = code.ClassIdTestReadBy(il, cc))
@@ -425,7 +434,7 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 
 std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed) {
 	const auto def = reaching.defOf.find({ load->Start(), (int)load->dstReg });
-	if (def == reaching.defOf.end())
+	if (def == reaching.defOf.end() || unboxesDouble(*load))
 		return std::nullopt;
 	Consumed ignored;
 	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !contexts.VariableAt(load);
@@ -516,14 +525,14 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			consumed.instructions.insert(il->Start());
 		return computed;
 	}
+	if (auto computed = doubleExpression(value, consumed))
+		return computed;
 	if (auto closure = createdClosure(value, consumed))
 		return closure;
 	if (auto field = lateField(value, consumed))
 		return field;
 	if (auto field = fieldRead(value, readAddr, consumed))
 		return field;
-	if (auto number = boxedDouble(value, consumed))
-		return number;
 	return joinedValue(value, consumed);
 }
 
@@ -587,7 +596,7 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 		}
 		const auto* typeCheck = operations.TypeCheckOf(value);
 		variable.name = takeName(typeCheck != nullptr ? typeCheck->NameOr("value") : "value", takenNames);
-		variable.type = commonType(assignedTypes);
+		variable.type = A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal() ? "double" : commonType(assignedTypes);
 		joinVariables.emplace(value, std::move(variable));
 	}
 	consumed.joinedValues.insert(value);
@@ -606,12 +615,29 @@ std::optional<std::string> FunctionValues::createdOrLiteralType(SsaValue* value)
 	return type != literalTypes.end() ? std::optional(type->second) : std::nullopt;
 }
 
+bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
+	switch (il->Kind()) {
+	case ILInstr::BinaryDoubleOp:
+	case ILInstr::NegateDouble:
+	case ILInstr::Int64ToDouble:
+	case ILInstr::CompareDouble:
+		return true;
+	case ILInstr::AllocateObject:
+		return static_cast<AllocateObjectInstr*>(il)->dartCls.Id() == dart::kDoubleCid;
+	case ILInstr::StoreField:
+		return code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il;
+	default:
+		return false;
+	}
+}
+
 bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) const {
 	const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
 	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || isPartOfDoubleExpression(instruction)
+			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
 	});
 }
@@ -753,21 +779,18 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
 		return found != params.classOfArg.end() ? found->second : nullptr;
 	}
-	if (auto* load = code.FieldLoadOf(value)) {
-		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
-		const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
-		const auto* field = cls != nullptr ? cls->SourceField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
-		return field != nullptr ? field->cls : nullptr;
-	}
-	auto* il = code.DefinitionOf(value);
-	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	if (callee == nullptr || callee->IsStub())
-		return nullptr;
-	const auto* sourceClass = callee->AsFunction()->Class().Source();
-	if (sourceClass == nullptr)
-		return nullptr;
-	const auto method = sourceClass->methods.find(callee->Name());
-	return method != sourceClass->methods.end() ? method->second.returnedClass : nullptr;
+	if (const auto* field = sourceFieldOf(value))
+		return field->cls;
+	const auto* callee = calledFunction(code.DefinitionOf(value));
+	const auto* method = callee != nullptr ? sourceMethodOf(*callee) : nullptr;
+	return method != nullptr ? method->returnedClass : nullptr;
+}
+
+const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
+	auto* load = code.FieldLoadOf(value);
+	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
+	return cls != nullptr ? cls->SourceField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 }
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
@@ -866,69 +889,125 @@ std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& 
 	return render.text;
 }
 
-// Returns the Dart of a double the function boxes: it allocates the object inline,
-// and the one store to the new object sets its value before anything else reads it.
-std::optional<Expression> FunctionValues::boxedDouble(SsaValue* value, Consumed& consumed) {
-	if (value->kind != SsaValue::Def)
-		return std::nullopt;
-	auto* allocation = code.InstructionOfKindAt<AllocateObjectInstr>(value->defAddr, ILInstr::AllocateObject);
-	if (allocation == nullptr || allocation->dartCls.Id() != dart::kDoubleCid || (int)allocation->dstReg != value->var.reg)
-		return std::nullopt;
-	std::vector<StoreFieldInstr*> stores;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::StoreField && code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il.get())->objReg) == value)
-			stores.push_back(static_cast<StoreFieldInstr*>(il.get()));
-	if (stores.size() != 1 || stores[0]->offset != dart::Double::value_offset() - dart::kHeapObjectTag || !stores[0]->valReg.IsDecimal())
-		return std::nullopt;
-	auto* store = stores[0];
-	const int storeBlock = code.BlockOf(store->Start());
-	for (const auto& [use, usedValue] : reaching.useOf)
-		if (usedValue == value && use.first != store->Start() && (use.first < store->Start() || code.BlockOf(use.first) != storeBlock))
-			return std::nullopt;
-	const auto stored = doubleIn(store->valReg, store->Start(), consumed);
-	if (!stored)
-		return std::nullopt;
-	consumed.instructions.insert({ allocation->Start(), store->Start() });
-	return asDouble(*stored);
+std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Consumed& consumed) {
+	if (auto* store = code.StoreInBoxedDouble(value)) {
+		consumed.instructions.insert({ value->defAddr, store->Start() });
+		return ObjectAt(store->Start(), store->valReg, consumed);
+	}
+	ILInstr* il = code.DefinitionOf(value);
+	const auto operand = [&](A64::Register reg) { return ObjectAt(il->Start(), reg, consumed); };
+	// Dart converts an int operand of these operators to a double, unless both are ints. Its int / always gives a double.
+	const auto operandWithoutConversion = [&](A64::Register reg) {
+		auto* convert = conversionFromInt(il->Start(), reg);
+		return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : operand(reg);
+	};
+	std::optional<Expression> written;
+	switch (il != nullptr ? il->Kind() : ILInstr::Unknown) {
+	case ILInstr::BinaryDoubleOp: {
+		auto* binary = static_cast<BinaryDoubleOpInstr*>(il);
+		const auto lhs = binary->op == '/' ? operandWithoutConversion(binary->lhsReg) : operand(binary->lhsReg);
+		const auto rhs = operandWithoutConversion(binary->rhsReg);
+		const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
+		if (lhs && rhs)
+			written = Expression{ operandText(*lhs, precedence) + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
+		break;
+	}
+	case ILInstr::NegateDouble:
+		if (const auto negated = operand(static_cast<NegateDoubleInstr*>(il)->srcReg))
+			written = Expression{ "-" + operandText(*negated, kPrimaryPrecedence), kPrefixPrecedence };
+		break;
+	case ILInstr::Int64ToDouble:
+		if (const auto converted = operand(static_cast<Int64ToDoubleInstr*>(il)->srcReg))
+			written = Expression{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
+		break;
+	case ILInstr::LoadField: {
+		auto* load = static_cast<LoadFieldInstr*>(il);
+		if (unboxesDouble(*load))
+			written = ObjectAt(load->Start(), load->objReg, consumed);
+		break;
+	}
+	default:
+		break;
+	}
+	if (written)
+		consumed.instructions.insert(il->Start());
+	return written;
 }
 
-// Returns the Dart of the double in a floating-point register at the address,
-// computed from double constants and ints converted to doubles with addition, subtraction, multiplication, division and negation.
-std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t addr, Consumed& consumed) {
-	const MachineInstr* write = code.LastWriteOfRegister(reg, addr);
-	if (write == nullptr)
+bool FunctionValues::unboxesDouble(const LoadFieldInstr& load) {
+	SsaValue* object = FunctionInstructions::MayUnboxDouble(load) ? code.ValueReadAt(load.Start(), load.objReg) : nullptr;
+	std::set<SsaValue*> visited;
+	return object != nullptr && isKnownDouble(object, visited);
+}
+
+bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visited) {
+	object = finalReplacement(object);
+	const auto* typeCheck = operations.TypeCheckOf(object);
+	if (code.StoreInBoxedDouble(object) != nullptr || (typeCheck != nullptr && typeCheck->IsForDouble()) || createdOrLiteralType(object) == "double")
+		return true;
+	if (const auto argNumber = RenderReturnValue(code, params, isRecovered, object).argNumber)
+		return declaredParameterType(*argNumber).IsDoubleType() || params.doubleArgs.contains(*argNumber);
+	if (object->kind == SsaValue::Phi) {
+		visited.insert(object);
+		auto others = object->operands | std::views::filter([&](SsaValue* operand) { return createdOrLiteralType(finalReplacement(operand)) != "Null" && !visited.contains(finalReplacement(operand)); });
+		return !others.empty() && std::ranges::all_of(others, [&](SsaValue* operand) { return isKnownDouble(operand, visited); });
+	}
+	const auto isDoubleInSource = [](const std::string& type) { return type == "double" || type == "double?"; };
+	if (const auto* field = sourceFieldOf(object))
+		return isDoubleInSource(field->type);
+	const auto returnsDouble = [&](const DartFunction* fn) {
+		const auto* method = sourceMethodOf(*fn);
+		const auto& type = signatureOf(*fn);
+		// The number that a member of these classes returns is a double when the code reads one from it.
+		const auto classId = fn->Class().Id();
+		return classId == dart::kDoubleCid || classId == dart::kNumberCid || classId == dart::kIntegerCid || (method != nullptr && isDoubleInSource(method->returnType))
+			|| (!type.IsNull() && dart::AbstractType::Handle(type.result_type()).IsDoubleType());
+	};
+	const auto* callee = calledFunction(code.DefinitionOf(object));
+	return callee != nullptr && !callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble);
+}
+
+// A body mixed with assembly shows every conversion.
+Int64ToDoubleInstr* FunctionValues::conversionFromInt(uint64_t addr, A64::Register reg) const {
+	const SsaValue* value = shown.textOf == nullptr ? code.ValueReadAt(addr, reg) : nullptr;
+	return value != nullptr && value->kind == SsaValue::Def ? code.InstructionOfKindAt<Int64ToDoubleInstr>(value->defAddr, ILInstr::Int64ToDouble) : nullptr;
+}
+
+// `!(a < b)` isn't `a >= b` when one of them is NaN.
+std::optional<Condition> FunctionValues::conditionOfDoubles(CompareDoubleInstr* compare, arm64_cc cc, Consumed& consumed) {
+	struct OrderedCondition {
+		std::string op;
+		std::string opWithSwappedOperands;
+		bool isNegated;
+	};
+	static const std::unordered_map<arm64_cc, OrderedCondition> conditions{
+		{ ARM64_CC_EQ, { "==", "==", false } }, { ARM64_CC_NE, { "==", "==", true } }, { ARM64_CC_GT, { ">", "<", false } }, { ARM64_CC_LE, { ">", "<", true } },
+		{ ARM64_CC_GE, { ">=", "<=", false } }, { ARM64_CC_LT, { ">=", "<=", true } }, { ARM64_CC_MI, { "<", ">", false } }, { ARM64_CC_PL, { "<", ">", true } },
+		{ ARM64_CC_LS, { "<=", ">=", false } }, { ARM64_CC_HI, { "<=", ">=", true } } };
+	const auto operand = [&](A64::Register reg) {
+		auto* convert = conversionFromInt(compare->Start(), reg);
+		return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : ObjectAt(compare->Start(), reg, consumed);
+	};
+	const auto lhs = operand(compare->lhsReg);
+	const auto rhs = operand(compare->rhsReg);
+	if (!lhs || !rhs)
 		return std::nullopt;
-	if (auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(write->addr, ILInstr::BinaryDoubleOp)) {
-		const auto lhs = doubleIn(binary->lhsReg, write->addr, consumed);
-		const auto rhs = doubleIn(binary->rhsReg, write->addr, consumed);
-		if (!lhs || !rhs)
+	consumed.instructions.insert(compare->Start());
+	if (cc == ARM64_CC_VS || cc == ARM64_CC_VC) {
+		if (compare->lhsReg != compare->rhsReg)
 			return std::nullopt;
-		consumed.instructions.insert(write->addr);
-		const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
-		const auto lhsText = binary->op == '/' ? operandText(*lhs, precedence) : operandText(asDouble(*lhs), precedence);
-		return Expression{ lhsText + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
+		const Condition isNaN{ operandText(*lhs, kPrimaryPrecedence) + ".isNaN", "!" + operandText(*lhs, kPrimaryPrecedence) + ".isNaN" };
+		return cc == ARM64_CC_VS ? isNaN : isNaN.Negated();
 	}
-	if (auto* negate = code.InstructionOfKindAt<NegateDoubleInstr>(write->addr, ILInstr::NegateDouble)) {
-		const auto operand = doubleIn(negate->srcReg, write->addr, consumed);
-		if (!operand)
-			return std::nullopt;
-		consumed.instructions.insert(write->addr);
-		return Expression{ "-" + operandText(asDouble(*operand), kPrimaryPrecedence), kPrefixPrecedence };
-	}
-	if (auto* move = code.InstructionOfKindAt<MoveRegInstr>(write->addr, ILInstr::MoveReg)) {
-		consumed.instructions.insert(write->addr);
-		return doubleIn(move->srcReg, write->addr, consumed);
-	}
-	if (auto* convert = code.InstructionOfKindAt<Int64ToDoubleInstr>(write->addr, ILInstr::Int64ToDouble)) {
-		SsaValue* source = code.ValueReadAt(convert->Start(), convert->srcReg);
-		auto number = source != nullptr ? ObjectValue(source, consumed) : std::nullopt;
-		consumed.instructions.insert(write->addr);
-		if (number)
-			number->isInt = true;
-		return number;
-	}
-	const VarValue* constant = code.ConstantReadAt(addr, reg);
-	if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)
+	const auto condition = conditions.find(cc);
+	if (condition == conditions.end())
 		return std::nullopt;
-	return literal(renderDartDouble(static_cast<const VarDouble*>(constant)->val));
+	const auto& [op, opWithSwappedOperands, isNegated] = condition->second;
+	const int precedence = op == "==" ? kEqualityPrecedence + 1 : kRelationalPrecedence + 1;
+	// The compiler turns `x < 0.0` into `0.0 > x`.
+	const auto text = LoadedConstant(code.ValueReadAt(compare->Start(), compare->lhsReg)) != nullptr
+		? operandText(*rhs, precedence) + " " + opWithSwappedOperands + " " + operandText(*lhs, precedence)
+		: operandText(*lhs, precedence) + " " + op + " " + operandText(*rhs, precedence);
+	const Condition ordered{ text, op == "==" ? operandText(*lhs, precedence) + " != " + operandText(*rhs, precedence) : "!(" + text + ")" };
+	return isNegated ? ordered.Negated() : ordered;
 }

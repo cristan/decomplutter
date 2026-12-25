@@ -79,6 +79,7 @@ public:
 		BinaryDoubleOp,
 		NegateDouble,
 		Int64ToDouble,
+		CompareDouble,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -103,6 +104,7 @@ public:
 		case LoadFrameSlot:
 		case StoreFrameSlot:
 		case LoadStackSlot:
+		case CompareDouble:
 			return false;
 		default:
 			return true;
@@ -961,4 +963,17 @@ public:
 
 	A64::Register dstReg;
 	A64::Register srcReg;
+};
+
+class CompareDoubleInstr : public ILInstr {
+public:
+	CompareDoubleInstr(AddrRange addrRange, A64::Register lhsReg, A64::Register rhsReg)
+		: ILInstr(CompareDouble, addrRange), lhsReg(lhsReg), rhsReg(rhsReg) {}
+
+	virtual std::string ToString() {
+		return std::format("fcmp {}, {}", lhsReg.Name(), rhsReg.Name());
+	}
+
+	A64::Register lhsReg;
+	A64::Register rhsReg;
 };

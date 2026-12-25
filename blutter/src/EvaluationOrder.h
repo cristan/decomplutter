@@ -23,6 +23,8 @@ public:
 	// An instruction that is part of an operation uses it where the operation is written.
 	std::vector<uint64_t> UseAddrs(const SsaValue* value) const;
 
+	bool IsReadOnce(const SsaValue* value) const;
+
 	bool MayChangeFieldsBetween(uint64_t from, uint64_t to) const;
 	bool ReachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const;
 	bool MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;

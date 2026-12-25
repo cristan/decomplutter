@@ -8,6 +8,7 @@
 #include "Operation.h"
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 
 EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown)
 	: code(code), operations(operations), contexts(contexts), shown(shown) {
@@ -20,8 +21,10 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	const auto& reaching = code.Reaching();
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
-			const auto computed = valuesComputedFromReadAt(readAddr);
+			const auto computed = shown.addrs.contains(readAddr) ? std::vector<const SsaValue*>{} : valuesComputedFromReadAt(readAddr);
 			for (const SsaValue* computedValue : computed) {
+				if (computedValue == value)
+					continue;
 				std::ranges::copy(UseAddrs(computedValue), std::back_inserter(addrs));
 				if (std::ranges::count(computedValue->users, nullptr, &SsaValue::replacedBy) != 0)
 					addrs.push_back(readAddr);
@@ -45,6 +48,18 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	return addrs;
 }
 
+bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
+	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
+	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
+		for (const uint64_t readAddr : readAddrs->second) {
+			const auto* binary = code.InstructionOfKindAt<BinaryDoubleOpInstr>(readAddr, ILInstr::BinaryDoubleOp);
+			readCount += binary != nullptr && binary->lhsReg == binary->rhsReg ? 2 : 1;
+		}
+	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
+	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
+	return readCount == 1;
+}
+
 std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t readAddr) const {
 	std::vector<const SsaValue*> computed;
 	const auto add = [&](uint64_t addr, A64::Register reg) {
@@ -62,6 +77,25 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	case ILInstr::LoadClassId:
 		add(readAddr, static_cast<LoadClassIdInstr*>(il)->cidReg);
 		break;
+	case ILInstr::BinaryDoubleOp:
+		// A result that is read more often gets a variable.
+		if (const auto result = code.Reaching().defOf.find({ readAddr, (int)static_cast<BinaryDoubleOpInstr*>(il)->dstReg }); result != code.Reaching().defOf.end() && IsReadOnce(result->second))
+			computed.push_back(result->second);
+		break;
+	case ILInstr::NegateDouble:
+		add(readAddr, static_cast<NegateDoubleInstr*>(il)->dstReg);
+		break;
+	case ILInstr::Int64ToDouble:
+		add(readAddr, static_cast<Int64ToDoubleInstr*>(il)->dstReg);
+		break;
+	case ILInstr::LoadField:
+		if (FunctionInstructions::MayUnboxDouble(*static_cast<LoadFieldInstr*>(il)))
+			add(readAddr, static_cast<LoadFieldInstr*>(il)->dstReg);
+		break;
+	case ILInstr::StoreField:
+		if (const SsaValue* object = code.ValueReadAt(readAddr, static_cast<StoreFieldInstr*>(il)->objReg); object != nullptr && code.StoreInBoxedDouble(object) == il)
+			computed.push_back(object);
+		break;
 	case ILInstr::BinaryOp:
 		if (static_cast<BinaryOpInstr*>(il)->mayNegateBool()) {
 			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
@@ -70,12 +104,13 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 		[[fallthrough]];
 	case ILInstr::Select:
 	case ILInstr::Compare:
+	case ILInstr::CompareDouble:
 		for (const auto& reader : code.InstructionsBetween(readAddr, code.Cfg().BlockEnd(code.BlockOf(readAddr)))) {
 			auto* select = reader->Kind() == ILInstr::Select ? static_cast<SelectInstr*>(reader.get()) : nullptr;
 			if (select == nullptr || code.IsNestedSelect(select))
 				continue;
 			const auto classIdTest = code.ClassIdTestReadBy(select, select->cc);
-			if (select == il || code.CompareReadBy(select) == il || (classIdTest && classIdTest->classIdReader == il))
+			if (select == il || code.CompareReadBy(select) == il || code.DoubleCompareReadBy(select) == il || (classIdTest && classIdTest->classIdReader == il))
 				add(select->Start(), select->dstReg);
 		}
 		break;
@@ -137,9 +172,12 @@ bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* v
 	});
 }
 
-// Returns whether the instruction may change a field that the function reads. The field stores of an operation go to an object that it creates.
+// Returns whether the instruction may change a field that the function reads.
+// The stores of an operation or a boxed double go to a new object.
 bool EvaluationOrder::mayChangeFields(ILInstr* il) const {
-	return callsOrStoresField(il) && !(il->Kind() == ILInstr::StoreField && operations.Containing(il->Start()) != nullptr);
+	if (il->Kind() == ILInstr::StoreField && (operations.Containing(il->Start()) != nullptr || code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il))
+		return false;
+	return callsOrStoresField(il);
 }
 
 // Returns whether Dart evaluates the value before the other values that the operation or call at the address reads.

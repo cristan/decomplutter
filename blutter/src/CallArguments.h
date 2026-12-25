@@ -15,6 +15,9 @@ class DartNames;
 class FunctionInstructions;
 class FunctionValues;
 
+// Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
+bool mayHoldDouble(const dart::AbstractType& type);
+
 // Writes what a call passes in registers and on the stack: the receiver, type arguments and arguments.
 class CallArguments {
 public:

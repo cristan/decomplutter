@@ -23,7 +23,7 @@ bool hasFixedMeaning(int reg) {
 
 bool takesArgumentsInRegisters(ILInstr* il) {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::CallLeafRuntime || (callee != nullptr && (!callee->IsStub() || IsCallTo(il, "DoubleToIntegerStub")));
+	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::CallLeafRuntime || (callee != nullptr && !callee->IsStub());
 }
 
 // The text of a list or object leaves out some of its contents, which the assembly that loads it shows.
@@ -80,6 +80,8 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
 		add(A64::Register::Value(read.second), il->Start(), value);
 	for (const auto& [read, value] : valuesAt(reaching.furtherRegisterAtCall)) {
+		if (A64::Register{ A64::Register::Value(read.second) }.IsDecimal())
+			continue;
 		const auto* allocation = code.InstructionOfKindAt<CallInstr>(value->defAddr, ILInstr::Call);
 		const auto object = allocation != nullptr ? code.ObjectAllocatedBy(allocation) : std::nullopt;
 		if (!object || *object->instructionAddrs.rbegin() < il->Start())
@@ -90,12 +92,10 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		inputs.push_back({ std::format("sp{}", callAndSlot.second * dart::kWordSize), reg, store.first, code.ValueReadAt(store.first, reg) });
 	}
 	if (il->Kind() == ILInstr::Return) {
-		SsaValue* inR0 = reaching.returnOf.at(il->Start());
-		const bool isSetInR0 = inR0->kind != SsaValue::Clobbered && inR0->kind != SsaValue::LiveIn;
-		if (isSetInR0)
-			add(A64::Register::R0, il->Start(), inR0);
-		if (!isSetInR0 || code.MayReturnInD0(il->Start()))
-			add(A64::Register::V0, il->Start(), nullptr);
+		SsaValue* returned = reaching.returnOf.at(il->Start());
+		const bool isKnown = returned->kind != SsaValue::Clobbered && returned->kind != SsaValue::LiveIn;
+		for (const auto reg : isKnown ? std::vector<int>{ returned->var.reg } : std::vector<int>{ A64::Register::R0, A64::Register::V0 })
+			add(A64::Register::Value(reg), il->Start(), isKnown ? returned : nullptr);
 	}
 	for (const auto& instr : il->Kind() != ILInstr::LoadValue ? code.MachineInstructionsOf(il) : std::span<const MachineInstr>{})
 		for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg) {
@@ -112,10 +112,12 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			// The code loads an arguments descriptor into r4 as a constant, so a value copied to r4 is something else.
 			if (reg == A64::Register::R4 && std::ranges::all_of(writers, [](const ILInstr* writer) { return writer != nullptr && (writer->Kind() == ILInstr::LoadFrameSlot || writer->Kind() == ILInstr::MoveReg || writer->Kind() == ILInstr::SetupParameters); }))
 				return;
+			const auto held = reaching.furtherRegisterAtCall.find({ il->Start(), (int)reg });
+			const bool isLeftByCall = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
 			const auto written = writers.size() == 1 && *writers.begin() != nullptr ? reaching.defOf.find({ (*writers.begin())->Start(), (int)reg }) : reaching.defOf.end();
-			add(reg, il->Start(), written != reaching.defOf.end() ? written->second : nullptr);
+			add(reg, il->Start(), held != reaching.furtherRegisterAtCall.end() && !isLeftByCall ? held->second : written != reaching.defOf.end() ? written->second : nullptr);
 		};
-		if (il->Kind() != ILInstr::CallLeafRuntime && !IsCallTo(il, "DoubleToIntegerStub"))
+		if (il->Kind() != ILInstr::CallLeafRuntime)
 			addWhenWritten(A64::Register::R4);
 		for (const auto fpuRegister : dart::DartCallingConvention::kFpuRegistersForArgs)
 			addWhenWritten(A64::Register::Value(A64::Register::V0 + (int)fpuRegister));
@@ -129,7 +131,7 @@ std::set<ILInstr*> AsmWriter::writersOf(const AsmInput& input) const {
 
 std::string AsmWriter::inputOfFunction(A64::Register reg, Consumed& consumed) const {
 	const auto param = std::ranges::find(params.params, reg, &FnParamInfo::paramReg);
-	if (param == params.params.end() || reg.IsDecimal())
+	if (param == params.params.end())
 		return ofCaller(reg);
 	const auto render = RenderParam(params, isRecovered, (int)(param - params.params.begin()));
 	if (!render.grounded)

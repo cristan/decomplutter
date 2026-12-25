@@ -28,6 +28,8 @@ bool callsOrStoresField(ILInstr* il) {
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.mayStoreToMemory);
 }
 
+static constexpr uint32_t kFieldOffsetOfDoubleValue = AOT_Double_value_offset - dart::kHeapObjectTag;
+
 FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching)
 	: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), machineInstrs(machineInstrs), reaching(reaching) {
 	for (const auto& il : il_insns)
@@ -35,6 +37,7 @@ FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::ve
 	for (const auto& block : blocks)
 		firstIndexOfBlock.push_back(indexOf(block.startAddr));
 	firstIndexOfBlock.push_back(machineInstrs.size());
+	findBoxedDoubles();
 }
 
 ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
@@ -49,6 +52,36 @@ ILInstr* FunctionInstructions::DefinitionOf(const SsaValue* value) const {
 LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
 	auto* load = value->kind == SsaValue::Def ? InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
 	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;
+}
+
+bool FunctionInstructions::MayUnboxDouble(const LoadFieldInstr& load) {
+	return load.dstReg.IsDecimal() && load.offset == kFieldOffsetOfDoubleValue;
+}
+
+StoreFieldInstr* FunctionInstructions::StoreInBoxedDouble(const SsaValue* value) const {
+	const auto store = storeInBoxedDouble.find(value);
+	return store != storeInBoxedDouble.end() ? store->second : nullptr;
+}
+
+// The function allocates a boxed double inline, and the one store to it sets its number before anything else reads it.
+void FunctionInstructions::findBoxedDoubles() {
+	std::set<const SsaValue*> objectsUsedOtherwise;
+	for (const auto& il : il_insns) {
+		if (il->Kind() != ILInstr::StoreField)
+			continue;
+		auto* store = static_cast<StoreFieldInstr*>(il.get());
+		const SsaValue* object = ValueReadAt(store->Start(), store->objReg);
+		ILInstr* allocation = object != nullptr ? DefinitionOf(object) : nullptr;
+		if (allocation == nullptr || allocation->Kind() != ILInstr::AllocateObject || static_cast<AllocateObjectInstr*>(allocation)->dartCls.Id() != dart::kDoubleCid)
+			continue;
+		if (!storeInBoxedDouble.emplace(object, store).second || store->offset != kFieldOffsetOfDoubleValue || !store->valReg.IsDecimal())
+			objectsUsedOtherwise.insert(object);
+	}
+	for (const auto& [read, value] : reaching.useOf)
+		if (const auto* store = StoreInBoxedDouble(value); store != nullptr && read.first != store->Start() && (read.first < store->Start() || BlockOf(read.first) != BlockOf(store->Start())))
+			objectsUsedOtherwise.insert(value);
+	for (const SsaValue* object : objectsUsedOtherwise)
+		storeInBoxedDouble.erase(object);
 }
 
 SsaValue* FunctionInstructions::ValueReadAt(uint64_t addr, A64::Register reg) const {
@@ -162,10 +195,6 @@ std::vector<ILInstr*> FunctionInstructions::InExecutionOrder() const {
 
 std::span<const MachineInstr> FunctionInstructions::MachineInstructionsOf(const ILInstr* il) const {
 	return std::span(machineInstrs).subspan(indexOf(il->Start()), indexOf(il->End()) - indexOf(il->Start()));
-}
-
-bool FunctionInstructions::MayReturnInD0(uint64_t retAddr) const {
-	return ReturnsInD0(cfg, machineInstrs, retAddr);
 }
 
 bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
@@ -410,10 +439,20 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 	return mayHoldValue(BlockOf(addr), indexOf(addr));
 }
 
-CompareInstr* FunctionInstructions::CompareReadBy(const ILInstr* il) const {
+ILInstr* FunctionInstructions::flagsSetterReadBy(const ILInstr* il) const {
 	const auto before = std::span(machineInstrs).subspan(0, indexOf(il->Start())).subspan(firstIndexOfBlock[BlockOf(il->Start())]) | std::views::reverse;
 	const auto setsFlags = std::ranges::find_if(before, &MachineInstr::writesFlags);
-	return setsFlags != before.end() ? InstructionOfKindAt<CompareInstr>(setsFlags->addr, ILInstr::Compare) : nullptr;
+	return setsFlags != before.end() ? InstructionAt(setsFlags->addr) : nullptr;
+}
+
+CompareInstr* FunctionInstructions::CompareReadBy(const ILInstr* il) const {
+	ILInstr* compare = flagsSetterReadBy(il);
+	return compare != nullptr && compare->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(compare) : nullptr;
+}
+
+CompareDoubleInstr* FunctionInstructions::DoubleCompareReadBy(const ILInstr* il) const {
+	ILInstr* compare = flagsSetterReadBy(il);
+	return compare != nullptr && compare->Kind() == ILInstr::CompareDouble ? static_cast<CompareDoubleInstr*>(compare) : nullptr;
 }
 
 std::optional<int64_t> FunctionInstructions::ImmediateReadAt(uint64_t addr, const CompareInstr::Operand& operand) const {

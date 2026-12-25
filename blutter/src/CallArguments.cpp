@@ -12,11 +12,6 @@
 
 namespace {
 
-// Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
-bool mayHoldDouble(const dart::AbstractType& type) {
-	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
-}
-
 int implicitArgumentCount(const DartFunction& fn) {
 	return fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 }
@@ -58,6 +53,10 @@ DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
 	for (const auto& argument : passed->arguments)
 		text += (text == "" ? "" : ", ") + argument.text;
 	return passed->typeArguments + "(" + text + ")";
+}
+
+bool mayHoldDouble(const dart::AbstractType& type) {
+	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, SsaValue* receiver, Consumed& consumed) {
@@ -181,18 +180,28 @@ std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegiste
 		return std::nullopt;
 	if (sig.NumParameters() == sig.num_implicit_parameters())
 		return std::vector<A64::Register>{};
-	bool anyParameterMayBeInFpuRegister = false;
-	for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
-		anyParameterMayBeInFpuRegister = anyParameterMayBeInFpuRegister || (fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i))));
 	const int implicitCount = implicitArgumentCount(fn);
+	std::vector<bool> mayBeInFpuRegister(implicitCount, false);
+	for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
+		mayBeInFpuRegister.push_back(fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i))));
+	const auto countInFpuRegisters = std::ranges::count(mayBeInFpuRegister, true);
 	const int argumentCount = sig.NumParameters() - sig.num_implicit_parameters() + implicitCount;
 	std::vector<A64::Register> registers;
-	if (analyzed != nullptr && !anyParameterMayBeInFpuRegister)
+	if (analyzed != nullptr) {
 		registers = analyzed->params.ArgumentRegisters();
-	else if (analyzed != nullptr)
-		for (const auto& param : analyzed->params.params)
-			registers.push_back(param.paramReg);
-	else if (!anyParameterMayBeInFpuRegister && !code.HasStackArguments(call))
+		// The floating-point registers come last here, while the arguments are in the order of the declaration.
+		const auto fpuRegisters = std::ranges::find_if(registers, &A64::Register::IsDecimal);
+		if (fpuRegisters != registers.end()) {
+			if ((int)registers.size() != argumentCount || registers.end() - fpuRegisters != countInFpuRegisters)
+				return std::nullopt;
+			std::vector<A64::Register> inOrder;
+			auto nextCpu = registers.begin(), nextFpu = fpuRegisters;
+			for (const bool isInFpuRegister : mayBeInFpuRegister)
+				inOrder.push_back(isInFpuRegister ? *nextFpu++ : *nextCpu++);
+			registers = std::move(inOrder);
+		}
+	}
+	else if (countInFpuRegisters == 0 && !code.HasStackArguments(call))
 		for (int i = 0; i < argumentCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 			registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
 	if ((int)registers.size() != argumentCount || !std::ranges::all_of(registers, &A64::Register::IsSet))

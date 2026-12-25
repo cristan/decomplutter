@@ -66,7 +66,7 @@ private:
 	std::map<uint64_t, DartText> storeAt;
 	std::map<uint64_t, std::set<uint64_t>> instructionsOfStatement;
 	std::set<uint64_t> contextBookkeeping;
-	std::set<uint64_t> changedFieldReads;
+	std::set<uint64_t> statementsOnlyForVariables;
 
 	void writeCalls();
 	void writeStores();

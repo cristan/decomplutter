@@ -7,6 +7,7 @@
 #include "DartImports.h"
 #include "DartSignature.h"
 #include "DartThreadInfo.h"
+#include "CallArguments.h"
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
 #include "Ssa.h"
@@ -530,6 +531,68 @@ static bool isOwnParameterCheck(const FunctionInstructions& code, const TestType
 	});
 }
 
+// Returns for each explicit parameter whether it is a double, or nothing when it may also be something else.
+static std::vector<std::optional<bool>> areDoubles(const dart::FunctionType& signature)
+{
+	std::vector<std::optional<bool>> result;
+	for (int i = signature.num_implicit_parameters(); i < signature.NumParameters(); ++i) {
+		const auto& type = dart::AbstractType::Handle(signature.ParameterTypeAt(i));
+		const bool isDouble = type.IsDoubleType() && !type.IsNullable();
+		result.push_back(isDouble || !mayHoldDouble(type) ? std::optional(isDouble) : std::nullopt);
+	}
+	return result;
+}
+
+static std::vector<std::optional<bool>> areDoubles(const InheritedSignature& inherited)
+{
+	static const std::set<std::string> otherTypesOfDoubles{ "double?", "num", "num?", "Object", "Object?", "dynamic" };
+	std::vector<std::optional<bool>> result;
+	for (const auto& type : inherited.parameters | std::views::transform(&InheritedSignature::Parameter::type))
+		result.push_back(type && !otherTypesOfDoubles.contains(type->text) ? std::optional(type->text == "double") : std::nullopt);
+	return result;
+}
+
+// Doubles come in other registers than the other parameters, each kind in the order of the declaration.
+static void numberByRegister(FnParams& params, const std::vector<std::optional<bool>>& parametersAreDoubles)
+{
+	const auto& cpuRegisters = dart::DartCallingConvention::kCpuRegistersForArgs;
+	std::vector<int> numbersOfDoubles, numbersOfOthers;
+	if (params.implicitParamName)
+		numbersOfOthers.push_back(-1);
+	for (int number = 0; number < (int)parametersAreDoubles.size(); ++number) {
+		if (!parametersAreDoubles[number])
+			return;
+		(*parametersAreDoubles[number] ? numbersOfDoubles : numbersOfOthers).push_back(number);
+	}
+	std::vector<int> positions;
+	for (const auto& param : params.params) {
+		const bool isDouble = param.paramReg.IsDecimal();
+		const auto& numbers = isDouble ? numbersOfDoubles : numbersOfOthers;
+		const auto index = isDouble ? param.paramReg - A64::Register::V0
+			: std::ranges::find_if(cpuRegisters, [&](dart::Register reg) { return A64::Register{ reg } == param.paramReg; }) - std::begin(cpuRegisters);
+		if (index >= std::ssize(numbers))
+			return;
+		positions.push_back(numbers[index]);
+	}
+	for (size_t i = 0; i < positions.size(); ++i)
+		params[(int)i].position = positions[i];
+}
+
+void DartDumper::numberParametersOfFunctionsWithDoubles(bool isObfuscated)
+{
+	for (auto* dartFn : app.AllFunctions()) {
+		if (dartFn->GetAnalyzedData() == nullptr)
+			continue;
+		auto& params = dartFn->GetAnalyzedData()->params;
+		if (std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal(); }))
+			continue;
+		if (const auto& signature = signatureOf(*dartFn); !signature.IsNull())
+			numberByRegister(params, areDoubles(signature));
+		else if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
+			numberByRegister(params, areDoubles(*inherited));
+	}
+}
+
 void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 {
 	const auto namesValue = [](const auto& il) { return il->Kind() == ILInstr::TestType && Util::IsDartIdentifier(static_cast<const TestTypeInstr*>(il.get())->valueName); };
@@ -557,12 +620,16 @@ void DartDumper::nameInheritedParameters(bool isObfuscated)
 		if (!inherited)
 			continue;
 		auto& params = dartFn->GetAnalyzedData()->params;
+		if (std::ranges::any_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal() && !param.position; }))
+			continue;
 		for (int number = 0; number < (int)inherited->parameters.size(); ++number) {
 			const auto& [name, type] = inherited->parameters[number];
 			if (!params.KnownNames().contains(name))
 				params.checkedNameOfArg.try_emplace(number, name);
 			if (type && type->namedClasses.size() == 1)
 				params.classOfArg.emplace(number, *type->namedClasses.begin());
+			if (type && (type->text == "double" || type->text == "double?"))
+				params.doubleArgs.insert(number);
 		}
 	}
 }
@@ -628,7 +695,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			++context.emitStats.rejectIrreducible;
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
-			result.decompiledBody = EmitFunctionDart(code, machineInstrs, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, context.emitStats);
+			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, context.emitStats);
 		}
 		if (result.decompiledBody)
 			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
@@ -832,6 +899,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartFn->GetAnalyzedData() != nullptr)
 			if (const auto paramCount = stackParams(dartFn, context).offsetOfParam.size())
 				setPositionsFromStackSlots(dartFn->GetAnalyzedData()->params, (int)paramCount);
+	numberParametersOfFunctionsWithDoubles(isObfuscated);
 	nameCheckedParameters(context);
 	nameInheritedParameters(isObfuscated);
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);

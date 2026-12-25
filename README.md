@@ -97,6 +97,7 @@ What you need to know to read that assembly:
 - `classId(trimResult)` is the number of the object's class. A `GDT` call uses it to pick the class's own version of a method.
 - `whereResult.join() /* Iterable.join */` runs that class's version of the method, even when the object's class has its own.
 - `unboxed(count)` is an int itself, and `boxed(count)` the object that holds it. `unboxed(this.field_8)` can also be the address of raw data, such as the bytes of a list.
+- A double is written the same whether the place holds the number itself, such as a `d` register, or the object around it, such as an `r` register.
 - What the method was called with, such as `arg0`, can be an int itself or an object.
 - For a small int in an object's place, a register holds twice its value. A number in an `asm` line, such as `r1: 4`, is what the register itself holds, so it can stand for `2`.
 

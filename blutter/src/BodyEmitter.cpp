@@ -98,6 +98,8 @@ ILInstr* BodyEmitter::ConditionInstruction(int block) const {
 		return branch;
 	if (blocks[block].branch->resolved)
 		return code.CompareReadBy(branch);
+	if (auto* compare = code.DoubleCompareReadBy(branch))
+		return compare;
 	const bool isUnmodeledCompare = instructions.size() > 1 && instructions[instructions.size() - 2]->Kind() == ILInstr::Unknown;
 	return isUnmodeledCompare ? instructions[instructions.size() - 2].get() : branch;
 }

@@ -240,9 +240,11 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 	static const std::unordered_map<unsigned int, char> binaryOperators{
 		{ ARM64_INS_FADD, '+' }, { ARM64_INS_FSUB, '-' }, { ARM64_INS_FMUL, '*' }, { ARM64_INS_FDIV, '/' } };
 	const auto binaryOperator = binaryOperators.find(insn.id());
-	if (binaryOperator == binaryOperators.end() && insn.id() != ARM64_INS_FNEG && insn.id() != ARM64_INS_SCVTF)
+	if (binaryOperator == binaryOperators.end() && insn.id() != ARM64_INS_FNEG && insn.id() != ARM64_INS_SCVTF && insn.id() != ARM64_INS_FCMP)
 		return nullptr;
 	if (!isDoubleRegister(insn.ops(0).reg) || insn.id() == ARM64_INS_SCVTF && GetCsRegSize(insn.ops(1).reg) != dart::kWordSize)
+		return nullptr;
+	if (insn.id() == ARM64_INS_FCMP && insn.ops(1).type != ARM64_OP_REG)
 		return nullptr;
 	const auto dstReg = A64::Register{ insn.ops(0).reg };
 	const auto srcReg = A64::Register{ insn.ops(1).reg };
@@ -252,6 +254,8 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 	++insn;
 	if (binaryOperator != binaryOperators.end())
 		return std::make_unique<BinaryDoubleOpInstr>(insn.Wrap(ins0_addr), binaryOperator->second, dstReg, srcReg, A64::Register{ rhs });
+	if (id == ARM64_INS_FCMP)
+		return std::make_unique<CompareDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
 	if (id == ARM64_INS_FNEG)
 		return std::make_unique<NegateDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
 	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);

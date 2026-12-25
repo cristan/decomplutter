@@ -160,6 +160,8 @@ struct FnParams {
 	std::map<int, std::string> checkedNameOfArg;
 	// The classes of Flutter that the parameters' types are, by N of argN.
 	std::map<int, const DartClass*> classOfArg;
+	// The parameters that are doubles in the member of Flutter that the function overrides, by N of argN.
+	std::set<int> doubleArgs;
 	std::vector<FnParamInfo> params;
 };
 

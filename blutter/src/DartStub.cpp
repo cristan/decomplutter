@@ -39,7 +39,7 @@ std::optional<std::vector<A64::Register>> DartStub::ArgumentRegisters() const {
 		{ "NullCastErrorSharedWithoutFPURegs", {} },
 		{ "StackOverflowSharedWithFPURegs", {} },
 		{ "StackOverflowSharedWithoutFPURegs", {} },
-		{ "DoubleToInteger", { Register::R0 } },
+		{ "DoubleToInteger", { Register::R0, Register::V0 } },
 		{ "InitLateStaticField", { Register::R2 } },
 		{ "InitLateFinalStaticField", { Register::R2 } },
 		{ "InitSharedLateStaticField", { Register::R2 } },

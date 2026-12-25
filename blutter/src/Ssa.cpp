@@ -30,13 +30,13 @@ bool Var::operator<(const Var& other) const {
 	return offset < other.offset;
 }
 
-// SSA register variables: the caller-saved R0-R14 and the four callee-saved R19/R20/R23/R25.
+// SSA register variables: the caller-saved R0-R14, the four callee-saved R19/R20/R23/R25 and the floating-point V0-V31.
 // Everything else Dart reserves to a fixed role (SP, TMP, NULL, THR, PP, HEAP, FP, LR, ZR,
 // DISPATCH_TABLE, CODE_REG, platform R18) and never holds a program value.
 bool isSsaReg(int reg) {
 	if (reg >= 0 && reg <= 14)
 		return true;
-	return reg == 19 || reg == 20 || reg == 23 || reg == 25;
+	return reg == 19 || reg == 20 || reg == 23 || reg == 25 || A64::Register{ (A64::Register::Value)reg }.IsDecimal();
 }
 
 namespace {
@@ -116,6 +116,8 @@ private:
 	std::map<int, std::pair<uint64_t, int>> stackArgumentsOfNextCall;
 	std::optional<int> registerArgumentCountOfNextCall;
 	std::map<int, SsaValue*> valueInUntrackedRegister;
+	// The values that the code reads from another register than a floating-point one, so they aren't unboxed doubles.
+	std::set<SsaValue*> valuesReadAsIntOrObject;
 	std::unordered_set<uint64_t> addrsOfIlLines;
 	std::vector<uint64_t> blockStart;
 	// The addresses of the instructions that run while SP still holds its value at the function's entry:
@@ -240,13 +242,19 @@ private:
 		sealed[block] = true;
 	}
 
+	SsaValue* readRegister(int reg, int block) {
+		SsaValue* value = readVariable(RegVar(reg), block);
+		if (reg < A64::Register::V0)
+			valuesReadAsIntOrObject.insert(value);
+		return value;
+	}
 	void recordUse(uint64_t addr, std::string label, SsaValue* value) {
 		useRecords.push_back({ addr, std::move(label), value });
 	}
 	void useRegister(int reg, int block, uint64_t addr) {
 		if (!isSsaReg(reg))
 			return;
-		SsaValue* value = readVariable(RegVar(reg), block);
+		SsaValue* value = readRegister(reg, block);
 		recordUse(addr, regName(reg), value);
 		reaching.useOf[{ addr, reg }] = value;
 	}
@@ -272,6 +280,26 @@ private:
 			possibleArguments.insert({ addr, reg });
 		}
 	}
+	// Unlike readVariable, this adds no phi, which would count as a use of the values it joins.
+	bool collectReachingValues(const Var& var, int block, std::set<int>& visited, std::set<SsaValue*>& values) {
+		const auto& valueAfterBlock = currentDef[var];
+		if (!valueAfterBlock.empty() && valueAfterBlock[block] != nullptr) {
+			values.insert(resolve(valueAfterBlock[block]));
+			return true;
+		}
+		return sealed[block] && !reachablePreds[block].empty() && std::ranges::all_of(reachablePreds[block], [&](int pred) { return !visited.insert(pred).second || collectReachingValues(var, pred, visited, values); });
+	}
+	void recordFpuRegistersAtCall(int block, uint64_t addr) {
+		for (const auto argReg : dart::DartCallingConvention::kFpuRegistersForArgs) {
+			const int reg = A64::Register::V0 + (int)argReg;
+			std::set<int> visited{ block };
+			std::set<SsaValue*> values;
+			if (reaching.useOf.contains({ addr, reg }) || !collectReachingValues(RegVar(reg), block, visited, values) || values.size() != 1)
+				continue;
+			reaching.furtherRegisterAtCall[{ addr, reg }] = *values.begin();
+			possibleArguments.insert({ addr, reg });
+		}
+	}
 	void defineRegister(int reg, int block, uint64_t addr) {
 		if (isSsaReg(reg)) {
 			SsaValue* def = newDef(RegVar(reg), block, addr);
@@ -288,12 +316,76 @@ private:
 			writeVariable(RegVar(reg), block, field);
 		}
 	}
-	// Returns the value in r0, or the unboxed record in r0 and r1, which can be the one that a call returned.
+	// Code that sets a register and returns without reading it does so only to return the value.
+	bool isSetForReturn(A64::Register reg, int block, uint64_t before, std::set<int>& visited) {
+		const auto endIndex = std::ranges::lower_bound(machineInstrs, before, {}, &MachineInstr::addr);
+		const auto startIndex = std::ranges::lower_bound(machineInstrs, (*blocks)[block].startAddr, {}, &MachineInstr::addr);
+		for (const auto& instr : std::ranges::subrange(startIndex, endIndex) | std::views::reverse) {
+			const bool isCall = (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr);
+			const bool isRestore = instr.writes[reg] && instr.writes[A64::SP_REG];
+			if (instr.writes[reg] && !isRestore)
+				return true;
+			if (instr.reads[reg] || isCall || isRestore)
+				return false;
+		}
+		return std::ranges::any_of(reachablePreds[block], [&](int pred) { return visited.insert(pred).second && isSetForReturn(reg, pred, cfg.BlockEnd(pred), visited); });
+	}
+	// Returns whether the function's caller, or a function that it calls, may have left the value in its register by chance.
+	bool mayBeLeftover(SsaValue* value, bool isDouble, std::set<SsaValue*>& visited) {
+		value = resolve(value);
+		if (value->kind != SsaValue::Phi || !visited.insert(value).second)
+			return value->kind == SsaValue::Clobbered || value->kind == SsaValue::LiveIn || (isDouble && value->var.reg == A64::Register::R0 && valuesReadAsIntOrObject.contains(value));
+		return std::ranges::any_of(value->operands, [&](SsaValue* operand) { return mayBeLeftover(operand, isDouble, visited); });
+	}
+	ILInstr* instructionAt(uint64_t addr) const {
+		return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); })->get();
+	}
+	// Null, a new object and a loaded value that the code only compares are in the register because the function returns them.
+	bool mustBeReturned(SsaValue* value) {
+		if (value->kind != SsaValue::Def)
+			return false;
+		ILInstr* definition = instructionAt(value->defAddr);
+		const auto isRead = [&](const auto& use) { return resolve(use.second) == value; };
+		switch (definition->Kind()) {
+		case ILInstr::AllocateObject:
+		case ILInstr::BoxInt64:
+			return true;
+		case ILInstr::Call:
+			return allocatesObject(definition);
+		case ILInstr::LoadValue:
+			return definition->GetRegisterLoad().value->RawTypeId() == dart::kNullCid;
+		case ILInstr::LoadField:
+		case ILInstr::LoadStaticField:
+			return std::ranges::all_of(reaching.useOf | std::views::filter(isRead), [&](const auto& use) { return instructionAt(use.first.first)->Kind() == ILInstr::Compare; });
+		default:
+			return false;
+		}
+	}
+	bool isSameValue(SsaValue* value, SsaValue* other) {
+		return value == other || (value->kind == SsaValue::Phi && other->kind == SsaValue::Phi && value->block == other->block
+			&& std::ranges::equal(value->operands, other->operands, {}, [&](SsaValue* operand) { return resolve(operand); }, [&](SsaValue* operand) { return resolve(operand); }));
+	}
+	// Returns r0, the double in d0, or the unboxed record in r0 and r1, which can be the one that a call returned.
 	SsaValue* returnedValue(int block, uint64_t returnAddr) {
 		SsaValue* first = resolve(readVariable(RegVar(0), block));
 		const auto returned = unboxedRecordReturns.ofFunction.find(dartFn);
-		if (returned == unboxedRecordReturns.ofFunction.end())
-			return first;
+		if (returned == unboxedRecordReturns.ofFunction.end()) {
+			std::set<int> visitedBlocks, visitedBlocksOfNumber;
+			const bool setsObject = isSetForReturn(A64::Register::R0, block, returnAddr, visitedBlocks);
+			const bool setsNumber = isSetForReturn(A64::Register::V0, block, returnAddr, visitedBlocksOfNumber);
+			if (setsObject && !setsNumber)
+				return first;
+			SsaValue* number = resolve(readVariable(RegVar(A64::Register::V0), block));
+			if (setsNumber && !setsObject)
+				return number;
+			std::set<SsaValue*> visited, visitedNumbers;
+			const bool isObjectLeftover = mayBeLeftover(first, false, visited);
+			if (isSameValue(first, number) || isObjectLeftover != mayBeLeftover(number, true, visitedNumbers))
+				return isObjectLeftover ? number : first;
+			if (mustBeReturned(first))
+				return first;
+			return newClobbered(RegVar(0), block, returnAddr);
+		}
 		SsaValue* second = resolve(readVariable(RegVar(1), block));
 		if (first->kind == SsaValue::RecordField && second->kind == SsaValue::RecordField && first->operands == second->operands
 			&& first->var.reg == 0 && second->var.reg == 1)
@@ -305,7 +397,7 @@ private:
 	}
 	void threadMove(int dst, int src, int block, uint64_t addr) {
 		if (isSsaReg(src)) {
-			SsaValue* value = readVariable(RegVar(src), block);
+			SsaValue* value = readRegister(src, block);
 			recordUse(addr, regName(src), value);
 			if (isSsaReg(dst))
 				writeVariable(RegVar(dst), block, value);
@@ -327,11 +419,17 @@ private:
 	void clobber(int block, uint64_t addr) {
 		for (int reg = 0; reg <= 14; ++reg)
 			clobberRegister(reg, block, addr);
+		clobberFpuRegisters(block, addr);
+	}
+	void clobberFpuRegisters(int block, uint64_t addr) {
+		for (int reg = A64::Register::V0; reg <= A64::Register::V31; ++reg)
+			clobberRegister(reg, block, addr);
 	}
 	void clobberTypeTestRegisters(int block, uint64_t addr) {
 		for (int reg = 0; reg <= 14; ++reg)
 			if (dart::TypeTestABI::kNonPreservedAbiRegisters & (1 << reg))
 				clobberRegister(reg, block, addr);
+		clobberFpuRegisters(block, addr);
 	}
 	void clobberRegister(int reg, int block, uint64_t addr) {
 		writeVariable(RegVar(reg), block, newClobbered(RegVar(reg), block, addr));
@@ -379,7 +477,7 @@ private:
 			writeVariable(SlotVar(fpOffset), block, newDef(SlotVar(fpOffset), block, addr));
 			return;
 		}
-		SsaValue* value = readVariable(RegVar(reg), block);
+		SsaValue* value = readRegister(reg, block);
 		writeVariable(SlotVar(fpOffset), block, value);
 		recordUse(addr, slotName(fpOffset), value);
 	}
@@ -481,12 +579,31 @@ private:
 			defineRegister(0, block, addr);
 			defineRegister(1, block, addr);
 			break;
-		case ILInstr::BinaryDoubleOp:
-		case ILInstr::NegateDouble:
-			break;   // they touch no SSA register
-		case ILInstr::Int64ToDouble:
-			useRegister((int)static_cast<Int64ToDoubleInstr*>(il)->srcReg, block, addr);
+		case ILInstr::BinaryDoubleOp: {
+			auto* binary = static_cast<BinaryDoubleOpInstr*>(il);
+			useRegister((int)binary->lhsReg, block, addr);
+			useRegister((int)binary->rhsReg, block, addr);
+			defineRegister((int)binary->dstReg, block, addr);
 			break;
+		}
+		case ILInstr::NegateDouble: {
+			auto* negate = static_cast<NegateDoubleInstr*>(il);
+			useRegister((int)negate->srcReg, block, addr);
+			defineRegister((int)negate->dstReg, block, addr);
+			break;
+		}
+		case ILInstr::CompareDouble: {
+			auto* compare = static_cast<CompareDoubleInstr*>(il);
+			useRegister((int)compare->lhsReg, block, addr);
+			useRegister((int)compare->rhsReg, block, addr);
+			break;
+		}
+		case ILInstr::Int64ToDouble: {
+			auto* convert = static_cast<Int64ToDoubleInstr*>(il);
+			useRegister((int)convert->srcReg, block, addr);
+			defineRegister((int)convert->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::SaveRegister:
 			push(static_cast<SaveRegisterInstr*>(il)->srcRegs, block, addr);
 			break;
@@ -647,12 +764,17 @@ private:
 			if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
 				for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 					useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
+			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub()))
+				recordFpuRegistersAtCall(block, addr);
 			for (const auto& [slot, store] : stackArgumentsOfNextCall)
 				reaching.stackArgumentAtCall[{ addr, slot }] = store;
 			stackArgumentsOfNextCall.clear();
 			registerArgumentCountOfNextCall.reset();
 			clobber(block, addr);
 			defineRegister(0, block, addr);   // the call result is R0
+			// A function that returns a double leaves it in V0 instead.
+			if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr; callee == nullptr || !callee->IsStub())
+				writeVariable(RegVar(A64::Register::V0), block, reaching.defOf.at({ addr, 0 }));
 			if (il->Kind() == ILInstr::Call)
 				if (const auto record = unboxedRecordReturns.ofFunction.find(static_cast<CallInstr*>(il)->GetFunction()); record != unboxedRecordReturns.ofFunction.end())
 					defineRecordFields(record->second, block, addr);
@@ -669,7 +791,9 @@ private:
 		case ILInstr::Return:
 			break;
 		case ILInstr::CallLeafRuntime:
+			recordFpuRegistersAtCall(block, addr);
 			clobber(block, addr);
+			defineRegister(A64::Register::V0, block, addr);   // where the math functions among these return their result
 			break;
 		default: {
 			const auto effect = il->ForwardingEffect();

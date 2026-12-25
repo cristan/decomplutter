@@ -97,11 +97,10 @@ private:
 		case ILInstr::LoadClassId:
 		case ILInstr::BoxInt64:
 		case ILInstr::LoadInt32:
+		case ILInstr::LoadFrameSlot:
 			return isShownByReaders(il, laterReads);
 		case ILInstr::MoveReg:
 			return isSsaReg((int)static_cast<MoveRegInstr*>(il)->srcReg) && !isSsaReg((int)static_cast<MoveRegInstr*>(il)->dstReg) && isShownByReaders(il, laterReads);
-		case ILInstr::LoadFrameSlot:
-			return !static_cast<LoadFrameSlotInstr*>(il)->dstReg.IsDecimal() && isShownByReaders(il, laterReads);
 		case ILInstr::LoadField:
 			return isSsaReg((int)static_cast<LoadFieldInstr*>(il)->dstReg) && statements.IsContext(reaching.defOf.at({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg })) && isShownByReaders(il, laterReads);
 		case ILInstr::MoveArgument: {
@@ -128,9 +127,8 @@ private:
 		case ILInstr::InitAsync:
 		case ILInstr::DecompressPointer:
 		case ILInstr::WriteBarrier:
-			return true;
 		case ILInstr::SetupParameters:
-			return std::ranges::none_of(code.MachineInstructionsOf(il), [](const MachineInstr& instr) { return (instr.reads >> A64::Register::V0).any(); });
+			return true;
 		case ILInstr::SaveRegister:
 			return keepsValues(static_cast<SaveRegisterInstr*>(il)->srcRegs);
 		case ILInstr::RestoreRegister:
@@ -220,12 +218,15 @@ private:
 	bool isPartOfOtherStatement(ILInstr* il) {
 		switch (il->Kind()) {
 		case ILInstr::Compare:
+		case ILInstr::CompareDouble:
 		case ILInstr::BinaryDoubleOp:
 		case ILInstr::NegateDouble:
 		case ILInstr::Int64ToDouble:
 			return true;
+		case ILInstr::StoreField:
+			return code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il;
 		default:
-			return hasWritableResult(il);
+			return !callsOrStoresField(il) && hasWritableResult(il);
 		}
 	}
 
@@ -234,6 +235,10 @@ private:
 	}
 
 	void addDefinitions(SsaValue* value, std::set<uint64_t>& addrs) {
+		if (const auto* store = code.StoreInBoxedDouble(value)) {
+			addDefinitions(code.ValueReadAt(store->Start(), store->valReg), addrs);
+			return;
+		}
 		if (ILInstr* definition = code.DefinitionOf(value); definition != nullptr && unwritableValuesReadBy(definition).empty())
 			addrs.insert(definition->Start());
 		for (SsaValue* operand : value->operands)
@@ -256,9 +261,8 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 		return std::ranges::any_of(static_cast<RestoreRegisterInstr*>(il)->dstRegs, [](A64::Register reg) { return isSsaReg((int)reg); });
 	case ILInstr::FfiCall:
 	case ILInstr::LoadStackSlot:
-		return true;
 	case ILInstr::LoadFrameSlot:
-		return !static_cast<LoadFrameSlotInstr*>(il)->dstReg.IsDecimal();
+		return true;
 	case ILInstr::LoadValue:
 		return !il->GetRegisterLoad().reg.IsSet();
 	case ILInstr::CallLeafRuntime:
@@ -292,9 +296,6 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block))
 			return std::nullopt;
 	ShownAssembly shown{ {}, textOf };
-	for (const auto& [retAddr, returnValue] : code.Reaching().returnOf)
-		if (!isGenerativeConstructor && code.MayReturnInD0(retAddr))
-			shown.addrs.insert(retAddr);
 	while (true) {
 		const auto otherOperations = operations.Without(shown.addrs);
 		auto statements = statementsShowing(otherOperations, shown);
