@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ClassFields.h"
+#include "DartClassHeader.h"
 #include "DartCode.h"
 #include "DartSignature.h"
 #include "DartLiterals.h"
@@ -21,13 +22,13 @@ namespace {
 // Returns whether dart/ writes a constructor of the class, other than its FieldsConstructor.
 bool hasConstructorFunction(DartClass& dartCls)
 {
-	return std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
+	return !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn); });
 }
 
-// Returns the name of a class's FieldsConstructor: `FR.fromFields` when the app kept another constructor `FR`.
-std::string fieldsConstructorName(DartClass& dartCls)
+// Returns the name of a class's FieldsConstructor: `FR.fromFields` when dart/ writes another constructor `FR`.
+std::string fieldsConstructorName(DartClass& dartCls, bool isDeclared)
 {
-	const bool isNameTaken = std::ranges::any_of(dartCls.Functions(),
+	const bool isNameTaken = !(isDeclared && dartCls.IsInternal()) && std::ranges::any_of(dartCls.Functions(),
 		[&](const DartFunction* dartFn) { return dartFn->Size() > 0 && dartFn->Name() == dartCls.Name(); });
 	return dartCls.Name() + (isNameTaken ? ".fromFields" : "");
 }
@@ -105,14 +106,13 @@ struct FieldsConstructorDeclaration {
 		bool isRequired;
 	};
 	bool isConst;
-	bool callsSuperFromFields;
 	std::vector<Parameter> parameters;
 };
 
 // Returns whether a class's fields are final and set by a const constructor that the compiler ran or inlined instead of keeping.
 bool lostConstConstructor(DartClass& dartCls)
 {
-	const bool keptConstructor = std::ranges::any_of(dartCls.Functions(),
+	const bool keptConstructor = !dartCls.IsInternal() && std::ranges::any_of(dartCls.Functions(),
 		[](const DartFunction* dartFn) { return dartFn->Size() > 0 && isNamedAfterItsClass(*dartFn) && !dart::Function::Handle(dartFn->Ptr()).IsFactory(); });
 	return std::ranges::any_of(dartCls.Fields(), isKnownOnlyFromConstants) || (dartCls.HasConstConstructor() && !keptConstructor);
 }
@@ -141,34 +141,6 @@ std::optional<std::string> symbolLiteral(const dart::Instance& symbol, uintptr_t
 	return Util::IsDartIdentifier(text) ? std::optional("#" + text) : std::nullopt;
 }
 
-}  // namespace
-
-dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase)
-{
-	const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset);
-	return slot->IsHeapObject() ? slot->Decompress(heapBase) : slot->DecompressSmi();
-}
-
-std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed)
-{
-	const auto& dartCls = *app.GetClass(obj.GetClassId());
-	if (dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
-		const DartField* dartField = nullptr;
-		for (const auto* owner = &dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
-			dartField = owner->InstanceField(offset);
-		const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset));
-		const auto* sourceField = dartCls.SourceField(offset);
-		const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
-		if (type == "double")
-			return renderDartDouble(std::bit_cast<double>(bits));
-		return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
-	}
-	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writeClassName, consumed);
-}
-
-namespace {
-
 // Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
 std::optional<std::string> constantObjectCreation(const dart::Instance& obj, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
@@ -187,7 +159,24 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 			return std::nullopt;
 		typesText = *text;
 	}
-	const auto valueAt = [&](int32_t offset) { return constantFieldText(obj, offset, app, fieldsConstructorOfClassId, writeClassName, consumed); };
+	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
+	const auto bitmap = dartCls->UnboxedFieldsBitmap();
+	const auto valueAt = [&](int32_t offset) -> std::optional<std::string> {
+		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
+			const DartField* dartField = nullptr;
+			for (const auto* owner = dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
+				dartField = owner->InstanceField(offset);
+			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
+			const auto* sourceField = dartCls->SourceField(offset);
+			const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
+			if (type == "double")
+				return renderDartDouble(std::bit_cast<double>(bits));
+			return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
+		}
+		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
+		const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
+		return constantText(fieldValue, app, fieldsConstructorOfClassId, writeClassName, consumed);
+	};
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
 	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
@@ -205,7 +194,7 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 		const auto* ownField = dartCls->InstanceField(offset);
 		const auto name = dartCls->FieldParameterName(offset);
 		const auto value = valueAt(offset);
-		if (dartCls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
+		if (bitmap.Get(offset / dart::kCompressedWordSize))
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
 		if (value == "null")
 			continue;
@@ -247,7 +236,7 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartClass& dartCls, const ClassesWithFields& classes)
 {
 	auto* superclass = classes.DeclaredSuperclass(dartCls);
-	const auto superConstructor = superclass != nullptr ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
+	const auto superConstructor = superclass != nullptr && hasUnnamedFieldsConstructor(*superclass) ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
 
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
 	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
@@ -268,8 +257,7 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		const auto droppedFieldOffsets = dartCls.DroppedFieldOffsets();
 		offsets.insert(droppedFieldOffsets.begin(), droppedFieldOffsets.end());
 	}
-	FieldsConstructorDeclaration constructor{ lostConst && (superclass == nullptr || (superConstructor && superConstructor->isConst)),
-		superConstructor && !hasUnnamedFieldsConstructor(*superclass) };
+	FieldsConstructorDeclaration constructor{ lostConst && (superclass == nullptr || (superConstructor && superConstructor->isConst)) };
 	const auto superParameters = superConstructor ? superConstructor->parameters : std::vector<FieldsConstructorDeclaration::Parameter>{};
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
@@ -319,17 +307,19 @@ DartCode typeOfConstantValues(const DartField& dartField)
 	return type;
 }
 
+#ifndef NO_CODE_ANALYSIS
 // Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
-std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs)
+std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated)
 {
 	std::unordered_map<uint32_t, FieldsConstructor> constructors;
 	for (const auto* dartLib : libs) {
 		for (auto* dartCls : dartLib->classes)
 			if (Util::IsDartIdentifier(dartCls->Name()))
-				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls) });
+				constructors.emplace(dartCls->Id(), FieldsConstructor{ dartCls, fieldsConstructorName(*dartCls, isDeclaredInDartFolder(*dartCls, isObfuscated)) });
 	}
 	return constructors;
 }
+#endif
 
 // Moves what constant objects of a class show of its inherited fields to the classes that declare those.
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)
@@ -355,7 +345,7 @@ void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)
 // Returns whether a class's FieldsConstructor is the constructor without a name that its subclasses call.
 bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 {
-	return fieldsConstructorName(dartCls) == dartCls.Name();
+	return fieldsConstructorName(dartCls, true) == dartCls.Name();
 }
 
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
@@ -375,15 +365,12 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 	return text ? std::optional(Expression{ (isEnumValue || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
 }
 
-// Returns the declarations of a class's fields and of the FieldsConstructor it may need, but for an enum only those of its static fields.
+// Returns the declarations of a class's fields, and of its FieldsConstructor when it needs one, such as `AnyhowException({this.field_8});`.
 std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes)
 {
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
-	const bool isEnum = isEnumClass(dartCls);
 	std::vector<DartCode> declarations;
 	for (auto dartField : dartCls.Fields()) {
-		if (isEnum && !dartField->IsStatic())
-			continue;
 		// A field whose initializer is written is already declared by it.
 		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
 			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, classes.typeDb)))
@@ -406,8 +393,6 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 			declarations.push_back(dartCodeOf(std::format("{}set {}({} value) => {} = value;", prefix, name, type.text, dartField->Name()), { type }));
 		}
 	}
-	if (isEnum)
-		return declarations;
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets()) {
 		const auto type = droppedFieldType(dartCls, offset, classes);
@@ -417,8 +402,7 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 		std::string parameters;
 		for (const auto& [prefix, name, isRequired] : constructor->parameters)
 			parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", prefix, name);
-		declarations.push_back(DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}",
-			constructor->callsSuperFromFields ? " : super.fromFields()" : "") });
+		declarations.push_back(DartCode{ std::format("{}{}({});", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls, true), parameters.empty() ? "" : "{" + parameters + "}") });
 	}
 	return declarations;
 }

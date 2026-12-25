@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
-#include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "FunctionInstructions.h"
 #include <ranges>
@@ -29,12 +28,12 @@ AnalyzedFnData::AnalyzedFnData(const DartApp& app, DartFunction& dartFn, AsmText
 
 void CodeAnalyzer::AnalyzeAll()
 {
-	const bool isObfuscated = app.IsObfuscated();
 	for (auto lib : app.libs) {
 		for (auto cls : lib->classes) {
+			if (cls->IsInternal())
+				continue;
 			for (auto dartFn : cls->Functions())
-				if (isWrittenInDartFolder(*dartFn, isObfuscated))
-					Analyze(*dartFn);
+				Analyze(*dartFn);
 		}
 	}
 	// Functions of the SDK whose names are lost are in the recovered library, but their closures still belong to the SDK.
@@ -119,9 +118,12 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 
 std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters() const
 {
-	if (MinInCpuRegisters() != maxInCpuRegisters || MinInFpuRegisters() != maxInFpuRegisters || (maxInFpuRegisters != 0 && maxInCpuRegisters > 1))
+	if (MinInCpuRegisters() != maxInCpuRegisters || maxInFpuRegisters != 0)
 		return std::nullopt;
-	return PossibleRegisters();
+	std::vector<A64::Register> registers;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters))
+		registers.push_back(A64::Register{ reg });
+	return registers;
 }
 
 std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) const
@@ -294,15 +296,6 @@ std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn)
 	auto registers = *ArgumentRegistersOf(fn);
 	std::erase_if(registers, [&](A64::Register reg) { return !usesRegisterOfCaller(fn, reg); });
 	return registers;
-}
-
-int32_t OuterTypeArgumentsOffset(const dart::Function& closure)
-{
-#ifdef BLUTTER_DART_SINGLE_SNAPSHOT
-	return (int32_t)dart::Closure::element_offset(dart::UntaggedClosure::FunctionTypeArgumentsIndex(dart::Closure::HasDelayedTypeArgumentsField(closure), dart::Closure::HasInstantiatorTypeArgumentsField(closure)));
-#else
-	return (int32_t)dart::Closure::function_type_arguments_offset();
-#endif
 }
 
 bool ReadsArgumentsDescriptor(DartFunction& fn)

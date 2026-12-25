@@ -80,18 +80,7 @@ static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<IL
 struct StackParams {
 	std::map<int, int> offsetOfParam;
 	std::optional<int> countFromCallers;
-	// Whether there can be more parameters before those in offsetOfParam.
-	bool mayMissFirst = false;
 };
-
-static int stackParameterCountFromReads(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
-{
-	int count = 0;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::LoadFrameSlot)
-			count = std::max(count, static_cast<LoadFrameSlotInstr*>(il.get())->fpOffset / (int)sizeof(void*) - 1);
-	return count;
-}
 
 static StackParams stackParams(DartFunction* dartFn, const DecompilationContext& context)
 {
@@ -108,10 +97,6 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && counts->second.onStack) {
 			count = *counts->second.onStack;
 			result.countFromCallers = count;
-		}
-		else if (!params.implicitParamName) {
-			count = stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns);
-			result.mayMissFirst = true;
 		}
 	for (int i = 0; i < count; i++)
 		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
@@ -140,14 +125,6 @@ static void setPositionsFromStackSlots(FnParams& params, int paramCount)
 			param.type = nullptr;
 		}
 	}
-}
-
-void DartDumper::nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context)
-{
-	const auto onStack = stackParams(&dartFn, context);
-	const int paramCount = onStack.mayMissFirst ? (int)onStack.offsetOfParam.size() : 0;
-	for (int fromLast = 0; fromLast < paramCount; ++fromLast)
-		dartFn.GetAnalyzedData()->params.replacementNameOfArg.try_emplace(paramCount - 1 - fromLast, fromLast == 0 ? "lastArg" : std::format("lastArgMinus{}", fromLast));
 }
 
 struct FunctionAnalysis {
@@ -534,7 +511,7 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 			const auto number = value != nullptr && value->kind == SsaValue::Param ? params.ArgNumber(value->paramIndex) : std::nullopt;
 			const auto& name = static_cast<const TestTypeInstr*>(il.get())->valueName;
 			if (number && isOwnParameterCheck(code, static_cast<const TestTypeInstr*>(il.get())) && !params.KnownNames().contains(name))
-				params.replacementNameOfArg.try_emplace(*number, name);
+				params.checkedNameOfArg.try_emplace(*number, name);
 		}
 	}
 }
@@ -551,7 +528,7 @@ void DartDumper::nameInheritedParameters(bool isObfuscated)
 		for (int number = 0; number < (int)inherited->parameters.size(); ++number) {
 			const auto& [name, type] = inherited->parameters[number];
 			if (!params.KnownNames().contains(name))
-				params.replacementNameOfArg.try_emplace(number, name);
+				params.checkedNameOfArg.try_emplace(number, name);
 			if (type && type->namedClasses.size() == 1)
 				params.classOfArg.emplace(number, *type->namedClasses.begin());
 			if (type && (type->text == "double" || type->text == "double?"))
@@ -727,7 +704,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			if (!argumentsOnStack)
 				argumentsOnStack = 1;
 		}
-	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
+	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs, isObfuscated);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));
@@ -735,34 +712,14 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	return context;
 }
 
-static bool mayHaveTypeArgumentsOfOuterFunction(const DartFunction& dartFn)
-{
-	if (!dartFn.IsClosure())
-		return false;
-	const auto& signature = signatureOf(dartFn);
-	return signature.IsNull() || signature.NumParentTypeArguments() != 0;
-}
-
-static std::optional<OwnTypeArguments> typeArgumentsOfOuterFunction(const DartFunction& dartFn, const std::unordered_map<const DartFunction*, ArgumentCounts>& argumentCountsOfFunction)
-{
-	const auto* outer = dartFn.ParentFunction();
-	if (!mayHaveTypeArgumentsOfOuterFunction(dartFn) || signatureOf(dartFn).IsNull() || signatureOf(dartFn).IsGeneric() || outer == nullptr || mayHaveTypeArgumentsOfOuterFunction(*outer))
-		return std::nullopt;
-	return OwnTypeArguments{ A64::Register{}, 0, typeParameterNames(*outer, argumentCountsOfFunction.at(outer)), OuterTypeArgumentsOffset(dart::Function::Handle(dartFn.Ptr())) };
-}
-
 void DartDumper::addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
 {
 	auto* data = dartFn.GetAnalyzedData();
 	if (const auto paramCount = stackParams(&dartFn, context).offsetOfParam.size())
 		setPositionsFromStackSlots(data->params, (int)paramCount);
-	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
+	if (data->typeArgumentReg.IsSet() && !dartFn.IsClosure())
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };
-	if (auto typeArguments = typeArgumentsOfOuterFunction(dartFn, context.argumentCountsOfFunction))
-		data->params.typeArguments = std::move(typeArguments);
-	if (dartFn.ArgumentsFromCallers().typeArgumentCount && !data->params.typeArguments)
-		data->params.typeArguments = OwnTypeArguments{ data->params[0].paramReg, 0, typeParameterNames(dartFn, context.argumentCountsOfFunction.at(&dartFn)) };
 }
 
 void DartDumper::numberAndNameParameters(const DecompilationContext& context)
@@ -772,9 +729,6 @@ void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 			addParametersFromCallers(*dartFn, context);
 	numberParametersOfFunctionsWithDoubles(context.isObfuscated);
 	nameCheckedParameters(context);
-	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->GetAnalyzedData() != nullptr)
-			nameParametersFromLast(*dartFn, context);
 	nameInheritedParameters(context.isObfuscated);
 }
 #endif

@@ -44,6 +44,34 @@ static std::string casePattern(const std::string& text)
 	return pattern;
 }
 
+static std::string jsonQuote(std::string_view text)
+{
+	std::string result = "\"";
+	for (const unsigned char ch : text) {
+		switch (ch) {
+		case '\\': result += "\\\\"; break;
+		case '"': result += "\\\""; break;
+		case '\n': result += "\\n"; break;
+		case '\r': result += "\\r"; break;
+		case '\t': result += "\\t"; break;
+		default: result += (ch < 0x20 ? '?' : (char)ch); break;
+		}
+	}
+	return result + '"';
+}
+
+static std::string sourceOriginOf(const DartLibrary& library)
+{
+	if (!library.isInternal)
+		return "application_source";
+	if (library.url.starts_with("package:flutter/") || library.url.starts_with("package:flutter_localizations/")
+		|| library.url == "dart:ui" || library.url.starts_with("dart:ui/"))
+		return "flutter_sdk";
+	if (library.url.starts_with("dart:"))
+		return "dart_sdk";
+	return "internal_sdk";
+}
+
 namespace {
 
 std::string dedentedByTwo(const std::string& text)
@@ -167,7 +195,8 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 
 struct ClassHead {
 	bool isTopLevel;
-	std::vector<DartCode> enumDeclarations;
+	bool isEnum;
+	std::optional<std::vector<std::string>> enumLines;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
 };
@@ -194,10 +223,13 @@ struct DartFile {
 };
 
 // Returns the source of the class, when it has any, and of the extensions whose members the compiler made functions of the class.
-std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
+std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
 {
-	const auto& [isTopLevel, enumDeclarations, classHeader] = head;
-	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
+	const auto& [isTopLevel, isEnum, enumLines, classHeader] = head;
+	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
+	if (enumLines)
+		for (const auto& line : *enumLines)
+			dartClass.declarations.push_back(DartCode{ line });
 	std::vector<DartClassSource> extensions;
 	std::unordered_map<std::string, size_t> extensionIndex;
 	const auto extensionSource = [&](const std::string& header) -> DartClassSource& {
@@ -210,7 +242,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 
 	for (auto dartFn : dartCls.Functions()) {
 		if (!dartSources.contains(dartFn)) {
-			if (dartFn->Size() > 0 && isWrittenInDartFolder(*dartFn, isObfuscated))
+			if (dartFn->Size() > 0 && !dartCls.IsInternal())
 				dartClass.functionsWithoutDart.push_back(dartFn);
 			continue;
 		}
@@ -225,7 +257,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 		}
 	}
 
-	if (classHeader) {
+	if (classHeader && !isEnum) {
 		dartClass.classOfFields = &dartCls;
 		dartClass.initializedFields = std::move(initializedFields);
 	}
@@ -262,12 +294,9 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 				moveInheritedFields(*dartCls, classes);
 				// A call of a class's FieldsConstructor passes on the fields of its superclass to that one's.
 				if (const auto calls = directConstructorCalls.find(dartCls); calls != directConstructorCalls.end())
-					for (; superclass != nullptr; superclass = classes.DeclaredSuperclass(*superclass))
-						for (const auto& passedFields : calls->second) {
-							std::set<int32_t> superclassFields{ passedFields.begin(), passedFields.lower_bound(superclass->Size()) };
-							if (!superclassFields.empty() || hasUnnamedFieldsConstructor(*superclass))
-								classes.constructorCallsOfClass[superclass].push_back(std::move(superclassFields));
-						}
+					for (; superclass != nullptr && hasUnnamedFieldsConstructor(*superclass); superclass = classes.DeclaredSuperclass(*superclass))
+						for (const auto& passedFields : calls->second)
+							classes.constructorCallsOfClass[superclass].push_back({ passedFields.begin(), passedFields.lower_bound(superclass->Size()) });
 			}
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)
@@ -321,6 +350,23 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 			add(sourceOf(dartFn, dartFn->Class().Library()));
 		for (auto* dartFn : dartClass.functionsWithoutDart)
 			add(commentsAndClosuresOf(dartFn));
+		// The AOT keeps intl's private implementation entry but tree-shakes the
+		// public factory used by generated localization code. Re-expose the
+		// documented API with the same three arguments that CallWriter projects
+		// at _message, instead of leaving every Intl.message call unresolved.
+		if (dartClass.header && (!dartClass.functions.empty() || !dartClass.functionsWithoutDart.empty())) {
+			const auto* representative = !dartClass.functions.empty() ? dartClass.functions.front() : dartClass.functionsWithoutDart.front();
+			const auto& dartCls = representative->Class();
+			const bool isIntl = dartCls.Name() == "Intl" && dartCls.Library().url == "package:intl/intl.dart";
+			const auto hasName = [&](std::string_view name) {
+				return std::ranges::any_of(dartClass.functions, [&](const auto* fn) { return fn->Name() == name; })
+					|| std::ranges::any_of(dartClass.functionsWithoutDart, [&](const auto* fn) { return fn->Name() == name; });
+			};
+			const bool hasPrivateMessage = hasName("_message");
+			const bool hasPublicMessage = hasName("message");
+			if (isIntl && hasPrivateMessage && !hasPublicMessage)
+				code.text += "  static dynamic message([dynamic arg0], {dynamic name, dynamic args}) => _message(arg0, name, args ?? const []);\n";
+		}
 		if (dartClass.header)
 			code.text += "}\n";
 	}
@@ -331,10 +377,9 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 
 std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std::unordered_set<const DartClass*>& mixins)
 {
-	auto enumConstantsByCid = enumConstants();
+	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
-	const auto fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
 	for (const auto* dartCls : app.classes)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dartCls->IsInternal() && std::ranges::any_of(dartCls->Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0; })) {
@@ -343,15 +388,17 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 		}
 	for (auto dartLib : app.libs) {
 		for (auto dartCls : dartLib->classes) {
-			const bool isDeclared = isDeclaredInDartFolder(*dartCls, isObfuscated);
-			if (!isDeclared && std::ranges::none_of(dartCls->Functions(), [&](const DartFunction* dartFn) { return dartFn->Size() > 0 && isWrittenInDartFolder(*dartFn, isObfuscated); }))
+			if (!isDeclaredInDartFolder(*dartCls, isObfuscated))
 				continue;
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
-			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : isDeclared ? dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls)) : std::nullopt;
+			auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
+				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
+			auto header = isTopLevel ? std::optional<DartCode>(DartCode{})
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
 			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
 				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, std::move(enumLines), std::move(header) });
 		}
 	}
 	return headOfClass;
@@ -381,10 +428,8 @@ void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions
 				dartFn = &app.AddFunctionWithoutName(addr);
 				analyzer.Analyze(*dartFn);
 				addRegisterParameters(*dartFn);
-				findTypeArgumentsParameter(*dartFn);
 				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
 				addParametersFromCallers(*dartFn, context);
-				nameParametersFromLast(*dartFn, context);
 				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
 					if (il->Kind() == ILInstr::GdtCall)
 						context.argumentsOfDispatchCall.try_emplace(il->Start());
@@ -430,13 +475,14 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<DartFunction*> functions;
 	for (const auto* dartLib : app.libs)
 		for (auto* dartCls : dartLib->classes)
-			std::ranges::copy_if(dartCls->Functions(), std::back_inserter(functions), [&](const DartFunction* dartFn) { return isWrittenInDartFolder(*dartFn, isObfuscated); });
+			if (!dartCls->IsInternal())
+				std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
 
-	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [&](DartFunction* dartFn) { return !isWrittenInDartFolder(*dartFn, isObfuscated) && dartFn->GetAnalyzedData() != nullptr; });
+	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [](DartFunction* dartFn) { return dartFn->Class().IsInternal() && dartFn->GetAnalyzedData() != nullptr; });
 
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
-		if (dartFn.Size() <= 0 || (!isClosure && !headOfClass.at(&dartFn.Class()).header))
+		if ((!isClosure && !headOfClass.at(&dartFn.Class()).header) || dartFn.Size() <= 0)
 			return std::nullopt;
 		const bool onlyExistsAsTearOff = dartFn.IsClosure() && !isClosure && dartFn.ParentFunction() == nullptr
 			&& std::ranges::none_of(dartFn.Class().Functions(),
@@ -487,7 +533,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartLib->ptr == nullptr)
 			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
 		if (dartLib->isInternal)
-			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Only part of {}: classes and functions whose names may be obfuscated, and some variables.", dartLib->url) } } });
+			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Classes of {} that the obfuscator seems to have renamed, without their functions.", dartLib->url) } } });
 		for (auto dartCls : classesOfFile) {
 			const auto& head = headOfClass.at(dartCls);
 			if (head.header && !head.isTopLevel) {
@@ -495,7 +541,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (!mixins.contains(dartCls) && !classHierarchy(*dartCls, *app.TypeDb()).superclasses.empty())
 					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
 			}
-			std::ranges::move(classSources(*dartCls, head, dartSources, isObfuscated), std::back_inserter(dartClasses));
+			std::ranges::move(classSources(*dartCls, head, dartSources), std::back_inserter(dartClasses));
 		}
 
 		if (!dartClasses.empty()) {
@@ -551,6 +597,59 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
+
+	// Keep a stable retained-function denominator beside the generated Dart tree.
+	// SDK/internal functions are recorded as dependency candidates and remain
+	// unresolved until an explicit matching SDK provenance file is supplied.
+	{
+		std::ostringstream facts;
+		facts << "{\n  \"format\": \"decomplutter-function-facts-v1\",\n";
+		facts << "  \"retained_function_count\": " << app.AllFunctions().size() << ",\n  \"functions\": [\n";
+		std::unordered_map<std::string, size_t> idCounts;
+		for (size_t index = 0; index < app.AllFunctions().size(); ++index) {
+			const auto* dartFn = app.AllFunctions()[index];
+			if (dartFn == nullptr)
+				continue;
+			const auto& library = dartFn->Class().Library();
+			const auto size = (uint64_t)std::max<int64_t>(0, dartFn->Size());
+			const auto idBase = std::format("fn:{:#x}:{:#x}:{}:{}:{}", dartFn->Address(), size, library.url, dartFn->Class().Id(), dartFn->Name());
+			const auto ordinal = ++idCounts[idBase];
+			const auto id = ordinal == 1 ? idBase : std::format("{}#{}", idBase, ordinal);
+			const auto codeIt = codeOfFunction.find(const_cast<DartFunction*>(dartFn));
+			const bool emitted = codeIt != codeOfFunction.end() && codeIt->second.declaration.has_value();
+			const bool decompiled = codeIt != codeOfFunction.end() && codeIt->second.decompiledBody.has_value();
+			const bool hasAssembly = codeIt != codeOfFunction.end() && !codeIt->second.asmComments.empty();
+			std::string dartFile;
+			if (const auto file = fileOfLibrary.find(&library); file != fileOfLibrary.end()) {
+				const auto relative = file->second.lexically_relative(dartDir);
+				dartFile = (relative.empty() || relative.native().starts_with("..")) ? file->second.filename().generic_string() : relative.generic_string();
+			}
+			const auto status = library.isInternal ? "internal_library" : dartFn->Size() == 0 ? "no_code" : decompiled ? "source_emitted" : emitted ? "source_emitted_body_unresolved" : hasAssembly ? "assembly_only" : "unresolved";
+			const auto signatureStatus = dartFn->Size() == 0 ? "no_code" : codeIt != codeOfFunction.end() && codeIt->second.declaration ? "known" : "unknown";
+			const auto bodyStatus = dartFn->Size() == 0 ? "no_code" : decompiled ? "decompiled" : hasAssembly ? "assembly_only" : "unknown";
+			facts << (index == 0 ? "    {\n" : ",\n    {\n")
+				<< "      \"id\": " << jsonQuote(id) << ",\n"
+				<< "      \"address_range\": {\"start\": " << dartFn->Address() << ", \"end\": " << dartFn->AddressEnd() << "},\n"
+				<< "      \"library_url\": " << jsonQuote(library.url) << ",\n"
+				<< "      \"class_id\": " << dartFn->Class().Id() << ",\n"
+				<< "      \"class_name\": " << jsonQuote(dartFn->Class().Name()) << ",\n"
+				<< "      \"name\": " << jsonQuote(dartFn->Name()) << ",\n"
+				<< "      \"kind\": \"unknown\",\n"
+				<< "      \"source_origin\": " << jsonQuote(sourceOriginOf(library)) << ",\n"
+				<< "      \"analyzed\": " << (const_cast<DartFunction*>(dartFn)->GetAnalyzedData() != nullptr ? "true" : "false") << ",\n"
+				<< "      \"emitted_source\": " << (emitted ? "true" : "false") << ",\n"
+				<< "      \"dart_file\": " << jsonQuote(dartFile) << ",\n"
+				<< "      \"signature_status\": " << jsonQuote(signatureStatus) << ",\n"
+				<< "      \"signature_text\": " << jsonQuote(codeIt != codeOfFunction.end() && codeIt->second.declaration ? codeIt->second.declaration->text : "") << ",\n"
+				<< "      \"body_status\": " << jsonQuote(bodyStatus) << ",\n"
+				<< "      \"status\": " << jsonQuote(status) << ",\n"
+				<< "      \"raw_analysis\": null,\n"
+				<< "      \"evidence\": [" << jsonQuote(std::format("DartFiles.cpp:functions[{}]", index)) << "]\n"
+				<< "    }";
+		}
+		facts << "\n  ]\n}\n";
+		std::ofstream(dartDir.parent_path() / "aot_function_facts.json") << facts.str();
+	}
 
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;

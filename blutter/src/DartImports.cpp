@@ -120,12 +120,21 @@ std::string commentOnClassesThatCantBeImported(const std::set<const DartClass*>&
 // and on package:flutter when they include dart:ui, which comes with it.
 std::string pubspec(std::string_view dartVersion, const std::set<std::string>& importedUris)
 {
+	static const std::set<std::string> flutterSdkPackages{
+		"flutter", "flutter_localizations", "flutter_test", "flutter_web_plugins"
+	};
 	std::set<std::string> flutterPackages;
+	std::set<std::string> nonSdkPackages;
 	for (const auto& uri : importedUris) {
 		if (uri == "dart:ui")
 			flutterPackages.insert("flutter");
-		else if (uri.starts_with("package:"))
-			flutterPackages.insert(uri.substr(8, uri.find('/') - 8));
+		else if (uri.starts_with("package:")) {
+			const auto package = uri.substr(8, uri.find('/') - 8);
+			if (flutterSdkPackages.contains(package))
+				flutterPackages.insert(package);
+			else
+				nonSdkPackages.insert(package);
+		}
 	}
 	const auto minorEnd = dartVersion.find('.', dartVersion.find('.') + 1);
 	auto yaml = std::format("name: decompiled\nenvironment:\n  sdk: ^{}.0\n", dartVersion.substr(0, minorEnd));
@@ -133,5 +142,10 @@ std::string pubspec(std::string_view dartVersion, const std::set<std::string>& i
 		yaml += "dependencies:\n";
 	for (const auto& package : flutterPackages)
 		yaml += std::format("  {}:\n    sdk: flutter\n", package);
+	if (!nonSdkPackages.empty()) {
+		yaml += "\n# Unresolved non-SDK package imports require explicit app dependency closure:\n";
+		for (const auto& package : nonSdkPackages)
+			yaml += std::format("#   - {}\n", package);
+	}
 	return yaml;
 }
