@@ -21,7 +21,7 @@ class FunctionInstructions;
 class DartDumper
 {
 public:
-	DartDumper(DartApp& app) : app(app) {};
+	DartDumper(const DartApp& app) : app(app) {};
 
 	void Dump4Ida(std::filesystem::path outDir);
 
@@ -61,7 +61,7 @@ private:
 
 	const std::string& getQuoteString(dart::Object& obj);
 
-	DartApp& app;
+	const DartApp& app;
 	// map for object ptr to unescape string with quote
 	std::unordered_map<intptr_t, std::string> quoteStringCache;
 };

@@ -121,12 +121,12 @@ bool isEnumClass(const DartClass& dartCls)
 	return dartCls.Ptr() != dart::Class::null() && dart::Class::Handle(dartCls.Ptr()).is_enum_class();
 }
 
-std::optional<std::string> constantFieldValue(const dart::Object& value, DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+std::optional<std::string> constantFieldValue(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses);
 
 // Returns a constant object as a call of its class's FieldsConstructor, such as `const EdgeInsets(field_8: 8.0, field_10: 16.0, field_18: 8.0, field_20: 16.0)`.
 // The declared const FieldsConstructor of a class of the app takes only the class's own fields that are known only from constant objects.
-std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool isInsideConstant, DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool isInsideConstant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	auto* dartCls = app.GetClass(obj.GetClassId());
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
@@ -191,7 +191,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 	return creation;
 }
 
-std::optional<std::string> constantFieldValue(const dart::Object& value, DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+std::optional<std::string> constantFieldValue(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses)
 {
 	if (value.IsDouble())
@@ -328,7 +328,7 @@ bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 	return fieldsConstructorName(dartCls) == dartCls.Name();
 }
 
-ReturnValueRender constantObjectRender(const VarInstance& constant, DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+ReturnValueRender constantObjectRender(const VarInstance& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	const auto creation = constant.instance != dart::Instance::null() && constant.enumValueName.empty()
 		? constantObjectCreation(dart::Instance::Handle(constant.instance), false, app, fieldsConstructorOfClassId) : std::nullopt;

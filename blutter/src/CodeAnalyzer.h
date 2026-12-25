@@ -250,7 +250,7 @@ private:
 
 class AnalyzedFnData {
 public:
-	AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs);
+	AnalyzedFnData(const DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs);
 	void AddIL(std::unique_ptr<ILInstr> insn) {
 		il_insns.push_back(std::move(insn));
 	}
@@ -267,7 +267,7 @@ public:
 		il_insns.pop_back();
 	}
 
-	DartApp& app;
+	const DartApp& app;
 	DartFunction& dartFn;
 	AsmTexts asmTexts;
 	std::vector<MachineInstr> machineInstrs;

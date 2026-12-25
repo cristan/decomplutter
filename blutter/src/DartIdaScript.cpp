@@ -193,7 +193,7 @@ std::vector<std::pair<intptr_t, std::string>> DartDumper::DumpStructHeaderFile(s
 				auto unlinkTargetType = pool.TypeAt(i + 1);
 				if (unlinkTargetType == dart::ObjectPool::EntryType::kImmediate) {
 					const auto imm = pool.RawValueAt(i + 1);
-					auto dartFn = app.GetFunction(imm - app.base());
+					auto dartFn = app.FunctionStartingAt(imm - app.base());
 					if (dartFn != nullptr) {
 						name = std::format("UnlinkedCall_{:#x}_{:#x}", offset, dartFn->Address());
 					}

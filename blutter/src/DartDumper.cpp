@@ -737,7 +737,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 				text = asmText.boolVal ? "true" : "false";
 				break;
 			case AsmText::Call: {
-				auto* fn = app.GetFunction(asmText.callAddress);
+				auto* fn = app.FunctionStartingAt(asmText.callAddress);
 				if (fn) {
 					text = fn->FullName();
 					auto retCid = fn->ReturnType();
@@ -1029,7 +1029,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 						classes.fieldValueClasses.insert(code.decompiledBody->fieldValueClasses.begin(), code.decompiledBody->fieldValueClasses.end());
 						aliasedClasses.insert(code.decompiledBody->aliasedClasses.begin(), code.decompiledBody->aliasedClasses.end());
 						for (const auto* variable : code.decompiledBody->namedTopLevelVariables)
-							if (auto& recoveredClass = *app.recoveredLibrary().topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
+							if (auto& recoveredClass = *app.recoveredLib->topClass; variable->Ptr() == nullptr && recoveredClass.FindField(variable->Offset()) == nullptr) {
 								auto& variables = recoveredClass.Fields();
 								variables.insert(std::ranges::upper_bound(variables, variable->Offset(), {}, &DartField::Offset), app.StaticFieldAt(variable->Offset()));
 							}

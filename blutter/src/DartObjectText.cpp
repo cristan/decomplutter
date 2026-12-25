@@ -148,7 +148,7 @@ std::string DartDumper::ObjectToString(dart::Object& obj, bool simpleForm, int d
 		const auto& code = dart::Code::Cast(obj);
 		const auto ep = code.EntryPoint() - app.base();
 		if (app.stubs.contains(ep)) {
-			const auto stub = app.stubs[ep];
+			const auto stub = app.stubs.at(ep);
 			return std::format("Stub: {} ({:#x})", stub->Name().c_str(), ep);
 		}
 		return std::format("Code: {} ({:#x})", code.ToCString(), ep);
@@ -426,7 +426,7 @@ std::string DartDumper::getPoolObjectDescription(intptr_t offset)
 			auto unlinkTargetType = pool.TypeAt(idx + 1);
 			if (unlinkTargetType == dart::ObjectPool::EntryType::kImmediate) {
 				const auto imm = pool.RawValueAt(idx + 1);
-				auto dartFn = app.GetFunction(imm - app.base());
+				auto dartFn = app.FunctionStartingAt(imm - app.base());
 				if (dartFn != nullptr) {
 					return std::format("[pp+{:#x}] UnlinkedCall: {:#x} - {}", offset, dartFn->Address(), dartFn->FullName().c_str());
 				}

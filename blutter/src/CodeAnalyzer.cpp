@@ -6,7 +6,7 @@
 
 #ifndef NO_CODE_ANALYSIS
 
-AnalyzedFnData::AnalyzedFnData(DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs)
+AnalyzedFnData::AnalyzedFnData(const DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs)
 	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts)), machineInstrs(std::move(machineInstrs))
 {
 	if (dartFn.Ptr() == dart::Function::null())
@@ -185,7 +185,7 @@ static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, bool mayBe
 				break;
 			}
 			if (instr.id == ARM64_INS_BL) {
-				auto* callee = data.app.GetFunction(instr.branchTarget);
+				auto* callee = data.app.FunctionStartingAt(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
 					if (const auto registers = callee->AsStub()->ArgumentRegisters(); isKept && registers && std::ranges::find(*registers, reg) != registers->end())
 						return true;

@@ -35,7 +35,7 @@ public:
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uintptr_t heap_base() const { return heap_base_; }
 
-	DartClass* GetClass(intptr_t cid);
+	DartClass* GetClass(intptr_t cid) const;
 	DartFnBase* GetFunction(uint64_t addr);
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
 	DartFnBase* FunctionOf(const dart::Function& func) const;
@@ -54,12 +54,12 @@ public:
 	// or none when a call with the offset likely reaches one that lost its name.
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DispatchedMembersAt(int64_t offset) const;
 	// Returns the static field at the offset in the static field table.
-	// One that the app kept no Field object of becomes a top-level variable of the recovered library, named after its offset.
+	// One that the app kept no Field object of is a top-level variable of the recovered library, named after its offset.
 	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
-	DartField* StaticFieldAt(uint32_t offset);
+	DartField* StaticFieldAt(uint32_t offset) const;
 
-	dart::ObjectPool& GetObjectPool() { return *ppool; }
-	DartTypeDb* TypeDb() { return typeDb.get(); }
+	dart::ObjectPool& GetObjectPool() const { return *ppool; }
+	DartTypeDb* TypeDb() const { return typeDb.get(); }
 
 	intptr_t DartIntCid() const { return dartIntCid; }
 	intptr_t DartFutureCid() const { return dartFutureCid; }
@@ -76,6 +76,7 @@ private:
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
 	void findFunctionInHeap();
 	void loadFieldsFromHeap();
+	void addStaticFieldsWithoutFieldObject();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
 	void pickTypeAliasNames();

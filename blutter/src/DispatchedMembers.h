@@ -25,14 +25,14 @@ struct MethodArguments {
 
 class DispatchedMembers {
 public:
-	explicit DispatchedMembers(DartApp& app) : app(app) {}
+	explicit DispatchedMembers(const DartApp& app) : app(app) {}
 
 	// Returns the methods that the call can reach, or none when the method called likely lost its name.
 	// argumentsInRegisters has what each call in reachable code passes.
 	std::set<DispatchedMember> Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters);
 
 private:
-	DartApp& app;
+	const DartApp& app;
 	std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<MethodArguments>>> argumentsOfMembersAtOffset;
 
 	const std::map<DispatchedMember, std::vector<MethodArguments>>& argumentsOfMembersAt(int64_t offset);

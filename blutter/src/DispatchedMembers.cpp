@@ -46,7 +46,7 @@ std::optional<int> argumentCountFromKind(const dart::Function& method) {
 	return known != kOperators.end() ? std::optional(1 + known->second.argumentCount) : std::nullopt;
 }
 
-MethodArguments argumentsOf(dart::FunctionPtr methodPtr, DartApp& app) {
+MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 	const auto& method = dart::Function::Handle(methodPtr);
 	const auto& cls = *app.GetClass(method.Owner().untag()->id());
 	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());

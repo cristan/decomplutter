@@ -72,7 +72,7 @@ void DartApp::ExitScope()
 	}
 }
 
-DartClass* DartApp::GetClass(intptr_t cid)
+DartClass* DartApp::GetClass(intptr_t cid) const
 {
 	if ((size_t)cid > classes.size()) {
 		// assume top level class
@@ -353,8 +353,7 @@ void DartApp::LoadInfo()
 
 	loadFieldsFromHeap();
 
-	// DumpCode adds static fields to this library, but can't create it while going through the libraries.
-	recoveredLibrary();
+	addStaticFieldsWithoutFieldObject();
 
 	finalizeFunctionsInfo();
 
@@ -1146,18 +1145,24 @@ void DartApp::pickTypeAliasNames()
 	}
 }
 
-DartField* DartApp::StaticFieldAt(uint32_t offset)
+void DartApp::addStaticFieldsWithoutFieldObject()
 {
-	if (const auto field = staticFields.find(offset); field != staticFields.end())
-		return field->second;
-	// The offset is half of the one that the code loads the field from.
-	const auto& initialValue = dart::Object::Handle(isolate->group()->initial_field_table()->At(offset * 2 / dart::kWordSize));
-	const auto literal = DartLiteral(initialValue);
-	if (!literal)
-		return nullptr;
-	auto* field = new DartField(*recoveredLibrary().topClass, offset, std::format("static_{:x}", offset), *literal);
-	staticFields[offset] = field;
-	return field;
+	const auto& recoveredClass = *recoveredLibrary().topClass;
+	const auto& initialValues = *isolate->group()->initial_field_table();
+	for (intptr_t id = 0; id < initialValues.NumFieldIds(); ++id) {
+		// The offset is half of the one that the code loads the field from.
+		const auto offset = (uint32_t)(id * dart::kWordSize / 2);
+		if (staticFields.contains(offset))
+			continue;
+		if (const auto literal = DartLiteral(dart::Object::Handle(initialValues.At(id))))
+			staticFields[offset] = new DartField(recoveredClass, offset, std::format("static_{:x}", offset), *literal);
+	}
+}
+
+DartField* DartApp::StaticFieldAt(uint32_t offset) const
+{
+	const auto field = staticFields.find(offset);
+	return field != staticFields.end() ? field->second : nullptr;
 }
 
 DartLibrary& DartApp::recoveredLibrary()

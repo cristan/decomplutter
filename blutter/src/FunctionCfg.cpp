@@ -32,10 +32,10 @@ TermKind classify(const MachineInstr& instr) {
 }
 
 // Whether the instruction calls a shared stub that throws an error and never returns, e.g. RangeErrorSharedWithoutFPURegsStub.
-bool callsThrowingStub(const MachineInstr& instr, DartApp& app) {
+bool callsThrowingStub(const MachineInstr& instr, const DartApp& app) {
 	if ((instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR) || instr.branchTarget == 0)
 		return false;
-	auto* callee = app.GetFunction(instr.branchTarget);
+	auto* callee = app.FunctionStartingAt(instr.branchTarget);
 	return callee != nullptr && callee->IsStub() && callee->AsStub()->ThrowsError();
 }
 
