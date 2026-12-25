@@ -225,6 +225,22 @@ Uint8List typedListIndexAssignment(int first) {
 }
 
 @neverInline
+void setBoth(List<String?> names, String first, String second) {
+  names[0] = first;
+  names[1] = second;
+}
+
+@neverInline
+List<String?> listFilledSwap(String first, String second) {
+  final names = List<String?>.filled(2, null);
+  setBoth(names, first, second);
+  final oldFirst = names[0];
+  names[0] = names[1];
+  names[1] = oldFirst;
+  return names;
+}
+
+@neverInline
 List<int?> listFilledIndexAssignment(int port) {
   final ports = List<int?>.filled(3, null);
   ports[0] = 443;
@@ -314,6 +330,7 @@ void exerciseCollections() {
   use(typedListOfZeros(unknown()));
   use(listOfNulls());
   use(typedListIndexAssignment(unknown()));
+  use(listFilledSwap(unknown(), unknown()));
   use(listFilledIndexAssignment(unknown()));
   use(typedListOfFloats());
   use(typedListInTopLevelVariable(unknown()));

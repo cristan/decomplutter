@@ -52,6 +52,10 @@ void main() {
     expect(typedListIndexAssignment(137), [137, 80, 78, 71]);
   });
 
+  test('swaps two names', () {
+    expect(listFilledSwap('DCIM', 'Music'), ['Music', 'DCIM']);
+  });
+
   test('lists the web ports, then the port of LocalSend', () {
     expect(listFilledIndexAssignment(53317), [443, 8080, 53317]);
   });

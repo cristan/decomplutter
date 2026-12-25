@@ -231,7 +231,12 @@ bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const
 	const auto variable = contexts.VariableAt(load);
 	if (addr == load->Start() || (variable && variable->isFinal))
 		return false;
+	const SsaValue* readObject = code.ValueReadAt(load->Start(), load->objReg);
+	const intptr_t createdListCid = readObject != nullptr ? code.ClassIdOfCreatedList(readObject) : dart::kIllegalCid;
+	const bool readsElement = createdListCid != dart::kIllegalCid && createdListCid != dart::kGrowableObjectArrayCid;
 	return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
+		if (il->Kind() == ILInstr::StoreArrayElement)
+			return readsElement && mayChangeFields(il);
 		if (il->Kind() != ILInstr::StoreField)
 			return callsOrStoresField(il);
 		SsaValue* object = code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg);
