@@ -23,6 +23,8 @@ set(SRCS
     DartClass.h
     DartClassHeader.cpp
     DartClassHeader.h
+    DartClassNames.cpp
+    DartClassNames.h
     DartClosures.cpp
     DartClosures.h
     DartCode.cpp

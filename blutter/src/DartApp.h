@@ -74,8 +74,6 @@ private:
 	void addStaticFieldsWithoutFieldObject();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
-	void renameClassesWithUnusableNames();
-	void pickTypeAliasNames();
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();
 	void loadFromObjectPool();

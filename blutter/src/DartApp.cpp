@@ -2,7 +2,7 @@
 #include "DartApp.h"
 #include "ElfHelper.h"
 #include "DartLoader.h"
-#include "DartClassHeader.h"
+#include "DartClassNames.h"
 #include "DartClosures.h"
 #include "DartLiterals.h"
 #include "DartSignature.h"
@@ -12,11 +12,9 @@ PRAGMA_WARNING(push, 0)
 #include <vm/heap/safepoint.h>
 PRAGMA_WARNING(pop)
 #include "ObfuscatedNames.h"
-#include "Util.h"
 #include <format>
 #include <fstream>
 #include <ranges>
-#include <unordered_set>
 #include <iostream> // for debugging purpose
 
 DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead)
@@ -946,8 +944,7 @@ const DartClass* DartApp::FindClass(const std::string& libraryUrl, const std::st
 
 void DartApp::PickClassNames()
 {
-	renameClassesWithUnusableNames();
-	pickTypeAliasNames();
+	pickClassNames(classes, libs, IsObfuscated());
 }
 
 // The obfuscator renames most library URLs to names without a scheme, like LocalSend's `AJk`.
@@ -955,63 +952,6 @@ void DartApp::PickClassNames()
 bool DartApp::IsObfuscated() const
 {
 	return std::ranges::any_of(libs, [](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
-}
-
-// Obfuscated classes can share a name or be called `is`.
-// In other apps, classes made for a `with` have a `&` in their name.
-void DartApp::renameClassesWithUnusableNames()
-{
-	for (auto* dartCls : classes)
-		if (dartCls != nullptr && !dartCls->IsInternal() && dartCls->Name().find('&') != std::string::npos) {
-			auto newName = dartCls->Name();
-			std::ranges::replace(newName, '&', '_');
-			dartCls->Rename(newName);
-		}
-	if (!IsObfuscated())
-		return;
-	std::vector<DartClass*> publicClasses;
-	std::unordered_set<std::string> takenNames;
-	for (const auto* dartLib : libs)
-		for (auto* dartCls : dartLib->classes) {
-			takenNames.insert(dartCls->Name());
-			if (!dartCls->Name().starts_with('_') && !dartCls->IsTopClass())
-				publicClasses.push_back(dartCls);
-		}
-	std::ranges::stable_sort(publicClasses, {}, [](const DartClass* dartCls) {
-		return !dartCls->IsInternal() ? 1 : hasSourceName(*dartCls, true) ? 0 : 2;
-	});
-	std::unordered_set<std::string> namesOfEarlierClasses;
-	for (auto* dartCls : publicClasses) {
-		if ((namesOfEarlierClasses.insert(dartCls->name).second && !Util::IsKeyword(dartCls->name)) || (dartCls->IsInternal() && hasSourceName(*dartCls, true)))
-			continue;
-		const auto newName = Util::FreePublicName(dartCls->name, [&](const std::string& name) { return takenNames.contains(name); });
-		dartCls->Rename(newName);
-		takenNames.insert(newName);
-	}
-}
-
-// Picks the typedef name of each private class dart/ declares, unique among all classes, top-level members and typedefs.
-void DartApp::pickTypeAliasNames()
-{
-	std::unordered_set<std::string> takenNames;
-	for (const auto* dartLib : libs) {
-		for (const auto* dartCls : dartLib->classes)
-			takenNames.insert(dartCls->Name());
-		for (const auto* field : dartLib->topClass->Fields())
-			takenNames.insert(field->Name());
-		for (const auto* fn : dartLib->topClass->Functions())
-			if (fn->Size() > 0)
-				takenNames.insert(fn->Name());
-	}
-	const bool isObfuscated = IsObfuscated();
-	for (const auto* dartLib : libs) {
-		for (auto* dartCls : dartLib->classes) {
-			if (!dartCls->Name().starts_with('_') || !isDeclaredInDartFolder(*dartCls, isObfuscated))
-				continue;
-			dartCls->aliasName = Util::FreePublicName(dartCls->Name(), [&](const std::string& name) { return takenNames.contains(name); });
-			takenNames.insert(dartCls->aliasName);
-		}
-	}
 }
 
 void DartApp::addStaticFieldsWithoutFieldObject()
