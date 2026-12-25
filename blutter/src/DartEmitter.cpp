@@ -111,7 +111,7 @@ bool isDeclaredAsExtensionGetter(DartFunction& fn) {
 }
 
 std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
-	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
+	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
 	const auto& cfg = code.Cfg();
 	const auto& il_insns = code.All();
 	const auto& reaching = code.Reaching();

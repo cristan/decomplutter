@@ -295,6 +295,15 @@ bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
 	return storesArgumentBefore(BlockOf(call->Start()), call->Start());
 }
 
+std::optional<int> FunctionInstructions::SlotOfReceiver(const GdtCallInstr* call) const {
+	const auto slot = SlotOfFirstStackArgument(call);
+	const auto* load = ClassIdLoadReadAt(call->Start(), A64::Register::R0);
+	if (!slot || load == nullptr)
+		return std::nullopt;
+	const auto [storeAddr, reg] = reaching.stackArgumentAtCall.at({ call->Start(), *slot });
+	return ValueReadAt(storeAddr, A64::Register::Value{ reg }) == ValueReadAt(load->Start(), load->objReg) ? slot : std::nullopt;
+}
+
 std::optional<int> FunctionInstructions::SlotOfFirstStackArgument(const ILInstr* call) const {
 	const auto afterLast = reaching.stackArgumentAtCall.lower_bound({ call->Start() + 1, 0 });
 	if (afterLast == reaching.stackArgumentAtCall.begin() || std::prev(afterLast)->first.first != call->Start())

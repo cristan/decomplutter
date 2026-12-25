@@ -229,6 +229,14 @@ const SourceClass::Field* DartClass::SourceField(int32_t offset) const
 	return nullptr;
 }
 
+const SourceClass::Method* DartClass::SourceMethod(const std::string& name) const
+{
+	if (sourceClass == nullptr)
+		return nullptr;
+	const auto method = sourceClass->methods.find(name);
+	return method != sourceClass->methods.end() ? &method->second : nullptr;
+}
+
 std::optional<std::string> DartClass::DeclaredFieldName(int32_t offset) const
 {
 	if (type == ENUM)

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-struct DispatchTarget;
+struct DispatchTargets;
 class FunctionInstructions;
 class ILInstr;
 struct MachineInstr;
@@ -32,7 +32,7 @@ std::string unwrittenCodeText(const UnwrittenCodeCounts& counts);
 class UnwrittenCode {
 public:
 	UnwrittenCode(const FunctionInstructions& code, const Operations& operations,
-		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt,
+		const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt,
 		std::function<bool(SsaValue*)> isWritable)
 		: code(code), operations(operations), dispatchTargetsAt(dispatchTargetsAt), isWritable(std::move(isWritable)) {}
 
@@ -42,7 +42,7 @@ public:
 private:
 	const FunctionInstructions& code;
 	const Operations& operations;
-	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt;
+	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt;
 	std::function<bool(SsaValue*)> isWritable;
 
 	std::map<SsaValue*, std::set<std::string>> kindsOfValue;

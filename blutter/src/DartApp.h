@@ -46,15 +46,13 @@ public:
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
 	// Returns the methods at the offset of the dispatch table:
 	// for each concrete class, the method that its entry runs when the class inherits it and the method's selector fits the offset.
-	// An entry that runs code of a method that blutter has no Function object of gets a target without a name,
-	// with the function blutter registered for the code as its method. Returns nothing when there is no such function either.
-	const std::optional<std::vector<DispatchTarget>>& DispatchTargetsAt(int64_t offset) const;
+	const DispatchTargets& DispatchTargetsAt(int64_t offset) const;
 	// Returns the types that an object has exactly when its class id is in the range, the most specific one first.
 	std::vector<const DartClass*> TypesOfClassIds(int64_t firstId, int64_t lastId) const;
 	static bool UnrelatedMethodsOftenShare(int64_t dispatchOffset);
-	// Returns the methods that a dispatch table call with the offset can reach.
-	// Returns none when the method called likely lost its name.
-	const std::set<DispatchedMember>& DispatchedMembersAt(int64_t offset) const;
+	// Returns the methods at the offset by name,
+	// or none when a call with the offset likely reaches one that lost its name.
+	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DispatchedMembersAt(int64_t offset) const;
 	// Returns the static field at the offset in the static field table.
 	// One that the app kept no Field object of becomes a top-level variable of the recovered library, named after its offset.
 	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
@@ -117,8 +115,8 @@ private:
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
-	mutable std::unordered_map<int64_t, std::optional<std::vector<DispatchTarget>>> dispatchTargetsAtOffset;
-	mutable std::unordered_map<int64_t, std::set<DispatchedMember>> dispatchedMembersAtOffset;
+	mutable std::unordered_map<int64_t, DispatchTargets> dispatchTargetsAtOffset;
+	mutable std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> dispatchedMembersAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;

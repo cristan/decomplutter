@@ -6,6 +6,7 @@
 #include "il.h"
 #include <algorithm>
 #include <format>
+#include <ranges>
 
 namespace {
 
@@ -48,9 +49,9 @@ std::string kindOfCall(DartFnBase* callee) {
 	}
 }
 
-std::string kindOfDispatchCall(const std::optional<std::vector<DispatchTarget>>& targets) {
+std::string kindOfDispatchCall(const DispatchTargets& targets) {
 	const auto isAnyTarget = [&](const std::function<bool(const dart::Function&)>& predicate) {
-		return targets && std::ranges::any_of(*targets, [&](const DispatchTarget& target) { return predicate(dart::Function::Handle(target.method)); });
+		return std::ranges::any_of(targets.methods | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return predicate(dart::Function::Handle(method)); });
 	};
 	if (isAnyTarget([](const dart::Function& method) { return method.IsSetterFunction() || method.IsImplicitSetterFunction(); }))
 		return "setter call";

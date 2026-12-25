@@ -243,6 +243,18 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 	return possible;
 }
 
+std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn)
+{
+	auto registers = *ArgumentRegistersOf(fn);
+	std::erase_if(registers, [&](A64::Register reg) { return !usesRegisterOfCaller(fn, reg, false); });
+	return registers;
+}
+
+bool ReadsArgumentsDescriptor(DartFunction& fn)
+{
+	return usesRegisterOfCaller(fn, A64::Register::R4, false);
+}
+
 std::set<int> RegistersWithPossibleArguments(DartFunction& fn)
 {
 	const auto known = *ArgumentRegistersOf(fn);

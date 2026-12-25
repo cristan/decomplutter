@@ -1,6 +1,7 @@
 #pragma once
 #include "DartFnBase.h"
 #include "CodeAnalyzer.h"
+#include <map>
 #include <optional>
 
 class DartClass;
@@ -116,16 +117,15 @@ private:
 	friend class DartApp;
 };
 
-// A method at an offset of the dispatch table.
-// Without a name, it stands for a method blutter has no Function object of.
-struct DispatchTarget {
-	dart::FunctionPtr method;
-	std::string name;
-};
-
 struct DispatchedMember {
 	std::string name;
 	bool isGetterOrTearOff = false;
 
 	auto operator<=>(const DispatchedMember&) const = default;
+};
+
+struct DispatchTargets {
+	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methods;
+	// Whether an entry runs code of which the app kept no Function object.
+	bool hasUnknownMethod = false;
 };

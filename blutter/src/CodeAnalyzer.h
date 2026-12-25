@@ -183,6 +183,10 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 // like the key in `String? valueAt(Map map, String key) => map[key]`.
 std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 
+// Returns the registers with an argument that the function is known to read or pass on.
+std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn);
+bool ReadsArgumentsDescriptor(DartFunction& fn);
+
 // Returns the registers that may hold an argument when the function starts.
 std::set<int> RegistersWithPossibleArguments(DartFunction& fn);
 

@@ -59,7 +59,7 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
 }
 
-std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, SsaValue* receiver, Consumed& consumed) {
+std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, Consumed& consumed) {
 	const auto& fromCallers = argumentsOfDispatchCall.at(call->Start());
 	const auto registers = fromCallers.KnownRegisters();
 	Consumed argumentsConsumed;
@@ -69,7 +69,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
 		arguments = describedArguments(call, *described, 1, argumentsConsumed);
 	}
-	else if (const auto receiverSlot = code.SlotOfFirstStackArgument(call); !described && receiverSlot && valueInStackSlot(call, *receiverSlot) == receiver) {
+	else if (const auto receiverSlot = code.SlotOfReceiver(call); !described && receiverSlot) {
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}

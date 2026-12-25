@@ -24,14 +24,6 @@ std::string fieldNameFromOffset(int32_t offset) {
 	return std::format("field_{:x}", offset);
 }
 
-const SourceClass::Method* sourceMethodOf(const DartFunction& fn) {
-	const auto* sourceClass = fn.Class().Source();
-	if (sourceClass == nullptr)
-		return nullptr;
-	const auto method = sourceClass->methods.find(fn.Name());
-	return method != sourceClass->methods.end() ? &method->second : nullptr;
-}
-
 DartFunction* calledFunction(ILInstr* il) {
 	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	return callee != nullptr && !callee->IsStub() ? callee->AsFunction() : nullptr;
@@ -833,7 +825,7 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 	if (const auto* field = sourceFieldOf(value))
 		return field->cls;
 	const auto* callee = calledFunction(code.DefinitionOf(value));
-	const auto* method = callee != nullptr ? sourceMethodOf(*callee) : nullptr;
+	const auto* method = callee != nullptr ? callee->Class().SourceMethod(callee->Name()) : nullptr;
 	return method != nullptr ? method->returnedClass : nullptr;
 }
 
@@ -1039,7 +1031,7 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 	if (const auto* field = sourceFieldOf(object))
 		return isDoubleInSource(field->type);
 	const auto returnsDouble = [&](const DartFunction* fn) {
-		const auto* method = sourceMethodOf(*fn);
+		const auto* method = fn->Class().SourceMethod(fn->Name());
 		const auto& type = signatureOf(*fn);
 		// The number that a member of these classes returns is a double when the code reads one from it.
 		const auto classId = fn->Class().Id();

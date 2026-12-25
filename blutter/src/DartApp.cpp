@@ -143,39 +143,33 @@ static bool isSameOrSubclass(const DartClass* cls, int64_t ancestorId)
 	return false;
 }
 
-const std::optional<std::vector<DispatchTarget>>& DartApp::DispatchTargetsAt(int64_t offset) const
+const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 {
-	if (const auto known = dispatchTargetsAtOffset.find(offset); known != dispatchTargetsAtOffset.end())
-		return known->second;
-	std::vector<DispatchTarget> targets;
+	const auto [known, isNew] = dispatchTargetsAtOffset.try_emplace(offset);
+	auto& targets = known->second;
+	if (!isNew)
+		return targets;
 	std::unordered_set<const dart::UntaggedFunction*> checked;
-	for (int64_t cid = 0; cid < (int64_t)classes.size(); cid++) {
-		const auto* receiverClass = classes[cid];
-		if (receiverClass == nullptr)
-			continue;
-		const auto addr = dispatchEntryAddress(offset, cid);
+	for (const auto* receiverClass : classes) {
+		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
 		if (!addr || dart::Class::Handle(receiverClass->Ptr()).is_abstract())
 			continue;
-		auto* registered = FunctionStartingAt(*addr);
-		auto* registeredFunction = registered != nullptr && !registered->IsStub() && registered->AsFunction()->Ptr() != dart::Function::null() ? registered->AsFunction() : nullptr;
 		const auto methods = methodsOfCode.find(*addr);
 		if (methods == methodsOfCode.end()) {
-			if (isDispatchTableNullError(*addr))
-				continue;
-			if (registeredFunction == nullptr)
-				return dispatchTargetsAtOffset.emplace(offset, std::nullopt).first->second;
-			if (checked.insert(registeredFunction->Ptr().untag()).second)
-				targets.push_back({ registeredFunction->Ptr(), "" });
+			auto* registered = FunctionStartingAt(*addr);
+			const bool hasFunction = registered != nullptr && !registered->IsStub() && registered->AsFunction()->Ptr() != dart::Function::null();
+			targets.hasUnknownMethod |= !hasFunction && !isDispatchTableNullError(*addr);
 			continue;
 		}
 		for (const auto methodPtr : methods->second) {
 			const auto& method = dart::Function::Handle(methodPtr);
 			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
-			targets.push_back({ methodPtr, method.UserVisibleNameCString() });
+			const bool isGetterOrTearOff = method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor();
+			targets.methods[{ method.UserVisibleNameCString(), isGetterOrTearOff }].push_back(methodPtr);
 		}
 	}
-	return dispatchTargetsAtOffset.emplace(offset, std::move(targets)).first->second;
+	return targets;
 }
 
 // The selector at offset 0 is `==`, which every class has.
@@ -184,29 +178,17 @@ bool DartApp::UnrelatedMethodsOftenShare(int64_t dispatchOffset)
 	return dispatchOffset != 0 && dispatchOffset <= dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
 }
 
-const std::set<DispatchedMember>& DartApp::DispatchedMembersAt(int64_t offset) const
+const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartApp::DispatchedMembersAt(int64_t offset) const
 {
 	const auto [known, isNew] = dispatchedMembersAtOffset.try_emplace(offset);
+	const auto& targets = DispatchTargetsAt(offset);
 	// A call at an offset that unrelated methods share can reach one without a name.
-	if (!isNew || (UnrelatedMethodsOftenShare(offset) && !DispatchTargetsAt(offset)))
+	if (!isNew || (UnrelatedMethodsOftenShare(offset) && targets.hasUnknownMethod))
 		return known->second;
-	std::unordered_set<const dart::UntaggedFunction*> checked;
-	for (const auto* receiverClass : classes) {
-		if (receiverClass == nullptr || dart::Class::Handle(receiverClass->Ptr()).is_abstract())
-			continue;
-		const auto addr = dispatchEntryAddress(offset, receiverClass->Id());
-		const auto methods = addr ? methodsOfCode.find(*addr) : methodsOfCode.end();
-		if (methods == methodsOfCode.end())
-			continue;
-		for (const auto methodPtr : methods->second) {
-			const auto& method = dart::Function::Handle(methodPtr);
-			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second
-				|| !selectorFitsOffset(method, offset) || selectorFitsOtherOffset(method, offset))
-				continue;
-			const bool isGetterOrTearOff = method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor();
-			known->second.insert({ method.UserVisibleNameCString(), isGetterOrTearOff });
-		}
-	}
+	for (const auto& [member, methods] : targets.methods)
+		for (const auto method : methods)
+			if (!selectorFitsOtherOffset(dart::Function::Handle(method), offset))
+				known->second[member].push_back(method);
 	return known->second;
 }
 

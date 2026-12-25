@@ -91,6 +91,7 @@ public:
 	const SourceClass::Field* OwnSourceField(int32_t offset) const;
 	// Includes the fields of superclasses.
 	const SourceClass::Field* SourceField(int32_t offset) const;
+	const SourceClass::Method* SourceMethod(const std::string& name) const;
 	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	// A public factory of the SDK that only passes its parameters to a private constructor, such as `RegExp` for `_RegExp`.

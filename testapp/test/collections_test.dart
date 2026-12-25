@@ -15,6 +15,10 @@ void main() {
     expect(listAny([443, -1]), true);
   });
 
+  test('replaces the first number of a list', () {
+    expect(listIndexAssignment([443, 53317], -1), [-1, 53317]);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

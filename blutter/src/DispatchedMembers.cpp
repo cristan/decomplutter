@@ -1,62 +1,125 @@
 #include "pch.h"
 #include "DispatchedMembers.h"
-#include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "DartClass.h"
 #include "DartEmitter.h"
+#include "DartExpression.h"
+#include "DartLibrary.h"
 #include "FunctionInstructions.h"
 #include "il.h"
-#include <optional>
-#include <string>
-#include <vector>
+#include <algorithm>
+#include <ranges>
 
 namespace {
 
-bool mayTakeArguments(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
-	const auto& func = dart::Function::Handle(target.method);
-	if (func.IsGetterFunction() || func.IsImplicitGetterFunction() || func.IsSetterFunction() || func.IsImplicitSetterFunction())
-		return false;
-	const auto& withType = dart::Function::Handle(functionWithType(func));
-	return withType.signature() == dart::FunctionType::null() || withType.AreValidArguments(arguments, nullptr);
-}
+struct PassedArgumentCounts {
+	bool haveDescriptor;
+	bool haveTypeArguments;
+	int minCount;
+	int maxCount;
+	int maxInCpuRegisters;
+	int maxInFpuRegisters;
+};
 
-// A call passes an arguments descriptor only through a selector with a generic method or one with optional parameters,
-// and type arguments only to a generic one.
-bool mayHaveOptionalOrTypeParameters(const DispatchTarget& target, const dart::ArgumentsDescriptor& arguments) {
-	const auto& withType = dart::Function::Handle(functionWithType(dart::Function::Handle(target.method)));
-	if (withType.signature() == dart::FunctionType::null())
-		return true;
-	return arguments.TypeArgsLen() != 0 ? withType.IsGeneric() : withType.IsGeneric() || withType.HasOptionalParameters();
-}
-
-// An offset can hold the methods of unrelated selectors, such as String.contains and LocalSend's runFix.
-// The methods of one selector have one name, but one of them can have optional parameters that another doesn't.
-std::optional<std::string> nameOfTargetTakingArguments(const std::vector<DispatchTarget>& targets, const dart::ArgumentsDescriptor& arguments) {
-	std::set<std::string> takingNames, namesWithDescriptor;
-	for (const auto& target : targets) {
-		const bool takes = mayTakeArguments(target, arguments);
-		const bool withDescriptor = mayHaveOptionalOrTypeParameters(target, arguments);
-		if (target.name.empty()) {
-			if (takes && withDescriptor)
-				return std::nullopt;
-			continue;
-		}
-		if (takes)
-			takingNames.insert(target.name);
-		if (withDescriptor)
-			namesWithDescriptor.insert(target.name);
+std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, const FunctionInstructions& code, const ArgumentsInRegisters& inRegisters) {
+	if (const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4))); !descriptor.IsNull()) {
+		const dart::ArgumentsDescriptor arguments(descriptor);
+		const int count = (int)arguments.Count();
+		const int inRegistersCount = count - (int)arguments.Size();
+		return PassedArgumentCounts{ true, arguments.TypeArgsLen() != 0, count, count, inRegistersCount, inRegistersCount };
 	}
-	std::erase_if(takingNames, [&](const std::string& name) { return !namesWithDescriptor.contains(name); });
-	return takingNames.size() == 1 ? std::optional(*takingNames.begin()) : std::nullopt;
+	if (const auto slot = code.SlotOfReceiver(call))
+		return PassedArgumentCounts{ false, false, *slot + 1, *slot + 1, 0, 0 };
+	if (code.HasStackArguments(call))
+		return std::nullopt;
+	return PassedArgumentCounts{ false, false, inRegisters.MinInCpuRegisters() + (int)inRegisters.writtenFpuRegisterIndexes.size(), inRegisters.maxInCpuRegisters + inRegisters.maxInFpuRegisters,
+		inRegisters.maxInCpuRegisters, inRegisters.maxInFpuRegisters };
+}
+
+// The tree shaker never removes the parameter of a setter or an operator.
+std::optional<int> argumentCountFromKind(const dart::Function& method) {
+	if (method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor())
+		return 1;
+	if (method.IsSetterFunction() || method.IsImplicitSetterFunction())
+		return 2;
+	const auto known = kOperators.find(method.UserVisibleNameCString());
+	return known != kOperators.end() ? std::optional(1 + known->second.argumentCount) : std::nullopt;
+}
+
+MethodArguments argumentsOf(dart::FunctionPtr methodPtr, DartApp& app) {
+	const auto& method = dart::Function::Handle(methodPtr);
+	const auto& cls = *app.GetClass(method.Owner().untag()->id());
+	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
+	const auto* source = cls.SourceMethod(method.UserVisibleNameCString());
+	auto* registered = app.FunctionOf(method);
+	auto* analyzed = registered != nullptr && !registered->IsStub() && registered->AsFunction()->GetAnalyzedData() != nullptr ? registered->AsFunction() : nullptr;
+	MethodArguments arguments{ .mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed), .count = argumentCountFromKind(method) };
+	if (arguments.count || (source != nullptr && source->hasFixedParameters))
+		arguments.haveNoOptionalOrTypeParameters = true;
+	else if (!type.IsNull())
+		arguments.haveNoOptionalOrTypeParameters = !type.IsGeneric() && type.NumOptionalParameters() == 0;
+	else if (analyzed != nullptr && arguments.mayReadDescriptor)
+		arguments.haveNoOptionalOrTypeParameters = false;
+	if (!arguments.count && !type.IsNull() && *arguments.haveNoOptionalOrTypeParameters)
+		arguments.count = 1 + (int)(type.NumParameters() - type.num_implicit_parameters());
+	if (!kPassesArgumentsInRegisters || method.IsMethodExtractor())
+		arguments.areOnStack = true;
+	else if ((method.IsGetterFunction() || method.IsImplicitGetterFunction()) && !cls.Library().isInternal)
+		arguments.areOnStack = false;
+	if (analyzed != nullptr)
+		arguments.readRegisters = ArgumentRegistersReadBy(*analyzed);
+	return arguments;
+}
+
+bool mayTake(const MethodArguments& method, const PassedArgumentCounts& passed) {
+	if ((!passed.haveDescriptor && method.haveNoOptionalOrTypeParameters == false) || (method.count && (*method.count < passed.minCount || *method.count > passed.maxCount)))
+		return false;
+	if (method.areOnStack && *method.areOnStack != (passed.maxInCpuRegisters == 0))
+		return false;
+	return std::ranges::all_of(method.readRegisters, [&](A64::Register reg) {
+		const auto isPassed = [&](const auto& order, int firstRegister, int maxCount) {
+			return std::ranges::any_of(order | std::views::take(maxCount), [&](auto argumentReg) { return (int)reg == firstRegister + (int)argumentReg; });
+		};
+		return isPassed(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, passed.maxInCpuRegisters)
+			|| isPassed(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, passed.maxInFpuRegisters);
+	});
+}
+
+// Methods with one name at one offset mostly override each other,
+// so they most likely take the same arguments.
+bool anyMayTake(const std::vector<MethodArguments>& methods, const PassedArgumentCounts& passed) {
+	const auto takes = [&](const MethodArguments& method) { return mayTake(method, passed); };
+	return std::ranges::all_of(methods, takes) || std::ranges::any_of(methods, [&](const MethodArguments& method) {
+		return (method.haveNoOptionalOrTypeParameters || method.areOnStack || !method.readRegisters.empty()) && takes(method);
+	});
 }
 
 }  // namespace
 
-std::set<DispatchedMember> DispatchedMembersOf(const GdtCallInstr* call, const FunctionInstructions& code, const DartApp& app) {
-	const auto& members = app.DispatchedMembersAt(call->Offset());
-	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4)));
-	const auto& targets = app.DispatchTargetsAt(call->Offset());
-	if (members.size() < 2 || descriptor.IsNull() || !targets)
-		return members;
-	const auto name = nameOfTargetTakingArguments(*targets, dart::ArgumentsDescriptor(descriptor));
-	return name ? std::set{ DispatchedMember{ *name } } : members;
+std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) {
+	const auto inRegisters = argumentsInRegisters.find(call->Start());
+	const auto passed = inRegisters != argumentsInRegisters.end() ? argumentsPassedBy(call, code, inRegisters->second) : std::nullopt;
+	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !app.DispatchTargetsAt(call->Offset()).hasUnknownMethod;
+	std::set<DispatchedMember> members, membersReadingDescriptor;
+	for (const auto& [member, methods] : argumentsOfMembersAt(call->Offset())) {
+		if (passed && !anyMayTake(methods, *passed))
+			continue;
+		// A call passes a descriptor when any method of its selector has optional or type parameters.
+		if (areMethodsWithDescriptorKnown && std::ranges::all_of(methods, [](const MethodArguments& method) { return method.haveNoOptionalOrTypeParameters == true; }))
+			continue;
+		members.insert(member);
+		if (std::ranges::any_of(methods, &MethodArguments::mayReadDescriptor))
+			membersReadingDescriptor.insert(member);
+	}
+	// A generic method that never uses its type arguments doesn't read the descriptor.
+	return areMethodsWithDescriptorKnown && !passed->haveTypeArguments && !membersReadingDescriptor.empty() ? membersReadingDescriptor : members;
+}
+
+const std::map<DispatchedMember, std::vector<MethodArguments>>& DispatchedMembers::argumentsOfMembersAt(int64_t offset) {
+	const auto [known, isNew] = argumentsOfMembersAtOffset.try_emplace(offset);
+	if (isNew)
+		for (const auto& [member, methods] : app.DispatchedMembersAt(offset))
+			for (const auto method : methods)
+				known->second[member].push_back(argumentsOf(method, app));
+	return known->second;
 }

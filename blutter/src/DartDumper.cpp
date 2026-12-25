@@ -350,6 +350,7 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, Captures> capturesOfClosure;
 	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, Captures>> capturesOfCreatedClosures;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
+	DispatchedMembers dispatchedMembers;
 	EmitterStats emitStats;
 };
 
@@ -683,8 +684,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		result.namedArgNumbers = contexts.CapturedArgNumbers();
 		const std::function<std::vector<const DartClass*>(int64_t, int64_t)> typesOfClassIds = [&](int64_t firstId, int64_t lastId) { return app.TypesOfClassIds(firstId, lastId); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
-		const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
-		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return DispatchedMembersOf(call, code, app); };
+		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
+		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
@@ -887,7 +888,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
 
 #ifndef NO_CODE_ANALYSIS
-	DecompilationContext context{ .isObfuscated = isObfuscated };
+	DecompilationContext context{ .isObfuscated = isObfuscated, .dispatchedMembers = DispatchedMembers(app) };
 	for (const auto& [entryAddr, dartFn] : app.functions) {
 		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;

@@ -117,6 +117,8 @@ public:
 	// Returns whether an instruction for which the predicate holds can run between the two addresses.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;
+	// Returns the slot, counted in words above SP, in which the call passes its receiver.
+	std::optional<int> SlotOfReceiver(const GdtCallInstr* call) const;
 	// Returns the slot, counted in words above SP, of the first argument that the call passes on the stack.
 	// Type arguments, which come in the slot above it, don't count.
 	std::optional<int> SlotOfFirstStackArgument(const ILInstr* call) const;

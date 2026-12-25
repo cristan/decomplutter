@@ -19,7 +19,7 @@ class DartClass;
 class DartField;
 class DartFnBase;
 class DartFunction;
-struct DispatchTarget;
+struct DispatchTargets;
 class DartLibrary;
 class FunctionCfg;
 class FunctionInstructions;
@@ -105,7 +105,7 @@ struct DecompiledBody {
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
 std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
-	const std::function<const std::optional<std::vector<DispatchTarget>>&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
+	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
 
 std::string UnimplementedStatement(uint64_t fnAddr);
 

@@ -176,7 +176,7 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 		return std::nullopt;
 	if (member->isGetterOrTearOff)
 		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name, member->name };
-	const auto passed = arguments.DispatchArguments(call, code.ValueReadAt(load->Start(), load->objReg), consumed);
+	const auto passed = arguments.DispatchArguments(call, consumed);
 	const auto text = memberCallText(*receiver, member->name, passed);
 	return text ? std::optional(CallText{ *text, member->name }) : std::nullopt;
 }
