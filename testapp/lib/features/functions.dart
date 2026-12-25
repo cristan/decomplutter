@@ -102,6 +102,9 @@ int recursion(int n) => n <= 1 ? 1 : n * recursion(n - 1);
 T firstOf<T>(List<T> items) => items.first;
 
 @neverInline
+T typeArgumentPassedOn<T>(List<T> items) => firstOf<T>(items);
+
+@neverInline
 T largest<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
 
 @neverInline
@@ -162,6 +165,7 @@ void exerciseFunctions() {
   use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));
   use(recursion(unknown()));
   use(firstOf(unknown()));
+  use(typeArgumentPassedOn<String>(unknown()));
   use(largest<String>(unknown(), unknown()));
   use(applyFunction(unknown(), unknown()));
   use(nullableFunctionCall(unknown()));

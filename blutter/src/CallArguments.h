@@ -86,5 +86,7 @@ private:
 	// Returns nothing for an even number other than 0 when it isn't known whether it is the int itself or a Smi, twice the int.
 	std::optional<Expression> argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed);
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
+	// Returns the calling function's own type arguments, such as `<T>`, when the call passes those on, or nothing.
+	std::optional<std::string> ownTypeArguments(const ILInstr* call, int slot, int count) const;
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
 };

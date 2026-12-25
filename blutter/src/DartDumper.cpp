@@ -597,6 +597,10 @@ void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 		if (dartFn->GetAnalyzedData() != nullptr)
 			if (const auto paramCount = stackParams(dartFn, context).offsetOfParam.size())
 				setPositionsFromStackSlots(dartFn->GetAnalyzedData()->params, (int)paramCount);
+	for (auto* dartFn : app.AllFunctions())
+		if (auto* data = dartFn->GetAnalyzedData(); data != nullptr && data->typeArgumentReg.IsSet() && !dartFn->IsClosure())
+			if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
+				data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(*dartFn, counts->second) };
 	numberParametersOfFunctionsWithDoubles(context.isObfuscated);
 	nameCheckedParameters(context);
 	nameInheritedParameters(context.isObfuscated);

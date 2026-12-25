@@ -113,6 +113,13 @@ struct ArgumentsInRegisters {
 	std::optional<bool> HoldsUnboxedInt(A64::Register reg) const;
 };
 
+// The type arguments that a function is called with, and where its prologue leaves them.
+struct OwnTypeArguments {
+	A64::Register reg;
+	int32_t localOffset; // from FP, or 0 when they aren't in the frame
+	std::vector<std::string> parameterNames;
+};
+
 struct FnParams {
 	int NumParam() const { return params.size(); }
 	int NumOptionalParam() const { return params.size() - numFixedParam; }
@@ -166,6 +173,7 @@ struct FnParams {
 	// The name of the implicit parameter, when the function has one.
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
 	std::optional<std::string> implicitParamName;
+	std::optional<OwnTypeArguments> typeArguments;
 	bool isNamedParam{ false };
 	// The names that replace argN because a type check gives them, by N.
 	std::map<int, std::string> checkedNameOfArg;
@@ -302,6 +310,7 @@ public:
 	int32_t closureContextLocalOffset{ 0 }; // offset from FP (local variable)
 	// type argument from ArgumentsDescriptor
 	A64::Register typeArgumentReg;
+	int32_t typeArgumentLocalOffset{ 0 }; // offset from FP (local variable)
 
 	void InitState() { state = std::make_unique<AnalyzingState>(stackSize); }
 	void DestroyState() { state.reset(); }

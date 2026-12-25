@@ -41,6 +41,7 @@ std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::
 bool isAnonymous(const DartFunction& closure);
 std::string closureName(const DartFunction& closure, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
+std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn);
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, int numParamsOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);

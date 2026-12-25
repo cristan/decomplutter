@@ -6,6 +6,10 @@ void main() {
     expect(unusedNamed(first: 'LocalSend', second: '1.18.1', unused: 'android'), 'LocalSend-1.18.1');
   });
 
+  test('gives the first item of a list, also when asked through another function', () {
+    expect(typeArgumentPassedOn<String>(['LocalSend', 'Aves']), 'LocalSend');
+  });
+
   test('shows the age and city only when details are asked, and otherwise the age 30', () {
     expect(callWithNamedParameters('LocalSend', 'Utrecht', true), 'LocalSend, 40, Utrecht');
     expect(callWithNamedParameters('LocalSend', 'Utrecht', false), 'LocalSend, 30, null');

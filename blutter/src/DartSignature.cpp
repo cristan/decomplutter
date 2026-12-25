@@ -185,11 +185,19 @@ bool canDeclareTypeParameters(const DartFunction& dartFn)
 	return !dartOperator(member ? member->name : dartFn.Name());
 }
 
+std::vector<std::string> placeholderTypeParameterNames(int count)
+{
+	std::vector<std::string> names;
+	for (int i = 0; i < count; ++i)
+		names.push_back(std::format("TypeArg{}", i));
+	return names;
+}
+
 std::string namelessTypeParameters(int count)
 {
 	std::string names;
-	for (int i = 0; i < count; ++i)
-		names += std::format("{}TypeArg{}", i == 0 ? "" : ", ", i);
+	for (const auto& name : placeholderTypeParameterNames(count))
+		names += (names.empty() ? "" : ", ") + name;
 	return count == 0 ? "" : "<" + names + ">";
 }
 
@@ -371,6 +379,22 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 		const bool isNamed = i >= sig.num_fixed_parameters() && !sig.HasOptionalPositionalParameters();
 		names.push_back(isNamed ? dart::String::Handle(sig.ParameterNameAt(i)).ToCString() : nameOfArg(dartFn, (int)names.size()));
 	}
+	return names;
+}
+
+std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers)
+{
+	if (dartFn.Ptr() == dart::Function::null())
+		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
+	if (!canDeclareTypeParameters(dartFn))
+		return {};
+	const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(dartFn.Ptr()))).signature());
+	if (sig.IsNull())
+		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
+	std::vector<std::string> names;
+	const auto& typeParams = dart::TypeParameters::Handle(sig.type_parameters());
+	for (intptr_t i = 0; i < sig.NumTypeParameters(); ++i)
+		names.push_back(TypeParameterName(typeParams, i));
 	return names;
 }
 

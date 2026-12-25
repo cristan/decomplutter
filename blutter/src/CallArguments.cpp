@@ -347,9 +347,24 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 	return number != nullptr ? argumentValue(number, true, consumed) : std::nullopt;
 }
 
+std::optional<std::string> CallArguments::ownTypeArguments(const ILInstr* call, int slot, int count) const {
+	if (!params.typeArguments || !code.Reaching().stackArgumentAtCall.contains({ call->Start(), slot }) || count > (int)params.typeArguments->parameterNames.size())
+		return std::nullopt;
+	const auto& [reg, localOffset, parameterNames] = *params.typeArguments;
+	const auto* value = valueInStackSlot(call, slot);
+	if (value == nullptr || value->kind != SsaValue::LiveIn || (value->var.slot ? value->var.offset != localOffset : value->var.reg != (int)reg))
+		return std::nullopt;
+	std::string text;
+	for (const auto& name : parameterNames | std::views::take(count))
+		text += (text.empty() ? "<" : ", ") + name;
+	return text + ">";
+}
+
 std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
 	if (described.typeArgumentCount == 0)
 		return "";
+	if (const auto own = ownTypeArguments(call, described.stackCount, described.typeArgumentCount))
+		return *own;
 	const auto* typeArguments = code.StackArgumentConstant(call, described.stackCount);
 	Consumed typesConsumed;
 	const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described.typeArgumentCount, typesConsumed) : std::nullopt;

@@ -1494,8 +1494,10 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 			progressed = true;
 
 			const auto srcReg = A64::Register{ storeRes.srcReg };
-			if (fnInfo->typeArgumentReg == srcReg)
+			if (fnInfo->typeArgumentReg == srcReg) {
+				fnInfo->typeArgumentLocalOffset = storeRes.fpOffset;
 				continue;
+			}
 			if (fnInfo->closureContextReg == srcReg) {
 				fnInfo->closureContextLocalOffset = storeRes.fpOffset;
 			}
