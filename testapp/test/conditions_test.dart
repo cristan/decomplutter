@@ -64,4 +64,8 @@ void main() {
     expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(true)), 'true: Pictures, Documents');
     expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(false)), 'false: Pictures');
   });
+
+  test('gives the distance from a number to zero', () {
+    expect([ifWithoutElse(-17), ifWithoutElse(0), ifWithoutElse(42)], [17, 0, 42]);
+  });
 }

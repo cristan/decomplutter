@@ -304,13 +304,7 @@ std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Con
 	const auto condition = ConditionReadBy(select, select->cc, consumed);
 	const auto trueValue = ObjectAt(select->Start(), select->trueVal.reg, consumed);
 	const auto falseValue = ObjectAt(select->Start(), select->falseVal.reg, consumed);
-	if (!condition || !trueValue || !falseValue)
-		return std::nullopt;
-	if (trueValue->text == DartText("true") && falseValue->text == DartText("false"))
-		return Expression{ condition->text, condition->precedence };
-	if (trueValue->text == DartText("false") && falseValue->text == DartText("true"))
-		return Expression{ condition->opposite, condition->precedenceOfOpposite };
-	return Expression{ condition->text + " ? " + trueValue->text + " : " + falseValue->text, kConditionalPrecedence };
+	return condition && trueValue && falseValue ? std::optional(choice(*condition, *trueValue, *falseValue)) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::selectedSmi(SsaValue* value, Consumed& consumed) {
@@ -320,7 +314,7 @@ std::optional<Expression> FunctionValues::selectedSmi(SsaValue* value, Consumed&
 	if (!condition)
 		return std::nullopt;
 	consumed.instructions.insert(selected->instructionAddrs.begin(), selected->instructionAddrs.end());
-	return Expression{ condition->text + " ? " + std::to_string(selected->whereTrue) + " : " + std::to_string(selected->whereFalse), kConditionalPrecedence };
+	return choice(*condition, literal(std::to_string(selected->whereTrue)), literal(std::to_string(selected->whereFalse)));
 }
 
 std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed) {

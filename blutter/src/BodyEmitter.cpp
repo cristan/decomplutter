@@ -112,7 +112,7 @@ ILInstr* BodyEmitter::ConditionInstruction(int block) const {
 std::vector<DartStatement> BodyEmitter::Statements() {
 	std::vector<DartStatement> statements;
 	writeFrom(0, statements);
-	return statements;
+	return WithChoicesAsValues(std::move(statements));
 }
 
 void BodyEmitter::addJoinedValuesOfAssignments() {
@@ -218,7 +218,7 @@ bool BodyEmitter::leadsToOtherBlockAfter(const Loop& loop, int blockAfter) const
 
 void BodyEmitter::declareJoinedValues(const std::vector<SsaValue*>& joinedValues, std::vector<DartStatement>& out) const {
 	for (SsaValue* value : joinedValues)
-		out.push_back({ .kind = DartStatement::Declare, .text = values.VariableOfJoinedValue(value).type, .variable = values.VariableOfJoinedValue(value).name });
+		out.push_back({ .kind = DartStatement::Declare, .text = values.VariableOfJoinedValue(value).type, .variables = { values.VariableOfJoinedValue(value).name } });
 }
 
 void BodyEmitter::writeFrom(int block, std::vector<DartStatement>& out) {
@@ -310,20 +310,16 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 		}
 		else
 			assigned.swap(pending);
-		DartText names, newValues;
+		std::vector<std::string> names;
+		DartText newValues;
 		std::set<uint64_t> instructionAddrs;
 		for (SsaValue* value : assigned) {
-			const std::string separator = names == DartText() ? "" : ", ";
-			names += separator + values.VariableOfJoinedValue(value).name;
-			newValues += separator + assignmentOf(value).value.text;
+			newValues += (names.empty() ? "" : ", ") + assignmentOf(value).value.text;
+			names.push_back(values.VariableOfJoinedValue(value).name);
 			instructionAddrs.insert(assignmentOf(value).consumed.instructions.begin(), assignmentOf(value).consumed.instructions.end());
 		}
-		if (assigned.size() == 1) {
-			const auto& variable = values.VariableOfJoinedValue(assigned.front());
-			out.push_back({ .kind = DartStatement::Assign, .text = isDeclaration ? variable.type : DartText(), .variable = variable.name, .value = assignmentOf(assigned.front()).value, .instructionAddrs = std::move(instructionAddrs) });
-		}
-		else
-			out.push_back({ .kind = DartStatement::Simple, .text = "(" + names + ") = (" + newValues + ");", .instructionAddrs = std::move(instructionAddrs) });
+		out.push_back({ .kind = DartStatement::Assign, .text = isDeclaration ? values.VariableOfJoinedValue(assigned.front()).type : "", .variables = std::move(names),
+			.value = assigned.size() == 1 ? assignmentOf(assigned.front()).value : Expression{ "(" + newValues + ")", kPrimaryPrecedence }, .instructionAddrs = std::move(instructionAddrs) });
 	}
 }
 
@@ -434,7 +430,7 @@ void BodyEmitter::moveCallAtEndIntoAssignment(int from, int to, std::vector<Dart
 		if (!endsWithCallFor(value, statementsOfBlock) || !values.IsReadOnce(value))
 			continue;
 		auto& first = assignments.front();
-		if (first.kind != DartStatement::Assign || first.variable != values.VariableOfJoinedValue(joinedValue).name || first.value.text != DartText(*values.ResultVariable(value)))
+		if (first.kind != DartStatement::Assign || first.variables != std::vector{ values.VariableOfJoinedValue(joinedValue).name } || first.value.text != DartText(*values.ResultVariable(value)))
 			return;
 		first.value = resultOf(callAt.at(values.StatementAddr(value)));
 		takeCallAtEnd(value, statementsOfBlock, first.instructionAddrs);

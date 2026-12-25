@@ -9,7 +9,7 @@ struct DartStatement {
 	enum Kind {
 		Simple,
 		Declare,  // the variable, with text as its type
-		Assign,   // the value to the variable, after text when that declares the variable
+		Assign,   // the value to the variables, after text when that declares the variable, of which there is then one
 		Return,   // text, which leaves the function
 		If,       // body when condition holds, and elseBody otherwise
 		Labeled,  // body, which a Break to the same block leaves
@@ -19,7 +19,7 @@ struct DartStatement {
 		Continue,
 	} kind;
 	DartText text;
-	std::string variable = {};
+	std::vector<std::string> variables = {};
 	Expression value = {};
 	std::optional<Condition> condition;
 	// The block of the code after the Labeled statement, or the loop's header.
@@ -40,6 +40,9 @@ DartStatement WithMergedTests(DartStatement ifStatement);
 
 // Returns nothing unless the statements have exactly one Break to the block, and it is outside loops.
 std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock);
+
+// Writes if statements whose branches only set the same variables as `? :`, and declares variables where they are first set.
+std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header);
 

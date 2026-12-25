@@ -57,6 +57,8 @@ Condition eitherOf(const Condition& first, const Condition& second);
 
 Condition conditionThat(const Expression& value);
 
+Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse);
+
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs);
 
 // What the expressions written as Dart take from a function's code:

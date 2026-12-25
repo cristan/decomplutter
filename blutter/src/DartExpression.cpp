@@ -30,6 +30,14 @@ Condition eitherOf(const Condition& first, const Condition& second) {
 		operands(negatedFirst, kLogicalAndPrecedence) + " && " + operands(negatedSecond, kLogicalAndPrecedence), kLogicalOrPrecedence, kLogicalAndPrecedence };
 }
 
+Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse) {
+	if (whereTrue.text == DartText("true") && whereFalse.text == DartText("false"))
+		return { condition.text, condition.precedence };
+	if (whereTrue.text == DartText("false") && whereFalse.text == DartText("true"))
+		return { condition.opposite, condition.precedenceOfOpposite };
+	return { operandText({ condition.text, condition.precedence }, kIfNullPrecedence) + " ? " + whereTrue.text + " : " + whereFalse.text, kConditionalPrecedence };
+}
+
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
 	static const std::unordered_map<std::string, std::string> opposite{
 		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };
