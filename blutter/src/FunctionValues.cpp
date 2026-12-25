@@ -135,6 +135,9 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 			return std::nullopt;
 		if (binary->op == BinaryOpInstr::Op::UDiv)
 			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
+		if (SsaValue* mapOrSet = MapOrSetWithLengthFrom(code, il); mapOrSet != nullptr && !IsThis(mapOrSet))
+			if (const auto object = ObjectValue(mapOrSet, consumed))
+				return Expression{ operandText(*object, kPrimaryPrecedence) + ".length", kPrimaryPrecedence };
 		const int precedence = callPrecedence(binary->infixOperator());
 		return Expression{ operandText(*lhs, precedence) + " " + binary->infixOperator() + " " + operandText(*rhs, precedence + 1), precedence };
 	}

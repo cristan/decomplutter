@@ -109,9 +109,11 @@ bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
 }
 
 // A conversion to int throws for NaN and infinity, so it doesn't move into a branch or past a call or store.
+// Calls and stores can change the length of a map or set, so it doesn't move past them.
 bool EvaluationOrder::IsWrittenWhereRead(ILInstr* calculation) const {
 	const auto* result = CalculationResult(calculation);
-	return result != nullptr && IsReadOnce(result) && (calculation->Kind() != ILInstr::DoubleToInt || ReachesAnyBeforeFieldChange(calculation->Start(), UseAddrs(result)));
+	const bool staysInPlace = calculation->Kind() == ILInstr::DoubleToInt || MapOrSetWithLengthFrom(code, calculation) != nullptr;
+	return result != nullptr && IsReadOnce(result) && (!staysInPlace || ReachesAnyBeforeFieldChange(calculation->Start(), UseAddrs(result)));
 }
 
 std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t readAddr) const {

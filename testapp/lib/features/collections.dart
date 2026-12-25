@@ -151,6 +151,25 @@ List<String> mapKeys(Map<String, int> counts) => counts.keys.toList();
 @neverInline
 Map<String, int> mapFromIterable(List<String> words) => {for (final word in words) word: word.length};
 
+final countOfFolder = <String, int>{};
+final folders = <String>{};
+
+@neverInline
+void addFolder(String folder) {
+  countOfFolder[folder] = 1;
+  folders.add(folder);
+}
+
+@neverInline
+void removeFolder(String folder) {
+  if (countOfFolder.remove(folder) == null) {
+    folders.remove(folder);
+  }
+}
+
+@neverInline
+List<bool> haveOneElement() => [countOfFolder.length == 1, folders.length == 1];
+
 @neverInline
 int mapPutIfAbsent(Map<String, int> counts, String key) => counts.putIfAbsent(key, () => key.length);
 
@@ -279,6 +298,9 @@ void exerciseCollections() {
   use(mapContainsKey(unknown(), unknown()));
   use(mapKeys(unknown()));
   use(mapFromIterable(unknown()));
+  addFolder(unknown());
+  removeFolder(unknown());
+  use(haveOneElement());
   use(mapPutIfAbsent(unknown(), unknown()));
   use(mapRemove(unknown(), unknown()));
   use(mapForEach(unknown()));

@@ -67,6 +67,17 @@ void main() {
     expect(typedListInTopLevelVariable(51.75), -0.5);
   });
 
+  test('tells whether exactly one folder is left after adding and removing', () {
+    addFolder('DCIM');
+    expect(haveOneElement(), [true, true]);
+    addFolder('Music');
+    expect(haveOneElement(), [false, false]);
+    removeFolder('DCIM');
+    expect(haveOneElement(), [true, false]);
+    removeFolder('DCIM');
+    expect(haveOneElement(), [true, true]);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

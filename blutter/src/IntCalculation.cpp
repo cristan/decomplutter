@@ -165,7 +165,29 @@ bool HoldsObject(const FunctionInstructions& code, const SsaValue* value) {
 	});
 }
 
-std::string VariableNameForIntCalculation(const ILInstr* il) {
+SsaValue* MapOrSetWithLengthFrom(const FunctionInstructions& code, const ILInstr* il) {
+	const auto* subtraction = il->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(il) : nullptr;
+	if (subtraction == nullptr || subtraction->op != Op::Sub || subtraction->rhs.kind != CompareInstr::Operand::Reg)
+		return nullptr;
+	const auto definitionOf = [&](const ILInstr* reader, A64::Register reg) {
+		const SsaValue* value = code.ValueReadAt(reader->Start(), reg);
+		return value != nullptr ? code.DefinitionOf(value) : nullptr;
+	};
+	const auto objectWithSmi = [&](ILInstr* unboxing, intptr_t offset) -> SsaValue* {
+		const auto* smi = unboxing != nullptr && unboxing->Kind() == ILInstr::LoadInt32 ? definitionOf(unboxing, static_cast<const LoadInt32Instr*>(unboxing)->srcObjReg) : nullptr;
+		const auto* load = smi != nullptr && smi->Kind() == ILInstr::LoadField ? static_cast<const LoadFieldInstr*>(smi) : nullptr;
+		return load != nullptr && load->isKnownSmi && (int32_t)load->offset + dart::kHeapObjectTag == offset ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	};
+	SsaValue* object = objectWithSmi(definitionOf(subtraction, subtraction->rhs.reg), dart::LinkedHashBase::deleted_keys_offset());
+	ILInstr* usedData = definitionOf(subtraction, subtraction->lhs.reg);
+	if (const auto* half = usedData != nullptr && usedData->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(usedData) : nullptr; half != nullptr && half->op == Op::AShr && code.ImmediateReadAt(half->Start(), half->rhs) == 1)
+		usedData = definitionOf(half, half->lhs.reg);
+	return object != nullptr && object == objectWithSmi(usedData, dart::LinkedHashBase::used_data_offset()) ? object : nullptr;
+}
+
+std::string VariableNameForIntCalculation(const FunctionInstructions& code, const ILInstr* il) {
+	if (MapOrSetWithLengthFrom(code, il) != nullptr)
+		return "length";
 	if (il->Kind() == ILInstr::UnaryOp)
 		return static_cast<const UnaryOpInstr*>(il)->op == UnaryOpInstr::Op::Neg ? "negated" : "bits";
 	switch (static_cast<const BinaryOpInstr*>(il)->op) {

@@ -8,12 +8,12 @@
 #include <sstream>
 #include <utility>
 
-static std::string calculationName(const ILInstr* il) {
+static std::string calculationName(const FunctionInstructions& code, const ILInstr* il) {
 	switch (il->Kind()) {
 	case ILInstr::CallMathFunction: return callResultName(static_cast<const CallMathFunctionInstr*>(il)->function.name);
 	case ILInstr::DoubleToInt: return callResultName(static_cast<const DoubleToIntInstr*>(il)->method);
 	case ILInstr::BinaryDoubleOp: return callResultName(std::string(1, static_cast<const BinaryDoubleOpInstr*>(il)->op));
-	default: return VariableNameForIntCalculation(il);
+	default: return VariableNameForIntCalculation(code, il);
 	}
 }
 
@@ -152,7 +152,7 @@ void FunctionStatements::writeCalls() {
 			Consumed calculationConsumed;
 			if (const auto calculation = order.IsWrittenWhereRead(il) ? std::nullopt : values.ObjectValue(calculated, calculationConsumed)) {
 				consume(il->Start(), calculationConsumed);
-				addStatementWithResult(il->Start(), DartCall{ calculation->text }, calculated, calculationName(il), calculation->precedence);
+				addStatementWithResult(il->Start(), DartCall{ calculation->text }, calculated, calculationName(code, il), calculation->precedence);
 				if (il->Kind() != ILInstr::DoubleToInt)
 					statementsOnlyForVariables.insert(il->Start());
 			}
