@@ -143,6 +143,11 @@ static bool isSameOrSubclass(const DartClass* cls, int64_t ancestorId)
 	return false;
 }
 
+static DispatchedMember memberOf(const dart::Function& method)
+{
+	return { method.UserVisibleNameCString(), method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor() };
+}
+
 const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 {
 	const auto [known, isNew] = dispatchTargetsAtOffset.try_emplace(offset);
@@ -165,8 +170,7 @@ const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 			const auto& method = dart::Function::Handle(methodPtr);
 			if (!isSameOrSubclass(receiverClass, method.Owner().untag()->id()) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
-			const bool isGetterOrTearOff = method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor();
-			targets.methods[{ method.UserVisibleNameCString(), isGetterOrTearOff }].push_back(methodPtr);
+			targets.methods[memberOf(method)].push_back(methodPtr);
 		}
 	}
 	return targets;
@@ -187,27 +191,52 @@ const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartApp::Dispa
 		return known->second;
 	for (const auto& [member, methods] : targets.methods)
 		for (const auto method : methods)
-			if (!selectorFitsOtherOffset(dart::Function::Handle(method), offset))
+			if (isLikeliestOffset(member, method, offset))
 				known->second[member].push_back(method);
 	return known->second;
 }
 
-// Methods can share code, which can make a selector fit offsets it isn't at.
-bool DartApp::selectorFitsOtherOffset(const dart::Function& method, int64_t offset) const
+// Methods can share code and so fit offsets of other selectors.
+// The offset of their own selector is most likely the one that fits most methods with their name.
+bool DartApp::isLikeliestOffset(const DispatchedMember& member, dart::FunctionPtr method, int64_t offset) const
 {
-	const auto& indexes = dispatchIndexesOfCode.at(method.entry_point() - base());
-	std::unordered_set<int64_t> checked{ offset };
+	const auto [known, isNew] = fittingOffsetsOfMember.try_emplace(member);
+	auto& [offsetsOfMethod, methodCountAtOffset] = known->second;
+	if (isNew)
+		for (const auto methodPtr : methodsOfMember.at(member)) {
+			auto offsets = offsetsThatFit(dart::Function::Handle(methodPtr));
+			for (const int64_t fitting : offsets)
+				++methodCountAtOffset[fitting];
+			offsetsOfMethod.emplace(methodPtr.untag(), std::move(offsets));
+		}
+	return std::ranges::all_of(offsetsOfMethod.at(method.untag()), [&](int64_t other) { return other == offset || methodCountAtOffset.at(other) < methodCountAtOffset.at(offset); });
+}
+
+std::vector<int64_t> DartApp::offsetsThatFit(const dart::Function& method) const
+{
+	std::vector<int64_t> offsets;
+	const auto indexes = dispatchIndexesOfCode.find(method.entry_point() - base());
+	if (indexes == dispatchIndexesOfCode.end())
+		return offsets;
+	const int64_t lowestOffset = -dart::DispatchTable::kOriginElement - (int64_t)classes.size();
+	std::vector<bool> isChecked(dispatchEntries.size() + classes.size());
 	std::vector<uint32_t> pending{ (uint32_t)method.Owner().untag()->id() };
 	while (!pending.empty()) {
 		const auto cid = pending.back();
 		pending.pop_back();
-		if (!dart::Class::Handle(classes[cid]->Ptr()).is_abstract()
-			&& std::ranges::any_of(indexes, [&](int64_t index) { return checked.insert(index - cid).second && selectorFitsOffset(method, index - cid); }))
-			return true;
+		if (!dart::Class::Handle(classes[cid]->Ptr()).is_abstract())
+			for (const int64_t index : indexes->second) {
+				const int64_t offset = index - cid;
+				if (isChecked[offset - lowestOffset])
+					continue;
+				isChecked[offset - lowestOffset] = true;
+				if (selectorFitsOffset(method, offset))
+					offsets.push_back(offset);
+			}
 		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
 			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
 	}
-	return false;
+	return offsets;
 }
 
 // A selector's offset puts a method of its name at the entry of each concrete class that inherits the method:
@@ -756,8 +785,10 @@ void DartApp::findFunctionInHeap()
 
 	for (dart::FunctionPtr func_ptr : funcPtrs) {
 		func = func_ptr;
-		if (func.kind() != dart::UntaggedFunction::kFfiTrampoline && func.IsDynamicFunction() && func.HasCode())
+		if (func.kind() != dart::UntaggedFunction::kFfiTrampoline && func.IsDynamicFunction() && func.HasCode()) {
 			methodsOfCode[func.entry_point() - base()].push_back(func_ptr);
+			methodsOfMember[memberOf(func)].push_back(func_ptr);
+		}
 		if (canBeCalledDirectly(func))
 			callableFunctionsOfCode[func.entry_point() - base()].push_back(func_ptr);
 	}

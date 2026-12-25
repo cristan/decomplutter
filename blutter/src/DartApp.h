@@ -81,7 +81,8 @@ private:
 	void pickTypeAliasNames();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
-	bool selectorFitsOtherOffset(const dart::Function& method, int64_t offset) const;
+	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;
+	bool isLikeliestOffset(const DispatchedMember& member, dart::FunctionPtr method, int64_t offset) const;
 	std::optional<uint64_t> dispatchEntryAddress(int64_t offset, int64_t cid) const;
 	bool isDispatchTableNullError(uint64_t addr) const;
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
@@ -111,10 +112,16 @@ private:
 	std::unordered_map<uint64_t, DartField*> staticFields;
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
+	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methodsOfMember;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> callableFunctionsOfCode;
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
+	struct FittingOffsets {
+		std::unordered_map<const dart::UntaggedFunction*, std::vector<int64_t>> offsetsOfMethod;
+		std::map<int64_t, size_t> methodCountAtOffset;
+	};
+	mutable std::map<DispatchedMember, FittingOffsets> fittingOffsetsOfMember;
 	mutable std::unordered_map<int64_t, DispatchTargets> dispatchTargetsAtOffset;
 	mutable std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> dispatchedMembersAtOffset;
 	std::unique_ptr<DartTypeDb> typeDb;
