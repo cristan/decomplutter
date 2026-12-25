@@ -79,6 +79,11 @@ void main() {
     ]);
   });
 
+  test('gives the previous weight, slightly rounded by the list', () {
+    typedListOfFloatsInTopLevelVariable(0.1);
+    expect(typedListOfFloatsInTopLevelVariable(-0.0625), 0.10000000149011612);
+  });
+
   test('tells how far the latitude moved since the last time', () {
     typedListInTopLevelVariable(52.25);
     expect(typedListInTopLevelVariable(51.75), -0.5);

@@ -174,6 +174,9 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	case ILInstr::Int64ToDouble:
 		add(readAddr, static_cast<Int64ToDoubleInstr*>(il)->dstReg);
 		break;
+	case ILInstr::ConvertFloat32:
+		add(readAddr, static_cast<ConvertFloat32Instr*>(il)->dstReg);
+		break;
 	case ILInstr::LoadField:
 		if (FunctionInstructions::MayUnboxDouble(*static_cast<LoadFieldInstr*>(il)))
 			add(readAddr, static_cast<LoadFieldInstr*>(il)->dstReg);

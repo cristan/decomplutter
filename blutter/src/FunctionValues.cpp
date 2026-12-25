@@ -789,6 +789,7 @@ bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
 	case ILInstr::DoubleToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
+	case ILInstr::ConvertFloat32:
 	case ILInstr::CompareDouble:
 		return true;
 	case ILInstr::AllocateObject:
@@ -1199,6 +1200,15 @@ std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Cons
 		if (const auto converted = operand(static_cast<Int64ToDoubleInstr*>(il)->srcReg))
 			written = Expression{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
 		break;
+	case ILInstr::ConvertFloat32: {
+		const auto* convert = static_cast<ConvertFloat32Instr*>(il);
+		const auto isStoredInList = [&](uint64_t addr) { return code.InstructionAt(addr)->Kind() == ILInstr::StoreArrayElement || code.InstructionAt(addr)->Kind() == ILInstr::StoreField; };
+		// Storing in a Float32List rounds to 32 bits by itself.
+		// For any other use, this Dart wouldn't show the rounding.
+		if (!convert->isToFloat32 || (std::ranges::none_of(value->users, [](const SsaValue* user) { return user->replacedBy == nullptr; }) && std::ranges::all_of(order.ReadAddrs(value), isStoredInList)))
+			written = operand(convert->srcReg);
+		break;
+	}
 	case ILInstr::LoadField: {
 		auto* load = static_cast<LoadFieldInstr*>(il);
 		if (unboxesDouble(*load))

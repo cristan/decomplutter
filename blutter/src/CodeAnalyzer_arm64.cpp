@@ -314,6 +314,11 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 		++insn;
 		return std::make_unique<CallMathFunctionInstr>(insn.Wrap(ins0_addr), function, dstReg, std::move(arguments), false);
 	}
+	if (insn.id() == ARM64_INS_FCVT && isDoubleRegister(insn.ops(0).reg) != isDoubleRegister(insn.ops(1).reg)) {
+		const auto dstReg = insn.ops(0).reg, srcReg = insn.ops(1).reg;
+		++insn;
+		return std::make_unique<ConvertFloat32Instr>(insn.Wrap(ins0_addr), A64::Register{ dstReg }, A64::Register{ srcReg }, isDoubleRegister(srcReg));
+	}
 	static const std::unordered_map<unsigned int, char> binaryOperators{
 		{ ARM64_INS_FADD, '+' }, { ARM64_INS_FSUB, '-' }, { ARM64_INS_FMUL, '*' }, { ARM64_INS_FDIV, '/' } };
 	const auto binaryOperator = binaryOperators.find(insn.id());

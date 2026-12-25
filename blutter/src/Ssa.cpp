@@ -745,6 +745,12 @@ private:
 			defineRegister((int)convert->dstReg, block, addr);
 			break;
 		}
+		case ILInstr::ConvertFloat32: {
+			auto* convert = static_cast<ConvertFloat32Instr*>(il);
+			useRegister((int)convert->srcReg, block, addr);
+			defineRegister((int)convert->dstReg, block, addr);
+			break;
+		}
 		case ILInstr::SaveRegister:
 			push(static_cast<SaveRegisterInstr*>(il)->srcRegs, block, addr);
 			break;

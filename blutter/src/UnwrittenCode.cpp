@@ -135,7 +135,8 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::CallMathFunction:
 	case ILInstr::DoubleToInt:
 	case ILInstr::NegateDouble:
-	case ILInstr::Int64ToDouble: return "double arithmetic";
+	case ILInstr::Int64ToDouble:
+	case ILInstr::ConvertFloat32: return "double arithmetic";
 	default: return "unrecognized assembly";
 	}
 }

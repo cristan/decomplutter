@@ -229,6 +229,7 @@ private:
 		case ILInstr::DoubleToInt:
 		case ILInstr::NegateDouble:
 		case ILInstr::Int64ToDouble:
+		case ILInstr::ConvertFloat32:
 			return true;
 		case ILInstr::StoreField:
 			return code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il;

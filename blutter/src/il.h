@@ -81,6 +81,7 @@ public:
 		BinaryDoubleOp,
 		NegateDouble,
 		Int64ToDouble,
+		ConvertFloat32,
 		CompareDouble,
 		CallMathFunction,
 		DoubleToInt,
@@ -1000,6 +1001,21 @@ public:
 
 	A64::Register dstReg;
 	A64::Register srcReg;
+};
+
+// Converts a 32-bit number, such as an element of a Float32List, to a double, or the other way around.
+class ConvertFloat32Instr : public ILInstr {
+public:
+	ConvertFloat32Instr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg, bool isToFloat32)
+		: ILInstr(ConvertFloat32, addrRange), dstReg(dstReg), srcReg(srcReg), isToFloat32(isToFloat32) {}
+
+	virtual std::string ToString() {
+		return std::format("fcvt {}{}, {}{}", isToFloat32 ? 's' : 'd', dstReg - A64::Register::V0, isToFloat32 ? 'd' : 's', srcReg - A64::Register::V0);
+	}
+
+	A64::Register dstReg;
+	A64::Register srcReg;
+	bool isToFloat32;
 };
 
 class CompareDoubleInstr : public ILInstr {

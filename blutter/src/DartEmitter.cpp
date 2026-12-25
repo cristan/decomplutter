@@ -41,6 +41,7 @@ static bool needsNoStatement(ILInstr* il) {
 	case ILInstr::CallMathFunction:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
+	case ILInstr::ConvertFloat32:
 	case ILInstr::CompareDouble:
 	case ILInstr::BoxInt64:
 	case ILInstr::LoadStackSlot:
