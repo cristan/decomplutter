@@ -284,10 +284,13 @@ std::string dartFieldComment(const dart::Field& field)
 	return field.is_static() ? std::format("offset: {:#x}", field.TargetOffset()) : std::format("field_{:x}", field.TargetOffset());
 }
 
-// Returns the type of a field known only from constant objects: that of their values, nullable when one is null.
+// Returns the type of a field known only from constant objects:
+// the one that code uses an unboxed field as, or that of their values.
 // Values of different types make it `double` or `num` when they are ints and doubles, and `dynamic` otherwise.
 DartCode typeOfConstantValues(const DartField& dartField)
 {
+	if (const auto type = dartField.cls.TypeOfUnboxedField((int32_t)dartField.Offset()))
+		return DartCode{ type == DartClass::UnboxedType::Double ? "double" : "int" };
 	std::map<std::string, DartCode> types;
 	for (auto* valueType : dartField.ValueTypes()) {
 		auto type = dartTypeOfValue(*valueType->AsType());

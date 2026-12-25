@@ -20,6 +20,11 @@ void main() {
     expect(genericExtension(['LocalSend']), 'LocalSend');
   });
 
+  test('shows a side of zero as 0.0', () {
+    expect(constantWithZeroDouble(false, 0.5), 'Side: 0.0');
+    expect(constantWithZeroDouble(true, 0.5), 'Side: 0.5');
+  });
+
   test('tells a text from a list', () {
     expect(isCheck('LocalSend'), true);
     expect(isCheck(['LocalSend']), false);

@@ -4,6 +4,8 @@ import 'classes.dart';
 import 'support.dart';
 
 abstract class Shape {
+  const Shape();
+
   double area();
 
   @neverInline
@@ -13,7 +15,7 @@ abstract class Shape {
 class Square extends Shape {
   final double side;
 
-  Square(this.side);
+  const Square(this.side);
 
   @override
   @neverInline
@@ -35,6 +37,9 @@ double abstractMethodCall(Shape shape) => shape.area();
 
 @neverInline
 String inheritedMethodCall(double side) => Square(side).describe();
+
+@neverInline
+String constantWithZeroDouble(bool isKnown, double side) => 'Side: ${(isKnown ? Square(side) : const Square(0)).side}';
 
 @neverInline
 List<Shape> subclasses(double size) => [Square(size), Circle(size)];
@@ -253,6 +258,7 @@ List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), 
 void exerciseTypeSystem() {
   use(abstractMethodCall(unknown()));
   use(inheritedMethodCall(unknown()));
+  use(constantWithZeroDouble(unknown(), unknown()));
   use(subclasses(unknown()));
   use(interfaceGetter(unknown()));
   use(implementsInterface(unknown()));
