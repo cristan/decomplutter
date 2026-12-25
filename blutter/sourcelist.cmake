@@ -75,6 +75,8 @@ set(SRCS
     ElfHelper.h
     EvaluationOrder.cpp
     EvaluationOrder.h
+    MachOImageReader.cpp
+    MachOImageReader.h
     FilledArray.cpp
     FilledArray.h
     FridaWriter.cpp
