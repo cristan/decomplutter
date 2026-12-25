@@ -219,8 +219,6 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed)
 {
-	if (value.IsDouble())
-		return renderDartDouble(dart::Double::Cast(value).value());
 	const auto elementText = [&](const dart::Object& element) { return constantText(element, app, fieldsConstructorOfClassId, writeClassName, consumed); };
 	if (auto collection = ConstantCollection(value, *app.TypeDb(), DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } }, elementText))
 		return collection;

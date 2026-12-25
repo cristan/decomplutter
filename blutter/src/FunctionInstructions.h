@@ -90,6 +90,7 @@ public:
 	// Objects of other classes can have an unboxed double where a boxed double has its value.
 	static bool MayUnboxDouble(const LoadFieldInstr& load);
 	StoreFieldInstr* StoreInBoxedDouble(const SsaValue* value) const;
+	bool IsBoxedDoubleAt(uint64_t addr, A64::Register reg) const;
 
 	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.
 	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;

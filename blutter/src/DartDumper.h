@@ -69,6 +69,7 @@ private:
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);
 	void findTypesOfUnboxedFields(const DecompilationContext& context);
+	void findStaticFieldsWithDoubles(const DecompilationContext& context);
 	std::set<DartFunction*> findFunctionsReturningEvenInts(const DecompilationContext& context);
 	void findWhetherReturnedIntsAreUnboxed(DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);

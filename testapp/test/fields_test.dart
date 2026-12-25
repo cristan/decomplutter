@@ -25,4 +25,15 @@ void main() {
     expect(staticFieldPostIncrement() - launchesBefore, 1);
     expect(staticFieldIncrement() - launchesBefore, 3);
   });
+
+  test('tells whether time runs at another speed', () {
+    expect(timeIsDilated(), false);
+    setTimeDilation(5.0);
+    expect(timeIsDilated(), true);
+  });
+
+  test('the margin is 2% of the width of the screen', () {
+    setScreenWidth(360.0);
+    expect(marginOfScreen(), 7.2);
+  });
 }

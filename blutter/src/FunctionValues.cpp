@@ -1227,6 +1227,10 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 	if (auto* load = code.FieldLoadOf(object))
 		if (const auto captured = contexts.VariableAt(load))
 			return captured->isDouble;
+	if (const auto* load = code.StaticFieldLoadOf(object)) {
+		const auto* field = staticFieldAt(load->fieldOffset);
+		return field != nullptr && field->HoldsDouble();
+	}
 	if (const auto argNumber = RenderReturnValue(code, params, isRecovered, object).argNumber)
 		return declaredParameterType(*argNumber).IsDoubleType() || params.doubleArgs.contains(*argNumber);
 	if (object->kind == SsaValue::Phi) {

@@ -82,6 +82,8 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 		return value.ToCString();
 	if (value.IsBool())
 		return dart::Bool::Cast(value).value() ? "true" : "false";
+	if (value.IsDouble())
+		return renderDartDouble(dart::Double::Cast(value).value());
 	if (!value.IsString())
 		return std::nullopt;
 	return encodeDartString(Util::Utf8(dart::String::Cast(value)));

@@ -337,6 +337,23 @@ void DartDumper::findTypesOfUnboxedFields(const DecompilationContext& context)
 	}
 }
 
+void DartDumper::findStaticFieldsWithDoubles(const DecompilationContext& context)
+{
+	for (auto* dartFn : app.AllFunctions()) {
+		auto* analyzed = dartFn->GetAnalyzedData();
+		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::StoreStaticField; }))
+			continue;
+		const FunctionAnalysis analysis(*analyzed, context);
+		for (const auto& il : analyzed->il_insns) {
+			if (il->Kind() != ILInstr::StoreStaticField)
+				continue;
+			const auto* store = static_cast<StoreStaticFieldInstr*>(il.get());
+			if (auto* field = app.StaticFieldAt(store->fieldOffset); field != nullptr && analysis.code.IsBoxedDoubleAt(store->Start(), store->valReg))
+				field->SetHoldsDouble();
+		}
+	}
+}
+
 // Returns what the closure captures, as far as the functions that create it agree on the paths and names.
 const Captures& DartDumper::capturesOf(DartFunction* closure, DecompilationContext& context)
 {

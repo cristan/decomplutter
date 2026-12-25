@@ -79,8 +79,6 @@ static std::string constantCommentText(DartApp& app, const dart::Object& obj)
 {
 	if (const auto collection = collectionCommentText(app, obj))
 		return *collection;
-	if (obj.IsDouble())
-		return renderDartDouble(dart::Double::Cast(obj).value());
 	if (const auto literal = DartLiteral(obj))
 		return *literal;
 	if (!obj.IsInstance() || (obj.GetClassId() < dart::kNumPredefinedCids && obj.GetClassId() != dart::kInstanceCid))

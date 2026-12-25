@@ -416,6 +416,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	numberAndNameParameters(context);
 	findWhetherEvenNumbersAreSmis(context);
 	findTypesOfUnboxedFields(context);
+	findStaticFieldsWithDoubles(context);
 	findWhetherReturnedIntsAreUnboxed(context);
 #endif
 

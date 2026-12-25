@@ -117,6 +117,12 @@ StoreFieldInstr* FunctionInstructions::StoreInBoxedDouble(const SsaValue* value)
 	return store != storeInBoxedDouble.end() ? store->second : nullptr;
 }
 
+bool FunctionInstructions::IsBoxedDoubleAt(uint64_t addr, A64::Register reg) const {
+	const SsaValue* value = ValueReadAt(addr, reg);
+	const auto* constant = ConstantReadAt(addr, reg);
+	return (value != nullptr && StoreInBoxedDouble(value) != nullptr) || (constant != nullptr && constant->RawTypeId() == dart::kDoubleCid);
+}
+
 // The function allocates a boxed double inline, and the one store to it sets its number before anything else reads it.
 void FunctionInstructions::findBoxedDoubles() {
 	std::set<const SsaValue*> objectsUsedOtherwise;

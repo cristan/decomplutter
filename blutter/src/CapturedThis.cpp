@@ -364,11 +364,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 			const auto isDeclaration = [&](const StoreFieldInstr* store) {
 				return hasOneValue || !runsBetween(allocation, store, [](ILInstr* between) { return between->Kind() != ILInstr::StoreField && (callsOrStoresField(between) || allocatesClosure(between)); });
 			};
-			const bool isDouble = !stores.empty() && std::ranges::all_of(stores, [&](const StoreFieldInstr* store) {
-				const SsaValue* value = code.ValueReadAt(store->Start(), store->valReg);
-				const auto* constant = code.ConstantReadAt(store->Start(), store->valReg);
-				return (value != nullptr && code.StoreInBoxedDouble(value) != nullptr) || (constant != nullptr && constant->RawTypeId() == dart::kDoubleCid);
-			});
+			const bool isDouble = !stores.empty() && std::ranges::all_of(stores, [&](const StoreFieldInstr* store) { return code.IsBoxedDoubleAt(store->Start(), store->valReg); });
 			NewVariable variable{ { "", hasOneValue, isDouble }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
 			if (!stores.empty())
 				if (const auto param = parameter(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg))) {

@@ -16,7 +16,7 @@ std::string encodeDartString(const std::string& bytes);
 // Returns a Dart literal that gives exactly this double.
 std::string renderDartDouble(double val);
 
-// Returns the Dart literal of null, an int, a bool or a String, or nothing for other values.
+// Returns the Dart literal of null, an int, a bool, a double or a String, or nothing for other values.
 std::optional<std::string> DartLiteral(const dart::Object& value);
 
 // Returns a const list, map, set or record without `const`,

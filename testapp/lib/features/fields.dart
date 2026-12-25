@@ -60,6 +60,26 @@ int staticFieldIncrement() => AppConfig.launches += 1;
 @neverInline
 int staticFieldPostIncrement() => AppConfig.launches++;
 
+double timeDilation = 1.0;
+
+@neverInline
+void setTimeDilation(double factor) {
+  timeDilation = factor;
+}
+
+@neverInline
+bool timeIsDilated() => timeDilation != 1.0;
+
+double? screenWidth;
+
+@neverInline
+void setScreenWidth(double width) {
+  screenWidth = width;
+}
+
+@neverInline
+double marginOfScreen() => screenWidth! * 0.02;
+
 class Countdown {
   int seconds = unknown();
   Object? label;
@@ -151,6 +171,10 @@ void exerciseFields() {
   use(staticFinalSingleton());
   use(staticFieldIncrement());
   use(staticFieldPostIncrement());
+  setTimeDilation(unknown());
+  use(timeIsDilated());
+  setScreenWidth(unknown());
+  use(marginOfScreen());
   final countdown = Countdown();
   countdown.intFieldUsedAfterChange();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));

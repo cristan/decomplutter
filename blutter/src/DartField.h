@@ -12,7 +12,7 @@ public:
 	DartField(const DartClass& cls, dart::FieldPtr ptr);
 	DartField(const DartClass& cls, uint32_t offset, DartAbstractType* type);
 	// A static field that the app kept no Field object of, only its place in the static field table and its initial value.
-	DartField(const DartClass& cls, uint32_t offset, std::string name, std::string initialValue);
+	DartField(const DartClass& cls, uint32_t offset, std::string name, std::string initialValue, bool holdsDouble);
 	DartField() = delete;
 	DartField(const DartField&) = delete;
 	DartField(DartField&&) = delete;
@@ -31,6 +31,8 @@ public:
 
 	// The Dart of the value that a static field without a Field object starts with.
 	const std::string& InitialValue() const { return initialValue; }
+	bool HoldsDouble() const { return holdsDouble; }
+	void SetHoldsDouble() { holdsDouble = true; }
 
 	// The types of the values that constant objects hold in the field.
 	const std::set<DartAbstractType*>& ValueTypes() const { return valueTypes; }
@@ -51,6 +53,7 @@ private:
 	std::string typeName;
 	std::string name;
 	std::string initialValue;
+	bool holdsDouble = false;
 	uint32_t offset;
 	bool is_static;
 	bool is_late;

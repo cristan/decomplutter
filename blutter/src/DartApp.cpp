@@ -918,8 +918,9 @@ void DartApp::addStaticFieldsWithoutFieldObject()
 		const auto offset = (uint32_t)(id * dart::kWordSize / 2);
 		if (staticFields.contains(offset))
 			continue;
-		if (const auto literal = DartLiteral(dart::Object::Handle(initialValues.At(id))))
-			staticFields[offset] = new DartField(recoveredClass, offset, std::format("static_{:x}", offset), *literal);
+		const auto& initialValue = dart::Object::Handle(initialValues.At(id));
+		if (const auto literal = DartLiteral(initialValue))
+			staticFields[offset] = new DartField(recoveredClass, offset, std::format("static_{:x}", offset), *literal, initialValue.IsDouble());
 	}
 }
 
