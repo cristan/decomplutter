@@ -16,4 +16,10 @@ void main() {
     expect(isCheck('LocalSend'), true);
     expect(isCheck(['LocalSend']), false);
   });
+
+  test('shows the size of a file in kilobytes', () {
+    expect(extensionGetterOnInt(599), '0.6 KB');
+    expect(extensionGetterOnInt(443), '0.4 KB');
+    expect(extensionGetterOnInt(44620095), '44620.1 KB');
+  });
 }
