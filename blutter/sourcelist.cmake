@@ -73,6 +73,9 @@ set(SRCS
     DispatchedMembers.h
     ElfHelper.cpp
     ElfHelper.h
+    MachOImageReader.cpp
+    MachOImageReader.h
+    DispatchSelectorDiagnostic.h
     EvaluationOrder.cpp
     EvaluationOrder.h
     FilledArray.cpp
