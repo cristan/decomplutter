@@ -103,6 +103,19 @@ void main() {
     expect([numPlusDouble(443, -0.1), numPlusDouble(0.1, 0.2)], [442.9, 0.30000000000000004]);
   });
 
+  test('gives a decimal back, and zero for a text', () {
+    expect([doubleOrZero('LocalSend'), doubleOrZero(-0.1)], [0.0, -0.1]);
+  });
+
+  test('drops the decimals of a number, and gives zero for a text', () {
+    expect([numToIntOrZero('LocalSend'), numToIntOrZero(360.5)], [0, 360]);
+  });
+
+  test('accepts a decimal, and refuses a text', () {
+    expect(castToDouble(-0.1), -0.1);
+    expect(() => castToDouble('LocalSend'), throwsA(isA<TypeError>()));
+  });
+
   test('rounds to the nearest whole number, and halves away from zero', () {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });

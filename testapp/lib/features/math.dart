@@ -118,6 +118,16 @@ int lowByte(int a) => a & 0xff;
 double intToDouble(int a) => a.toDouble();
 
 @neverInline
+double castToDouble(Object a) => a as double;
+
+// Never called with an int, so the compiled code reads a double after the check.
+@neverInline
+int numToIntOrZero(Object a) => a is num ? a.toInt() : 0;
+
+@neverInline
+double doubleOrZero(Object a) => a is double ? a : 0.0;
+
+@neverInline
 int doubleToInt(double a) => a.toInt();
 
 @neverInline
@@ -229,6 +239,10 @@ void exerciseMath() {
   use(unsignedShiftRight(unknown(), unknown()));
   use(lowByte(unknown()));
   use(intToDouble(unknown()));
+  use(castToDouble(unknown()));
+  use(numToIntOrZero(unknown<double>()));
+  use(numToIntOrZero(unknown<String>()));
+  use(doubleOrZero(unknown()));
   use(doubleToInt(unknown()));
   use(doubleRound(unknown()));
   use(doubleFloor(unknown()));

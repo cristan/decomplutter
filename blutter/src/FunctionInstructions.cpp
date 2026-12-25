@@ -785,6 +785,19 @@ std::optional<ClassIdTest> FunctionInstructions::ClassIdTestReadBy(const ILInstr
 	return ClassIdTest{ load, subtraction, firstId, firstId + *lastOffset, cc == ARM64_CC_HI };
 }
 
+bool FunctionInstructions::IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const {
+	return std::ranges::any_of(il_insns, [&](const auto& il) {
+		if (il->Kind() != ILInstr::ConditionalBranch)
+			return false;
+		const auto* branch = static_cast<const ConditionalBranchInstr*>(il.get());
+		const auto test = ClassIdTestReadBy(branch, branch->cc);
+		if (!test || test->firstId < dart::kSmiCid || test->lastId != dart::kDoubleCid || ValueReadAt(test->load->Start(), test->load->objReg) != object)
+			return false;
+		const int blockWithNumber = BlockOf(test->holdsOutsideRange ? branch->falseTarget : branch->trueTarget);
+		return blocks[blockWithNumber].preds.size() == 1 && cfg.Dominates(blockWithNumber, BlockOf(addr));
+	});
+}
+
 bool FunctionInstructions::IsNestedSelect(const SelectInstr* select) const {
 	const auto readsSelect = [&](uint64_t addr, A64::Register reg) {
 		const SsaValue* value = ValueReadAt(addr, reg);

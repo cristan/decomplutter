@@ -60,7 +60,7 @@ std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const Value
 }
 
 bool TypeCheck::IsForDouble() const {
-	return type.Type().IsType() && static_cast<const DartType&>(type.Type()).Class().Id() == dart::kDoubleCid;
+	return type.Type().IsType() && static_cast<const DartType&>(type.Type()).Class().Id() == dart::Type::Handle(dart::Type::Double()).type_class_id();
 }
 
 static bool canBePartOfTypeCheck(ILInstr* il) {

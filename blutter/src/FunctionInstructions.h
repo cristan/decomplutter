@@ -171,6 +171,8 @@ public:
 	CompareInstr* CompareReadBy(const ILInstr* il) const;
 	LoadClassIdInstr* ClassIdLoadReadAt(uint64_t addr, A64::Register reg) const;
 	std::optional<ClassIdTest> ClassIdTestReadBy(const ILInstr* il, arm64_cc cc) const;
+	// Returns whether the code only reaches the address after an `is double` or `is num` check that holds for the object.
+	bool IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const;
 	CompareDoubleInstr* DoubleCompareReadBy(const ILInstr* il) const;
 	bool IsNestedSelect(const SelectInstr* select) const;
 	// Returns the first operand of the branch's condition, followed by what each was loaded, converted or calculated from.

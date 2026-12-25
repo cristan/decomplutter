@@ -1215,14 +1215,18 @@ std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Cons
 
 bool FunctionValues::unboxesDouble(const LoadFieldInstr& load) {
 	SsaValue* object = FunctionInstructions::MayUnboxDouble(load) ? code.ValueReadAt(load.Start(), load.objReg) : nullptr;
+	if (object == nullptr)
+		return false;
+	const auto* typeCheck = operations.TypeCheckOf(object);
+	if (code.IsCheckedToBeNumber(object, load.Start()) || (typeCheck != nullptr && typeCheck->IsForDouble() && code.AlwaysRunsBefore(typeCheck->StatementAddr(), load.Start())))
+		return true;
 	std::set<SsaValue*> visited;
-	return object != nullptr && isKnownDouble(object, visited);
+	return isKnownDouble(object, visited);
 }
 
 bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visited) {
 	object = finalReplacement(object);
-	const auto* typeCheck = operations.TypeCheckOf(object);
-	if (code.StoreInBoxedDouble(object) != nullptr || (typeCheck != nullptr && typeCheck->IsForDouble()) || createdOrLiteralType(object) == "double")
+	if (code.StoreInBoxedDouble(object) != nullptr || createdOrLiteralType(object) == "double")
 		return true;
 	if (auto* load = code.FieldLoadOf(object))
 		if (const auto captured = contexts.VariableAt(load))
