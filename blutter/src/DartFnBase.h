@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <string>
+#include "ProcessResults.h"
 
 // forward declaration
 class DartFunction;
@@ -41,4 +42,7 @@ protected:
 	std::string name;
 
 	static intptr_t lib_base;
+
+private:
+	MadeInFirstProcess madeInFirstProcess;
 };

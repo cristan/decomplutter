@@ -2,6 +2,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -31,4 +32,6 @@ public:
 
 private:
 	std::vector<Piece> pieces;
+
+	friend auto membersOf(DartText& text) { auto& [pieces] = text; return std::tie(pieces); }
 };

@@ -4,6 +4,7 @@
 #include <set>
 #include <string>
 #include "DartField.h"
+#include "ProcessResults.h"
 #include "SourceClasses.h"
 
 class DartLibrary;
@@ -150,6 +151,7 @@ private:
 	bool isImplementedByOthers = false;
 	std::map<std::string, PublicFactory> publicFactoryOfConstructor;
 	std::vector<DartFunction*> functions;
+	MadeInFirstProcess madeInFirstProcess;
 
 	friend class DartApp;
 };

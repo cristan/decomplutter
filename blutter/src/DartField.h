@@ -2,6 +2,7 @@
 #include <set>
 #include <string>
 #include "DartTypes.h"
+#include "ProcessResults.h"
 
 class DartClass;
 
@@ -51,5 +52,6 @@ private:
 	bool is_final;
 	bool is_const;
 	//bool is_covariant;
+	MadeInFirstProcess madeInFirstProcess;
 };
 

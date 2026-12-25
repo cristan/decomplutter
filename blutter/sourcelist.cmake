@@ -80,6 +80,8 @@ set(SRCS
     FunctionAnalyzer_arm64.h
     FunctionCfg.cpp
     FunctionCfg.h
+    FunctionCode.cpp
+    FunctionCode.h
     FunctionInstructions.cpp
     FunctionInstructions.h
     FunctionStatements.cpp
@@ -106,6 +108,8 @@ set(SRCS
     Operation.cpp
     Operation.h
     Parameters_arm64.cpp
+    ProcessResults.cpp
+    ProcessResults.h
     SourceClasses.cpp
     SourceClasses.h
     Ssa.cpp

@@ -11,6 +11,7 @@
 #include "CallArguments.h"
 #include "CodeAnalyzer.h"
 #include "FunctionCfg.h"
+#include "FunctionCode.h"
 #include "Ssa.h"
 #include "DartLiterals.h"
 #include "DartEmitter.h"
@@ -19,6 +20,7 @@
 #include "FunctionStatements.h"
 #include "MixedBody.h"
 #include "Operation.h"
+#include "ProcessResults.h"
 #include "UnwrittenCode.h"
 #include "il.h"
 #include "Util.h"
@@ -330,20 +332,6 @@ struct ClassHead {
 	std::optional<std::vector<std::string>> enumLines;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
-};
-
-struct FunctionCode {
-	// Empty when dart/ doesn't need the function's assembly.
-	std::string asmComments;
-	std::optional<DartCode> declaration;
-	std::optional<DecompiledBody> decompiledBody;
-	std::optional<DartCode> inferredType;
-	ArgumentCounts argumentCountsFromCallers;
-	bool callsInitAsync = false;
-	std::set<std::string> newVariables;
-	std::set<int> namedArgNumbers;
-	std::vector<DartCode> defaultValueSuffixes;
-	EmitterStats stats;
 };
 
 #ifndef NO_CODE_ANALYSIS
@@ -888,6 +876,25 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 	result.asmComments = asmBody.str();
 	return result;
 }
+
+std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
+	const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf)
+{
+	constexpr size_t processCount = 4;
+	const auto bytesOfProcess = resultsOfProcesses(processCount, [&](size_t process) {
+		FunctionCodeBytes codes;
+		for (size_t i = process; i < functions.size(); i += processCount)
+			codes.Add(functionCode(functions[i], context, declarationOf));
+		return codes.Bytes();
+	});
+	std::unordered_map<const DartFunction*, FunctionCode> result;
+	for (size_t process = 0; process < processCount; ++process) {
+		FunctionCodeBytes codes(bytesOfProcess[process]);
+		for (size_t i = process; i < functions.size(); i += processCount)
+			result.emplace(functions[i], codes.Next());
+	}
+	return result;
+}
 #endif
 
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
@@ -975,11 +982,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0, code.defaultValueSuffixes,
 			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
+#ifndef NO_CODE_ANALYSIS
+	const auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
+#else
 	std::unordered_map<const DartFunction*, FunctionCode> codeOfFunction;
 	for (auto* dartFn : functions)
-#ifndef NO_CODE_ANALYSIS
-		codeOfFunction.emplace(dartFn, functionCode(dartFn, context, declarationOf));
-#else
 		codeOfFunction.emplace(dartFn, FunctionCode{ .declaration = declarationOf(*dartFn, {}) });
 #endif
 
