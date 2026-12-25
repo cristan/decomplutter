@@ -355,12 +355,16 @@ private:
 	ILInstr* instructionAt(uint64_t addr) const {
 		return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); })->get();
 	}
-	// Null, a new object and a loaded value that the code only compares are in the register because the function returns them.
-	bool mustBeReturned(SsaValue* value) {
+	// Null, a new object and a loaded value that is only compared are set to be returned. So is a merged value that includes one and is only compared.
+	bool mustBeReturned(SsaValue* value, std::set<SsaValue*>& visited) {
+		value = resolve(value);
+		const auto isRead = [&](const auto& use) { return resolve(use.second) == value; };
+		const auto isOnlyCompared = [&] { return std::ranges::all_of(reaching.useOf | std::views::filter(isRead), [&](const auto& use) { return instructionAt(use.first.first)->Kind() == ILInstr::Compare; }); };
+		if (value->kind == SsaValue::Phi)
+			return visited.insert(value).second && isOnlyCompared() && std::ranges::any_of(value->operands, [&](SsaValue* operand) { return mustBeReturned(operand, visited); });
 		if (value->kind != SsaValue::Def)
 			return false;
 		ILInstr* definition = instructionAt(value->defAddr);
-		const auto isRead = [&](const auto& use) { return resolve(use.second) == value; };
 		switch (definition->Kind()) {
 		case ILInstr::AllocateObject:
 		case ILInstr::BoxInt64:
@@ -371,7 +375,7 @@ private:
 			return definition->GetRegisterLoad().value->RawTypeId() == dart::kNullCid;
 		case ILInstr::LoadField:
 		case ILInstr::LoadStaticField:
-			return std::ranges::all_of(reaching.useOf | std::views::filter(isRead), [&](const auto& use) { return instructionAt(use.first.first)->Kind() == ILInstr::Compare; });
+			return isOnlyCompared();
 		default:
 			return false;
 		}
@@ -380,27 +384,33 @@ private:
 		return value == other || (value->kind == SsaValue::Phi && other->kind == SsaValue::Phi && value->block == other->block
 			&& std::ranges::equal(value->operands, other->operands, {}, [&](SsaValue* operand) { return resolve(operand); }, [&](SsaValue* operand) { return resolve(operand); }));
 	}
+	enum class ReturnKind { Double, InR0, InBothRegisters, Unclear };
+	ReturnKind kindOfReturn(int block, uint64_t returnAddr) {
+		using enum ReturnKind;
+		std::set<int> visitedBlocks, visitedBlocksOfNumber;
+		const bool setsObject = isSetForReturn(A64::Register::R0, block, returnAddr, visitedBlocks);
+		const bool setsDouble = isSetForReturn(A64::Register::V0, block, returnAddr, visitedBlocksOfNumber);
+		if (setsObject != setsDouble)
+			return setsObject ? InR0 : Double;
+		SsaValue* object = resolve(readVariable(RegVar(0), block));
+		SsaValue* number = resolve(readVariable(RegVar(A64::Register::V0), block));
+		if (isSameValue(object, number))
+			return InBothRegisters;
+		std::set<SsaValue*> visited, visitedNumbers;
+		const bool isObjectLeftover = mayBeLeftover(object, false, visited);
+		if (isObjectLeftover != mayBeLeftover(number, true, visitedNumbers))
+			return isObjectLeftover ? Double : InR0;
+		std::set<SsaValue*> visitedObjects;
+		return !cfg.HasLoop() && mustBeReturned(object, visitedObjects) ? InR0 : Unclear;
+	}
 	// Returns r0, the double in d0, or the unboxed record in r0 and r1, which can be the one that a call returned.
-	SsaValue* returnedValue(int block, uint64_t returnAddr) {
-		SsaValue* first = resolve(readVariable(RegVar(0), block));
-		const auto returned = unboxedRecordReturns.ofFunction.find(dartFn);
-		if (returned == unboxedRecordReturns.ofFunction.end()) {
-			std::set<int> visitedBlocks, visitedBlocksOfNumber;
-			const bool setsObject = isSetForReturn(A64::Register::R0, block, returnAddr, visitedBlocks);
-			const bool setsNumber = isSetForReturn(A64::Register::V0, block, returnAddr, visitedBlocksOfNumber);
-			if (setsObject && !setsNumber)
-				return first;
-			SsaValue* number = resolve(readVariable(RegVar(A64::Register::V0), block));
-			if (setsNumber && !setsObject)
-				return number;
-			std::set<SsaValue*> visited, visitedNumbers;
-			const bool isObjectLeftover = mayBeLeftover(first, false, visited);
-			if (isSameValue(first, number) || isObjectLeftover != mayBeLeftover(number, true, visitedNumbers))
-				return isObjectLeftover ? number : first;
-			if (!cfg.HasLoop() && mustBeReturned(first))
-				return first;
+	SsaValue* returnedValue(int block, uint64_t returnAddr, ReturnKind returnKind) {
+		if (returnKind == ReturnKind::Unclear)
 			return newClobbered(RegVar(0), block, returnAddr);
-		}
+		SsaValue* first = resolve(readVariable(RegVar(returnKind == ReturnKind::Double ? A64::Register::V0 : A64::Register::R0), block));
+		const auto returned = unboxedRecordReturns.ofFunction.find(dartFn);
+		if (returned == unboxedRecordReturns.ofFunction.end())
+			return first;
 		SsaValue* second = resolve(readVariable(RegVar(1), block));
 		if (first->kind == SsaValue::RecordField && second->kind == SsaValue::RecordField && first->operands == second->operands
 			&& first->var.reg == 0 && second->var.reg == 1)
@@ -1007,13 +1017,18 @@ SsaAnnotations SsaBuilder::Build() {
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
+	std::map<uint64_t, ReturnKind> kindOfReturnAt;
 	for (const auto& il : il_insns) {
-		if (il->Kind() != ILInstr::Return)
-			continue;
-		const int block = blockContaining(il->Start());
+		const int block = il->Kind() == ILInstr::Return ? blockContaining(il->Start()) : -1;
 		if (block >= 0 && (*idom)[block] != -1)
-			reaching.returnOf[il->Start()] = returnedValue(block, il->Start());
+			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(dartFn) ? ReturnKind::InR0 : kindOfReturn(block, il->Start());
 	}
+	// All returns of a function return an unboxed double, or none does.
+	const auto returnsAny = [&](ReturnKind returnKind) { return std::ranges::count(std::views::values(kindOfReturnAt), returnKind) != 0; };
+	const bool returnsDouble = returnsAny(ReturnKind::Double);
+	const bool returnsInR0 = returnsAny(ReturnKind::InR0);
+	for (const auto& [addr, returnKind] : kindOfReturnAt)
+		reaching.returnOf[addr] = returnedValue(blockContaining(addr), addr, returnsDouble ? ReturnKind::Double : returnKind == ReturnKind::Unclear && returnsInR0 ? ReturnKind::InR0 : returnKind);
 	reaching.pool = std::move(pool);
 	out.reaching = std::move(reaching);
 	return out;

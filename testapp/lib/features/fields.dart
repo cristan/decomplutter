@@ -108,6 +108,15 @@ final settings = Settings();
 String? topLevelFinalsReadInARow() => settings.valueOf(defaultThemeSentence);
 
 @neverInline
+double doubleReturnedAfterObjectRead(Box<Square> box) {
+  final half = box.value.side / 2;
+  if (half <= 0) {
+    return 1;
+  }
+  return half;
+}
+
+@neverInline
 String privateLateFieldOfOtherLibrary(Notifier notifier) => notifier.state;
 
 @neverInline
@@ -134,6 +143,7 @@ void exerciseFields() {
   use(countdown.doubleReturnedAfterIntAssignment(unknown()));
   use(countdown.limit);
   use(topLevelFinalsReadInARow());
+  use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
   privateStaticFieldOfOtherLibraryAssignment(unknown());
   use(PlatformInterface.instance);
