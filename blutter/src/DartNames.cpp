@@ -32,6 +32,9 @@ std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, in
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
 		if (const auto* sourceField = declaring->OwnSourceField(offset))
 			return !isSetter && IsReadByGetter(*sourceField, *cls, *declaring) ? sourceField->getter : sourceField->name;
+		if (!isSetter && declaring->Name() == "_Enum" && declaring->Library().url == "dart:core")
+			if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Name() == "_name")
+				return "name";
 		if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
 	}

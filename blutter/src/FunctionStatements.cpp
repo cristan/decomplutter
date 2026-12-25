@@ -265,10 +265,12 @@ void FunctionStatements::writeStores() {
 		}
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
-			: fieldStore != nullptr && arguments.StoresOwnTypeArgumentsInClosure(fieldStore, storeConsumed) ? DartText()
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
+			: il->Kind() == ILInstr::StoreArrayElement && static_cast<StoreArrayElementInstr*>(il.get())->arrayOp.arrType != ArrayOp::Unknown
+				&& static_cast<StoreArrayElementInstr*>(il.get())->arrayOp.arrType != ArrayOp::String
+				? values.ArrayStore(static_cast<StoreArrayElementInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)

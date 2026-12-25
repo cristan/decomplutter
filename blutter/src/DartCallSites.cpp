@@ -2,7 +2,6 @@
 #include "DartDumper.h"
 #include "DartEmitter.h"
 #include "DartSignature.h"
-#include "DispatchedMembers.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
 #include "Disassembler.h"
@@ -163,23 +162,6 @@ void DartDumper::addRegisterParameters(DartFunction& dartFn)
 		addParameters(order);
 }
 
-void DartDumper::findTypeArgumentsParameter(DartFunction& dartFn)
-{
-	auto& params = dartFn.GetAnalyzedData()->params;
-	auto& typeArgumentCount = dartFn.ArgumentsFromCallers().typeArgumentCount;
-	if (params.empty() || params[0].paramReg != A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] })
-		typeArgumentCount.reset();
-	if (!typeArgumentCount)
-		return;
-	std::vector<int> numbers;
-	for (int i = 0; i < params.NumParam(); ++i)
-		numbers.push_back(*params.ArgNumber(i));
-	params.implicitParamName = "typeArguments";
-	for (int i = 0; i < params.NumParam(); ++i)
-		params[i].position = numbers[i] - 1;
-	params[0].name = *params.implicitParamName;
-}
-
 static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)
 {
 	std::set<std::pair<int, int>> rangesWithoutDoubles;
@@ -194,8 +176,8 @@ static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsA
 	}
 	std::set<int> counts;
 	for (const auto* call : callsAtOffset)
-		if (call->MinInCpuRegisters() == call->maxInCpuRegisters && call->maxInFpuRegisters == 0)
-			counts.insert(call->maxInCpuRegisters);
+		if (const auto registers = call->KnownRegisters())
+			counts.insert((int)registers->size());
 	for (auto* call : callsAtOffset) {
 		const auto first = counts.lower_bound(call->MinInCpuRegisters());
 		if (first == counts.end() || *first > call->maxInCpuRegisters || (std::next(first) != counts.end() && *std::next(first) <= call->maxInCpuRegisters))
@@ -414,11 +396,6 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
 	std::unordered_map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
 	std::vector<HeldArgument> heldSinceEntry;
-	struct Leftovers {
-		int firstIndex;
-		int64_t dispatchOffset;
-	};
-	std::unordered_map<ArgumentsInRegisters*, Leftovers> leftoversOfCall;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
@@ -455,33 +432,11 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			};
 			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
-			if (callee == nullptr) {
-				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
-				const auto& members = app.DispatchedMembersAt(dispatchOffset);
-				const auto isReadByMember = [&](A64::Register reg) {
-					return std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
-						auto* fn = app.FunctionOf(dart::Function::Handle(method));
-						if (fn == nullptr || fn->IsStub() || fn->AsFunction()->GetAnalyzedData() == nullptr)
-							return false;
-						const auto readRegisters = ArgumentRegistersReadBy(*fn->AsFunction());
-						return std::ranges::find(readRegisters, reg) != readRegisters.end();
-					});
-				};
-				for (int index = passed.MinInCpuRegisters(); index < passed.maxInCpuRegisters; ++index)
-					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }; code.IsLeftoverOfCopiedArgument(il.get(), reg) && !isReadByMember(reg)) {
-						leftoversOfCall.emplace(&passed, Leftovers{ index, dispatchOffset });
-						break;
-					}
-			}
-			else {
-				for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++index) {
-					const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] };
+			if (callee != nullptr) {
+				for (const auto argumentRegister : dart::DartCallingConvention::kCpuRegistersForArgs) {
+					const A64::Register reg{ argumentRegister };
 					const auto* constant = code.ConstantReadAt(il->Start(), reg);
 					const auto number = Immediate(constant);
-					if (index == 0 && callee->AsFunction()->Ptr() == dart::Function::null() && constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
-						const int count = (int)static_cast<const VarTypeArgument*>(constant)->typeArgs.Length();
-						passed.typeArgumentCount = std::min(passed.typeArgumentCount.value_or(count), count);
-					}
 					if (constant != nullptr && number != 0)
 						(!number ? passed.withObject : *number % 2 == 0 ? passed.withEvenNumber : passed.withUnboxedInt).insert((int)reg);
 				}
@@ -508,34 +463,11 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	while (narrower.RemoveUnreadArguments())
 		removeArgumentsCallersLack();
 	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->GetAnalyzedData() != nullptr) {
+		if (dartFn->GetAnalyzedData() != nullptr)
 			addRegisterParameters(*dartFn);
-			findTypeArgumentsParameter(*dartFn);
-		}
-	const auto mayTakeArgument = [&](dart::FunctionPtr method, int index) {
-		const auto highestCount = HighestArgumentCount(method, app);
-		auto* fn = app.FunctionOf(dart::Function::Handle(method));
-		const bool isAnalyzed = fn != nullptr && !fn->IsStub() && fn->AsFunction()->GetAnalyzedData() != nullptr;
-		return (!highestCount || index < *highestCount)
-			&& (!isAnalyzed || fn->AsFunction()->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
-	};
-	const auto areCertain = [&](const Leftovers& leftovers) {
-		const auto& members = app.DispatchedMembersAt(leftovers.dispatchOffset);
-		return !members.empty() && std::ranges::none_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
-	};
-	const auto shareCountsAtOffsets = [&] {
-		for (const auto& [offset, calls] : callsAtOffset)
-			if (!DartApp::UnrelatedMethodsOftenShare(offset) || app.DispatchedMembersAt(offset).size() == 1)
-				shareArgumentCounts(calls);
-	};
-	shareCountsAtOffsets();
-	for (const auto& [passed, leftovers] : leftoversOfCall)
-		if (passed->MinInCpuRegisters() <= leftovers.firstIndex && areCertain(leftovers))
-			lowerMaxArguments(*passed, &ArgumentsInRegisters::maxInCpuRegisters, leftovers.firstIndex);
-	shareCountsAtOffsets();
-	for (const auto& [passed, leftovers] : leftoversOfCall)
-		if (passed->MinInCpuRegisters() == leftovers.firstIndex && passed->maxInCpuRegisters > leftovers.firstIndex && passed->maxInFpuRegisters == 0)
-			passed->possibleLeftoverCount = std::exchange(passed->maxInCpuRegisters, leftovers.firstIndex) - leftovers.firstIndex;
+	for (const auto& [offset, calls] : callsAtOffset)
+		if (!DartApp::UnrelatedMethodsOftenShare(offset) || app.DispatchedMembersAt(offset).size() == 1)
+			shareArgumentCounts(calls);
 	return argumentsOfDispatchCall;
 }
 
@@ -598,7 +530,19 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			if (namesOfSelector[*selector].size() == 1)
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)) };
+		std::optional<int> onStackCount;
+		if (onStack.size() == 1) {
+			if (*onStack.begin() != 0)
+				onStackCount = *onStack.begin();
+			else if (dartFn->Ptr() != dart::Function::null()) {
+				// A zero stack count also occurs when explicit arguments remain in
+				// registers. Preserve fail-closed behavior unless an empty explicit
+				// register set independently proves that this call takes no args.
+				if (const auto registers = ExplicitParameterRegisters(*dartFn); registers && registers->empty())
+					onStackCount = 0;
+			}
+		}
+		countsOfFunction[dartFn] = { onStackCount, typeArguments };
 	}
 	return countsOfFunction;
 }
