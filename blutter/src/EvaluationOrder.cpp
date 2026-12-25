@@ -67,6 +67,12 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	return addrs;
 }
 
+bool EvaluationOrder::IsUsedOnceInItsLoop(const SsaValue* value) const {
+	const auto useAddrs = UseAddrs(value);
+	const auto isInOtherLoop = [&](uint64_t addr) { return code.AllLoops().InnermostAround(code.BlockOf(addr)) != code.AllLoops().InnermostAround(code.BlockOf(value->defAddr)); };
+	return useAddrs.size() + std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 1 && std::ranges::none_of(useAddrs, isInOtherLoop);
+}
+
 bool EvaluationOrder::IsReadOnce(const SsaValue* value) const {
 	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
@@ -101,6 +107,10 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 		return computed;
 	}
 	switch (il->Kind()) {
+	case ILInstr::Call:
+		if (code.MethodTornOffBy(il) != nullptr && IsUsedOnceInItsLoop(code.ResultOfCallAt(readAddr)))
+			computed.push_back(code.ResultOfCallAt(readAddr));
+		break;
 	case ILInstr::BoxInt64:
 		add(readAddr, static_cast<BoxInt64Instr*>(il)->objReg);
 		break;

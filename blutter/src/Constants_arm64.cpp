@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "FunctionAnalyzer_arm64.h"
 #include "DartApp.h"
+#include "DartClosures.h"
 #include "DartExpression.h"
 #include "DartLiterals.h"
 
@@ -257,23 +258,17 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 				return new VarArray(dart::Array::Cast(obj).ptr());
 			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
-		case dart::kFunctionCid:
-			return new VarFunctionObject(app.FunctionOf(dart::Function::Cast(obj)), obj.ToCString());
+		case dart::kFunctionCid: {
+			const auto& function = dart::Function::Cast(obj);
+			return new VarFunctionObject(app.FunctionOf(function), function.IsImplicitInstanceClosureFunction() ? codeOfTearOff(app, function) : nullptr, obj.ToCString());
+		}
 		case dart::kClosureCid: {
 			const auto& closure = dart::Closure::Cast(obj);
 			const auto& function = dart::Function::Handle(closure.function());
-			const auto& target = dart::Function::Handle(function.parent_function());
-			const auto functionOf = [&](const dart::Function& func) -> DartFunction* {
-				auto* fn = !func.IsNull() && func.HasCode() ? app.FunctionOf(func) : nullptr;
-				return fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() == func.ptr() ? fn->AsFunction() : nullptr;
-			};
-			auto* declaration = functionOf(target);
-			if (declaration == nullptr)
-				declaration = functionOf(function);
 			Consumed typesConsumed;
 			const auto typeArguments = function.NumTypeParameters() == 0 || closure.delayed_type_arguments() == dart::Object::empty_type_arguments().ptr() ? ""
 				: TypeArgumentsText(closure.delayed_type_arguments(), function.NumTypeParameters(), *app.TypeDb(), typesConsumed);
-			return new VarClosure(typeArguments ? declaration : nullptr, typeArguments.value_or(""), std::move(typesConsumed.namedClasses), obj.ToCString());
+			return new VarClosure(typeArguments ? codeOfTearOff(app, function) : nullptr, typeArguments.value_or(""), std::move(typesConsumed.namedClasses), obj.ToCString());
 		}
 		case dart::kRecordCid: {
 			// temporary expression for Record object (need full object for analysis)

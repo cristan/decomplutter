@@ -29,6 +29,7 @@ public:
 	// An instruction that is part of an operation uses it where the operation is written.
 	std::vector<uint64_t> UseAddrs(const SsaValue* value) const;
 
+	bool IsUsedOnceInItsLoop(const SsaValue* value) const;
 	bool IsReadOnce(const SsaValue* value) const;
 	bool IsWrittenWhereRead(ILInstr* calculation) const;
 

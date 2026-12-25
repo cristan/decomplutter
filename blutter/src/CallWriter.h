@@ -28,7 +28,6 @@ public:
 		DartCall call;
 		std::string resultName;
 		int precedence;
-		// Says which class's method is called when a subclass overrides it, such as ` /* Iterable.join */`.
 		std::string overriddenMethodComment;
 	};
 
@@ -57,7 +56,6 @@ private:
 	CallArguments& arguments;
 
 	bool receiverMayRun(CallInstr* call, DartFunction& fn);
-	std::string overriddenMethodComment(CallInstr* call, const DartFunction& fn) const;
 	// Can return a function that `this` can't run,
 	// when the app has lost the name of the one that is called.
 	DartFunction* calledFunction(CallInstr* call);

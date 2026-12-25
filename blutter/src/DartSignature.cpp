@@ -319,6 +319,14 @@ bool isNamedAfterItsClass(const DartFunction& dartFn)
 	return name == className || name.starts_with(className + ".");
 }
 
+// The compiler puts a mixin's methods in a class such as `_State&Object&TickerProviderStateMixin`.
+std::string nameWithClass(const DartFunction& fn)
+{
+	const auto& cls = fn.Class();
+	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
+	return cls.IsTopClass() || isNamedAfterItsClass(fn) ? fn.Name() : declaring.Name() + "." + fn.Name();
+}
+
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<ReturnValueRender(const VarInstance&)>& constantObject)
 {

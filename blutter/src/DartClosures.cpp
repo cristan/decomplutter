@@ -38,6 +38,17 @@ bool isNonImplicitClosure(const DartFunction& dartFn)
 	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
 }
 
+// Returns the function that a tear-off tears off or, when only the tear-off has code of its own, the tear-off. Null when neither has.
+DartFunction* codeOfTearOff(const DartApp& app, const dart::Function& tearOff)
+{
+	const auto functionOf = [&](const dart::Function& func) -> DartFunction* {
+		auto* fn = !func.IsNull() && func.HasCode() ? app.FunctionOf(func) : nullptr;
+		return fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() == func.ptr() ? fn->AsFunction() : nullptr;
+	};
+	auto* target = functionOf(dart::Function::Handle(tearOff.parent_function()));
+	return target != nullptr ? target : functionOf(tearOff);
+}
+
 // Returns the closures that dart/ writes in the file of another library than their own.
 // closures has the closures to write inside each function, which puts them in that function's file.
 std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)

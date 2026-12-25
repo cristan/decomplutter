@@ -337,9 +337,7 @@ std::optional<DartText> FunctionValues::VariableDeclarations(ILInstr* il) const 
 }
 
 bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) const {
-	const auto useAddrs = order.UseAddrs(closure);
-	const auto isInOtherLoop = [&](uint64_t addr) { return code.AllLoops().InnermostAround(code.BlockOf(addr)) != code.AllLoops().InnermostAround(code.BlockOf(closure->defAddr)); };
-	return !isAnonymous(fn) || useAddrs.size() + std::ranges::count(closure->users, nullptr, &SsaValue::replacedBy) != 1 || std::ranges::any_of(useAddrs, isInOtherLoop);
+	return !isAnonymous(fn) || !order.IsUsedOnceInItsLoop(closure);
 }
 
 std::optional<DartText> FunctionValues::StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
@@ -687,11 +685,25 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 	});
 }
 
-// Returns a reference to a closure that the function creates and that is written inside it.
-std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, Consumed& consumed) const {
+std::optional<Expression> FunctionValues::tearOff(ILInstr* allocation, const DartFunction& method, Consumed& consumed) {
+	const A64::Register receiverReg{ dart::AllocateClosureABI::kContextReg };
+	auto receiver = Util::IsDartIdentifier(method.Name()) ? ObjectAt(allocation->Start(), receiverReg, consumed) : std::nullopt;
+	if (!receiver)
+		return std::nullopt;
+	if (HoldsThis(allocation->Start(), receiverReg) && thisClass->HasOwnVersionOf(method))
+		receiver = literal("super");
+	consumed.instructions.insert(allocation->Start());
+	const auto classComment = isRecovered ? " /* " + nameWithClass(method) + " */" : OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
+	return Expression{ operandText(*receiver, kPrimaryPrecedence) + "." + method.Name() + classComment, kPrimaryPrecedence };
+}
+
+// Returns the tear-off of a method, or a reference to a closure that the function creates and that is written inside it.
+std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, Consumed& consumed) {
 	ILInstr* allocation = code.DefinitionOf(value);
 	if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
 		return std::nullopt;
+	if (const auto* method = code.MethodTornOffBy(allocation))
+		return tearOff(allocation, *method, consumed);
 	const auto* context = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
 	const auto* function = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
 	const bool hasContext = context == nullptr || context->RawTypeId() != dart::kNullCid;
@@ -899,6 +911,12 @@ bool FunctionValues::HoldsThis(uint64_t addr, A64::Register reg) {
 
 bool FunctionValues::IsThis(SsaValue* value) {
 	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
+}
+
+std::string FunctionValues::OverriddenMethodComment(SsaValue* receiver, const DartFunction& method) {
+	const bool isThis = receiver != nullptr && IsThis(receiver);
+	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*thisClass); });
+	return mayBeOverridden ? " /* " + nameWithClass(method) + " */" : "";
 }
 
 bool FunctionValues::isKnownInt(SsaValue* value) const {

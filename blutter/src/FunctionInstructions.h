@@ -13,6 +13,8 @@
 #include <unordered_map>
 #include <vector>
 
+class DartFunction;
+
 // Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
 bool allocatesObject(ILInstr* il);
 
@@ -84,6 +86,8 @@ public:
 	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;
 	// Throws when no call that can run is at the address.
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
+	// Returns `tornOffCode` of the closure that the instruction creates, or null.
+	const DartFunction* MethodTornOffBy(ILInstr* il) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.

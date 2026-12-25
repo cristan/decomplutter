@@ -2,6 +2,7 @@
 #include "DartApp.h"
 #include "ElfHelper.h"
 #include "DartLoader.h"
+#include "DartClosures.h"
 #include "DartLiterals.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/field_table.h>
@@ -911,7 +912,7 @@ void DartApp::finalizeFunctionsInfo()
 	for (const auto* dartCls : classes)
 		for (const auto* cls = dartCls != nullptr ? dartCls->Parent() : nullptr; cls != nullptr; cls = cls->Parent())
 			for (auto* method : cls->Functions())
-				if (!method->IsStatic() && !method->IsClosure() && method->Kind() != DartFunction::CONSTRUCTOR && dartCls->HasOwnVersionOf(*method))
+				if (!method->IsStatic() && !isNonImplicitClosure(*method) && method->Kind() != DartFunction::CONSTRUCTOR && dartCls->HasOwnVersionOf(*method))
 					method->overridingClasses.push_back(dartCls);
 
 	// extract function parameters

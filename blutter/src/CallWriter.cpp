@@ -25,13 +25,6 @@ bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value)
 	});
 }
 
-// The compiler puts a mixin's methods in a class such as `_State&Object&TickerProviderStateMixin`.
-std::string nameWithClass(const DartFunction& fn) {
-	const auto& cls = fn.Class();
-	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
-	return cls.IsTopClass() || isNamedAfterItsClass(fn) ? fn.Name() : declaring.Name() + "." + fn.Name();
-}
-
 std::string sharedCodeComment(const DartFunction& target) {
 	if (target.OnlyReturnsNull())
 		return "/* ignores its arguments and returns null */";
@@ -53,13 +46,6 @@ bool CallWriter::receiverMayRun(CallInstr* call, DartFunction& fn) {
 		return true;
 	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
 	return receiver == nullptr || !values.IsThis(receiver) || thisClass->MayRun(fn);
-}
-
-std::string CallWriter::overriddenMethodComment(CallInstr* call, const DartFunction& fn) const {
-	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
-	const bool isThis = receiver != nullptr && values.IsThis(receiver);
-	const bool mayBeOverridden = std::ranges::any_of(fn.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*thisClass); });
-	return mayBeOverridden ? " /* " + nameWithClass(fn) + " */" : "";
 }
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
@@ -102,7 +88,7 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 		if (dart && !mayRun)
 			dart->text += " " + sharedCodeComment(*target);
 		if (dart)
-			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), overriddenMethodComment(call, *fn) };
+			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
 		if (mayRun)
 			return std::nullopt;
 		consumed = {};

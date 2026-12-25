@@ -87,6 +87,8 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
+	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
+	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
 	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
 	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
@@ -170,7 +172,8 @@ private:
 	std::string suggestedNameOfJoinedValue(SsaValue* value) const;
 	std::optional<std::string> createdOrLiteralType(SsaValue* value) const;
 	bool canBeReadAtEndOf(int block, const Consumed& expression) const;
-	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed) const;
+	std::optional<Expression> tearOff(ILInstr* allocation, const DartFunction& method, Consumed& consumed);
+	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	bool isLengthRead(const LoadFieldInstr& load) const;

@@ -125,10 +125,12 @@ struct VarFunctionCode : public VarValue {
 
 // A Function object, which code loads to create a closure.
 struct VarFunctionObject : public VarValue {
-	VarFunctionObject(const DartFnBase* fn, std::string text) : VarValue(dart::kFunctionCid, true), fn(fn), text(std::move(text)) {}
+	VarFunctionObject(const DartFnBase* fn, const DartFunction* tornOffCode, std::string text) : VarValue(dart::kFunctionCid, true), fn(fn), tornOffCode(tornOffCode), text(std::move(text)) {}
 	virtual std::string ToString() const { return text; }
 
 	const DartFnBase* fn;
+	// For the tear-off of an instance method: that method or, when only the tear-off has code of its own, the tear-off. Null otherwise.
+	const DartFunction* tornOffCode;
 	std::string text;
 };
 

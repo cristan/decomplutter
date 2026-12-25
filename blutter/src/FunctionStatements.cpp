@@ -166,6 +166,11 @@ void FunctionStatements::writeCalls() {
 		Consumed callConsumed;
 		if (allocatesClosure(call)) {
 			SsaValue* closure = code.ResultOfCallAt(call->Start());
+			if (const auto* method = code.MethodTornOffBy(call)) {
+				if (const auto tearOff = order.IsUsedOnceInItsLoop(closure) ? std::nullopt : values.ObjectValue(closure, callConsumed))
+					addCall(il->Start(), DartCall{ tearOff->text }, callConsumed, fromFirstLetter(method->Name()));
+				continue;
+			}
 			if (const auto created = values.ObjectValue(closure, callConsumed); created && !callConsumed.capturingClosures.empty()) {
 				auto* fn = const_cast<DartFnBase*>(*callConsumed.capturingClosures.begin())->AsFunction();
 				if (values.NeedsVariable(closure, *fn)) {

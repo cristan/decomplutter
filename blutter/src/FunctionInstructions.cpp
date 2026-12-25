@@ -93,6 +93,11 @@ SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
 	return reaching.defOf.at({ addr, (int)A64::Register{ dart::CallingConventions::kReturnReg } });
 }
 
+const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {
+	const auto* function = allocatesClosure(il) ? ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
+	return function != nullptr ? static_cast<const VarFunctionObject*>(function)->tornOffCode : nullptr;
+}
+
 SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
 	if (SsaValue* value = ValueReadAt(call->Start(), reg))
 		return value;
