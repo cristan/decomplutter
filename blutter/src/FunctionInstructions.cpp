@@ -260,9 +260,9 @@ std::set<ILInstr*> FunctionInstructions::LastWritersBefore(uint64_t addr, const 
 	return writers;
 }
 
-// Returns which blocks the block reaches, itself included, following the edges to its successors, or to its predecessors when not forward.
-const std::vector<bool>& FunctionInstructions::reachedBlocks(int start, bool forward) const {
-	const auto [known, isNew] = blocksReachedFrom.try_emplace({ start, forward }, blocks.size());
+// Returns which blocks the block leads to, itself included.
+const std::vector<bool>& FunctionInstructions::blocksAfter(int start) const {
+	const auto [known, isNew] = knownBlocksAfter.try_emplace(start, blocks.size());
 	auto& reached = known->second;
 	if (!isNew)
 		return reached;
@@ -270,10 +270,32 @@ const std::vector<bool>& FunctionInstructions::reachedBlocks(int start, bool for
 	for (std::vector<int> pending{ start }; !pending.empty(); ) {
 		const int block = pending.back();
 		pending.pop_back();
-		for (int next : forward ? blocks[block].succs : blocks[block].preds)
+		for (int next : blocks[block].succs)
 			if (!reached[next]) {
 				reached[next] = true;
 				pending.push_back(next);
+			}
+	}
+	return reached;
+}
+
+// Returns which blocks lead to the block, itself included,
+// without going past stopBlock when that is in a loop.
+const std::vector<bool>& FunctionInstructions::blocksBefore(int end, int stopBlock) const {
+	const bool canRepeatStopBlock = loops.InnermostAround(stopBlock) != nullptr;
+	const auto [known, isNew] = knownBlocksBefore.try_emplace({ end, canRepeatStopBlock ? stopBlock : -1 }, blocks.size());
+	auto& reached = known->second;
+	if (!isNew)
+		return reached;
+	reached[end] = true;
+	for (std::vector<int> pending{ end }; !pending.empty(); ) {
+		const int block = pending.back();
+		pending.pop_back();
+		for (int previous : blocks[block].preds)
+			if (!reached[previous]) {
+				reached[previous] = true;
+				if (!canRepeatStopBlock || previous != stopBlock)
+					pending.push_back(previous);
 			}
 	}
 	return reached;
@@ -297,8 +319,10 @@ bool FunctionInstructions::canRepeatWithout(int block, int other) const {
 bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const {
 	const int fromBlock = BlockOf(from);
 	const int toBlock = BlockOf(to);
-	const auto& isAfterFrom = reachedBlocks(fromBlock, true);
-	const auto& isBeforeTo = reachedBlocks(toBlock, false);
+	if (fromBlock == toBlock && from < to)
+		return std::ranges::any_of(InstructionsBetween(from + 1, to), [&](const auto& il) { return predicate(il.get()); });
+	const auto& isAfterFrom = blocksAfter(fromBlock);
+	const auto& isBeforeTo = blocksBefore(toBlock, fromBlock);
 	const bool toBlockRepeats = canRepeatWithout(toBlock, fromBlock);
 	return std::ranges::any_of(std::views::iota(0, (int)blocks.size()), [&](int block) {
 		return isAfterFrom[block] && isBeforeTo[block] && std::ranges::any_of(InstructionsIn(block), [&](const auto& il) {

@@ -123,7 +123,7 @@ public:
 	std::set<ILInstr*> LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const;
 	bool WritesRegister(ILInstr* il, A64::Register reg) const;
 
-	// Returns whether an instruction for which the predicate holds can run between the two addresses.
+	// Returns whether an instruction for which the predicate holds can run after the one at `from` last ran and before the one at `to` does.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
 	bool HasStackArguments(const ILInstr* call) const;
 	// Returns the slot, counted in words above SP, in which the call passes its receiver.
@@ -163,12 +163,14 @@ private:
 	std::unordered_map<uint64_t, ILInstr*> ilAt;
 	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
 	std::vector<size_t> firstIndexOfBlock;
-	mutable std::map<std::pair<int, bool>, std::vector<bool>> blocksReachedFrom;
+	mutable std::map<int, std::vector<bool>> knownBlocksAfter;
+	mutable std::map<std::pair<int, int>, std::vector<bool>> knownBlocksBefore;
 	std::unordered_map<const SsaValue*, StoreFieldInstr*> storeInBoxedDouble;
 
 	void findBoxedDoubles();
 
-	const std::vector<bool>& reachedBlocks(int start, bool forward) const;
+	const std::vector<bool>& blocksAfter(int start) const;
+	const std::vector<bool>& blocksBefore(int end, int stopBlock) const;
 	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
 	ILInstr* flagsSetterReadBy(const ILInstr* il) const;
