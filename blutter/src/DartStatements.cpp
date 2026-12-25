@@ -28,6 +28,12 @@ bool containsJump(const std::vector<DartStatement>& statements, DartStatement::K
 	});
 }
 
+bool containsBreakOutsideLoops(const std::vector<DartStatement>& statements, int block) {
+	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
+		return jumpsTo(statement, DartStatement::Break, block) || (statement.kind != DartStatement::Loop && (containsBreakOutsideLoops(statement.body, block) || containsBreakOutsideLoops(statement.elseBody, block)));
+	});
+}
+
 int breakCount(const std::vector<DartStatement>& statements, int block) {
 	int count = 0;
 	for (const auto& statement : statements)
@@ -47,16 +53,14 @@ bool areSame(const std::vector<DartStatement>& statements, const std::vector<Dar
 	});
 }
 
-bool replaceBreak(std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock) {
+bool replaceBreak(std::vector<DartStatement>& statements, int block, std::vector<DartStatement>&& codeOfBlock) {
 	for (auto statement = statements.begin(); statement != statements.end(); ++statement) {
 		if (jumpsTo(*statement, DartStatement::Break, block)) {
-			statements.insert(statements.erase(statement), codeOfBlock.begin(), codeOfBlock.end());
+			statements.insert(statements.erase(statement), std::make_move_iterator(codeOfBlock.begin()), std::make_move_iterator(codeOfBlock.end()));
 			return true;
 		}
-		if (statement->kind == DartStatement::Loop)
-			continue;
 		const bool isWholeBody = statement->body.size() == 1 && jumpsTo(statement->body.front(), DartStatement::Break, block);
-		if (!replaceBreak(statement->body, block, codeOfBlock) && !replaceBreak(statement->elseBody, block, codeOfBlock))
+		if (!replaceBreak(statement->body, block, std::move(codeOfBlock)) && !replaceBreak(statement->elseBody, block, std::move(codeOfBlock)))
 			continue;
 		if (statement->kind == DartStatement::If) {
 			if (isWholeBody) {
@@ -220,9 +224,13 @@ DartStatement WithMergedTests(DartStatement ifStatement) {
 	return ifStatement;
 }
 
-std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock) {
-	auto replaced = statements;
-	return breakCount(statements, block) == 1 && replaceBreak(replaced, block, codeOfBlock) ? std::optional(std::move(replaced)) : std::nullopt;
+bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block) {
+	return breakCount(statements, block) == 1 && !jumpsTo(statements.back(), DartStatement::Break, block) && containsBreakOutsideLoops(statements, block);
+}
+
+std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock) {
+	replaceBreak(statements, block, std::move(codeOfBlock));
+	return statements;
 }
 
 static std::optional<DartStatement> assignmentOfChoice(const DartStatement& ifStatement, const Expression* comparedValue = nullptr) {

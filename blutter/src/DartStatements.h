@@ -39,8 +39,10 @@ std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statemen
 // Merges an if statement with another that is all one of its branches has, when both lead to the same code.
 DartStatement WithMergedTests(DartStatement ifStatement);
 
-// Returns nothing unless the statements have exactly one Break to the block, and it is outside loops.
-std::optional<std::vector<DartStatement>> WithCodeInPlaceOfBreak(const std::vector<DartStatement>& statements, int block, const std::vector<DartStatement>& codeOfBlock);
+// Returns whether the statements have exactly one Break to the block, and it is inside one of them but outside loops.
+bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block);
+
+std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock);
 
 // Writes if statements that only choose a value as `? :`, and moves values into a next statement that only returns, assigns or tests them.
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);

@@ -213,15 +213,15 @@ void BodyEmitter::declareJoinedValues(const std::vector<SsaValue*>& joinedValues
 		out.push_back({ .kind = DartStatement::Declare, .text = values.VariableOfJoinedValue(value).type, .variables = { values.VariableOfJoinedValue(value).name }, .timesRead = values.TimesRead(value) });
 }
 
-void BodyEmitter::writeFrom(int block, std::vector<DartStatement>& out) {
-	if (const auto* loop = code.AllLoops().StartingAt(block))
-		writeLoop(*loop, out);
-	else
-		writeBlockAndDominated(block, out);
+void BodyEmitter::writeFrom(std::optional<int> block, std::vector<DartStatement>& out) {
+	while (block) {
+		const auto* loop = code.AllLoops().StartingAt(*block);
+		block = loop ? writeLoop(*loop, out) : writeBlock(*block, out);
+	}
 }
 
 // A loop's variables don't exist after it, so later code that reads them is written inside it, at the place that leaves the loop.
-void BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
+std::optional<int> BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
 	auto blockAfter = code.AllLoops().BlockAfter(loop);
 	const bool followsOnlyThisLoop = blockAfter && cfg.Dominates(loop.header, *blockAfter) && !isWrittenAfterOpenLoop(*blockAfter);
 	if (followsOnlyThisLoop && (readsVariablesOf(loop, *blockAfter) || leadsToOtherBlockAfter(loop, *blockAfter)))
@@ -230,19 +230,17 @@ void BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
 		declareJoinedValues(joinedValuesWhere([&](int join) { return join == *blockAfter; }), out);
 	openLoops.push_back({ loop.header, blockAfter });
 	std::vector<DartStatement> body;
-	writeBlockAndDominated(loop.header, body);
+	writeFrom(writeBlock(loop.header, body), body);
 	openLoops.pop_back();
 	out.push_back(LoopOver(std::move(body), loop.header));
-	if (blockAfter && followsOnlyThisLoop)
-		writeFrom(*blockAfter, out);
-	else if (blockAfter)
-		writeGoTo(*blockAfter, out);
+	return blockAfter && !followsOnlyThisLoop ? writeGoTo(*blockAfter, out) : blockAfter;
 }
 
 // A join comes after the statements that lead to it, which reach it by a `break` or by ending.
-void BodyEmitter::writeBlockAndDominated(int block, std::vector<DartStatement>& out) {
+std::optional<int> BodyEmitter::writeBlock(int block, std::vector<DartStatement>& out) {
 	auto statementsOfBlock = statementsOf(block);
-	auto leadingToJoin = blocks[block].succs.empty() ? std::vector<DartStatement>{} : writeBranch(block, statementsOfBlock);
+	std::vector<DartStatement> leadingToJoin;
+	auto blockAfter = blocks[block].succs.empty() ? std::nullopt : writeBranch(block, statementsOfBlock, leadingToJoin);
 	std::ranges::move(statementsOfBlock, std::back_inserter(out));
 	declareJoinedValues(joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
 	if (blocks[block].succs.empty())
@@ -250,25 +248,26 @@ void BodyEmitter::writeBlockAndDominated(int block, std::vector<DartStatement>& 
 	for (const int dominated : immediatelyDominatedBlocks[block]) {
 		if (!isJoin(dominated) || isWrittenAfterOpenLoop(dominated))
 			continue;
-		std::vector<DartStatement> codeOfJoin;
-		writeFrom(dominated, codeOfJoin);
-		if (auto replaced = WithCodeInPlaceOfBreak(leadingToJoin, dominated, codeOfJoin)) {
-			leadingToJoin = std::move(*replaced);
+		writeFrom(std::exchange(blockAfter, std::nullopt), leadingToJoin);
+		if (HasOneNestedBreak(leadingToJoin, dominated)) {
+			std::vector<DartStatement> codeOfJoin;
+			writeFrom(dominated, codeOfJoin);
+			leadingToJoin = WithCodeInPlaceOfBreak(std::move(leadingToJoin), dominated, std::move(codeOfJoin));
 			continue;
 		}
 		leadingToJoin = WithLabelIfNeeded(std::move(leadingToJoin), dominated);
-		std::ranges::move(codeOfJoin, std::back_inserter(leadingToJoin));
+		blockAfter = dominated;
 	}
 	std::ranges::move(leadingToJoin, std::back_inserter(out));
+	return blockAfter;
 }
 
-std::vector<DartStatement> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock) {
+std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out) {
 	const auto& succs = blocks[block].succs;
-	std::vector<DartStatement> out;
 	if (succs.size() == 1) {
-		writeJump(block, succs[0], out);
+		const auto blockAfter = writeJump(block, succs[0], out);
 		moveCallAtEndIntoAssignment(block, succs[0], statementsOfBlock, out);
-		return out;
+		return blockAfter;
 	}
 	const int taken = succs[0];
 	const int notTaken = succs[1];
@@ -276,13 +275,13 @@ std::vector<DartStatement> BodyEmitter::writeBranch(int block, std::vector<DartS
 		// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
 		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].Negated(), .instructionAddrs = instructionsOfCondition[block] };
 		moveCallAtEndIntoCondition(block, ifStatement, statementsOfBlock);
-		writeJump(block, notTaken, ifStatement.body);
-		writeJump(block, taken, ifStatement.elseBody);
-		return { WithMergedTests(std::move(ifStatement)) };
+		writeFrom(writeJump(block, notTaken, ifStatement.body), ifStatement.body);
+		writeFrom(writeJump(block, taken, ifStatement.elseBody), ifStatement.elseBody);
+		out.push_back(WithMergedTests(std::move(ifStatement)));
+		return std::nullopt;
 	}
 	// A null check branches to the code that throws, and a type check branches past its call.
-	writeJump(block, isConsumedBranch(block) ? notTaken : cfg.Ipdom()[block], out);
-	return out;
+	return writeJump(block, isConsumedBranch(block) ? notTaken : cfg.Ipdom()[block], out);
 }
 
 // The assignments happen at once: a variable that others are set from gets its new value after them, or together with them in a record.
@@ -315,21 +314,21 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 	}
 }
 
-void BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {
+std::optional<int> BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {
 	writeAssignments(from, to, out);
-	writeGoTo(to, out);
+	return writeGoTo(to, out);
 }
 
-void BodyEmitter::writeGoTo(int to, std::vector<DartStatement>& out) {
+std::optional<int> BodyEmitter::writeGoTo(int to, std::vector<DartStatement>& out) {
 	for (const auto& loop : openLoops | std::views::reverse)
 		if (loop.header == to || loop.blockAfter == to) {
 			out.push_back({ .kind = loop.header == to ? DartStatement::Continue : DartStatement::BreakLoop, .block = loop.header });
-			return;
+			return std::nullopt;
 		}
-	if (isJoin(to))
-		out.push_back({ .kind = DartStatement::Break, .block = to });
-	else
-		writeFrom(to, out);
+	if (!isJoin(to))
+		return to;
+	out.push_back({ .kind = DartStatement::Break, .block = to });
+	return std::nullopt;
 }
 
 std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {

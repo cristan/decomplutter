@@ -100,13 +100,16 @@ private:
 	// Returns whether the code from blockAfter on jumps to a block that the loop itself also jumps to.
 	bool leadsToOtherBlockAfter(const Loop& loop, int blockAfter) const;
 	void declareJoinedValues(const std::vector<SsaValue*>& joinedValues, std::vector<DartStatement>& out) const;
-	void writeFrom(int block, std::vector<DartStatement>& out);
-	void writeLoop(const Loop& loop, std::vector<DartStatement>& out);
-	void writeBlockAndDominated(int block, std::vector<DartStatement>& out);
+	void writeFrom(std::optional<int> block, std::vector<DartStatement>& out);
 	void writeAssignments(int from, int to, std::vector<DartStatement>& out) const;
-	void writeGoTo(int to, std::vector<DartStatement>& out);
-	std::vector<DartStatement> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock);
-	void writeJump(int from, int to, std::vector<DartStatement>& out);
+
+	// These return the block whose code comes next in out, if any.
+	std::optional<int> writeLoop(const Loop& loop, std::vector<DartStatement>& out);
+	std::optional<int> writeBlock(int block, std::vector<DartStatement>& out);
+	std::optional<int> writeGoTo(int to, std::vector<DartStatement>& out);
+	std::optional<int> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out);
+	std::optional<int> writeJump(int from, int to, std::vector<DartStatement>& out);
+
 	std::vector<DartStatement> statementsOf(int block) const;
 	std::optional<Condition> conditionWhereTaken(int block, Consumed& conditionConsumed);
 	std::optional<Condition> dartConditionWhereTaken(int block, Consumed& conditionConsumed);
