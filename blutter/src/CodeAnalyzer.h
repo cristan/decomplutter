@@ -174,7 +174,8 @@ dart::ArrayPtr ArgumentsDescriptorIn(const VarValue* value);
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 
 // Returns the register of each explicit parameter: arg0, arg1 and so on.
-// Returns nothing when the registers aren't known, or when a parameter it is known to read comes in a floating-point register or on the stack.
+// Returns nothing when the registers aren't known, when a parameter it is known to read comes on the stack,
+// or when only some are doubles.
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn);
 
 // Returns the registers in which a function whose argument registers are known may take more arguments than those:

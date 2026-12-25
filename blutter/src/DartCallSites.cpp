@@ -110,7 +110,8 @@ static bool takesArgumentsOnStack(const DartFunction& dartFn)
 
 static void addRegisterParameters(DartFunction& dartFn)
 {
-	if (!ExplicitParameterRegisters(dartFn))
+	const auto registers = ExplicitParameterRegisters(dartFn);
+	if (!registers || std::ranges::any_of(*registers, &A64::Register::IsDecimal))
 		return;
 	const auto& arguments = dartFn.ArgumentsFromCallers();
 	auto& params = dartFn.GetAnalyzedData()->params;

@@ -590,6 +590,8 @@ void DartDumper::numberParametersOfFunctionsWithDoubles(bool isObfuscated)
 			numberByRegister(params, areDoubles(signature));
 		else if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
 			numberByRegister(params, areDoubles(*inherited));
+		else if (const auto registers = ExplicitParameterRegisters(*dartFn))
+			numberByRegister(params, std::vector<std::optional<bool>>(registers->size(), true));
 	}
 }
 

@@ -147,12 +147,15 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 		return known;
 	}
 	const auto& params = fn.GetAnalyzedData()->params;
-	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet() && !param.paramReg.IsDecimal(); }))
+	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
 		return std::nullopt;
 	auto registers = params.ArgumentRegisters();
-	if (params.implicitParamName && !registers.empty())
+	if (params.implicitParamName && !registers.empty() && !registers.front().IsDecimal())
 		registers.erase(registers.begin());
-	return registers;
+	if (registers.empty() || !registers.back().IsDecimal())
+		return registers;
+	const bool takesOnlyDoubles = registers.front().IsDecimal() && fn.ArgumentsFromCallers().MinInCpuRegisters() <= (params.implicitParamName ? 1 : 0);
+	return takesOnlyDoubles ? std::optional(registers) : std::nullopt;
 }
 
 static bool takesArgumentIn(DartFunction& fn, A64::Register reg)
