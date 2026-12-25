@@ -97,7 +97,7 @@ static std::unique_ptr<VarValue> typeArgumentsValue(DartApp& app, dart::TypeArgu
 	return std::make_unique<VarTypeArgument>(*app.TypeDb()->FindOrAdd(typeArguments));
 }
 
-static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
+static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 {
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
 	auto& pool = app.GetObjectPool();
@@ -114,7 +114,7 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		// A type check loads the cache of its type testing stub, which the pool holds as null, into kSubtypeTestCacheReg.
 		// The name of the value it checks, which no code loads, is in the next slot.
 		if (ptr.IsRawNull()) {
-			if (dstReg != A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg } || idx + 1 >= pool.Length()
+			if (A64::Register{ dstReg } != A64::Register{ dart::TypeTestABI::kSubtypeTestCacheReg } || idx + 1 >= pool.Length()
 				|| pool.TypeAt(idx + 1) != dart::ObjectPool::EntryType::kTaggedObject)
 				return new VarNull();
 			const auto& next = dart::Object::Handle(pool.ObjectAt(idx + 1));
@@ -237,7 +237,9 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 	}
 	else if (objType == dart::ObjectPool::EntryType::kImmediate) {
 		auto imm = pool.RawValueAt(idx);
-		if (dstReg.IsDecimal())
+		if (dstReg >= ARM64_REG_S0 && dstReg <= ARM64_REG_S31)
+			return new VarDouble(std::bit_cast<float>((uint32_t)imm));
+		if (A64::Register{ dstReg }.IsDecimal())
 			return new VarDouble(*((double*)&imm));
 		if (auto dartFn = app.FunctionStartingAt(imm - app.base()))
 			return new VarFunctionCode(*dartFn);
@@ -259,13 +261,13 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 {
 	int64_t offset = 0;
 	bool isWrite = false;
-	A64::Register dstReg;
+	arm64_reg dstReg = ARM64_REG_INVALID;
 	InsnMarker marker(insn);
 	if (insn.id() == ARM64_INS_LDR) {
 		// PP offset less than 12 bits
 		if (insn.ops(1).mem.base == CSREG_DART_PP && insn.ops(1).mem.index == ARM64_REG_INVALID) {
 			offset = insn.ops(1).mem.disp;
-			dstReg = A64::Register{ insn.ops(0).reg };
+			dstReg = insn.ops(0).reg;
 			++insn;
 		}
 	}
@@ -287,9 +289,9 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 			}
 			auto b = new VarBoolean(val);
 			setAsmTextDataBoolean(marker.Take(), val);
-			dstReg = A64::Register{ insn.ops(0).reg };
+			dstReg = insn.ops(0).reg;
 			++insn;
-			return ObjectPoolInstr{ dstReg, VarItem{ VarStorage::NewImmediate(), b } };
+			return ObjectPoolInstr{ A64::Register{ dstReg }, VarItem{ VarStorage::NewImmediate(), b } };
 		}
 
 		if (insn.ops(1).reg == CSREG_DART_PP && insn.ops(2).type == ARM64_OP_IMM && insn.ops(2).shift.type == ARM64_SFT_LSL && insn.ops(2).shift.value == 12) {
@@ -319,7 +321,7 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 			else {
 				INSN_ASSERT(false);
 			}
-			dstReg = A64::Register{ insn.ops(0).reg };
+			dstReg = insn.ops(0).reg;
 			++insn;
 		}
 	}
@@ -339,11 +341,11 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 			++insn;
 
 			if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_PP && insn.ops(1).mem.index == offset_reg) {
-				dstReg = A64::Register{ insn.ops(0).reg };
+				dstReg = insn.ops(0).reg;
 				++insn;
 			}
 			if (insn.id() == ARM64_INS_STR && insn.ops(1).mem.base == CSREG_DART_PP && insn.ops(1).mem.index == offset_reg) {
-				dstReg = A64::Register{ insn.ops(0).reg };
+				dstReg = insn.ops(0).reg;
 				++insn;
 				isWrite = true;
 			}
@@ -353,19 +355,19 @@ FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(Asm
 		// PP offset less than 12 bits (for store)
 		if (insn.ops(1).mem.base == CSREG_DART_PP && insn.ops(1).mem.index == ARM64_REG_INVALID) {
 			offset = insn.ops(1).mem.disp;
-			dstReg = A64::Register{ insn.ops(0).reg };
+			dstReg = insn.ops(0).reg;
 			++insn;
 			isWrite = true;
 		}
 	}
 
-	if (!dstReg.IsSet()) {
+	if (dstReg == ARM64_REG_INVALID) {
 		return ObjectPoolInstr{};
 	}
 
 	setAsmTextDataPool(marker.Take(), offset);
 	auto val = getPoolObject(app, offset, dstReg);
-	return ObjectPoolInstr{ dstReg, VarItem{VarStorage::NewPool((int)offset), val}, isWrite };
+	return ObjectPoolInstr{ A64::Register{ dstReg }, VarItem{VarStorage::NewPool((int)offset), val}, isWrite };
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processObjectPoolInstr(AsmIterator& insn)
