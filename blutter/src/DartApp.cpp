@@ -212,7 +212,10 @@ void DartApp::LoadInfo()
 
 	addStaticFieldsWithoutFieldObject();
 
-	finalizeFunctionsInfo();
+	linkParentFunctions();
+	linkFunctionsThatShareCode();
+	findOverridingClasses();
+	loadParameters();
 
 	loadCodeSizesFromInstructionsTable();
 
@@ -693,7 +696,7 @@ void DartApp::loadFieldsFromHeap()
 	}
 }
 
-void DartApp::finalizeFunctionsInfo()
+void DartApp::linkParentFunctions()
 {
 	auto& parentFn = dart::Function::Handle();
 	std::unordered_map<uint64_t, DartFunction*> pending_functions;
@@ -759,7 +762,10 @@ void DartApp::finalizeFunctionsInfo()
 			dartFn->parent = nullptr;
 		}
 	}
+}
 
+void DartApp::linkFunctionsThatShareCode()
+{
 	for (const auto& [addr, funcPtrs] : callableFunctionsOfCode) {
 		const auto registered = functions.find(addr);
 		if (registered == functions.end())
@@ -774,13 +780,19 @@ void DartApp::finalizeFunctionsInfo()
 			registered->second->callableFunctionsWithItsCode.push_back(sharingFn);
 		}
 	}
+}
 
+void DartApp::findOverridingClasses()
+{
 	for (const auto* dartCls : classes)
 		for (const auto* cls = dartCls != nullptr ? dartCls->Parent() : nullptr; cls != nullptr; cls = cls->Parent())
 			for (auto* method : cls->Functions())
 				if (!method->IsStatic() && !isNonImplicitClosure(*method) && method->Kind() != DartFunction::CONSTRUCTOR && dartCls->HasOwnVersionOf(*method))
 					method->overridingClasses.push_back(dartCls);
+}
 
+void DartApp::loadParameters()
+{
 	// extract function parameters
 	// Note: Signature is dropped in most function
 	auto& func = dart::Function::Handle();

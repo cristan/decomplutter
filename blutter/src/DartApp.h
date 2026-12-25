@@ -72,7 +72,10 @@ private:
 	void findFunctionInHeap();
 	void loadFieldsFromHeap();
 	void addStaticFieldsWithoutFieldObject();
-	void finalizeFunctionsInfo();
+	void linkParentFunctions();
+	void linkFunctionsThatShareCode();
+	void findOverridingClasses();
+	void loadParameters();
 	void loadCodeSizesFromInstructionsTable();
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();
