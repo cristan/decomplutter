@@ -62,11 +62,8 @@ static std::optional<std::string> dartConstant(DartApp& app, const dart::Object&
 		return std::to_string(dart::Smi::Cast(obj).Value());
 	case dart::kMintCid:
 		return std::to_string(MintValue(dart::Mint::Cast(obj)));
-	case dart::kDoubleCid: {
-		bool grounded;
-		auto text = renderDartDouble(dart::Double::Cast(obj).value(), grounded);
-		return grounded ? std::optional<std::string>(text) : std::nullopt;
-	}
+	case dart::kDoubleCid:
+		return renderDartDouble(dart::Double::Cast(obj).value());
 	case dart::kBoolCid:
 		return dart::Bool::Cast(obj).value() ? "true" : "false";
 	case dart::kNullCid:
@@ -158,8 +155,7 @@ static std::string constantObjectText(DartApp& app, const dart::Instance& obj, c
 		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
 			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
 			const bool isDouble = bits > 0x1000000000000000 && bits < 0xffffffffffff0000;
-			bool grounded;
-			value = isDouble ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
+			value = isDouble ? renderDartDouble(std::bit_cast<double>(bits)) : std::to_string((int64_t)bits);
 			offset += dart::kCompressedWordSize;
 		}
 		else {

@@ -14,9 +14,8 @@ struct VarValue;
 // false when the bytes are not valid UTF-8, since then the code units are uncertain.
 bool encodeDartString(const std::string& bytes, std::string& out);
 
-// A Dart double literal that strtod parses back to the exact same bits; grounded is cleared when it
-// does not round-trip.
-std::string renderDartDouble(double val, bool& grounded);
+// Returns a Dart literal that gives exactly this double.
+std::string renderDartDouble(double val);
 
 // Returns the Dart literal of null, an int, a bool or a String,
 // or nothing for other values, for a String with a NUL and for one that encodeDartString can't write.
@@ -31,9 +30,8 @@ enum class ReturnValueKind {
 };
 
 // text is the Dart source for value when grounded. grounded is false for a value the emitter must
-// not print: an ungrounded SSA value, a double whose decimal does not round-trip, or a String whose
-// code units are uncertain. Double and StringLiteral render through their own encoders, never
-// VarValue::ToString.
+// not print: an ungrounded SSA value, or a String whose code units are uncertain.
+// Double and StringLiteral render through their own encoders, never VarValue::ToString.
 struct ReturnValueRender {
 	std::string text;
 	bool grounded;

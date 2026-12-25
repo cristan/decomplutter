@@ -153,9 +153,9 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
 			const auto* sourceField = dartCls->SourceField(offset);
 			const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
-			bool grounded = type == "int";
-			auto text = type == "double" ? renderDartDouble(std::bit_cast<double>(bits), grounded) : std::to_string((int64_t)bits);
-			return grounded ? std::optional(std::move(text)) : std::nullopt;
+			if (type == "double")
+				return renderDartDouble(std::bit_cast<double>(bits));
+			return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
 		}
 		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
 		const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
@@ -194,11 +194,8 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 std::optional<std::string> constantFieldValue(const dart::Object& value, DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses)
 {
-	if (value.IsDouble()) {
-		bool grounded;
-		auto text = renderDartDouble(dart::Double::Cast(value).value(), grounded);
-		return grounded ? std::optional(std::move(text)) : std::nullopt;
-	}
+	if (value.IsDouble())
+		return renderDartDouble(dart::Double::Cast(value).value());
 	if (!value.IsInstance() || value.GetClassId() < dart::kNumPredefinedCids)
 		return DartLiteral(value);
 	auto* dartCls = app.GetClass(value.GetClassId());

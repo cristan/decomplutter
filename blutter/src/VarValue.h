@@ -100,7 +100,7 @@ std::optional<int64_t> Immediate(const VarValue* constant);
 
 struct VarDouble : public VarValue {
 	explicit VarDouble(double val) : VarValue(dart::kDoubleCid, true), val(val) {}
-	virtual std::string ToString() const { return std::to_string(val); }
+	virtual std::string ToString() const;
 
 	double val;
 };

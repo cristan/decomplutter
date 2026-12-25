@@ -930,9 +930,5 @@ std::optional<Expression> FunctionValues::doubleIn(A64::Register reg, uint64_t a
 	const VarValue* constant = code.ConstantReadAt(addr, reg);
 	if (constant == nullptr || constant->RawTypeId() != dart::kDoubleCid)
 		return std::nullopt;
-	bool grounded;
-	auto text = renderDartDouble(static_cast<const VarDouble*>(constant)->val, grounded);
-	if (!grounded)
-		return std::nullopt;
-	return literal(std::move(text));
+	return literal(renderDartDouble(static_cast<const VarDouble*>(constant)->val));
 }

@@ -5,10 +5,10 @@
 #include "FunctionInstructions.h"
 #include "Util.h"
 #include "il.h"
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 
 namespace {
 
@@ -55,21 +55,17 @@ ReturnValueRender RenderParam(FnParams& params, bool isRecovered, int index) {
 	return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 }
 
-std::string renderDartDouble(double val, bool& grounded) {
-	grounded = true;
+std::string renderDartDouble(double val) {
 	if (std::isnan(val))
 		return "double.nan";
 	if (std::isinf(val))
 		return val < 0 ? "-double.infinity" : "double.infinity";
-	char buf[64];
-	std::snprintf(buf, sizeof(buf), "%.17g", val);
-	std::string text(buf);
-	if (text.find_first_of(".eE") == std::string::npos)
-		text += ".0";
-	const double back = std::strtod(text.c_str(), nullptr);
-	if (std::memcmp(&back, &val, sizeof(double)) != 0)
-		grounded = false;
-	return text;
+	// Dart's toString writes an exponent for the same numbers.
+	const bool hasExponent = val != 0 && (std::abs(val) < 1e-6 || std::abs(val) >= 1e21);
+	std::array<char, 32> digits;
+	const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), val, hasExponent ? std::chars_format::scientific : std::chars_format::fixed).ptr;
+	const std::string text(digits.data(), end);
+	return hasExponent || text.find('.') != std::string::npos ? text : text + ".0";
 }
 
 bool encodeDartString(const std::string& bytes, std::string& out) {
@@ -131,11 +127,8 @@ ReturnValueRender RenderConstant(VarValue* value) {
 		if (static_cast<VarInteger*>(value)->intTypeId == VarValue::NativeInt)
 			return { "", false, ReturnValueKind::Unwritable };
 		return { value->ToString(), true, ReturnValueKind::Literal };
-	case dart::kDoubleCid: {
-		bool grounded;
-		std::string text = renderDartDouble(static_cast<VarDouble*>(value)->val, grounded);
-		return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::Double };
-	}
+	case dart::kDoubleCid:
+		return { renderDartDouble(static_cast<VarDouble*>(value)->val), true, ReturnValueKind::Double };
 	case dart::kInstanceCid: {
 		auto* instance = static_cast<VarInstance*>(value);
 		const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())

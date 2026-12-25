@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "VarValue.h"
+#include "DartLiterals.h"
 #include <sstream>
 
 static_assert(sizeof(bool) == 1, "bool size is not 1 byte");
@@ -23,6 +24,11 @@ std::optional<int64_t> Immediate(const VarValue* constant)
 {
 	const auto* integer = constant != nullptr && constant->RawTypeId() == dart::kIntegerCid ? static_cast<const VarInteger*>(constant) : nullptr;
 	return integer != nullptr && integer->intTypeId == VarValue::NativeInt ? std::optional(integer->val) : std::nullopt;
+}
+
+std::string VarDouble::ToString() const
+{
+	return renderDartDouble(val);
 }
 
 std::string VarArray::ToString() const
