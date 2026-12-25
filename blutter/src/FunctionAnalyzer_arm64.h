@@ -178,4 +178,6 @@ private:
 
 bool isThreadLoad(const AsmIterator& insn, std::string_view threadField);
 bool decompressesPointer(const AsmIterator& insn);
+void handleDecompressPointer(AsmIterator& insn, arm64_reg reg);
+bool isRegisterMove(const AsmIterator& insn);
 bool writesFirstOperand(const AsmIterator& i);

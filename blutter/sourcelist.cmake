@@ -118,10 +118,12 @@ set(SRCS
     Parameters_arm64.cpp
     ProcessResults.cpp
     ProcessResults.h
+    RegisterParameters_arm64.cpp
     SourceClasses.cpp
     SourceClasses.h
     Ssa.cpp
     Ssa.h
+    StackParameters_arm64.cpp
     StringInterpolation.cpp
     TypeCheck.cpp
     UnwrittenCode.cpp
