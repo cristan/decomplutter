@@ -141,6 +141,8 @@ private:
 			return isSsaReg((int)static_cast<StoreFrameSlotInstr*>(il)->srcReg);
 		case ILInstr::LoadStackSlot:
 			return keepsValues({ static_cast<LoadStackSlotInstr*>(il)->dstReg });
+		case ILInstr::ConditionalBranch:
+			return static_cast<ConditionalBranchInstr*>(il)->trueTarget == static_cast<ConditionalBranchInstr*>(il)->falseTarget;
 		case ILInstr::Unknown: {
 			const auto& instr = static_cast<UnknownInstr*>(il)->machineInstr;
 			const bool onlyMovesStackPointer = instr.writes[A64::SP_REG] && instr.writes.count() == 1 && instr.reads.count() == 1 && instr.reads[A64::SP_REG];
