@@ -9,4 +9,8 @@ void main() {
     expect(doubleReturnedAfterObjectRead(Box(Square(-0.0))), 1.0);
     expect(doubleReturnedAfterObjectRead(Box(Square(double.nan))).isNaN, true);
   });
+
+  test('keeps the number of attempts and the delay it is created with', () {
+    expect(intsPassedToConstructor(), [3, 250]);
+  });
 }

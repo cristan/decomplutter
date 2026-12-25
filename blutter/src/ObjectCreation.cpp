@@ -20,6 +20,7 @@ public:
 		A64::Register reg;
 		// Null when the SSA doesn't track the register.
 		SsaValue* value;
+		std::optional<int64_t> constantInt;
 	};
 
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
@@ -103,6 +104,8 @@ private:
 		const auto store = storeOfField.find(offset);
 		if (store == storeOfField.end())
 			return literal("null");
+		if (store->second.constantInt)
+			return literal(std::to_string(*store->second.constantInt));
 		if (store->second.reg != A64::Register::ZR)
 			return writeValue(store->second.addr, store->second.reg, consumed);
 		if (!constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
@@ -122,7 +125,8 @@ std::optional<SourceConstructorCall> sourceCallOf(const FunctionInstructions& co
 		const VarDouble zero(0);
 		const VarInteger smiZero(0, dart::kSmiCid);
 		const VarNull null;
-		const VarValue* constant = store.reg == A64::NULL_REG ? &null : store.reg != A64::Register::ZR ? code.ConstantReadAt(store.addr, store.reg)
+		const VarInteger constantInt(store.constantInt.value_or(0), VarValue::NativeInt);
+		const VarValue* constant = store.constantInt ? &constantInt : store.reg == A64::NULL_REG ? &null : store.reg != A64::Register::ZR ? code.ConstantReadAt(store.addr, store.reg)
 			: isUnboxedDouble ? static_cast<const VarValue*>(&zero) : &smiZero;
 		valueOfField.emplace(offset, FieldValue{ sourceConstantText(constant, fieldsConstructorOfClassId), store.value });
 	}
@@ -151,7 +155,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 			unsetFieldNames += (unsetFieldNames.empty() ? "" : ", ") + constructor->second.cls->FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
 			continue;
 		}
-		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg) };
+		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };
 	}
 	auto sourceCall = sourceCallOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId);
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);

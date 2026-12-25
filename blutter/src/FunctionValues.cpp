@@ -311,9 +311,19 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 	if (const auto* definition = stored != nullptr ? code.DefinitionOf(stored) : nullptr; store->size == 4 && (store->valReg.IsDecimal() || (definition != nullptr && definition->Kind() == ILInstr::LoadInt32)))
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+	if (object != nullptr && store->size == 4 && code.ConstantIntStoredBy(*store) && mayBeTypedData(object))
+		return std::nullopt;
 	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
-	const auto value = field ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+	const auto value = field ? storedValue(*store, consumed) : std::nullopt;
 	return value ? std::optional(*field + " = " + *value) : std::nullopt;
+}
+
+// Returns whether an object of unknown class can be typed data from elsewhere: code reads the length of those before storing an element.
+bool FunctionValues::mayBeTypedData(SsaValue* object) {
+	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && classWithFieldsOf(object) == nullptr && std::ranges::any_of(il_insns, [&](const auto& il) {
+		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+		return load != nullptr && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && code.ValueReadAt(load->Start(), load->objReg) == object;
+	});
 }
 
 std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {
@@ -331,7 +341,7 @@ std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* s
 
 std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
 	const auto variable = contexts.VariableAt(store);
-	const auto value = variable ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
+	const auto value = variable ? storedValue(*store, consumed) : std::nullopt;
 	if (!value)
 		return std::nullopt;
 	if (*value == DartText(variable->name))
@@ -483,8 +493,7 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 }
 
 const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
-	ILInstr* load = code.DefinitionOf(value);
-	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+	return code.LoadedConstant(value);
 }
 
 std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* constant, Consumed& consumed) const {
@@ -555,6 +564,11 @@ std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& 
 	auto expression = literal(render.text);
 	expression.equalsOnlyItself = render.equalsOnlyItself;
 	return expression;
+}
+
+std::optional<DartText> FunctionValues::storedValue(const StoreFieldInstr& store, Consumed& consumed) {
+	const auto constantInt = code.ConstantIntStoredBy(store);
+	return constantInt ? std::to_string(*constantInt) : storedValue(store.Start(), store.valReg, consumed);
 }
 
 // Returns the Dart of the value that the instruction at the address stores from the register.
@@ -795,9 +809,7 @@ bool FunctionValues::isLengthRead(const LoadFieldInstr& load) const {
 }
 
 std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const {
-	ILInstr* definition = code.DefinitionOf(object);
-	auto* callee = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
-	const auto cid = callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
+	const auto cid = code.ClassIdOfCreatedList(object);
 	const bool isTypedData = dart::IsTypedDataClassId(cid);
 	if (cid != dart::kArrayCid && !isTypedData)
 		return std::nullopt;

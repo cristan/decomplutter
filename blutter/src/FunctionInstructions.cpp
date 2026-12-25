@@ -93,6 +93,28 @@ SsaValue* FunctionInstructions::ResultOfCallAt(uint64_t addr) const {
 	return reaching.defOf.at({ addr, (int)A64::Register{ dart::CallingConventions::kReturnReg } });
 }
 
+const VarValue* FunctionInstructions::LoadedConstant(const SsaValue* value) const {
+	ILInstr* load = DefinitionOf(value);
+	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
+}
+
+intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {
+	ILInstr* definition = DefinitionOf(object);
+	auto* callee = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
+}
+
+std::optional<int64_t> FunctionInstructions::ConstantIntStoredBy(const StoreFieldInstr& store) const {
+	// Without compressed pointers, a field takes 8 bytes whichever way it holds the int.
+	if (dart::kCompressedWordSize == sizeof(int64_t))
+		return std::nullopt;
+	const auto* value = ValueReadAt(store.Start(), store.valReg);
+	const auto immediate = Immediate(value != nullptr ? LoadedConstant(value) : ConstantReadAt(store.Start(), store.valReg));
+	const auto* object = ValueReadAt(store.Start(), store.objReg);
+	const bool isInTypedData = object != nullptr && dart::IsTypedDataClassId(ClassIdOfCreatedList(object));
+	return immediate && store.size == dart::kCompressedWordSize && !isInTypedData ? *immediate >> dart::kSmiTagSize : immediate;
+}
+
 const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {
 	const auto* function = allocatesClosure(il) ? ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
 	return function != nullptr ? static_cast<const VarFunctionObject*>(function)->tornOffCode : nullptr;

@@ -166,6 +166,7 @@ private:
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;
 	std::optional<Expression> tearOffOrObject(const VarValue* constant, Consumed& consumed) const;
+	std::optional<DartText> storedValue(const StoreFieldInstr& store, Consumed& consumed);
 	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed);
 	bool isInPromotableVariable(SsaValue* value);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
@@ -179,6 +180,7 @@ private:
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	bool isLengthRead(const LoadFieldInstr& load) const;
+	bool mayBeTypedData(SsaValue* object);
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);

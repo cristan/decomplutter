@@ -88,6 +88,19 @@ class Countdown {
   }
 }
 
+class RetryPolicy {
+  int attempts;
+  int? delay;
+
+  RetryPolicy(this.attempts, this.delay);
+
+  @neverInline
+  List<int?> toList() => [attempts, delay];
+}
+
+@neverInline
+List<int?> intsPassedToConstructor() => RetryPolicy(3, 250).toList();
+
 @neverInline
 void fieldOfParameterAssignment(Countdown countdown, Object newLabel) {
   countdown.label = newLabel;
@@ -124,6 +137,8 @@ void privateStaticFieldOfOtherLibraryAssignment(PlatformInterface platform) => P
 
 @entryPoint
 void exerciseFields() {
+  use(RetryPolicy(unknown(), unknown()).toList());
+  use(intsPassedToConstructor());
   use(topLevelFinalWithInitializer());
   use(topLevelFinalWithCallInInitializer());
   use(topLevelVariableIncrement());
