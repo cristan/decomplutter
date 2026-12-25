@@ -81,6 +81,7 @@ private:
 	DartLibrary* addLibrary(const dart::Library& library);
 	void loadFromClassTable(dart::IsolateGroup* ig);
 	void countClassesOfTypes();
+	DartField* addField(const dart::Field& field);
 	void loadStubs(dart::ObjectStore* store);
 	DartClass& findOrAddClassOf(const dart::Function& func);
 	DartFunction* addFunctionNoCheck(const dart::Function& func);

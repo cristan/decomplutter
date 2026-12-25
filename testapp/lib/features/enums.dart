@@ -82,6 +82,24 @@ enum Direction implements Comparable<Direction> {
 @neverInline
 Direction enhancedEnumMethod(Direction direction) => direction.opposite;
 
+class Compass {
+  late Direction direction;
+}
+
+@neverInline
+String switchOnEnumInLateField(Compass compass) {
+  switch (compass.direction) {
+    case Direction.north:
+      return 'N';
+    case Direction.east:
+      return 'E';
+    case Direction.south:
+      return 'S';
+    case Direction.west:
+      return 'W';
+  }
+}
+
 @neverInline
 int enumCompareTo(Direction a, Direction b) => a.compareTo(b);
 
@@ -124,6 +142,7 @@ void exerciseEnums() {
   use(enhancedEnumField(unknown()));
   use(enumFieldWithSet(unknown(), unknown()));
   use(enhancedEnumMethod(unknown()));
+  use(switchOnEnumInLateField(Compass()..direction = unknown()));
   use(enumCompareTo(unknown(), unknown()));
   use(Coin.byCents);
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));

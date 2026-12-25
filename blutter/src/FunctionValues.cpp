@@ -921,8 +921,10 @@ std::string FunctionValues::nullCheckOf(const SsaValue* value) {
 	return isDoneByGetter ? "" : "!";
 }
 
-// Returns null unless the source of Flutter or the Dart SDK gives the type of the value.
+// Returns null unless the value comes from a late field, or the source of Flutter or the Dart SDK gives its type.
 const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
+	if (const auto read = FindLateFieldRead(code, value))
+		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param) {
 		const auto number = params.ArgNumber(value->paramIndex);
 		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();

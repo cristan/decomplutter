@@ -840,6 +840,14 @@ private:
 	std::vector<dart::FieldPtr>& fieldPtrs;
 };
 
+DartField* DartApp::addField(const dart::Field& field)
+{
+	auto* dartField = GetClass(field.Owner().untag()->id())->AddField(field.ptr());
+	if (const auto& type = dart::AbstractType::Handle(field.type()); type.IsType())
+		dartField->SetDeclaredClass(classes.at(type.type_class_id()));
+	return dartField;
+}
+
 void DartApp::loadFieldsFromHeap()
 {
 	std::vector<dart::FieldPtr> fieldPtrs;
@@ -853,7 +861,7 @@ void DartApp::loadFieldsFromHeap()
 		auto dartCls = GetClass(field.Owner().untag()->id());
 		auto dartField = dartCls->FindField(field.TargetOffset());
 		if (dartField == nullptr)
-			dartField = dartCls->AddField(field.ptr());
+			dartField = addField(field);
 		if (dartField->IsStatic())
 			staticFields.emplace(dartField->Offset(), dartField);
 	}
@@ -1418,7 +1426,7 @@ void DartApp::loadFromObjectPool()
 				const auto& field = dart::Field::Cast(obj);
 				auto dartCls = GetClass(field.Owner().untag()->id());
 				const auto existingField = std::ranges::find(dartCls->Fields(), field.ptr(), &DartField::Ptr);
-				auto dartField = existingField != dartCls->Fields().end() ? *existingField : dartCls->AddField(field.ptr());
+				auto dartField = existingField != dartCls->Fields().end() ? *existingField : addField(field);
 				if (dartField->IsStatic()) {
 					ASSERT(!staticFields.contains(dartField->Offset()));
 					staticFields[dartField->Offset()] = dartField;

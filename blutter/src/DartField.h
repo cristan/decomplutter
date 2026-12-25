@@ -36,9 +36,14 @@ public:
 	const std::set<DartAbstractType*>& ValueTypes() const { return valueTypes; }
 	void AddValueType(DartAbstractType* valueType) { valueTypes.insert(valueType); }
 
+	// The class of the declared type, or null when that is unknown or isn't a class, such as a function type.
+	const DartClass* DeclaredClass() const { return declaredClass; }
+	void SetDeclaredClass(const DartClass* dartCls) { declaredClass = dartCls; }
+
 	const DartClass& cls;
 
 private:
+	const DartClass* declaredClass = nullptr;
 	DartAbstractType* type;
 	std::set<DartAbstractType*> valueTypes;
 	dart::FieldPtr ptr;
