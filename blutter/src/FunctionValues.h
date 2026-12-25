@@ -21,6 +21,7 @@ class FunctionContexts;
 class FunctionInstructions;
 struct ClassIdTest;
 struct LateFieldRead;
+struct Loop;
 class NullChecks;
 struct ShownAssembly;
 
@@ -45,6 +46,7 @@ struct JoinVariable {
 	std::string name;
 	// The type it is declared with, such as `MarkdownStyleSheet` or `dynamic`.
 	std::string type;
+	// The text is empty after a block that keeps the variable as it is.
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 
@@ -110,6 +112,10 @@ public:
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
+	// Works out what each path sets the variable of a value that changes in a loop to, and returns whether that can be written.
+	bool AssignLoopVariable(SsaValue* value);
+	// Returns whether the Dart of the value reads a variable that is declared inside the loop.
+	bool ReadsVariableOf(const Loop& loop, SsaValue* value) const;
 
 	// Returns the awaited value when it is the result of a call that `await` can be written in front of, as in `await this.stopServer()`, or null:
 	// nothing else uses the result, and no other call or field store runs in between.
@@ -160,6 +166,8 @@ private:
 	bool isInPromotableVariable(SsaValue* value);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
 	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed);
+	bool assignOnEachPath(SsaValue* value, JoinVariable& variable);
+	std::string suggestedNameOfJoinedValue(SsaValue* value) const;
 	std::optional<std::string> createdOrLiteralType(SsaValue* value) const;
 	bool canBeReadAtEndOf(int block, const Consumed& expression) const;
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed) const;

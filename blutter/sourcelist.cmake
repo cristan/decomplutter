@@ -92,6 +92,8 @@ set(SRCS
     LateFieldRead.h
     ListLiteral.cpp
     LoadsAndStores_arm64.cpp
+    Loops.cpp
+    Loops.h
     MapLiteral.cpp
     MapLookup.cpp
     MixedBody.cpp

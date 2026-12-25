@@ -1,9 +1,7 @@
 #pragma once
 #include "DartExpression.h"
 #include "DartStatements.h"
-#include "FunctionCfg.h"
-#include "Ssa.h"
-#include "il.h"
+#include "FunctionInstructions.h"
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -15,7 +13,6 @@
 
 class AsmWriter;
 class DartNames;
-class FunctionInstructions;
 class FunctionStatements;
 class FunctionValues;
 
@@ -43,6 +40,8 @@ public:
 
 	std::vector<DartStatement> Statements();
 	bool WroteAllReturns() const { return allReturnsWritten; }
+	// Returns the values that change in a loop in a way that can't be written.
+	const std::set<SsaValue*>& UnwrittenLoopVariables() const { return unwrittenLoopVariables; }
 
 	bool ComputesReturnOf(int block) const { return computedReturnOfBlock.contains(block); }
 	bool HasConditionInAssembly(int block) const { return blocksWithConditionInAssembly.contains(block); }
@@ -72,6 +71,13 @@ private:
 	std::map<int, std::set<uint64_t>> instructionsOfCondition;
 	std::set<int> blocksWithUnwrittenCondition;
 	std::set<int> blocksWithConditionInAssembly;
+	std::set<SsaValue*> unwrittenLoopVariables;
+	// A loop whose statements are being written, and the block that is written after it.
+	struct OpenLoop {
+		int header;
+		std::optional<int> blockAfter;
+	};
+	std::vector<OpenLoop> openLoops;
 	bool allReturnsWritten = true;
 
 	void computeReturns();
@@ -82,8 +88,19 @@ private:
 	// Returns whether the branch jumps past an instruction that is shown as assembly.
 	bool skipsAssembly(int block) const;
 	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
-	bool isJoin(int block) const { return cfg.ReachablePreds(block).size() > 1; }
+	bool isJoin(int block) const;
+	bool isWrittenAfterOpenLoop(int block) const;
+	bool isLoopEnteredFromOnePlace(int block) const { return code.AllLoops().StartingAt(block) != nullptr && !isJoin(block); }
+	bool endsOrRepeatsLoop(int block) const;
+	bool readsVariablesOf(const Loop& loop, int blockAfter) const;
+	// Returns whether the code from blockAfter on jumps to a block that the loop itself also jumps to.
+	bool leadsToOtherBlockAfter(const Loop& loop, int blockAfter) const;
+	void declareJoinedValues(const std::vector<SsaValue*>& joinedValues, std::vector<DartStatement>& out) const;
 	void writeFrom(int block, std::vector<DartStatement>& out);
+	void writeLoop(const Loop& loop, std::vector<DartStatement>& out);
+	void writeBlockAndDominated(int block, std::vector<DartStatement>& out);
+	void writeAssignments(int from, int to, std::vector<DartStatement>& out) const;
+	void writeGoTo(int to, std::vector<DartStatement>& out);
 	void writeReturnOrBranch(int block, std::vector<DartStatement>& out);
 	void writeJump(int from, int to, std::vector<DartStatement>& out);
 	std::vector<DartStatement> statementsOf(int block) const;

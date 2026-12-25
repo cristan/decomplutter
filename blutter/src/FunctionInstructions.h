@@ -1,5 +1,6 @@
 #pragma once
 #include "FunctionCfg.h"
+#include "Loops.h"
 #include "Ssa.h"
 #include "il.h"
 #include <cstdint>
@@ -59,6 +60,7 @@ public:
 	const FunctionCfg& Cfg() const { return cfg; }
 	const std::vector<std::unique_ptr<ILInstr>>& All() const { return il_insns; }
 	const SsaReachingDefs& Reaching() const { return reaching; }
+	const Loops& AllLoops() const { return loops; }
 
 	int BlockOf(uint64_t addr) const { return cfg.BlockOf(addr); }
 
@@ -146,6 +148,7 @@ private:
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const std::vector<MachineInstr>& machineInstrs;
 	const SsaReachingDefs& reaching;
+	Loops loops;
 	std::unordered_map<uint64_t, ILInstr*> ilAt;
 	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
 	std::vector<size_t> firstIndexOfBlock;

@@ -316,16 +316,31 @@ private:
 			writeVariable(RegVar(reg), block, field);
 		}
 	}
-	// Code that sets a register and returns without reading it does so only to return the value.
+	bool isCallInDart(const MachineInstr& instr) const {
+		return (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr);
+	}
+	bool mayBeRead(A64::Register reg, int block, uint64_t from, std::set<int>& visited) const {
+		const auto startIndex = std::ranges::lower_bound(machineInstrs, from, {}, &MachineInstr::addr);
+		const auto endIndex = std::ranges::lower_bound(machineInstrs, cfg.BlockEnd(block), {}, &MachineInstr::addr);
+		for (const auto& instr : std::ranges::subrange(startIndex, endIndex)) {
+			if (instr.reads[reg] || isCallInDart(instr))
+				return true;
+			if (instr.writes[reg])
+				return false;
+		}
+		return std::ranges::any_of((*blocks)[block].succs, [&](int succ) { return visited.insert(succ).second && mayBeRead(reg, succ, (*blocks)[succ].startAddr, visited); });
+	}
+	// In a function without loops, code that sets a register and returns without reading it does so only to return the value.
 	bool isSetForReturn(A64::Register reg, int block, uint64_t before, std::set<int>& visited) {
 		const auto endIndex = std::ranges::lower_bound(machineInstrs, before, {}, &MachineInstr::addr);
 		const auto startIndex = std::ranges::lower_bound(machineInstrs, (*blocks)[block].startAddr, {}, &MachineInstr::addr);
 		for (const auto& instr : std::ranges::subrange(startIndex, endIndex) | std::views::reverse) {
-			const bool isCall = (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) && !cfg.IsSkippable(instr.addr);
 			const bool isRestore = instr.writes[reg] && instr.writes[A64::SP_REG];
-			if (instr.writes[reg] && !isRestore)
-				return true;
-			if (instr.reads[reg] || isCall || isRestore)
+			if (instr.writes[reg] && !isRestore) {
+				std::set<int> visitedAfter;
+				return !cfg.HasLoop() || !mayBeRead(reg, block, instr.addr + 4, visitedAfter);
+			}
+			if (instr.reads[reg] || isCallInDart(instr) || isRestore)
 				return false;
 		}
 		return std::ranges::any_of(reachablePreds[block], [&](int pred) { return visited.insert(pred).second && isSetForReturn(reg, pred, cfg.BlockEnd(pred), visited); });
@@ -382,7 +397,7 @@ private:
 			const bool isObjectLeftover = mayBeLeftover(first, false, visited);
 			if (isSameValue(first, number) || isObjectLeftover != mayBeLeftover(number, true, visitedNumbers))
 				return isObjectLeftover ? number : first;
-			if (mustBeReturned(first))
+			if (!cfg.HasLoop() && mustBeReturned(first))
 				return first;
 			return newClobbered(RegVar(0), block, returnAddr);
 		}

@@ -319,6 +319,8 @@ bool FunctionContexts::isFinal(SsaValue* allocation, int32_t offset, const std::
 		return false;
 	const uint64_t storeAddr = stores.front()->Start();
 	const int storeBlock = code.BlockOf(storeAddr);
+	if (code.AllLoops().InnermostAround(storeBlock) != code.AllLoops().InnermostAround(code.BlockOf(allocation->defAddr)))
+		return false;
 	const auto isAfterStore = [&](uint64_t addr) {
 		const int block = code.BlockOf(addr);
 		return block == storeBlock ? addr > storeAddr : code.Cfg().Idom()[block] != -1 && code.Cfg().Dominates(storeBlock, block);

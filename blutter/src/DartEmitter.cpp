@@ -126,7 +126,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			return std::nullopt;
 		}
 	std::set<std::string> unwrittenKinds;
-	if (cfg.HasLoop())
+	// The SSA has no values for a loop that starts with the function's first instruction.
+	if (cfg.IsLoopHeader(0))
 		unwrittenKinds.insert("loop");
 
 	BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, functionStatements, stats);
@@ -150,6 +151,11 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	}
 	if (storesStackArgument && callAt.empty() && unwrittenKinds.empty())
 		unwrittenKinds.insert("stack argument");
+	for (const SsaValue* variable : emitter.UnwrittenLoopVariables()) {
+		unwrittenKinds.insert("loop");
+		for (SsaValue* assigned : variable->operands)
+			unwrittenKinds.merge(std::set(unwrittenCode.KindsOf(finalReplacement(assigned))));
+	}
 	for (const int block : blocksWithUnwrittenCondition)
 		unwrittenKinds.merge(unwrittenCode.KindsOf(emitter.ConditionInstruction(block)));
 

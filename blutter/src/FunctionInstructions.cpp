@@ -31,7 +31,7 @@ bool callsOrStoresField(ILInstr* il) {
 static constexpr uint32_t kFieldOffsetOfDoubleValue = AOT_Double_value_offset - dart::kHeapObjectTag;
 
 FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching)
-	: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), machineInstrs(machineInstrs), reaching(reaching) {
+	: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), machineInstrs(machineInstrs), reaching(reaching), loops(cfg) {
 	for (const auto& il : il_insns)
 		ilAt[il->Start()] = il.get();
 	for (const auto& block : blocks)

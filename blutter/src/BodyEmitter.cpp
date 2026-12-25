@@ -113,10 +113,13 @@ std::vector<DartStatement> BodyEmitter::Statements() {
 void BodyEmitter::addJoinedValuesOfAssignments() {
 	std::set<SsaValue*> added;
 	while (added.size() != consumed.joinedValues.size())
-		for (SsaValue* value : std::vector(consumed.joinedValues.begin(), consumed.joinedValues.end()))
-			if (added.insert(value).second)
+		for (SsaValue* value : joinedValuesWhere([](int) { return true; }))
+			if (added.insert(value).second) {
+				if (cfg.IsLoopHeader(value->block) && !values.AssignLoopVariable(value))
+					unwrittenLoopVariables.insert(value);
 				for (auto assignment : std::views::values(values.VariableOfJoinedValue(value).assignmentAfterBlock))
 					consumed.merge(assignment.consumed);
+			}
 }
 
 // Returns the joined values that the function reads of the blocks for which the predicate holds, in the order of their variables' names.
@@ -136,7 +139,7 @@ bool BodyEmitter::needsIfStatement(int block) const {
 	if (asmWriter.Shows(code.InstructionsIn(block).back()->Start()))
 		return true;
 	const int join = cfg.Ipdom()[block];
-	if (join == -1)
+	if (join == -1 || endsOrRepeatsLoop(block))
 		return true;
 	const auto choosesJoinedValue = [&](int target) {
 		return std::ranges::any_of(consumed.joinedValues, [&](const SsaValue* value) { return value->block == target; });
@@ -149,7 +152,7 @@ bool BodyEmitter::needsIfStatement(int block) const {
 		pending.pop_back();
 		if (!visited.insert(between).second)
 			continue;
-		if (!statementsOf(between).empty() || choosesJoinedValue(between))
+		if (!statementsOf(between).empty() || choosesJoinedValue(between) || cfg.IsLoopHeader(between))
 			return true;
 		pending.insert(pending.end(), blocks[between].succs.begin(), blocks[between].succs.end());
 	}
@@ -177,16 +180,76 @@ bool BodyEmitter::skipsAssembly(int block) const {
 	return false;
 }
 
-// Appends the code of the block and of those it dominates.
-// A block that several paths reach is written after the statements that lead to it. Those get there by a `break`, or by simply ending.
-void BodyEmitter::writeFrom(int block, std::vector<DartStatement>& out) {
-	std::ranges::move(statementsOf(block), std::back_inserter(out));
-	for (SsaValue* value : joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block; }))
+bool BodyEmitter::isJoin(int block) const {
+	return std::ranges::count_if(cfg.ReachablePreds(block), [&](int pred) { return !cfg.Dominates(block, pred); }) > 1;
+}
+
+bool BodyEmitter::isWrittenAfterOpenLoop(int block) const {
+	return std::ranges::count(openLoops, block, &OpenLoop::blockAfter) != 0;
+}
+
+bool BodyEmitter::endsOrRepeatsLoop(int block) const {
+	const auto* loop = code.AllLoops().InnermostAround(block);
+	return loop != nullptr && std::ranges::any_of(blocks[block].succs, [&](int succ) { return succ == loop->header || !loop->blocks.contains(succ); });
+}
+
+bool BodyEmitter::readsVariablesOf(const Loop& loop, int blockAfter) const {
+	const auto isAfter = [&](int block) { return cfg.Dominates(blockAfter, block); };
+	const auto isReadAfter = [&](const auto& read) { return code.IsReachable(read.first.first) && isAfter(code.BlockOf(read.first.first)) && values.ReadsVariableOf(loop, read.second); };
+	return std::ranges::any_of(reaching.useOf, isReadAfter) || std::ranges::any_of(reaching.registerAtCall, isReadAfter)
+		|| std::ranges::any_of(reaching.returnOf, [&](const auto& returned) { return isAfter(code.BlockOf(returned.first)) && values.ReadsVariableOf(loop, returned.second); })
+		|| std::ranges::any_of(consumed.joinedValues, [&](SsaValue* value) {
+			const auto preds = cfg.ReachablePreds(value->block);
+			return std::ranges::any_of(std::views::iota(0, (int)preds.size()), [&](int i) { return isAfter(preds[i]) && values.ReadsVariableOf(loop, finalReplacement(value->operands[i])); });
+		});
+}
+
+bool BodyEmitter::leadsToOtherBlockAfter(const Loop& loop, int blockAfter) const {
+	return std::ranges::any_of(cfg.PostOrder(), [&](int block) {
+		return cfg.Dominates(blockAfter, block)
+			&& std::ranges::any_of(blocks[block].succs, [&](int succ) { return cfg.Dominates(loop.header, succ) && !cfg.Dominates(blockAfter, succ); });
+	});
+}
+
+void BodyEmitter::declareJoinedValues(const std::vector<SsaValue*>& joinedValues, std::vector<DartStatement>& out) const {
+	for (SsaValue* value : joinedValues)
 		out.push_back({ .kind = DartStatement::Simple, .text = std::format("{} {};", values.VariableOfJoinedValue(value).type, values.VariableOfJoinedValue(value).name) });
+}
+
+void BodyEmitter::writeFrom(int block, std::vector<DartStatement>& out) {
+	if (const auto* loop = code.AllLoops().StartingAt(block))
+		writeLoop(*loop, out);
+	else
+		writeBlockAndDominated(block, out);
+}
+
+// A loop's variables don't exist after it, so later code that reads them is written inside it, at the place that leaves the loop.
+void BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
+	auto blockAfter = code.AllLoops().BlockAfter(loop);
+	const bool followsOnlyThisLoop = blockAfter && cfg.Dominates(loop.header, *blockAfter) && !isWrittenAfterOpenLoop(*blockAfter);
+	if (followsOnlyThisLoop && (readsVariablesOf(loop, *blockAfter) || leadsToOtherBlockAfter(loop, *blockAfter)))
+		blockAfter.reset();
+	if (blockAfter && followsOnlyThisLoop)
+		declareJoinedValues(joinedValuesWhere([&](int join) { return join == *blockAfter; }), out);
+	openLoops.push_back({ loop.header, blockAfter });
+	std::vector<DartStatement> body;
+	writeBlockAndDominated(loop.header, body);
+	openLoops.pop_back();
+	out.push_back(LoopOver(std::move(body), loop.header));
+	if (blockAfter && followsOnlyThisLoop)
+		writeFrom(*blockAfter, out);
+	else if (blockAfter)
+		writeGoTo(*blockAfter, out);
+}
+
+// A join comes after the statements that lead to it, which reach it by a `break` or by ending.
+void BodyEmitter::writeBlockAndDominated(int block, std::vector<DartStatement>& out) {
+	std::ranges::move(statementsOf(block), std::back_inserter(out));
+	declareJoinedValues(joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
 	const auto firstAfterBlock = out.size();
 	writeReturnOrBranch(block, out);
 	for (const int dominated : immediatelyDominatedBlocks[block]) {
-		if (!isJoin(dominated))
+		if (!isJoin(dominated) || isWrittenAfterOpenLoop(dominated))
 			continue;
 		const auto start = out.begin() + firstAfterBlock;
 		auto leadingToJoin = WithLabelIfNeeded({ std::make_move_iterator(start), std::make_move_iterator(out.end()) }, dominated);
@@ -220,12 +283,47 @@ void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out
 	writeJump(block, isConsumedBranch(block) ? notTaken : cfg.Ipdom()[block], out);
 }
 
-void BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {
-	for (SsaValue* value : joinedValuesWhere([&](int join) { return join == to; })) {
-		const auto& variable = values.VariableOfJoinedValue(value);
-		const auto& assignment = variable.assignmentAfterBlock.at(from);
-		out.push_back({ .kind = DartStatement::Simple, .text = variable.name + " = " + assignment.text + ";", .instructionAddrs = assignment.consumed.instructions });
+// The assignments happen at once: a variable that others are set from gets its new value after them, or together with them in a record.
+void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>& out) const {
+	auto pending = joinedValuesWhere([&](int join) { return join == to; });
+	const auto assignmentOf = [&](SsaValue* value) -> const auto& { return values.VariableOfJoinedValue(value).assignmentAfterBlock.at(from); };
+	std::erase_if(pending, [&](SsaValue* value) { return assignmentOf(value).text == DartText(); });
+	const bool isDeclaration = isLoopEnteredFromOnePlace(to) && !cfg.Dominates(to, from);
+	while (!pending.empty()) {
+		const auto next = std::ranges::find_if(pending, [&](SsaValue* value) {
+			return std::ranges::none_of(pending, [&](SsaValue* other) { return other != value && assignmentOf(other).consumed.joinedValues.contains(value); });
+		});
+		std::vector<SsaValue*> assigned;
+		if (next != pending.end()) {
+			assigned.push_back(*next);
+			pending.erase(next);
+		}
+		else
+			assigned.swap(pending);
+		DartText names, newValues;
+		std::set<uint64_t> instructionAddrs;
+		for (SsaValue* value : assigned) {
+			const std::string separator = names == DartText() ? "" : ", ";
+			names += separator + values.VariableOfJoinedValue(value).name;
+			newValues += separator + assignmentOf(value).text;
+			instructionAddrs.insert(assignmentOf(value).consumed.instructions.begin(), assignmentOf(value).consumed.instructions.end());
+		}
+		const auto text = assigned.size() == 1 ? names + " = " + newValues : "(" + names + ") = (" + newValues + ")";
+		out.push_back({ .kind = DartStatement::Simple, .text = (isDeclaration ? values.VariableOfJoinedValue(assigned.front()).type + " " : "") + text + ";", .instructionAddrs = std::move(instructionAddrs) });
 	}
+}
+
+void BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {
+	writeAssignments(from, to, out);
+	writeGoTo(to, out);
+}
+
+void BodyEmitter::writeGoTo(int to, std::vector<DartStatement>& out) {
+	for (const auto& loop : openLoops | std::views::reverse)
+		if (loop.header == to || loop.blockAfter == to) {
+			out.push_back({ .kind = loop.header == to ? DartStatement::Continue : DartStatement::BreakLoop, .block = loop.header });
+			return;
+		}
 	if (isJoin(to))
 		out.push_back({ .kind = DartStatement::Break, .block = to });
 	else

@@ -345,7 +345,9 @@ std::optional<DartText> FunctionValues::VariableDeclarations(ILInstr* il) const 
 }
 
 bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) const {
-	return !isAnonymous(fn) || order.UseAddrs(closure).size() + std::ranges::count(closure->users, nullptr, &SsaValue::replacedBy) != 1;
+	const auto useAddrs = order.UseAddrs(closure);
+	const auto isInOtherLoop = [&](uint64_t addr) { return code.AllLoops().InnermostAround(code.BlockOf(addr)) != code.AllLoops().InnermostAround(code.BlockOf(closure->defAddr)); };
+	return !isAnonymous(fn) || useAddrs.size() + std::ranges::count(closure->users, nullptr, &SsaValue::replacedBy) != 1 || std::ranges::any_of(useAddrs, isInOtherLoop);
 }
 
 std::optional<DartText> FunctionValues::StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
@@ -581,37 +583,75 @@ std::optional<Expression> FunctionValues::recordLiteral(const SsaValue& record, 
 
 // Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
 std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed& consumed) {
-	if (value->kind != SsaValue::Phi || cfg.IsLoopHeader(value->block) || describesUnwritableValues)
+	if (value->kind != SsaValue::Phi || describesUnwritableValues)
 		return std::nullopt;
 	if (!joinVariables.contains(value)) {
 		JoinVariable variable;
-		std::vector<std::optional<std::string>> assignedTypes;
-		const auto preds = cfg.ReachablePreds(value->block);
-		for (size_t i = 0; i < preds.size(); ++i) {
-			SsaValue* operand = finalReplacement(value->operands[i]);
-			JoinVariable::Assignment assignment;
-			const auto number = UnboxedConstant(value, operand);
-			const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
-			if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
-				return std::nullopt;
-			assignment.text = assigned->text;
-			if (number)
-				assignment.consumed.instructions.insert(operand->defAddr);
-			variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
-			assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));
-		}
-		const auto* typeCheck = operations.TypeCheckOf(value);
-		variable.name = takeName(typeCheck != nullptr ? typeCheck->NameOr("value") : "value", takenNames);
-		variable.type = A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal() ? "double" : commonType(assignedTypes);
+		// What a loop sets the variable to can depend on the variable itself, so AssignLoopVariable adds that once it has a name.
+		if (!cfg.IsLoopHeader(value->block) && !assignOnEachPath(value, variable))
+			return std::nullopt;
+		variable.name = takeName(suggestedNameOfJoinedValue(value), takenNames);
 		joinVariables.emplace(value, std::move(variable));
 	}
 	consumed.joinedValues.insert(value);
 	return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
 }
 
+std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
+	const auto* typeCheck = operations.TypeCheckOf(value);
+	const auto addsConstantToVariable = [&](SsaValue* assigned) {
+		ILInstr* definition = code.DefinitionOf(finalReplacement(assigned));
+		if (definition == nullptr || definition->Kind() != ILInstr::BinaryOp || order.WritableCalculatedInt(definition) == nullptr)
+			return false;
+		auto* binary = static_cast<BinaryOpInstr*>(definition);
+		return (binary->op == BinaryOpInstr::Op::Add || binary->op == BinaryOpInstr::Op::Sub) && binary->lhs.kind == CompareInstr::Operand::Reg && code.ValueReadAt(binary->Start(), binary->lhs.reg) == value && code.ImmediateReadAt(binary->Start(), binary->rhs);
+	};
+	return cfg.IsLoopHeader(value->block) && std::ranges::any_of(value->operands, addsConstantToVariable) ? "counter" : typeCheck != nullptr ? typeCheck->NameOr("value") : "value";
+}
+
+bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
+	std::vector<std::optional<std::string>> assignedTypes;
+	const auto preds = cfg.ReachablePreds(value->block);
+	for (size_t i = 0; i < preds.size(); ++i) {
+		SsaValue* operand = finalReplacement(value->operands[i]);
+		JoinVariable::Assignment& assignment = variable.assignmentAfterBlock[preds[i]];
+		if (operand == value)
+			continue;
+		const auto number = UnboxedConstant(value, operand);
+		const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
+		if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
+			return false;
+		assignment.text = assigned->text;
+		if (number)
+			assignment.consumed.instructions.insert(operand->defAddr);
+		assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));
+	}
+	variable.type = A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal() ? "double" : commonType(assignedTypes);
+	return true;
+}
+
 std::optional<int64_t> FunctionValues::UnboxedConstant(SsaValue* joinedValue, const SsaValue* assigned) const {
 	const auto number = Immediate(LoadedConstant(assigned));
 	return number && HoldsUnboxedInt(code, joinedValue) ? number : std::nullopt;
+}
+
+bool FunctionValues::AssignLoopVariable(SsaValue* value) {
+	auto& variable = joinVariables.at(value);
+	return variable.assignmentAfterBlock.empty() ? assignOnEachPath(value, variable) : true;
+}
+
+bool FunctionValues::ReadsVariableOf(const Loop& loop, SsaValue* value) const {
+	if (value->kind == SsaValue::Phi)
+		return loop.blocks.contains(value->block) && value->block != loop.header;
+	if (value->kind == SsaValue::Record || value->kind == SsaValue::RecordField)
+		return std::ranges::any_of(value->operands, [&](SsaValue* operand) { return ReadsVariableOf(loop, finalReplacement(operand)); });
+	ILInstr* definition = code.DefinitionOf(value);
+	if (definition == nullptr || !loop.blocks.contains(code.BlockOf(value->defAddr)))
+		return false;
+	if (namedResults.contains(value) || definition->Kind() == ILInstr::Call || definition->Kind() == ILInstr::AllocateObject)
+		return true;
+	const auto reads = std::ranges::subrange(reaching.useOf.lower_bound({ value->defAddr, 0 }), reaching.useOf.lower_bound({ value->defAddr + 1, 0 }));
+	return std::ranges::any_of(std::views::values(reads), [&](SsaValue* read) { return ReadsVariableOf(loop, read); });
 }
 
 // Returns the type of a value that a constructor or factory creates or that the function loads as a literal, such as `String` or `Null`.
