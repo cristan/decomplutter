@@ -14,9 +14,11 @@
 namespace {
 
 // Returns the URI to import the library at url from: package:flutter/<directory>.dart for a library in a directory of package:flutter/src/,
-// such as package:flutter/widgets.dart for package:flutter/src/widgets/framework.dart, and url itself for others.
+// such as package:flutter/widgets.dart for package:flutter/src/widgets/framework.dart, dart:io for dart:_http, and url itself for others.
 std::string uriToImport(const std::string& url)
 {
+	if (url == "dart:_http")
+		return "dart:io";
 	static const std::regex inSourceDirectory(R"(^package:flutter/src/([^/]+)/)");
 	std::smatch directory;
 	return std::regex_search(url, directory, inSourceDirectory) ? std::format("package:flutter/{}.dart", directory[1].str()) : url;
@@ -26,21 +28,10 @@ std::string uriToImport(const std::string& url)
 
 // Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
 // such as `FavoriteDevice` from `../model/persistence/favorite_device.dart` for LocalSend's favorites.dart.
-// The file imports each of namedClasses that is of another library: from the class's file when dart/ declares it,
-// or otherwise, when its library is of the Dart or Flutter SDK, from the URI that uriToImport returns for it, unless that is dart:core,
-// which every library imports. A directory of package:flutter/src/ is imported from the library Flutter has for it,
-// because Flutter moves classes between the files of a directory from one version to the next.
-// It also imports each of namedFunctions and namedTopLevelVariables that is of another library and has a public name:
-// from its file when dart/ writes it as Dart, such as `fn_0xa55274` from recovered.dart,
-// or otherwise, when it is of the SDK or Flutter, from the URI that uriToImport returns for its library.
-// It imports none of dart:core, which every library imports, nor of a private library of the SDK.
-// In an obfuscated app it imports no function or variable of the SDK, as the obfuscator renamed some of them.
-// It doesn't import a name that two declarations among namedClasses, namedFunctions and namedTopLevelVariables have, which the code can't tell apart,
-// counting the members of an extension as one, the extension, which their calls name,
-// nor the name of a class the file declares,
-// nor a class that isNameableOutsideItsLibrary says other libraries can't name, unless it is one of aliasedClasses, which it imports by its typedef,
-// nor classes such as void and dynamic,
-// which aren't in a library of the snapshot. In an obfuscated app, most of Flutter's libraries got renamed URLs, so dart/ declares their classes.
+// A class of package:flutter/src/ is imported from Flutter's public library, as Flutter moves classes between files from one version to the next.
+// Leaves out a name that two declarations have, which the code can't tell apart. The members of an extension count as one, as calls name the extension.
+// In an obfuscated app, it imports no function or variable from the SDK itself, as the obfuscator renamed some of them.
+// Classes such as void and dynamic aren't in a library of the snapshot.
 std::map<std::string, std::set<std::string>> importedNames(const std::filesystem::path& path, const DartLibrary& library,
 	const std::set<const DartClass*>& namedClasses, const std::set<const DartClass*>& aliasedClasses, const std::set<DartFunction*>& namedFunctions,
 	const std::set<const DartField*>& namedTopLevelVariables, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,

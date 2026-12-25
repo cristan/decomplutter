@@ -46,14 +46,15 @@ bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated)
 	return !dartCls.Library().isInternal || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
 }
 
-// Returns whether dart/ can import a class into the files of other libraries:
-// not when its name is private, which only its own library can use,
-// nor when it kept its name and is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now.
+// Returns whether the files of other libraries can import a class by its own name.
 bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 {
 	if (dartCls.Name().starts_with('_'))
 		return false;
-	return isDeclaredInDartFolder(dartCls, isObfuscated) || (hasSourceName(dartCls, isObfuscated) && !dartCls.Library().url.starts_with("dart:_"));
+	static const std::unordered_set<std::string_view> classesOfHttpThatIoDoesNotExport{ "HttpProfiler", "ServerSocketBase", "WebSocketProfiler" };
+	const auto& url = dartCls.Library().url;
+	const bool isExported = url == "dart:_http" ? !classesOfHttpThatIoDoesNotExport.contains(dartCls.Name()) : !url.starts_with("dart:_");
+	return isDeclaredInDartFolder(dartCls, isObfuscated) || (hasSourceName(dartCls, isObfuscated) && isExported);
 }
 
 // Classes of different libraries can have the same name.

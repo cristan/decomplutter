@@ -1,7 +1,15 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:testapp/features/type_system.dart';
 
 void main() {
+  test('tells an error of a web request from other errors', () {
+    expect(isHttpError(const HttpException('404')), true);
+    expect(isHttpError(const FormatException('404')), false);
+    expect(isHttpError(null), false);
+  });
+
   test('reports success or failure with its message', () {
     expect(sealedClassSwitch(Success('Finished')), 'Success: Finished');
     expect(sealedClassSwitch(Failure('The recipient has rejected the request.')), 'Failure: The recipient has rejected the request.');

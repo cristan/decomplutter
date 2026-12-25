@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'classes.dart';
 import 'support.dart';
 
@@ -240,6 +242,9 @@ String asCast(Object value) => value as String;
 @neverInline
 Square asCastOfClass(Shape shape) => shape as Square;
 
+@neverInline
+bool isHttpError(Object? error) => error is HttpException;
+
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
 List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box('')];
@@ -272,4 +277,5 @@ void exerciseTypeSystem() {
   use(isCheckOfGeneric(unknown()));
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
+  use(isHttpError(unknown()));
 }
