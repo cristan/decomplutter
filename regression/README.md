@@ -12,6 +12,8 @@ The checkout can be another one than the script is in, such as a worktree.
 For each app it prints:
 - how many lines of Dart changed, and the file that has the differences
 - how many errors the Dart analyzer finds in the output, before and after, and which kinds changed
+- how many functions the output names after their address or calls directly in assembly without having their code, and which of those are new,
+  except assembly calls that name a function of the Dart SDK or Flutter. It doesn't see calls through the dispatch table
 - for the test app, the features whose status changed, such as from assembly to Dart
 - for the test app, the features that behave differently from their source when both run with the same inputs
 

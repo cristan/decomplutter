@@ -1,6 +1,7 @@
 #!/bin/bash
 # Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
 # with those of its working tree (after), for the apps below that the apps folder has.
+# It also counts the functions that missing-code.py lists.
 # For the test app, it also lists the features whose status in dart/ changed, and those that behave differently from their source,
 # and runs its unit tests on the decompiled code, before and after.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
@@ -97,6 +98,7 @@ compare() {
 		echo "error counts by message that changed (< before, > after), see $comparison.errors.diff:"
 		grep '^[<>]' "$comparison.errors.diff" | head -20
 	fi
+	python3 "$(dirname "$0")/missing-code.py" "$before/dart" "$after/dart"
 	if [[ $name == testapp* ]]; then
 		local features
 		features=$(python3 "$(dirname "$0")/feature-report.py" "$checkout/testapp/lib/features" "$after/dart" --compare "$before/dart")
