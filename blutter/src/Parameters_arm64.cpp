@@ -959,6 +959,25 @@ static bool isAllowedParameterRegister(A64::Register reg)
 	return std::find(std::begin(allowedParameterRegisters), eptr, reg) != eptr;
 }
 
+class RegisterAliases {
+public:
+	void Set(A64::Register copy, A64::Register original) { originalOf[copy] = original; }
+	void Forget(A64::Register reg) { originalOf.erase(reg); }
+	void Clear() { originalOf.clear(); }
+	A64::Register OriginalOf(A64::Register reg) const {
+		for (int i = 0; i < 8; i++) {
+			const auto original = originalOf.find(reg);
+			if (original == originalOf.end() || original->second == reg)
+				break;
+			reg = original->second;
+		}
+		return reg;
+	}
+
+private:
+	std::unordered_map<int, A64::Register> originalOf;
+};
+
 static bool isTmpForwardingRegister(A64::Register reg)
 {
 	return reg == A64::Register::TMP || reg == A64::Register::TMP2 || reg == A64::Register::VTMP;
@@ -1041,43 +1060,21 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 		return paramRegs.back();
 	};
 
-	// Short-lived alias map for newer Dart ARM64 tmp register forwarding.
-	// The map is valid only in this local parameter shuffling window.
-	std::unordered_map<int32_t, A64::Register> aliases;
-	const auto clearAliases = [&] {
-		aliases.clear();
-	};
-	const auto killAlias = [&](A64::Register reg) {
-		aliases.erase((int32_t)reg.value());
-	};
-	const auto setAlias = [&](A64::Register dst, A64::Register src) {
-		aliases[(int32_t)dst.value()] = src;
-	};
-	const auto resolveAlias = [&](A64::Register reg) {
-		A64::Register curr = reg;
-		for (int i = 0; i < 8; i++) {
-			const auto it = aliases.find((int32_t)curr.value());
-			if (it == aliases.end() || it->second == curr)
-				break;
-			curr = it->second;
-		}
-		return curr;
-	};
-
+	RegisterAliases aliases;
 	while (true) {
 		// Note: no need to check register is not defined before used because this function is called before any register is set
 		if (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 			// src must be undefined
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
-			const auto resolvedSrcReg = resolveAlias(srcReg);
+			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
 			const bool isResolvedParamReg = isAllowedParameterRegister(resolvedSrcReg);
 			const bool isResolvedTmpReg = isTmpForwardingRegister(resolvedSrcReg);
 			if (!isResolvedParamReg && !isResolvedTmpReg)
 				break;
 
 			// kill-on-overwrite for alias tracking
-			killAlias(dstReg);
+			aliases.Forget(dstReg);
 
 			if (isResolvedParamReg) {
 				auto& param = getParamReg(resolvedSrcReg);
@@ -1085,22 +1082,19 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 					// dstReg is already set. if using same source, ignore them
 					// TODO: multiple dstReg
 					if (param.reg == resolvedSrcReg && (srcReg == resolvedSrcReg || param.dstReg == srcReg)) {
-						setAlias(dstReg, resolvedSrcReg);
+						aliases.Set(dstReg, resolvedSrcReg);
 						++insn;
 						continue;
 					}
-					if (param.dstReg != srcReg && param.dstReg != resolvedSrcReg) {
-						// avoid propagating unconstrained aliases through unrelated shuffles
-						clearAliases();
+					if (param.dstReg != srcReg && param.dstReg != resolvedSrcReg)
 						break;
-					}
 				}
 				param.dstReg = dstReg;
-				setAlias(dstReg, resolvedSrcReg);
+				aliases.Set(dstReg, resolvedSrcReg);
 			}
 			else {
 				// keep forwarding alias only; no parameter binding until source is resolved.
-				setAlias(dstReg, resolvedSrcReg);
+				aliases.Set(dstReg, resolvedSrcReg);
 			}
 
 			++insn;
@@ -1108,7 +1102,7 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp < 0) {
 			// src must be undefined, but might be used with mov instruction
 			const A64::Register srcReg = insn.ops(0).reg;
-			const auto resolvedSrcReg = resolveAlias(srcReg);
+			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
 			if (fnInfo->State()->GetValue(srcReg) != nullptr || !isAllowedParameterRegister(resolvedSrcReg))
 				break;
 
@@ -1118,16 +1112,9 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 			param.localOffset = offset;
 			++insn;
 		}
-		else {
-			// Do not let alias map leak across calls/control-flow or unrelated instruction windows.
-			if (insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch())
-				clearAliases();
-			else if (insn.op_count() > 0 && insn.ops(0).type == ARM64_OP_REG)
-				killAlias(A64::Register{ insn.ops(0).reg });
+		else
 			break;
-		}
 	}
-	clearAliases();
 
 	AsmIterator entry(insn, asm_insns.FirstPtr()->address);
 	for (const auto reg : parameterRegistersReadAtEntry(entry))
@@ -1563,29 +1550,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 #endif
 
 	if (insn.address() < endPrologueAddr) {
-		// short-lived aliases for prologue parameter register shuffle
-		std::unordered_map<int32_t, A64::Register> aliases;
+		RegisterAliases aliases;
 		std::unordered_map<int32_t, int> incomingParamIdxByReg;
 		std::unordered_set<int> usedParamIdx;
-		const auto clearAliases = [&] {
-			aliases.clear();
-		};
-		const auto killAlias = [&](A64::Register reg) {
-			aliases.erase((int32_t)reg.value());
-		};
-		const auto setAlias = [&](A64::Register dst, A64::Register src) {
-			aliases[(int32_t)dst.value()] = src;
-		};
-		const auto resolveAlias = [&](A64::Register reg) {
-			A64::Register curr = reg;
-			for (int i = 0; i < 8; i++) {
-				const auto it = aliases.find((int32_t)curr.value());
-				if (it == aliases.end() || it->second == curr)
-					break;
-				curr = it->second;
-			}
-			return curr;
-		};
 		const auto findExistingParamIdx = [&](A64::Register reg) {
 			for (int i = 0; i < fnInfo->params.NumParam(); i++) {
 				if (fnInfo->params[i].valReg == reg || fnInfo->params[i].paramReg == reg)
@@ -1594,7 +1561,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 			return -1;
 		};
 		const auto ensureIncomingParamValue = [&](A64::Register reg) -> VarValue* {
-			const auto rootReg = resolveAlias(reg);
+			const auto rootReg = aliases.OriginalOf(reg);
 			if (!isAllowedParameterRegister(rootReg))
 				return nullptr;
 
@@ -1629,7 +1596,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		const auto resolveParamValueFromReg = [&](A64::Register reg) -> VarValue* {
 			if (auto val = fnInfo->State()->GetValue(reg); val != nullptr)
 				return val;
-			const auto rootReg = resolveAlias(reg);
+			const auto rootReg = aliases.OriginalOf(reg);
 			if (rootReg != reg) {
 				if (auto val = fnInfo->State()->GetValue(rootReg); val != nullptr)
 					return val;
@@ -1665,24 +1632,24 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 			while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
 				const A64::Register srcReg = insn.ops(1).reg;
 				const A64::Register dstReg = insn.ops(0).reg;
-				killAlias(dstReg);
+				aliases.Forget(dstReg);
 				auto val = resolveParamValueFromReg(srcReg);
 				if (val == nullptr) {
-					const auto rootReg = resolveAlias(srcReg);
+					const auto rootReg = aliases.OriginalOf(srcReg);
 					if (!isTmpForwardingRegister(rootReg)) {
-						clearAliases();
+						aliases.Clear();
 						break;
 					}
 					// unresolved tmp forwarding yet, keep alias and continue.
-					setAlias(dstReg, rootReg);
+					aliases.Set(dstReg, rootReg);
 					fnInfo->State()->ClearRegister(dstReg);
 				}
 				else {
-					const auto rootReg = resolveAlias(srcReg);
+					const auto rootReg = aliases.OriginalOf(srcReg);
 					fnInfo->State()->SetRegister(dstReg, val);
 					if (dstReg != srcReg)
 						fnInfo->State()->ClearRegister(srcReg);
-					setAlias(dstReg, rootReg);
+					aliases.Set(dstReg, rootReg);
 				}
 				++insn;
 				progressed = true;
@@ -1710,14 +1677,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 				}
 			}
 
-			if (!progressed)
+			if (!progressed || insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch())
 				break;
-			if (insn.id() == ARM64_INS_BL || insn.id() == ARM64_INS_BLR || insn.id() == ARM64_INS_RET || insn.IsBranch()) {
-				clearAliases();
-				break;
-			}
 		}
-		clearAliases();
 	}
 
 	// set all parameter register value and local variable
