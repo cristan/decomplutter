@@ -1,5 +1,6 @@
 #pragma once
 #include "DartLiterals.h"
+#include "EvaluationOrder.h"
 #include "SourceClasses.h"
 #include "Operation.h"
 #include "Ssa.h"
@@ -15,7 +16,6 @@
 #include <vector>
 
 class DartNames;
-class EvaluationOrder;
 class FunctionCfg;
 class FunctionContexts;
 class FunctionInstructions;
@@ -77,6 +77,8 @@ public:
 	std::optional<Expression> ComputedValue(ILInstr* il, Consumed& consumed);
 	// Returns the Dart of the object the register holds where the instruction at the address reads it.
 	std::optional<Expression> ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	// Runs `write` with the call in place of its result's variable, and returns how many times it was used.
+	int WriteWithCallInPlace(SsaValue* result, const Expression& call, const std::function<void()>& write);
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
@@ -115,6 +117,7 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
+	bool IsReadOnce(SsaValue* value) const { return order.IsReadOnce(withoutIntConversion(value)); }
 	// Returns whether the Dart of the value has `unboxed(…)` or `boxed(…)` in it.
 	bool WritesIntConversion(SsaValue* value) const;
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
@@ -156,6 +159,12 @@ private:
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
+	struct CallInPlace {
+		SsaValue* result;
+		Expression call;
+		int count = 0;
+	};
+	std::optional<CallInPlace> callInPlace;
 
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);

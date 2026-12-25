@@ -161,6 +161,8 @@ public:
 	std::optional<ClassIdTest> ClassIdTestReadBy(const ILInstr* il, arm64_cc cc) const;
 	CompareDoubleInstr* DoubleCompareReadBy(const ILInstr* il) const;
 	bool IsNestedSelect(const SelectInstr* select) const;
+	// Returns the first operand of the branch's condition, followed by what each was loaded, converted or calculated from.
+	std::vector<SsaValue*> ValuesInFirstOperand(const ConditionalBranchInstr* branch) const;
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;

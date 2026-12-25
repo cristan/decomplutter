@@ -48,9 +48,11 @@ void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, Ss
 	if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
 		if (const auto cast = typeCheck->Cast({ call.text, precedence }, values.ObjectValueWriter(), names.WriterOfClassNames(), checksConsumed)) {
 			call.text = *cast;
+			precedence = kRelationalPrecedence;
 			checksConsumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
 		}
 	}
+	call.precedence = precedence;
 	consume(addr, checksConsumed);
 	values.AddNamedResult(result, addr, typeCheck != nullptr ? typeCheck->NameOr(suggestedName) : suggestedName, call.createdType);
 	callAt.emplace(addr, std::move(call));
@@ -115,23 +117,23 @@ void FunctionStatements::writeCalls() {
 		if (il->Kind() == ILInstr::GdtCall) {
 			auto* call = static_cast<GdtCallInstr*>(il);
 			Consumed callConsumed;
-			if (const auto dispatchCall = calls.DispatchCall(call, callConsumed)) {
+			if (auto dispatchCall = calls.DispatchCall(call, callConsumed)) {
 				consume(il->Start(), callConsumed);
-				addStatementWithResult(il->Start(), DartCall{ dispatchCall->text }, code.ResultOfCallAt(call->Start()),
+				addStatementWithResult(il->Start(), std::move(dispatchCall->call), code.ResultOfCallAt(call->Start()),
 					callResultName(dispatchCall->calleeName), callPrecedence(dispatchCall->calleeName));
 			}
 			continue;
 		}
 		if (il->Kind() == ILInstr::ClosureCall) {
 			Consumed callConsumed;
-			if (const auto closureCall = calls.ClosureCall(static_cast<ClosureCallInstr*>(il), callConsumed))
-				addCall(il->Start(), DartCall{ closureCall->text }, callConsumed, callResultName(closureCall->calleeName));
+			if (auto closureCall = calls.ClosureCall(static_cast<ClosureCallInstr*>(il), callConsumed))
+				addCall(il->Start(), std::move(closureCall->call), callConsumed, callResultName(closureCall->calleeName));
 			continue;
 		}
 		if (il->Kind() == ILInstr::DynamicCall) {
 			Consumed callConsumed;
-			if (const auto dynamicCall = calls.DynamicCall(static_cast<DynamicCallInstr*>(il), callConsumed))
-				addCall(il->Start(), DartCall{ dynamicCall->text }, callConsumed, callResultName(dynamicCall->calleeName), callPrecedence(dynamicCall->calleeName));
+			if (auto dynamicCall = calls.DynamicCall(static_cast<DynamicCallInstr*>(il), callConsumed))
+				addCall(il->Start(), std::move(dynamicCall->call), callConsumed, callResultName(dynamicCall->calleeName), callPrecedence(dynamicCall->calleeName));
 			continue;
 		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {

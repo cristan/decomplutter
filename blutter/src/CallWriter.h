@@ -38,7 +38,7 @@ public:
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
 
 	struct CallText {
-		DartText text;
+		DartCall call;
 		std::string calleeName;
 	};
 
@@ -74,7 +74,7 @@ private:
 	// The receiver comes in r1.
 	std::optional<DartCall> instanceCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 
-	std::optional<DartText> memberCallText(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
+	std::optional<DartCall> memberCall(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<DartCall> toListCall(SsaValue* iterable, bool growable, Consumed& consumed);

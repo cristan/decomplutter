@@ -18,10 +18,13 @@ struct Expression {
 	DartText text;
 	int precedence;
 	bool equalsOnlyItself = false;
+	// Its opposite, or empty when that is the text with a `!` in front.
+	DartText opposite = {};
 };
 
 constexpr int kAssignmentPrecedence = 1;
 constexpr int kConditionalPrecedence = 3;
+constexpr int kIfNullPrecedence = 4;
 constexpr int kLogicalOrPrecedence = 5;
 constexpr int kLogicalAndPrecedence = 6;
 constexpr int kEqualityPrecedence = 7;
@@ -51,6 +54,8 @@ struct Condition {
 };
 
 Condition eitherOf(const Condition& first, const Condition& second);
+
+Condition conditionThat(const Expression& value);
 
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs);
 
@@ -108,13 +113,17 @@ struct DartCall {
 	DartText text;
 	const DartClass* namedClass = nullptr;
 	std::optional<std::string> resultVariable;
-	// Follows text when the result is kept in a variable or returned, such as ` ?? "light"`.
+	int precedence = kPrimaryPrecedence;
+	std::optional<Condition> equality;
+	// Follows text when the result is used, such as ` ?? "light"`.
 	DartText ifNullSuffix;
 	// Set when it calls a FieldsConstructor.
 	std::optional<FieldsConstructorCall> fieldsConstructorCall;
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.
 	std::optional<std::string> createdType;
 };
+
+Expression resultOf(const DartCall& call);
 
 // Returns the call, with the declaration of the variable that keeps its result, if any.
 DartText withResultVariable(const DartCall& call);

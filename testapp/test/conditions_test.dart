@@ -33,6 +33,14 @@ void main() {
     expect(choiceBetweenNumbers(hiddenFromCompiler(false)), [13]);
   });
 
+  test('leaves out the last name once the list has more than one', () {
+    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(true), hiddenFromCompiler(true)), 'first, last, more than one');
+    expect(ifWithCallsAndLogicalOperators(['Documents'], hiddenFromCompiler(true), hiddenFromCompiler(true)), 'Documents, first, more than one');
+    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(true), hiddenFromCompiler(false)), 'first');
+    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(false), hiddenFromCompiler(true)), 'last');
+    expect(ifWithCallsAndLogicalOperators(['Documents'], hiddenFromCompiler(false), hiddenFromCompiler(false)), 'Documents');
+  });
+
   test('tells a negative number from a positive one', () {
     expect(ifElseChain(-1), 'negative');
     expect(ifElseChain(53317), 'positive');

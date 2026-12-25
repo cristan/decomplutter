@@ -83,6 +83,20 @@ String nestedIf(int a, int b) {
 }
 
 @neverInline
+bool addName(List<String> names, String name) {
+  names.add(name);
+  return names.length > 1;
+}
+
+@neverInline
+String ifWithCallsAndLogicalOperators(List<String> names, bool isFirst, bool isLast) {
+  if (isFirst && addName(names, 'first') || isLast && addName(names, 'last')) {
+    names.add('more than one');
+  }
+  return names.join(', ');
+}
+
+@neverInline
 String switchOnInt(int day) {
   switch (day) {
     case 1:
@@ -152,6 +166,7 @@ void exerciseConditions() {
   use(ifBelowNegativeNumber(unknown()));
   use(choiceBetweenNumbers(unknown()));
   use(nestedIf(unknown(), unknown()));
+  use(ifWithCallsAndLogicalOperators(unknown(), unknown(), unknown()));
   use(switchOnInt(unknown()));
   use(switchOnString(unknown()));
   use(switchExpression(unknown()));

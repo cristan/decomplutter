@@ -88,7 +88,9 @@ private:
 	bool isConsumedBranch(int block) const;
 	// Returns whether the branch jumps past an instruction that is shown as assembly.
 	bool skipsAssembly(int block) const;
+	bool endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const;
 	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
+	void moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out);
 	bool isJoin(int block) const;
 	bool isWrittenAfterOpenLoop(int block) const;
 	bool isLoopEnteredFromOnePlace(int block) const { return code.AllLoops().StartingAt(block) != nullptr && !isJoin(block); }
@@ -102,7 +104,7 @@ private:
 	void writeBlockAndDominated(int block, std::vector<DartStatement>& out);
 	void writeAssignments(int from, int to, std::vector<DartStatement>& out) const;
 	void writeGoTo(int to, std::vector<DartStatement>& out);
-	void writeReturnOrBranch(int block, std::vector<DartStatement>& out);
+	std::vector<DartStatement> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock);
 	void writeJump(int from, int to, std::vector<DartStatement>& out);
 	std::vector<DartStatement> statementsOf(int block) const;
 	std::optional<Condition> conditionWhereTaken(int block, Consumed& conditionConsumed);

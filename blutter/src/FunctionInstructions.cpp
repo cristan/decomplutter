@@ -632,6 +632,31 @@ bool FunctionInstructions::IsNestedSelect(const SelectInstr* select) const {
 		|| (compare != nullptr && (readsSelect(compare->Start(), compare->lhs.reg) || readsSelect(compare->Start(), compare->rhs.reg)));
 }
 
+std::vector<SsaValue*> FunctionInstructions::ValuesInFirstOperand(const ConditionalBranchInstr* branch) const {
+	const auto* compare = CompareReadBy(branch);
+	const auto* compareDouble = DoubleCompareReadBy(branch);
+	const bool readsRegister = branch->form != ConditionalBranchInstr::Form::Flags;
+	if (!readsRegister && compare == nullptr && compareDouble == nullptr)
+		return {};
+	std::vector<SsaValue*> values;
+	SsaValue* value = readsRegister ? ValueReadAt(branch->Start(), branch->reg) : compare != nullptr ? ValueReadAt(compare->Start(), compare->lhs.reg) : ValueReadAt(compareDouble->Start(), compareDouble->lhsReg);
+	while (value != nullptr) {
+		values.push_back(value);
+		const ILInstr* definition = DefinitionOf(value);
+		A64::Register operand;
+		switch (definition != nullptr ? definition->Kind() : ILInstr::Unknown) {
+		case ILInstr::BoxInt64: operand = static_cast<const BoxInt64Instr*>(definition)->srcReg; break;
+		case ILInstr::LoadInt32: operand = static_cast<const LoadInt32Instr*>(definition)->srcObjReg; break;
+		case ILInstr::LoadClassId: operand = static_cast<const LoadClassIdInstr*>(definition)->objReg; break;
+		case ILInstr::LoadField: operand = static_cast<const LoadFieldInstr*>(definition)->objReg; break;
+		case ILInstr::BinaryOp: operand = static_cast<const BinaryOpInstr*>(definition)->lhs.reg; break;
+		default: return values;
+		}
+		value = ValueReadAt(definition->Start(), operand);
+	}
+	return values;
+}
+
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
 	const auto& condition = blocks[block].branch;
 	if (!condition || !condition->resolved)

@@ -249,49 +249,47 @@ void BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
 
 // A join comes after the statements that lead to it, which reach it by a `break` or by ending.
 void BodyEmitter::writeBlockAndDominated(int block, std::vector<DartStatement>& out) {
-	std::ranges::move(statementsOf(block), std::back_inserter(out));
+	auto statementsOfBlock = statementsOf(block);
+	auto leadingToJoin = blocks[block].succs.empty() ? std::vector<DartStatement>{} : writeBranch(block, statementsOfBlock);
+	std::ranges::move(statementsOfBlock, std::back_inserter(out));
 	declareJoinedValues(joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
-	const auto firstAfterBlock = out.size();
-	writeReturnOrBranch(block, out);
+	if (blocks[block].succs.empty())
+		writeReturn(block, out);
 	for (const int dominated : immediatelyDominatedBlocks[block]) {
 		if (!isJoin(dominated) || isWrittenAfterOpenLoop(dominated))
 			continue;
-		const auto start = out.begin() + firstAfterBlock;
-		std::vector<DartStatement> leadingToJoin{ std::make_move_iterator(start), std::make_move_iterator(out.end()) };
-		out.erase(start, out.end());
 		std::vector<DartStatement> codeOfJoin;
 		writeFrom(dominated, codeOfJoin);
 		if (auto replaced = WithCodeInPlaceOfBreak(leadingToJoin, dominated, codeOfJoin)) {
-			std::ranges::move(*replaced, std::back_inserter(out));
+			leadingToJoin = std::move(*replaced);
 			continue;
 		}
-		std::ranges::move(WithLabelIfNeeded(std::move(leadingToJoin), dominated), std::back_inserter(out));
-		std::ranges::move(codeOfJoin, std::back_inserter(out));
+		leadingToJoin = WithLabelIfNeeded(std::move(leadingToJoin), dominated);
+		std::ranges::move(codeOfJoin, std::back_inserter(leadingToJoin));
 	}
+	std::ranges::move(leadingToJoin, std::back_inserter(out));
 }
 
-void BodyEmitter::writeReturnOrBranch(int block, std::vector<DartStatement>& out) {
+std::vector<DartStatement> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock) {
 	const auto& succs = blocks[block].succs;
-	if (succs.empty()) {
-		writeReturn(block, out);
-		return;
-	}
+	std::vector<DartStatement> out;
 	if (succs.size() == 1) {
 		writeJump(block, succs[0], out);
-		return;
+		return out;
 	}
 	const int taken = succs[0];
 	const int notTaken = succs[1];
 	if (conditionOfBlock.contains(block) || blocksWithUnwrittenCondition.contains(block)) {
 		// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
 		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].Negated(), .instructionAddrs = instructionsOfCondition[block] };
+		moveCallAtEndIntoCondition(block, ifStatement, statementsOfBlock);
 		writeJump(block, notTaken, ifStatement.body);
 		writeJump(block, taken, ifStatement.elseBody);
-		out.push_back(WithMergedTests(std::move(ifStatement)));
-		return;
+		return { WithMergedTests(std::move(ifStatement)) };
 	}
 	// A null check branches to the code that throws, and a type check branches past its call.
 	writeJump(block, isConsumedBranch(block) ? notTaken : cfg.Ipdom()[block], out);
+	return out;
 }
 
 // The assignments happen at once: a variable that others are set from gets its new value after them, or together with them in a record.
@@ -409,15 +407,30 @@ std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consume
 	return std::nullopt;
 }
 
+bool BodyEmitter::endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const {
+	const auto call = values.ResultVariable(value) ? callAt.find(values.StatementAddr(value)) : callAt.end();
+	return call != callAt.end() && !statements.empty() && statements.back().text == withResultVariable(call->second) + ";";
+}
+
 std::optional<DartText> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs) {
-	if (value == nullptr || !values.ResultVariable(value))
-		return std::nullopt;
-	const auto& call = callAt.at(values.StatementAddr(value));
-	if (out.empty() || out.back().text != withResultVariable(call) + ";")
+	if (value == nullptr || !endsWithCallFor(value, out))
 		return std::nullopt;
 	instructionAddrs.merge(out.back().instructionAddrs);
 	out.pop_back();
-	return call.text + call.ifNullSuffix;
+	return resultOf(callAt.at(values.StatementAddr(value))).text;
+}
+
+void BodyEmitter::moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out) {
+	const auto operandValues = blocks[block].branch ? code.ValuesInFirstOperand(static_cast<ConditionalBranchInstr*>(code.InstructionAt(blocks[block].branch->terminatorAddr))) : std::vector<SsaValue*>{};
+	const auto result = std::ranges::find_if(operandValues, [&](SsaValue* value) { return endsWithCallFor(value, out); });
+	if (result == operandValues.end() || !std::ranges::all_of(operandValues.begin(), std::next(result), [&](SsaValue* value) { return values.IsReadOnce(value); }) || !code.MayReturnValue(code.InstructionAt(values.StatementAddr(*result))) || asmWriter.Shows(values.StatementAddr(*result)))
+		return;
+	Consumed ignored;
+	std::optional<Condition> condition;
+	if (values.WriteWithCallInPlace(*result, resultOf(callAt.at(values.StatementAddr(*result))), [&] { condition = dartConditionWhereTaken(block, ignored); }) != 1 || !condition)
+		return;
+	ifStatement.condition = condition->Negated();
+	takeCallAtEnd(*result, out, ifStatement.instructionAddrs);
 }
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {

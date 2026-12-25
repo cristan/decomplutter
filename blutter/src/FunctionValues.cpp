@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <format>
 #include <ranges>
+#include <utility>
 
 namespace {
 
@@ -239,11 +240,11 @@ std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register re
 }
 
 std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {
-	const auto object = ObjectAt(test.load->Start(), test.load->objReg, consumed);
-	if (!object)
-		return std::nullopt;
 	std::optional<Condition> isOfAnyType;
 	for (int64_t firstId = test.firstId; firstId <= test.lastId; ) {
+		const auto object = ObjectAt(test.load->Start(), test.load->objReg, consumed);
+		if (!object)
+			return std::nullopt;
 		int64_t lastId = test.lastId;
 		auto isOfType = hasClassId(*object, firstId, lastId, consumed);
 		while (!isOfType && lastId > firstId)
@@ -333,13 +334,16 @@ std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg
 		return operand ? std::optional(operand->Negated()) : std::nullopt;
 	}
 	const auto text = ObjectAt(addr, reg, consumed);
-	return text ? std::optional(Condition{ text->text, "!" + operandText(*text, kPrefixPrecedence), text->precedence, kPrefixPrecedence }) : std::nullopt;
+	return text ? std::optional(conditionThat(*text)) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Consumed& consumed) {
 	SsaValue* operand = binary->mayNegateBool() ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
 	const auto value = operand != nullptr && !isKnownInt(operand) ? ObjectValue(operand, consumed) : std::nullopt;
-	return value ? std::optional(Expression{ "!" + operandText(*value, kPrefixPrecedence), kPrefixPrecedence }) : std::nullopt;
+	if (!value)
+		return std::nullopt;
+	const auto condition = conditionThat(*value);
+	return Expression{ condition.opposite, condition.precedenceOfOpposite };
 }
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
@@ -561,6 +565,12 @@ std::optional<std::string> FunctionValues::NameOf(SsaValue* value) {
 	return paramText(value, ignored);
 }
 
+int FunctionValues::WriteWithCallInPlace(SsaValue* result, const Expression& call, const std::function<void()>& write) {
+	callInPlace = CallInPlace{ result, call };
+	write();
+	return std::exchange(callInPlace, std::nullopt)->count;
+}
+
 std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	if (reg == A64::NULL_REG)
 		return literal("null");
@@ -595,6 +605,10 @@ std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constan
 }
 
 std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
+	if (callInPlace && callInPlace->result == withoutIntConversion(value)) {
+		++callInPlace->count;
+		return callInPlace->call;
+	}
 	if (const auto variable = ResultVariable(value)) {
 		consumed.results.insert(value);
 		return Expression{ WritesIntConversion(value) ? WithIntConversion(*code.DefinitionOf(value), *variable) : *variable, kPrimaryPrecedence };

@@ -17,6 +17,11 @@ Expression literal(std::string text) {
 	return { std::move(text), precedence };
 }
 
+Condition conditionThat(const Expression& value) {
+	const bool hasOpposite = value.opposite != DartText();
+	return { value.text, hasOpposite ? value.opposite : "!" + operandText(value, kPrefixPrecedence), value.precedence, hasOpposite ? kEqualityPrecedence : kPrefixPrecedence };
+}
+
 Condition eitherOf(const Condition& first, const Condition& second) {
 	const auto operands = [](const Condition& condition, int precedence) { return operandText({ condition.text, condition.precedence }, precedence); };
 	const auto negatedFirst = first.Negated();
@@ -52,6 +57,12 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {
 	return typeArguments == dart::TypeArguments::null() ? TypeArgumentsText(VarNull(), count, writeClassName, consumed)
 		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, writeClassName, consumed, first);
+}
+
+Expression resultOf(const DartCall& call) {
+	if (call.ifNullSuffix != DartText())
+		return { call.text + call.ifNullSuffix, kIfNullPrecedence };
+	return { .text = call.text, .precedence = call.precedence, .opposite = call.equality && call.equality->text == call.text ? call.equality->opposite : DartText() };
 }
 
 DartText withResultVariable(const DartCall& call) {
