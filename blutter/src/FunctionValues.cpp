@@ -706,7 +706,10 @@ std::optional<JoinVariable::Assignment> FunctionValues::AssignmentAtEndOf(int bl
 	JoinVariable::Assignment assignment;
 	const auto number = AssignedInt(joinedValue, assigned);
 	const auto text = number ? literal(std::to_string(*number)) : ObjectValue(assigned, assignment.consumed);
-	if (!text || !canBeReadAtEndOf(block, assignment.consumed))
+	auto readAtEnd = assignment.consumed.instructions;
+	if (const auto read = FindLateFieldRead(code, assigned); read && order.KeepsOrderAtEndOf(block, *read))
+		std::erase_if(readAtEnd, [&](uint64_t addr) { return (addr >= read->load->Start() && addr < read->end) || addr == read->stubCall->Start(); });
+	if (!text || !canBeReadAtEndOf(block, readAtEnd))
 		return std::nullopt;
 	assignment.value = *text;
 	if (number)
@@ -802,9 +805,9 @@ bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
 	}
 }
 
-bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) const {
+bool FunctionValues::canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const {
 	const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
-	return std::ranges::all_of(expression.instructions, [&](uint64_t addr) {
+	return std::ranges::all_of(instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
 		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || isPartOfDoubleExpression(instruction)

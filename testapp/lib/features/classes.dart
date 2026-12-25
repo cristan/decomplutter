@@ -295,6 +295,9 @@ String lateFieldLeftUnsetByConstructor(String folder, String file) {
   return upload.path();
 }
 
+@neverInline
+String lateFieldAsFallback(String? folder, Upload upload) => folder ?? upload.folder;
+
 class ImageUpload extends Upload {
   @neverInline
   ImageUpload(String name) : super('$name.png');
@@ -460,6 +463,7 @@ void exerciseClasses() {
   use(lateFieldWithUnusedValue());
   use(lateFieldWithoutInitializer(unknown()));
   use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
+  use(lateFieldAsFallback(unknown(), Upload(unknown())));
   use(superConstructorCall(unknown()));
   final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
   callsOfMethodsWithEqualCode(desktop);

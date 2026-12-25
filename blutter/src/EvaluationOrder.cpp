@@ -287,6 +287,12 @@ bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* v
 	});
 }
 
+bool EvaluationOrder::KeepsOrderAtEndOf(int block, const LateFieldRead& read) const {
+	return code.BlockOf(read.end) == block && code.Cfg().Blocks()[block].succs.size() == 1 && std::ranges::none_of(code.InstructionsBetween(read.end, code.Cfg().BlockEnd(block)), [&](const auto& il) {
+		return il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField || mayChangeFields(il.get());
+	});
+}
+
 // Returns whether il may change what the function reads.
 // Stores in a boxed double or by an operation with a result fill a new object.
 bool EvaluationOrder::mayChangeFields(ILInstr* il) const {

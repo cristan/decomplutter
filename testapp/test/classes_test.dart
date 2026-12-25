@@ -37,6 +37,12 @@ void main() {
     expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
   });
 
+  test('uses the folder of the upload when no other folder is given', () {
+    final upload = Upload('photo.jpg')..saveIn('Download');
+    expect(lateFieldAsFallback(hiddenFromCompiler('Pictures'), upload), 'Pictures');
+    expect(lateFieldAsFallback(null, upload), 'Download');
+  });
+
   test('shows the tray icon and opens the window', () {
     final trayIcon = TrayIcon();
     final window = AppWindow();

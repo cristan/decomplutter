@@ -192,7 +192,7 @@ private:
 	bool assignOnEachPath(SsaValue* value, JoinVariable& variable);
 	std::string suggestedNameOfJoinedValue(SsaValue* value) const;
 	std::optional<std::string> createdOrLiteralType(SsaValue* value) const;
-	bool canBeReadAtEndOf(int block, const Consumed& expression) const;
+	bool canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const;
 	std::optional<Expression> tearOff(ILInstr* allocation, const DartFunction& method, Consumed& consumed);
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
