@@ -118,12 +118,9 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 
 std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters() const
 {
-	if (MinInCpuRegisters() != maxInCpuRegisters || maxInFpuRegisters != 0)
+	if (MinInCpuRegisters() != maxInCpuRegisters || MinInFpuRegisters() != maxInFpuRegisters || (maxInFpuRegisters != 0 && maxInCpuRegisters > 1))
 		return std::nullopt;
-	std::vector<A64::Register> registers;
-	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters))
-		registers.push_back(A64::Register{ reg });
-	return registers;
+	return PossibleRegisters();
 }
 
 std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) const

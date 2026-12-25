@@ -177,8 +177,8 @@ static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsA
 	}
 	std::set<int> counts;
 	for (const auto* call : callsAtOffset)
-		if (const auto registers = call->KnownRegisters())
-			counts.insert((int)registers->size());
+		if (call->MinInCpuRegisters() == call->maxInCpuRegisters && call->maxInFpuRegisters == 0)
+			counts.insert(call->maxInCpuRegisters);
 	for (auto* call : callsAtOffset) {
 		const auto first = counts.lower_bound(call->MinInCpuRegisters());
 		if (first == counts.end() || *first > call->maxInCpuRegisters || (std::next(first) != counts.end() && *std::next(first) <= call->maxInCpuRegisters))
