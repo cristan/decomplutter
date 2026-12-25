@@ -171,6 +171,8 @@ static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<IL
 	return out;
 }
 
+} // namespace
+
 // The bl target of a call to a recovered function (one with no name of its own), or
 // nothing otherwise. The target is the callee's entry address.
 static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
@@ -184,7 +186,152 @@ static std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 	return call->GetCallAddress();
 }
 
-} // namespace
+class FunctionAssembly {
+public:
+	FunctionAssembly(AnalyzedFnData& analyzed, const FunctionInstructions& code, FunctionContexts& contexts,
+		std::function<std::string(const AsmText&)> annotationOf, std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf)
+		: analyzed(analyzed), code(code), contexts(contexts), annotationOf(std::move(annotationOf)), dispatchedMembersOf(std::move(dispatchedMembersOf)) {}
+
+	std::string TextOf(ILInstr* il) const;
+	std::string Listing(const FunctionCfg& cfg, const SsaAnnotations& ssa, const std::unordered_map<uint64_t, std::string>& expressionAt,
+		const std::unordered_map<uint64_t, std::string>& anchorsByAddress) const;
+
+private:
+	AnalyzedFnData& analyzed;
+	const FunctionInstructions& code;
+	FunctionContexts& contexts;
+	const std::function<std::string(const AsmText&)> annotationOf;
+	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf;
+
+	std::string methodNamesOf(ILInstr* il) const;
+	std::string variableOf(ILInstr* il) const;
+	std::string ilBodyOf(ILInstr* il) const;
+};
+
+std::string FunctionAssembly::methodNamesOf(ILInstr* il) const
+{
+	if (il->Kind() != ILInstr::GdtCall)
+		return {};
+	const auto members = dispatchedMembersOf(static_cast<GdtCallInstr*>(il));
+	std::string text;
+	for (const auto& member : members)
+		text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);
+	return text;
+}
+
+std::string FunctionAssembly::variableOf(ILInstr* il) const
+{
+	const auto variable = contexts.VariableAt(il);
+	return variable ? "  // variable `" + variable->name + "`" : std::string();
+}
+
+std::string FunctionAssembly::ilBodyOf(ILInstr* il) const
+{
+	if (const auto target = recoveredCallTarget(il))
+		return std::format("r0 = fn_{:#x}()", *target);
+	return il->ToString() + methodNamesOf(il) + variableOf(il);
+}
+
+std::string FunctionAssembly::TextOf(ILInstr* il) const
+{
+	const auto instrs = code.MachineInstructionsOf(il);
+	if (instrs.size() != 1) {
+		std::string text = ilBodyOf(il);
+		for (const auto& instr : instrs)
+			if (const auto& asmText = analyzed.asmTexts.AtAddr(instr.addr); asmText.dataType == AsmText::PoolOffset)
+				text += "  // " + annotationOf(asmText);
+		return text;
+	}
+	const auto& asmText = analyzed.asmTexts.AtAddr(il->Start());
+	std::istringstream line(asmText.text);
+	std::string text, operands;
+	line >> text;
+	std::getline(line >> std::ws, operands);
+	// The statement around a branch shows where it goes.
+	if (IsConditionalBranch(il))
+		operands.erase(operands.find_last_of(',') != std::string::npos ? operands.find_last_of(',') : 0);
+	if (!operands.empty())
+		text += " " + operands;
+	const auto fieldOf = [](uint32_t offset) { return std::format("field_{:x}", offset + dart::kHeapObjectTag); };
+	const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown ? std::string() : "element " + idx.Name(); };
+	const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->offset)
+		: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->offset)
+		: il->Kind() == ILInstr::LoadArrayElement ? elementOf(static_cast<LoadArrayElementInstr*>(il)->idx, static_cast<LoadArrayElementInstr*>(il)->arrayOp)
+		: il->Kind() == ILInstr::StoreArrayElement ? elementOf(static_cast<StoreArrayElementInstr*>(il)->idx, static_cast<StoreArrayElementInstr*>(il)->arrayOp) : annotationOf(asmText);
+	return text + (annotation.empty() ? "" : "  // " + annotation) + variableOf(il);
+}
+
+std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotations& ssa, const std::unordered_map<uint64_t, std::string>& expressionAt,
+	const std::unordered_map<uint64_t, std::string>& anchorsByAddress) const
+{
+	std::ostringstream asmBody;
+	const auto branchConds = cfg.RecoveredConditions();
+	const auto condOf = [&](uint64_t a) -> std::string {
+		const auto it = branchConds.find(a);
+		return it != branchConds.end() ? "  ; " + it->second : std::string();
+	};
+	const auto exprOf = [&](uint64_t a) -> std::string {
+		const auto it = expressionAt.find(a);
+		return it != expressionAt.end() ? "  ;; " + it->second : std::string();
+	};
+	const auto ssaIlOf = [&](uint64_t a) -> std::string {
+		const auto it = ssa.ilHint.find(a);
+		return it != ssa.ilHint.end() ? it->second : std::string();
+	};
+	const auto ssaAsmOf = [&](uint64_t a) -> std::string {
+		const auto it = ssa.asmHint.find(a);
+		return it != ssa.asmHint.end() ? it->second : std::string();
+	};
+	const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
+		const auto target = recoveredCallTarget(il);
+		if (!target)
+			return {};
+		const auto it = anchorsByAddress.find(*target);
+		return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
+	};
+	auto il_itr = analyzed.il_insns.begin();
+	AddrRange range;
+	RegConstMap regConst;
+	auto& asmTexts = analyzed.asmTexts.Data();
+	ASSERT(!asmTexts.empty());
+	for (auto& asmText : asmTexts) {
+		const std::string extra = annotationOf(asmText);
+
+		if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
+			asmBody << ph->second;
+
+		asmBody << "    // ";
+
+		if (range.Has(asmText.addr)) {
+			asmBody << "    ";
+		}
+		else {
+			while ((*il_itr)->Start() < asmText.addr) {
+				const auto hint = TrackAndHint((*il_itr).get(), regConst);
+				if ((*il_itr)->HasOwnLine()) {
+					asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
+					asmBody << "    // ";
+				}
+				++il_itr;
+			}
+			if ((*il_itr)->Start() == asmText.addr) {
+				const auto hint = TrackAndHint((*il_itr).get(), regConst);
+				if ((*il_itr)->HasOwnLine()) {
+					asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
+					asmBody << "    //     ";
+					range = (*il_itr)->Range();
+				}
+				++il_itr;
+			}
+		}
+
+		if (extra.empty())
+			asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
+		else
+			asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
+	}
+	return asmBody.str();
+}
 
 // The frame offsets of a function's stack parameters by their indexes, and their number when only its callers show it.
 struct StackParams {
@@ -482,19 +629,45 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	return writes;
 }
 
+std::string DartDumper::annotationOf(const AsmText& asmText)
+{
+	std::string text;
+	switch (asmText.dataType) {
+	case AsmText::ThreadOffset:
+		text = "THR::" + GetThreadOffsetName(asmText.threadOffset);
+		break;
+	case AsmText::PoolOffset:
+		text = getPoolObjectDescription(asmText.poolOffset);
+		break;
+	case AsmText::Boolean:
+		text = asmText.boolVal ? "true" : "false";
+		break;
+	case AsmText::Call: {
+		auto* fn = app.FunctionStartingAt(asmText.callAddress);
+		if (fn) {
+			text = fn->FullName();
+			auto retCid = fn->ReturnType();
+			if (retCid != dart::kIllegalCid) {
+				auto retCls = app.classes.at(retCid);
+				text += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
+			}
+		}
+		break;
+	}
+	}
+	return text;
+}
+
 FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf)
 {
-	std::ostringstream asmBody;
 	FunctionCode result;
 	// use as app is loaded at zero
 	if (dartFn->Size() > 0) {
-		auto& asmTexts = dartFn->GetAnalyzedData()->asmTexts.Data();
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		result.callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const bool isRecovered = dartFn->Name() == "__unknown_function__";
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
-		const auto& ssa = analysis.ssa;
 		const auto& code = analysis.code;
 		result.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
@@ -535,83 +708,11 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		}
 		if (result.decompiledBody)
 			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
-		const auto annotationOf = [&](const AsmText& asmText) {
-			std::string text;
-			switch (asmText.dataType) {
-			case AsmText::ThreadOffset:
-				text = "THR::" + GetThreadOffsetName(asmText.threadOffset);
-				break;
-			case AsmText::PoolOffset:
-				text = getPoolObjectDescription(asmText.poolOffset);
-				break;
-			case AsmText::Boolean:
-				text = asmText.boolVal ? "true" : "false";
-				break;
-			case AsmText::Call: {
-				auto* fn = app.FunctionStartingAt(asmText.callAddress);
-				if (fn) {
-					text = fn->FullName();
-					auto retCid = fn->ReturnType();
-					if (retCid != dart::kIllegalCid) {
-						auto retCls = app.classes.at(retCid);
-						text += std::format(" -> {} (size={:#x})", retCls->FullName(), retCls->Size());
-					}
-				}
-				break;
-			}
-			}
-			return text;
-		};
-		const auto methodNamesOf = [&](ILInstr* il) -> std::string {
-			if (il->Kind() != ILInstr::GdtCall)
-				return {};
-			const auto members = dispatchedMembersOf(static_cast<GdtCallInstr*>(il));
-			std::string text;
-			for (const auto& member : members)
-				text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);
-			return text;
-		};
-		const auto variableOf = [&](ILInstr* il) -> std::string {
-			const auto variable = contexts.VariableAt(il);
-			return variable ? "  // variable `" + variable->name + "`" : std::string();
-		};
-		const auto ilBodyOf = [&](ILInstr* il) -> std::string {
-			if (const auto target = recoveredCallTarget(il))
-				return std::format("r0 = fn_{:#x}()", *target);
-			return il->ToString() + methodNamesOf(il) + variableOf(il);
-		};
-		const auto assemblyOf = [&](ILInstr* il) -> std::string {
-			auto& analyzedTexts = dartFn->GetAnalyzedData()->asmTexts;
-			const auto instrs = code.MachineInstructionsOf(il);
-			if (instrs.size() != 1) {
-				std::string text = ilBodyOf(il);
-				for (const auto& instr : instrs)
-					if (const auto& asmText = analyzedTexts.AtAddr(instr.addr); asmText.dataType == AsmText::PoolOffset)
-						text += "  // " + annotationOf(asmText);
-				return text;
-			}
-			const auto& asmText = analyzedTexts.AtAddr(il->Start());
-			std::istringstream line(asmText.text);
-			std::string text, operands;
-			line >> text;
-			std::getline(line >> std::ws, operands);
-			// The statement around a branch shows where it goes.
-			if (IsConditionalBranch(il))
-				operands.erase(operands.find_last_of(',') != std::string::npos ? operands.find_last_of(',') : 0);
-			if (!operands.empty())
-				text += " " + operands;
-			const auto fieldOf = [](uint32_t offset) { return std::format("field_{:x}", offset + dart::kHeapObjectTag); };
-			const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown ? std::string() : "element " + idx.Name(); };
-			const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->offset)
-				: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->offset)
-				: il->Kind() == ILInstr::LoadArrayElement ? elementOf(static_cast<LoadArrayElementInstr*>(il)->idx, static_cast<LoadArrayElementInstr*>(il)->arrayOp)
-				: il->Kind() == ILInstr::StoreArrayElement ? elementOf(static_cast<StoreArrayElementInstr*>(il)->idx, static_cast<StoreArrayElementInstr*>(il)->arrayOp) : annotationOf(asmText);
-			return text + (annotation.empty() ? "" : "  // " + annotation) + variableOf(il);
-		};
+		const FunctionAssembly assembly(*dartFn->GetAnalyzedData(), code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		if (!analysis.cfg.IsIrreducible() && !isFinished) {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
-			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, assemblyOf, statementsShowing, result.namedArgNumbers)) {
+			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, result.namedArgNumbers)) {
 				if (dartFn->IsClosure())
 					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
 						result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
@@ -628,75 +729,10 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			return result;
 		if (result.declaration && !result.asmComments.empty())
 			return result;
-		result.asmComments.clear();
 
 		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(operations, noAssembly, true).AssemblyComments();
-		const auto branchConds = analysis.cfg.RecoveredConditions();
-		const auto condOf = [&](uint64_t a) -> std::string {
-			const auto it = branchConds.find(a);
-			return it != branchConds.end() ? "  ; " + it->second : std::string();
-		};
-		const auto exprOf = [&](uint64_t a) -> std::string {
-			const auto it = comments.find(a);
-			return it != comments.end() ? "  ;; " + it->second : std::string();
-		};
-		const auto ssaIlOf = [&](uint64_t a) -> std::string {
-			const auto it = ssa.ilHint.find(a);
-			return it != ssa.ilHint.end() ? it->second : std::string();
-		};
-		const auto ssaAsmOf = [&](uint64_t a) -> std::string {
-			const auto it = ssa.asmHint.find(a);
-			return it != ssa.asmHint.end() ? it->second : std::string();
-		};
-		const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
-			const auto target = recoveredCallTarget(il);
-			if (!target)
-				return {};
-			const auto it = context.anchorsByAddress.find(*target);
-			return it != context.anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
-		};
-		auto il_itr = il_insns.begin();
-		AddrRange range;
-		RegConstMap regConst;
-		ASSERT(!asmTexts.empty());
-		for (auto& asmText : asmTexts) {
-			const std::string extra = annotationOf(asmText);
-
-			if (const auto ph = ssa.phiHeader.find(asmText.addr); ph != ssa.phiHeader.end())
-				asmBody << ph->second;
-
-			asmBody << "    // ";
-
-			if (range.Has(asmText.addr)) {
-				asmBody << "    ";
-			}
-			else {
-				while ((*il_itr)->Start() < asmText.addr) {
-					const auto hint = TrackAndHint((*il_itr).get(), regConst);
-					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", (*il_itr)->Start(), ilBodyOf((*il_itr).get()), condOf((*il_itr)->Start()), hint, ssaIlOf((*il_itr)->Start()), calleeAnchorOf((*il_itr).get()), exprOf((*il_itr)->Start()));
-						asmBody << "    // ";
-					}
-					++il_itr;
-				}
-				if ((*il_itr)->Start() == asmText.addr) {
-					const auto hint = TrackAndHint((*il_itr).get(), regConst);
-					if ((*il_itr)->HasOwnLine()) {
-						asmBody << std::format("{:#x}: {}{}{}{}{}{}\n", asmText.addr, ilBodyOf((*il_itr).get()), condOf(asmText.addr), hint, ssaIlOf(asmText.addr), calleeAnchorOf((*il_itr).get()), exprOf(asmText.addr));
-						asmBody << "    //     ";
-						range = (*il_itr)->Range();
-					}
-					++il_itr;
-				}
-			}
-
-			if (extra.empty())
-				asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
-			else
-				asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
-		}
+		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);
 	}
-	result.asmComments = asmBody.str();
 	return result;
 }
 

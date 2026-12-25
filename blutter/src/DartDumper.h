@@ -11,6 +11,7 @@ struct ArgumentCounts;
 struct ClassHead;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
+struct AsmText;
 struct DartCode;
 struct FunctionCode;
 struct DecompilationContext;
@@ -49,6 +50,7 @@ private:
 #ifndef NO_CODE_ANALYSIS
 	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
 		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure, std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders);
+	std::string annotationOf(const AsmText& asmText);
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf);
