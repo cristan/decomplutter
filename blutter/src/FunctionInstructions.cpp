@@ -539,11 +539,48 @@ bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register r
 		const auto* il = InstructionAt(instr.addr);
 		isBeforeClassIdLoad |= isDispatchCall && il != nullptr && (il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi);
 		if (instr.writes[reg])
-			return isBeforeClassIdLoad ? onlyWritesValuesThatAreRead(il) : isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG]);
+			return (isBeforeClassIdLoad ? onlyWritesValuesThatAreRead(il) : isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG])) || HoldsValueMadeFor(call, reg);
 		if (instr.reads[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
 			return false;
 	}
-	return false;
+	return HoldsValueMadeFor(call, reg);
+}
+
+bool FunctionInstructions::canOnlyBeReadBy(const ILInstr* call, A64::Register reg, const ILInstr* writer) const {
+	std::set<int> visited;
+	for (std::vector<std::pair<int, size_t>> pending{ { BlockOf(writer->Start()), indexOf(writer->End()) } }; !pending.empty(); ) {
+		const auto [block, start] = pending.back();
+		pending.pop_back();
+		const auto rest = std::span(machineInstrs).subspan(start, firstIndexOfBlock[block + 1] - start);
+		const auto end = std::ranges::find_if(rest, [&](const MachineInstr& instr) {
+			return instr.addr == call->Start() || instr.reads[reg] || instr.writes[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR || instr.id == ARM64_INS_RET;
+		});
+		if (end == rest.end()) {
+			for (const int succ : blocks[block].succs)
+				if (visited.insert(succ).second)
+					pending.push_back({ succ, firstIndexOfBlock[succ] });
+		}
+		else if (end->addr != call->Start() && (end->reads[reg] || !end->writes[reg]))
+			return false;
+	}
+	return true;
+}
+
+bool FunctionInstructions::HoldsValueMadeFor(const ILInstr* call, A64::Register reg) const {
+	const auto writers = LastWritersBefore(call->Start(), [&](ILInstr* il) { return il->Kind() == ILInstr::Call || WritesRegister(il, reg); });
+	if (!std::ranges::all_of(writers, [&](const ILInstr* writer) { return writer != nullptr && canOnlyBeReadBy(call, reg, writer); }))
+		return false;
+	const auto isOnlyLoadOfItsSlot = [&](const ILInstr* writer) {
+		return writer->Kind() == ILInstr::LoadFrameSlot && std::ranges::count_if(il_insns, [&](const auto& il) {
+			return il->Kind() == ILInstr::LoadFrameSlot && static_cast<const LoadFrameSlotInstr*>(il.get())->fpOffset == static_cast<const LoadFrameSlotInstr*>(writer)->fpOffset;
+		}) == 1;
+	};
+	const auto constantIn = [](ILInstr* writer) { return writer->Kind() == ILInstr::LoadValue ? writer->GetRegisterLoad().value : nullptr; };
+	const auto isChosenConstant = [&](ILInstr* writer) {
+		const auto* constant = constantIn(writer);
+		return constant != nullptr && std::ranges::any_of(writers, [&](ILInstr* other) { return constantIn(other) == nullptr || constantIn(other)->ToString() != constant->ToString(); });
+	};
+	return std::ranges::all_of(writers, [&](ILInstr* writer) { return onlyWritesValuesThatAreRead(writer) || isOnlyLoadOfItsSlot(writer) || isChosenConstant(writer); });
 }
 
 // Compiled code doesn't set r0 for nothing, so a value that it leaves there without reading it is the result.

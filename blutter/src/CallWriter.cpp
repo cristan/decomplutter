@@ -177,7 +177,10 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	auto receiver = arguments.InstanceReceiver(fn, call, receiverConsumed);
 	if (!receiver)
 		return std::nullopt;
-	const auto passed = isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
+	// The compiler merges functions with equal code.
+	// The call can be meant for one without the ignored parameter, and then the register holds a leftover.
+	const bool hasUnknownArguments = !receiverMayRun(call, fn) && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
+	const auto passed = isGetter || hasUnknownArguments ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
 	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;

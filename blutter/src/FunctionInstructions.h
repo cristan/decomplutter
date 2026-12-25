@@ -150,9 +150,12 @@ public:
 	// or nothing when paths differ or a call may have changed the register.
 	// A register a block saves on the stack and restores keeps its value across what runs in between.
 	const MachineInstr* LastWriteOfRegister(A64::Register reg, uint64_t addr) const;
-	// A load from the stack counts only between a dispatch table call and its class id load,
-	// as elsewhere it can bring back a value that the call doesn't take.
+	// A load from the stack counts between a class id load and its dispatch table call.
+	// Elsewhere, it counts only when HoldsValueMadeFor returns true.
 	bool IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const;
+	// Returns whether only the call can read the register's value,
+	// and compiled code wouldn't make it for nothing, unlike a move or a lone constant.
+	bool HoldsValueMadeFor(const ILInstr* call, A64::Register reg) const;
 	// Returns whether the register still holds a value that code before the call read,
 	// and that was copied to another register to pass it.
 	bool IsLeftoverOfCopiedArgument(const ILInstr* call, A64::Register reg) const;
@@ -191,6 +194,7 @@ private:
 	const std::vector<bool>& blocksBefore(int end, int stopBlock) const;
 	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
+	bool canOnlyBeReadBy(const ILInstr* call, A64::Register reg, const ILInstr* writer) const;
 	ILInstr* flagsSetterReadBy(const ILInstr* il) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
 };

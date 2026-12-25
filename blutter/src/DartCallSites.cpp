@@ -445,6 +445,12 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments, std::set<int>& writtenIndexes) {
 				for (int index = 0; index < (int)std::size(order); ++index) {
 					const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)order[index]) };
+					if (code.HoldsValueMadeFor(il.get(), reg)) {
+						passed.withValueMadeForCall.insert((int)reg);
+						// Arguments fill the registers in order, so the registers before this one hold arguments too.
+						for (int earlierIndex = 0; earlierIndex < index; ++earlierIndex)
+							writtenIndexes.insert(earlierIndex);
+					}
 					if (code.IsWrittenOnlyFor(il.get(), reg))
 						writtenIndexes.insert(index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))

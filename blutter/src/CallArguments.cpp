@@ -442,6 +442,11 @@ DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, C
 	return object ? "/* <" + object->text + "> */" : DartText(std::string(UnknownTypeArguments));
 }
 
+bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const {
+	const auto registers = fn.GetAnalyzedData() != nullptr ? explicitArgumentRegisters(fn, call) : std::nullopt;
+	return registers && std::ranges::any_of(*registers, [&](A64::Register reg) { return !fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg) && !code.IsWrittenOnlyFor(call, reg); });
+}
+
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
 	DartText typesText;

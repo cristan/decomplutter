@@ -187,10 +187,12 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 		return registers;
 	if (registers.front().IsDecimal())
 		return registers;
-	// The last double or last other argument may be a leftover value when the function doesn't read it.
-	const auto& registersMaybeRead = fn.ArgumentsFromCallers().registersMaybeRead;
+	// The last double or last other argument may be a leftover
+	// when the function ignores it and no call holds a value made for it.
+	const auto& fromCallers = fn.ArgumentsFromCallers();
+	const auto isArgument = [&](A64::Register reg) { return fromCallers.registersMaybeRead.contains((int)reg) || fromCallers.withValueMadeForCall.contains((int)reg); };
 	const auto firstDecimal = std::ranges::find_if(registers, &A64::Register::IsDecimal);
-	if (!registersMaybeRead.contains((int)*std::prev(firstDecimal)) || !registersMaybeRead.contains((int)registers.back()))
+	if (!isArgument(*std::prev(firstDecimal)) || !isArgument(registers.back()))
 		return std::nullopt;
 	const int implicitCount = params.implicitParamName ? 1 : 0;
 	std::vector<A64::Register> inOrder(registers.size());

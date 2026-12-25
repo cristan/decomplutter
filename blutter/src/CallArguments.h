@@ -39,6 +39,7 @@ public:
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
 	static DartText Text(const std::optional<PassedArguments>& passed);
 	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(ArgumentsOf(fn, call, consumed)); }
+	bool MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const;
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, Consumed& consumed);
