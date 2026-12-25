@@ -382,6 +382,17 @@ static StackParams stackParams(DartFunction* dartFn, const DecompilationContext&
 	return result;
 }
 
+static bool onlyReturnsTearOffOfArgument(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
+{
+	constexpr int kOffsetOfLastStackArgument = 2 * (int)sizeof(void*);
+	const auto loadsArgument = [](const auto& il) { return il->Kind() == ILInstr::LoadFrameSlot && static_cast<LoadFrameSlotInstr*>(il.get())->fpOffset == kOffsetOfLastStackArgument; };
+	return std::ranges::count_if(il_insns, loadsArgument) == 1 && std::ranges::count_if(il_insns, [](const auto& il) { return allocatesClosure(il.get()); }) == 1
+		&& std::ranges::all_of(il_insns, [&](const auto& il) {
+			return il->Kind() == ILInstr::EnterFrame || il->Kind() == ILInstr::LoadValue || il->Kind() == ILInstr::LeaveFrame || il->Kind() == ILInstr::Return
+				|| loadsArgument(il) || allocatesClosure(il.get());
+		});
+}
+
 static void setPositionsFromStackSlots(FnParams& params, int paramCount)
 {
 	for (auto& param : params.params) {
@@ -900,6 +911,12 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	context.unboxedRecordReturns = unboxedRecordReturns();
 	context.argumentsOfDispatchCall = findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
+	for (auto* dartFn : app.AllFunctions())
+		if (dartFn->Ptr() == dart::Function::null() && dartFn->GetAnalyzedData() != nullptr && onlyReturnsTearOffOfArgument(dartFn->GetAnalyzedData()->il_insns)) {
+			auto& argumentsOnStack = context.argumentCountsOfFunction[dartFn].onStack;
+			if (!argumentsOnStack)
+				argumentsOnStack = 1;
+		}
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			if (const auto paramCount = stackParams(dartFn, context).offsetOfParam.size())
