@@ -461,6 +461,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	for (auto* dartFn : functions) {
 		const auto& code = codeOfFunction.at(dartFn);
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
+		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
 		if (code.declaration) {
 			addAliasedClassesOf(*code.declaration, dartFn->Class().Library());
 			dartSources.emplace(dartFn, dartFunctionSource(*code.declaration, *dartFn, code.decompiledBody, code.asmComments, code.callsInitAsync, code.newVariables));

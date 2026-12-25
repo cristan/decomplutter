@@ -660,6 +660,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments)) {
 				clues.namedArgNumbers.merge(consumedByComments.argNumbers);
 				result.classesAliasedInComments = consumedByComments.aliasedClasses;
+				result.staticFieldsInComments = consumedByComments.staticFields;
 				result.addrsOfFunctionsWithoutName.merge(consumedByComments.addrsOfFunctionsWithoutName);
 				if (dartFn->IsClosure())
 					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
@@ -683,6 +684,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			auto statements = functionStatements(operations, noAssembly, true);
 			comments = statements.AssemblyComments();
 			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
+			result.staticFieldsInComments = statements.ConsumedByStatements().staticFields;
 			result.addrsOfFunctionsWithoutName.merge(statements.ConsumedByStatements().addrsOfFunctionsWithoutName);
 		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);

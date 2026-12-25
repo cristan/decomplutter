@@ -11,7 +11,7 @@ MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)
 MEMBERS_OF(FieldsConstructorCall, cls, passedFields)
 MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
-MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, addrsOfFunctionsWithoutName, declaration, decompiledBody, callsInitAsync, newVariables, stats)
+MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsWithoutName, declaration, decompiledBody, callsInitAsync, newVariables, stats)
 
 // The pointers are to objects that have a MadeInFirstProcess.
 template <typename Value>
