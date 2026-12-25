@@ -83,7 +83,7 @@ static std::string constantCommentText(DartApp& app, const dart::Object& obj)
 		return renderDartDouble(dart::Double::Cast(obj).value());
 	if (const auto literal = DartLiteral(obj))
 		return *literal;
-	if (!obj.IsInstance() || obj.GetClassId() < dart::kNumPredefinedCids)
+	if (!obj.IsInstance() || (obj.GetClassId() < dart::kNumPredefinedCids && obj.GetClassId() != dart::kInstanceCid))
 		return obj.ToCString();
 	const auto& cls = *app.GetClass(obj.GetClassId());
 	const auto name = enumValueName(app, obj, cls);
@@ -212,9 +212,9 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 		case dart::kFloat64x2Cid:
 			return new VarExpression(std::format("{}", obj.ToCString())); 
 		case dart::kLibraryPrefixCid:
-			// TODO: handle LibraryPrefix object
+			return new VarExpression(obj.ToCString());
 		case dart::kInstanceCid:
-			return new VarInstance(app.GetClass(dart::kInstanceCid));
+			return new VarInstance(app.GetClass(dart::kInstanceCid), {}, "const Object()", dart::Instance::Cast(obj).ptr());
 		}
 
 		if (obj.IsInstance()) {

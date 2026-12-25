@@ -33,13 +33,21 @@ bool callAfterCallInBranch(Object value, bool isUsed) {
 bool hasEmptyText(Object value) => value.toString().isEmpty;
 
 class _Unchanged {
-  const _Unchanged();
+  const _Unchanged(this.token);
+
+  final Object token;
 }
 
-const unchanged = _Unchanged();
+const unchanged = _Unchanged(Object());
+
+@neverInline
+Object tokenOfUnchanged() => unchanged.token;
 
 @neverInline
 bool symbolComparison(Symbol field) => field == #alias;
+
+@neverInline
+bool isConstObject(Object token) => identical(token, const Object());
 
 @neverInline
 int objectHashCode(Object value) => value.hashCode;
@@ -55,5 +63,7 @@ void exerciseObjects() {
   use(objectToString(unknown()));
   use(callAfterCallInBranch(unknown(), unknown()));
   use(symbolComparison(unknown()));
+  use(tokenOfUnchanged());
+  use(isConstObject(unknown()));
   use(objectHashCode(unknown()));
 }

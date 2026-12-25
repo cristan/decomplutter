@@ -470,7 +470,7 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 	auto& interfaces = dart::Array::Handle(zone);
 	auto& type = dart::Type::Handle(zone);
 	for (auto dartCls : classes) {
-		if (dartCls == nullptr || dartCls->superCls == nullptr)
+		if (dartCls == nullptr || (dartCls->superCls == nullptr && dartCls->id != dart::kInstanceCid))
 			continue;
 
 		cls = dartCls->ptr;
@@ -481,7 +481,7 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 		if (dartCls->num_type_parameters > 0) {
 			dartCls->typeVectorName = dartType->Arguments().SubvectorName(dartCls->num_type_parameters);
 		}
-		if (dartCls->superCls->num_type_parameters > 0) {
+		if (dartCls->superCls != nullptr && dartCls->superCls->num_type_parameters > 0) {
 			dartCls->parentTypeVectorName = dartType->Arguments().SubvectorName(dartCls->superCls->num_type_parameters);
 		}
 

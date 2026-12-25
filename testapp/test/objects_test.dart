@@ -29,4 +29,10 @@ void main() {
     expect(symbolComparison(#alias), true);
     expect(symbolComparison(#port), false);
   });
+
+  test('tells the constant object from a new one', () {
+    expect(isConstObject(const Object()), true);
+    expect(isConstObject(Object()), false);
+    expect(isConstObject(tokenOfUnchanged()), true);
+  });
 }

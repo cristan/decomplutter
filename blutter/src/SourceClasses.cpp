@@ -228,7 +228,7 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 	case dart::kInstanceCid: {
 		const auto* instance = static_cast<const VarInstance*>(value);
 		return !instance->enumValueName.empty() ? instance->cls->Name() + "." + instance->enumValueName
-			: instance->instance != dart::Instance::null() ? sourceConstantText(dart::Instance::Handle(instance->instance), fieldsConstructorOfClassId) : "";
+			: sourceConstantText(dart::Instance::Handle(instance->instance), fieldsConstructorOfClassId);
 	}
 	}
 	return "";

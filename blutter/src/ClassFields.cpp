@@ -226,7 +226,7 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 		return collection;
 	if (value.IsType())
 		return typeLiteral(*app.TypeDb()->FindOrAdd(dart::Type::Cast(value).ptr()), writeClassName, consumed);
-	if (!value.IsInstance() || value.GetClassId() < dart::kNumPredefinedCids)
+	if (!value.IsInstance() || (value.GetClassId() < dart::kNumPredefinedCids && value.GetClassId() != dart::kInstanceCid))
 		return DartLiteral(value);
 	auto* dartCls = app.GetClass(value.GetClassId());
 	if (isEnumClass(*dartCls)) {
