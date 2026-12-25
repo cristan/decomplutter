@@ -4,7 +4,7 @@
 
 #ifndef NO_CODE_ANALYSIS
 
-static bool decompressesPointer(const AsmIterator& insn)
+bool decompressesPointer(const AsmIterator& insn)
 {
 	return insn.id() == ARM64_INS_ADD && insn.ops(2).reg == CSREG_DART_HEAP && insn.ops(2).shift.value == 32;
 }

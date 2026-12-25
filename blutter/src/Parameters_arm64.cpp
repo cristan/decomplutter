@@ -4,24 +4,27 @@
 
 #ifndef NO_CODE_ANALYSIS
 
-static inline void handleDecompressPointer(AsmIterator& insn, arm64_reg reg) {
-	INSN_ASSERT(insn.id() == ARM64_INS_ADD);
-	INSN_ASSERT(insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == reg);
-	INSN_ASSERT(insn.ops(2).reg == CSREG_DART_HEAP && insn.ops(2).shift.value == 32);
+static void handleDecompressPointer(AsmIterator& insn, arm64_reg reg)
+{
+	INSN_ASSERT(decompressesPointer(insn) && insn.ops(0).reg == reg && insn.ops(1).reg == reg);
 	++insn;
 }
 
-static inline void handleExtraDecompressPointer(AsmIterator& insn, arm64_reg reg) {
-	if (insn.id() != ARM64_INS_ADD) return;
-	if (!(insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == reg)) return;
-	if (!(insn.ops(2).reg == CSREG_DART_HEAP && insn.ops(2).shift.value == 32)) return;
-	++insn;
+static void handleExtraDecompressPointer(AsmIterator& insn, arm64_reg reg)
+{
+	if (decompressesPointer(insn) && insn.ops(0).reg == reg)
+		++insn;
 }
 
-StoreLocalResult FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg)
+static bool isRegisterMove(const AsmIterator& insn)
+{
+	return insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL;
+}
+
+std::optional<StoreLocalResult> FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg)
 {
 	if (insn.address() == firstJumpBackTarget)
-		return StoreLocalResult{};
+		return std::nullopt;
 
 	arm64_reg srcReg = ARM64_REG_INVALID;
 	int offset = 0;
@@ -63,6 +66,7 @@ StoreLocalResult FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg
 
 	if (offset == 0) {
 		insn.SetCurrent(saved_ins);
+		return std::nullopt;
 	}
 	return StoreLocalResult{ srcReg, offset };
 }
@@ -157,6 +161,27 @@ std::tuple<A64::Register, A64::Register> FunctionAnalyzer::unboxParam(AsmIterato
 	return {};
 }
 
+// An argument above fp, at a distance that depends on the number in indexReg:
+//   add x2, fp, w4, sxtw #2
+//   ldr x2, [x2, #8]
+FunctionAnalyzer::StackArgumentLoad FunctionAnalyzer::handleStackArgumentLoad(AsmIterator& insn, arm64_reg indexReg)
+{
+	INSN_ASSERT(insn.id() == ARM64_INS_ADD && insn.ops(1).reg == CSREG_DART_FP);
+	// shift only 2 because the number of parameter is Smi (tagged)
+	INSN_ASSERT(ToCapstoneReg(insn.ops(2).reg) == ToCapstoneReg(indexReg) && insn.ops(2).ext == ARM64_EXT_SXTW && insn.ops(2).shift.value == 2);
+	const auto tmpReg = insn.ops(0).reg;
+	++insn;
+
+	// LDUR is used when offset is negative
+	INSN_ASSERT(insn.id() == ARM64_INS_LDR || insn.id() == ARM64_INS_LDUR);
+	INSN_ASSERT(insn.ops(1).mem.base == tmpReg);
+	const StackArgumentLoad load{ insn.ops(0).reg, insn.ops(1).mem.disp };
+	++insn;
+
+	fnInfo->State()->ClearRegister(tmpReg);
+	return load;
+}
+
 void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt)
 {
 	if (paramCnt == 0)
@@ -167,30 +192,17 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 		// A function doesn't load the fixed parameters it doesn't use.
 		if (insn.id() != ARM64_INS_ADD)
 			break;
-		INSN_ASSERT(insn.ops(1).reg == CSREG_DART_FP);
-		// shift only 2 because the number of parameter is Smi (tagged)
-		INSN_ASSERT(ToCapstoneReg(insn.ops(2).reg) == paramCntReg && insn.ops(2).ext == ARM64_EXT_SXTW && insn.ops(2).shift.value == 2);
-		const auto tmpReg = insn.ops(0).reg;
-		++insn;
-
-		INSN_ASSERT(insn.id() == ARM64_INS_LDR);
-		//INSN_ASSERT(insn.ops(0).reg == tmpReg); // ops[0] might be decimal
-		INSN_ASSERT(insn.ops(1).mem.base == tmpReg);
-		const auto valReg = insn.ops(0).reg;
-		const int slot = (int)(insn.ops(1).mem.disp / sizeof(void*));
-		++insn;
-
-		fnInfo->State()->ClearRegister(tmpReg);
+		const auto [valReg, offset] = handleStackArgumentLoad(insn, paramCntReg);
+		const int slot = offset / (int)sizeof(void*);
 		auto val = fnInfo->Vars()->ValParam(fnInfo->params.NumParam());
 		fnInfo->State()->SetRegister(valReg, val);
 
 		// the parameter value might be saved to stack as if it is a local variable but with fixed negative offset from FP
-		const auto storeRes = handleStoreLocal(insn, valReg);
-		if (storeRes.fpOffset != 0) {
-			fnInfo->State()->SetLocal(storeRes.fpOffset, val);
-		}
+		const auto store = handleStoreLocal(insn, valReg);
+		if (store)
+			fnInfo->State()->SetLocal(store->fpOffset, val);
 
-		fnInfo->params.add(FnParamInfo{ valReg, storeRes.fpOffset });
+		fnInfo->params.add(FnParamInfo{ valReg, store ? store->fpOffset : 0 });
 		// Counted past the optional arguments, the last fixed parameter is in slot 2, above the saved fp and lr.
 		if (paramCnt != INT_MAX)
 			fnInfo->params.back().position = paramCnt + 1 - slot - (fnInfo->params.implicitParamName ? 1 : 0);
@@ -257,21 +269,11 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 
 		// parameter might not be used and no loading value
 		if (insn.id() == ARM64_INS_ADD && insn.ops(1).reg == CSREG_DART_FP) {
-			// shift only 2 because the number of parameter is Smi (tagged)
-			INSN_ASSERT(ToCapstoneReg(insn.ops(2).reg) == optionalParamCntReg && insn.ops(2).ext == ARM64_EXT_SXTW && insn.ops(2).shift.value == 2);
-			const auto tmpReg = insn.ops(0).reg;
-			++insn;
-
-			// LDUR is used when offset is negative
-			INSN_ASSERT(insn.id() == ARM64_INS_LDR || insn.id() == ARM64_INS_LDUR);
-			//INSN_ASSERT(insn.ops(0).reg == tmpReg); // ops[0] might be decimal
-			INSN_ASSERT(insn.ops(1).mem.base == tmpReg && insn.ops(1).mem.disp == 8 * (1 - i));
-			const auto valReg = insn.ops(0).reg;
-			fnInfo->State()->ClearRegister(tmpReg);
+			const auto [valReg, offset] = handleStackArgumentLoad(insn, optionalParamCntReg);
+			INSN_ASSERT(offset == 8 * (1 - i));
 			auto val = fnInfo->Vars()->ValParam(fnInfo->params.NumParam());
 			fnInfo->State()->SetRegister(valReg, val);
 			fnInfo->params.add(FnParamInfo{ A64::Register{ valReg } });
-			++insn;
 		}
 		else {
 			fnInfo->params.add(FnParamInfo{});
@@ -297,8 +299,7 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 
 		// might be moved to another register
 		while (!insn.IsBranch()) {
-			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-			INSN_ASSERT(insn.ops(0).type == ARM64_OP_REG && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL);
+			INSN_ASSERT(isRegisterMove(insn));
 			const auto srcReg = A64::Register{ insn.ops(1).reg };
 			auto valParam = fnInfo->State()->MoveRegister(insn.ops(0).reg, srcReg);
 			INSN_ASSERT(valParam);
@@ -325,8 +326,7 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			}
 			else {
 				// moving register
-				INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-				INSN_ASSERT(insn.ops(0).type == ARM64_OP_REG && insn.ops(1).type == ARM64_OP_REG);
+				INSN_ASSERT(isRegisterMove(insn));
 				const auto srcReg = A64::Register{ insn.ops(1).reg };
 				auto itr = std::find_if(optParams2.begin(), optParams2.end(), [&](auto const& param) { return param.valReg == srcReg; });
 				INSN_ASSERT(itr != optParams2.end());
@@ -346,13 +346,10 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 			}
 		}
 
-		while (true) {
-			const auto storeRes = handleStoreLocal(insn);
-			if (storeRes.fpOffset == 0)
-				break;
-			auto val = fnInfo->State()->GetValue(storeRes.srcReg);
+		while (const auto store = handleStoreLocal(insn)) {
+			auto val = fnInfo->State()->GetValue(store->srcReg);
 			INSN_ASSERT(val && val->RawTypeId() == VarValue::Parameter);
-			fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+			fnInfo->State()->SetLocal(store->fpOffset, val);
 		}
 	}
 }
@@ -583,28 +580,16 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 			const auto tmpReg = insn.ops(0).reg;
 			++insn;
 
-			INSN_ASSERT(insn.id() == ARM64_INS_ADD);
-			INSN_ASSERT(insn.ops(1).reg == CSREG_DART_FP);
-			INSN_ASSERT(insn.ops(2).reg == tmpReg && insn.ops(2).ext == ARM64_EXT_SXTW && insn.ops(2).shift.value == 2);
-			const auto tmpReg2 = insn.ops(0).reg;
-			++insn;
-
-			INSN_ASSERT(insn.id() == ARM64_INS_LDR);
-			INSN_ASSERT(insn.ops(0).reg == tmpReg2);
-			INSN_ASSERT(insn.ops(1).mem.base == tmpReg2 && insn.ops(1).mem.disp == sizeof(void*));
-			const auto valReg = insn.ops(0).reg;
-			++insn;
-
+			const auto [valReg, offset] = handleStackArgumentLoad(insn, tmpReg);
+			INSN_ASSERT(offset == sizeof(void*));
 			fnInfo->State()->ClearRegister(tmpReg);
-			fnInfo->State()->ClearRegister(tmpReg2);
 			auto val = fnInfo->Vars()->ValParam(fnInfo->params.NumParam());
 			fnInfo->State()->SetRegister(valReg, val);
 			fnInfo->params.add(FnParamInfo{ A64::Register{valReg}, std::move(paramName) });
 			fnInfo->params.back().isRequired = isRequired;
 
-			const auto storeRes = handleStoreLocal(insn, valReg);
-			if (storeRes.fpOffset != 0)
-				fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+			if (const auto store = handleStoreLocal(insn, valReg))
+				fnInfo->State()->SetLocal(store->fpOffset, val);
 		}
 		else {
 			fnInfo->params.add(FnParamInfo{ std::move(paramName) });
@@ -651,7 +636,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 		}
 
 		// doing loop here because the moving value to another register can be in any order and multiple time
-		while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+		while (isRegisterMove(insn)) {
 			auto val = fnInfo->State()->MoveRegister(insn.ops(0).reg, insn.ops(1).reg);
 			INSN_ASSERT(val);
 			++insn;
@@ -687,7 +672,7 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 				++insn;
 			}
 
-			while (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+			while (isRegisterMove(insn)) {
 				// don't move register on another branch
 				INSN_ASSERT(nextParamAddr != 0);
 				// TODO: verify final register for valNameCurrParamPos (set when "nameParamCnt && !isLastName") in this branch 
@@ -736,11 +721,10 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 
 		if (doLoadValue) {
 			// this value might be stored into a local variable
-			const auto storeRes = handleStoreLocal(insn);
-			if (storeRes.fpOffset != 0) {
-				auto val = fnInfo->State()->GetValue(storeRes.srcReg);
+			if (const auto store = handleStoreLocal(insn)) {
+				auto val = fnInfo->State()->GetValue(store->srcReg);
 				INSN_ASSERT(val && val->RawTypeId() == VarValue::Parameter);
-				fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+				fnInfo->State()->SetLocal(store->fpOffset, val);
 			}
 		}
 		// end of a named parameter
@@ -851,17 +835,8 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 
 	handleExtraDecompressPointer(insn, sizeReg);
 
-	INSN_ASSERT(insn.id() == ARM64_INS_ADD);
-	INSN_ASSERT(insn.ops(1).reg == CSREG_DART_FP);
-	INSN_ASSERT(ToCapstoneReg(insn.ops(2).reg) == sizeReg && insn.ops(2).ext == ARM64_EXT_SXTW && insn.ops(2).shift.value == 2);
-	const auto tmpReg = insn.ops(0).reg;
-	fnInfo->State()->ClearRegister(tmpReg);
-	++insn;
-
-	INSN_ASSERT(insn.id() == ARM64_INS_LDR);
-	INSN_ASSERT(insn.ops(1).mem.base == tmpReg && insn.ops(1).mem.disp == 0x10);
-	INSN_ASSERT(insn.ops(0).reg == tmpReg);
-	++insn;
+	const auto [tmpReg, offset] = handleStackArgumentLoad(insn, sizeReg);
+	INSN_ASSERT(offset == 0x10);
 
 	if (tmpReg != typeArgReg) {
 		INSN_ASSERT(insn.id() == ARM64_INS_MOV);
@@ -994,7 +969,7 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	RegisterAliases aliases;
 	while (insn.address() != firstJumpBackTarget) {
 		// Note: no need to check register is not defined before used because this function is called before any register is set
-		if (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+		if (isRegisterMove(insn)) {
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
 			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
@@ -1132,10 +1107,8 @@ void FunctionAnalyzer::handleClosureContext(AsmIterator& insn, arm64_reg firstPa
 	// as of now, track only function parameters, so clear the context register as if it is freed
 	fnInfo->State()->ClearRegister(fnInfo->closureContextReg);
 
-	const auto storeContextRes = handleStoreLocal(insn, contextReg);
-	if (storeContextRes.fpOffset != 0) {
-		fnInfo->closureContextLocalOffset = storeContextRes.fpOffset;
-	}
+	if (const auto store = handleStoreLocal(insn, contextReg))
+		fnInfo->closureContextLocalOffset = store->fpOffset;
 }
 
 void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg firstParamReg)
@@ -1284,7 +1257,7 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 		bool progressed = false;
 
 		// moving registers (support short-lived tmp shuffle chains in prologue)
-		while (insn.address() != firstJumpBackTarget && insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL) {
+		while (insn.address() != firstJumpBackTarget && isRegisterMove(insn)) {
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
 			auto* val = valueIn(srcReg);
@@ -1297,19 +1270,14 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 		}
 
 		// the value might be saved to stack as if it is a local variable but with fixed negative offset from FP
-		while (true) {
-			const auto storeRes = handleStoreLocal(insn);
-			if (storeRes.fpOffset == 0)
-				break;
+		while (const auto store = handleStoreLocal(insn)) {
 			progressed = true;
 
-			const auto srcReg = A64::Register{ storeRes.srcReg };
-			if (fnInfo->typeArgumentReg == srcReg) {
-				fnInfo->typeArgumentLocalOffset = storeRes.fpOffset;
-				continue;
-			}
-			if (auto* val = valueIn(srcReg))
-				fnInfo->State()->SetLocal(storeRes.fpOffset, val);
+			const auto srcReg = A64::Register{ store->srcReg };
+			if (fnInfo->typeArgumentReg == srcReg)
+				fnInfo->typeArgumentLocalOffset = store->fpOffset;
+			else if (auto* val = valueIn(srcReg))
+				fnInfo->State()->SetLocal(store->fpOffset, val);
 			// unknown spill source: gracefully degrade and continue.
 		}
 
@@ -1434,10 +1402,9 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	const auto argsDescReg = [&] {
 		auto argsDescReg = ARM64_REG_INVALID;
 		if (fnInfo->State()->GetValue(CSREG_ARGS_DESC) == nullptr) {
-			const auto storeArgsDescRes = handleStoreLocal(insn, CSREG_ARGS_DESC);
-			if (storeArgsDescRes.fpOffset != 0) {
+			if (const auto store = handleStoreLocal(insn, CSREG_ARGS_DESC)) {
 				// save ArgumentsDescriptor to stack
-				fnInfo->State()->SetLocal(storeArgsDescRes.fpOffset, fnInfo->Vars()->ValArgsDesc());
+				fnInfo->State()->SetLocal(store->fpOffset, fnInfo->Vars()->ValArgsDesc());
 				argsDescReg = CSREG_ARGS_DESC;
 			}
 

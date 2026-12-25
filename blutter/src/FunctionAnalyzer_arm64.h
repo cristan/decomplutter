@@ -46,8 +46,8 @@ public:
   } while (false)
 
 struct StoreLocalResult {
-	arm64_reg srcReg{ ARM64_REG_INVALID };
-	int fpOffset{ 0 };
+	arm64_reg srcReg;
+	int fpOffset;
 };
 
 class FunctionAnalyzer
@@ -64,6 +64,11 @@ public:
 	// returns an instruction after the prologue
 	void handlePrologue(AsmIterator& insItr, uint64_t endPrologueAddr);
 	std::tuple<A64::Register, A64::Register> unboxParam(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
+	struct StackArgumentLoad {
+		arm64_reg dstReg;
+		int offset;
+	};
+	StackArgumentLoad handleStackArgumentLoad(AsmIterator& insn, arm64_reg indexReg);
 	void handleFixedParameters(AsmIterator& insn, arm64_reg paramCntReg, int paramCnt);
 	void handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg);
 	void handleOptionalNamedParameters(AsmIterator& insn, arm64_reg paramCntReg);
@@ -79,7 +84,7 @@ public:
 	void addParametersReadAtEntry();
 	std::vector<A64::Register> parameterRegistersReadAtEntry();
 
-	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
+	std::optional<StoreLocalResult> handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
 	void handleVariableInitialization(AsmIterator& insn);
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
@@ -182,4 +187,5 @@ private:
 };
 
 bool isThreadLoad(const AsmIterator& insn, std::string_view threadField);
+bool decompressesPointer(const AsmIterator& insn);
 bool writesFirstOperand(const AsmIterator& i);
