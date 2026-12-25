@@ -53,6 +53,22 @@ String ifFlagIsSet(int flags) {
 }
 
 @neverInline
+String ifIndexIsFound(int index) {
+  if (index == -1) {
+    return 'not found';
+  }
+  return 'found';
+}
+
+@neverInline
+String ifBelowNegativeNumber(int latitude) {
+  if (latitude < -90) {
+    return 'outside the map';
+  }
+  return 'on the map';
+}
+
+@neverInline
 String nestedIf(int a, int b) {
   if (a > 0) {
     if (b > 0) {
@@ -129,6 +145,8 @@ void exerciseConditions() {
   use(ifElseChain(unknown()));
   use(ifWithoutElse(unknown()));
   use(ifFlagIsSet(unknown()));
+  use(ifIndexIsFound(unknown()));
+  use(ifBelowNegativeNumber(unknown()));
   use(nestedIf(unknown(), unknown()));
   use(switchOnInt(unknown()));
   use(switchOnString(unknown()));

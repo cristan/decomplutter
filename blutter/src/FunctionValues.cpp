@@ -179,13 +179,16 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 			consumed.instructions.insert({ test->load->Start(), test->classIdReader->Start(), compare->Start() });
 			return condition;
 		}
-	if (compare == nullptr || compare->op == CompareInstr::Op::Cmn || op == signedOperators.end())
+	if (compare == nullptr || op == signedOperators.end())
 		return std::nullopt;
 	consumed.instructions.insert(compare->Start());
 	if (compare->op == CompareInstr::Op::Tst) {
 		const auto isAnyBitSet = compare->rhs.kind == CompareInstr::Operand::Imm && (cc == ARM64_CC_EQ || cc == ARM64_CC_NE) ? BitTest(compare->Start(), compare->lhs.reg, compare->rhs.imm, consumed) : std::nullopt;
 		return isAnyBitSet && cc == ARM64_CC_EQ ? std::optional(isAnyBitSet->Negated()) : isAnyBitSet;
 	}
+	const bool comparesWithNegative = compare->op == CompareInstr::Op::Cmn;
+	if (comparesWithNegative && compare->rhs.kind != CompareInstr::Operand::Imm)
+		return std::nullopt;
 	if (compare->rhs.IsNull()) {
 		const auto value = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
 		return value ? std::optional(comparison(operandText(*value, kEqualityPrecedence + 1), op->second, "null")) : std::nullopt;
@@ -198,14 +201,14 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		if (compare->rhs.kind == CompareInstr::Operand::Imm) {
 			// A small int is stored as twice its value.
 			const auto number = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string(compare->rhs.imm / 2))) : std::nullopt;
+			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string((comparesWithNegative ? -compare->rhs.imm : compare->rhs.imm) / 2))) : std::nullopt;
 		}
 		const auto isSame = conditionOfSameObject(compare, consumed);
 		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
 	}
 	const auto lhs = UnboxedIntAt(compare->Start(), compare->lhs.reg, consumed);
 	const auto immediate = code.ImmediateReadAt(compare->Start(), compare->rhs);
-	const auto rhs = immediate ? std::optional<DartText>(std::to_string(*immediate)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
+	const auto rhs = immediate ? std::optional<DartText>(std::to_string(comparesWithNegative ? -*immediate : *immediate)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
 	if (!lhs || !rhs)
 		return std::nullopt;
 	return comparison(*lhs, op->second, *rhs);

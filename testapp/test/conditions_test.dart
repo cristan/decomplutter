@@ -20,6 +20,14 @@ void main() {
     expect([ifFlagIsSet(17), ifFlagIsSet(15), ifFlagIsSet(-1), ifFlagIsSet(-17)], ['set', 'not set', 'set', 'not set']);
   });
 
+  test('says "not found" for the index -1', () {
+    expect([ifIndexIsFound(-1), ifIndexIsFound(1), ifIndexIsFound(-3)], ['not found', 'found', 'found']);
+  });
+
+  test('puts a latitude below -90 outside the map', () {
+    expect([ifBelowNegativeNumber(-91), ifBelowNegativeNumber(-89), ifBelowNegativeNumber(91)], ['outside the map', 'on the map', 'on the map']);
+  });
+
   test('tells a negative number from a positive one', () {
     expect(ifElseChain(-1), 'negative');
     expect(ifElseChain(53317), 'positive');
