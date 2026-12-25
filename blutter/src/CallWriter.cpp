@@ -166,7 +166,12 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	auto receiver = arguments.InstanceReceiver(fn, call, receiverConsumed);
 	if (!receiver)
 		return std::nullopt;
-	const auto passed = isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
+	auto passed = isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
+	if (!isGetter && !passed) {
+		const auto& signature = signatureOf(fn);
+		if (!signature.IsNull() && signature.NumParameters() == signature.num_implicit_parameters())
+			passed = CallArguments::PassedArguments{};
+	}
 	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
@@ -191,6 +196,24 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 	if (member->isGetterOrTearOff)
 		return CallText{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name, member->name };
 	const auto passed = arguments.DispatchArguments(call, consumed);
+	if (!passed) {
+		const auto receiverText = operandText(*receiver, kPrimaryPrecedence);
+		if (member->name == "clear" || member->name == "moveNext")
+			return CallText{ receiverText + "." + member->name + "()", member->name };
+		if (member->name == "elementAt") {
+			Consumed indexConsumed;
+			const auto index = values.UnboxedIntAt(call->Start(), A64::Register::R2, indexConsumed);
+			if (index) {
+				consumed.merge(indexConsumed);
+				return CallText{ receiverText + ".elementAt(" + *index + ")", member->name };
+			}
+			if (const auto indexValue = code.ArgumentIn(call, A64::Register::R2))
+				if (const auto object = values.ObjectValue(indexValue, indexConsumed)) {
+					consumed.merge(indexConsumed);
+					return CallText{ receiverText + ".elementAt(" + object->text + ")", member->name };
+				}
+		}
+	}
 	const auto text = memberCallText(*receiver, member->name, passed);
 	return text ? std::optional(CallText{ *text, member->name }) : std::nullopt;
 }

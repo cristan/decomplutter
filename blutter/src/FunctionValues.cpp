@@ -151,7 +151,7 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 	case ILInstr::LoadArrayElement: {
 		auto* load = static_cast<LoadArrayElementInstr*>(il);
-		return arrayElement(il->Start(), load->arrReg, load->idx, consumed);
+		return arrayElement(il->Start(), load->arrReg, load->idx, load->arrayOp, consumed);
 	}
 	default:
 		return std::nullopt;
@@ -278,16 +278,20 @@ std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64:
 	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
 }
 
-std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed) {
+std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {
 	const auto arrayText = ObjectAt(addr, array, consumed);
 	const auto indexText = index.kind == VarStorage::Register ? calculationOperand(addr, index.reg, consumed) : literal(index.Name());
 	if (!arrayText || !indexText)
 		return std::nullopt;
+	if (arrayOp.arrType == ArrayOp::String)
+		return Expression{ operandText(*arrayText, kPrimaryPrecedence) + ".codeUnitAt(" + indexText->text + ")", kPrimaryPrecedence };
 	return Expression{ operandText(*arrayText, kPrimaryPrecedence) + "[" + indexText->text + "]", kPrimaryPrecedence };
 }
 
 std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
-	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, consumed);
+	if (store->arrayOp.arrType == ArrayOp::String)
+		return std::nullopt;
+	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
 	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
 }
