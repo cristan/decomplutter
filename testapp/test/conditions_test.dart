@@ -28,6 +28,11 @@ void main() {
     expect([ifBelowNegativeNumber(-91), ifBelowNegativeNumber(-89), ifBelowNegativeNumber(91)], ['outside the map', 'on the map', 'on the map']);
   });
 
+  test('gives 21 for large and 13 for small', () {
+    expect(choiceBetweenNumbers(hiddenFromCompiler(true)), [21]);
+    expect(choiceBetweenNumbers(hiddenFromCompiler(false)), [13]);
+  });
+
   test('tells a negative number from a positive one', () {
     expect(ifElseChain(-1), 'negative');
     expect(ifElseChain(53317), 'positive');

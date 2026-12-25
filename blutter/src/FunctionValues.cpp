@@ -289,6 +289,16 @@ std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Con
 	return Expression{ condition->text + " ? " + trueValue->text + " : " + falseValue->text, kConditionalPrecedence };
 }
 
+std::optional<Expression> FunctionValues::selectedSmi(SsaValue* value, Consumed& consumed) {
+	const ILInstr* definition = code.DefinitionOf(value);
+	const auto selected = definition != nullptr ? SelectedSmiFrom(code, definition) : std::nullopt;
+	const auto condition = selected ? ConditionReadBy(selected->select, selected->select->cc, consumed) : std::nullopt;
+	if (!condition)
+		return std::nullopt;
+	consumed.instructions.insert(selected->instructionAddrs.begin(), selected->instructionAddrs.end());
+	return Expression{ condition->text + " ? " + std::to_string(selected->whereTrue) + " : " + std::to_string(selected->whereFalse), kConditionalPrecedence };
+}
+
 std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	SsaValue* value = code.ValueReadAt(addr, reg);
 	if (value != nullptr && isKnownInt(value))
@@ -584,6 +594,8 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			return Expression{ WithIntConversion(*code.DefinitionOf(value), number->text), kPrimaryPrecedence };
 		return number;
 	}
+	if (auto number = selectedSmi(value, consumed))
+		return number;
 	if (ILInstr* il = code.DefinitionOf(value); il != nullptr && order.WritableCalculatedInt(il) != nullptr) {
 		auto calculation = ComputedValue(il, consumed);
 		if (calculation)
@@ -991,7 +1003,7 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
 		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
 	const ILInstr* definition = code.DefinitionOf(value);
-	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || order.WritableCalculatedInt(definition) != nullptr))
+	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || SelectedSmiFrom(code, definition) || order.WritableCalculatedInt(definition) != nullptr))
 		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());

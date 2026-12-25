@@ -69,6 +69,9 @@ String ifBelowNegativeNumber(int latitude) {
 }
 
 @neverInline
+List<int> choiceBetweenNumbers(bool isLarge) => [isLarge ? 21 : 13];
+
+@neverInline
 String nestedIf(int a, int b) {
   if (a > 0) {
     if (b > 0) {
@@ -147,6 +150,7 @@ void exerciseConditions() {
   use(ifFlagIsSet(unknown()));
   use(ifIndexIsFound(unknown()));
   use(ifBelowNegativeNumber(unknown()));
+  use(choiceBetweenNumbers(unknown()));
   use(nestedIf(unknown(), unknown()));
   use(switchOnInt(unknown()));
   use(switchOnString(unknown()));

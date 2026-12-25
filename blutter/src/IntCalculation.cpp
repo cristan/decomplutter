@@ -25,8 +25,36 @@ bool holdsObject(const FunctionInstructions& code, const ILInstr* il, const Comp
 		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize));
 }
 
+// Returns the numbers as the registers hold them, where a small int is twice its value.
+std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, const ILInstr* il) {
+	if (il->Kind() == ILInstr::Select) {
+		const auto* select = static_cast<const SelectInstr*>(il);
+		if (select->form == SelectInstr::Form::Csel)
+			return std::nullopt;
+		return SelectedSmi{ select, select->form == SelectInstr::Form::Cset ? 1 : -1, 0, { il->Start() } };
+	}
+	const auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(il) : nullptr;
+	if (binary == nullptr || binary->rhs.kind != CompareInstr::Operand::Imm)
+		return std::nullopt;
+	const SsaValue* value = code.ValueReadAt(il->Start(), binary->lhs.reg);
+	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	auto selected = definition != nullptr ? selectedNumbers(code, definition) : std::nullopt;
+	if (!selected)
+		return std::nullopt;
+	for (int64_t* number : { &selected->whereTrue, &selected->whereFalse })
+		switch (binary->op) {
+		case Op::Shl: *number <<= binary->rhs.imm; break;
+		case Op::And: *number &= binary->rhs.imm; break;
+		case Op::Add: *number += binary->rhs.imm; break;
+		case Op::Sub: *number -= binary->rhs.imm; break;
+		default: return std::nullopt;
+		}
+	selected->instructionAddrs.insert(il->Start());
+	return selected;
+}
+
 bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary) {
-	if (binary->width != sizeof(int64_t) || binary->mayNegateBool() || holdsObject(code, binary, binary->lhs) || holdsObject(code, binary, binary->rhs))
+	if (binary->width != sizeof(int64_t) || binary->mayNegateBool() || selectedNumbers(code, binary) || holdsObject(code, binary, binary->lhs) || holdsObject(code, binary, binary->rhs))
 		return false;
 	const auto rhs = constantOperand(code, binary, binary->rhs);
 	switch (binary->op) {
@@ -40,6 +68,15 @@ bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary
 }
 
 }  // namespace
+
+std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, const ILInstr* il) {
+	auto selected = selectedNumbers(code, il);
+	if (!selected || selected->whereTrue % 2 != 0 || selected->whereFalse % 2 != 0)
+		return std::nullopt;
+	selected->whereTrue /= 2;
+	selected->whereFalse /= 2;
+	return selected;
+}
 
 SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {
 	A64::Register dstReg;

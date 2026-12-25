@@ -163,6 +163,7 @@ private:
 	bool isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
+	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
 	bool isKnownInt(SsaValue* value) const;
 	std::string staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
