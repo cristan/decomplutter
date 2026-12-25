@@ -339,8 +339,8 @@ void FunctionAnalyzer::handleOptionalPositionalParameters(AsmIterator& insn, arm
 		// Note: optParams2 MUST be ordered same as previous steps but some parameter might have no default value (required or unused)
 		for (int i = fnInfo->params.numFixedParam, j = 0; i < fnInfo->params.NumParam(); i++) {
 			if (fnInfo->params[i].valReg.IsSet()) {
-				INSN_ASSERT(fnInfo->State()->GetValue(optParams2[j].valReg)->AsParam()->idx == i);
 				INSN_ASSERT(j < optParams2.size());
+				INSN_ASSERT(fnInfo->State()->GetValue(optParams2[j].valReg)->AsParam()->idx == i);
 				setDefaultValue(fnInfo->params[i], std::move(optParams2[j].val));
 				j++;
 			}
