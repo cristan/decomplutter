@@ -482,16 +482,32 @@ const MachineInstr* FunctionInstructions::lastWriteOfRegister(A64::Register reg,
 	return found;
 }
 
+// Moves, constants and loads from the frame, for example, can write a value that nothing reads.
+static bool onlyWritesValuesThatAreRead(const ILInstr* il) {
+	if (il == nullptr)
+		return false;
+	switch (il->Kind()) {
+	case ILInstr::LoadField:
+	case ILInstr::DecompressPointer:
+	case ILInstr::BinaryOp:
+	case ILInstr::UnaryOp:
+	case ILInstr::BinaryDoubleOp:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const {
 	const bool isDispatchCall = call->Kind() == ILInstr::GdtCall;
+	bool isBeforeClassIdLoad = false;
 	const size_t blockStart = firstIndexOfBlock[BlockOf(call->Start())];
 	for (size_t index = indexOf(call->Start()); index > blockStart; ) {
 		const auto& instr = machineInstrs[--index];
 		const auto* il = InstructionAt(instr.addr);
-		if (isDispatchCall && il != nullptr && (il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi))
-			return false;
+		isBeforeClassIdLoad |= isDispatchCall && il != nullptr && (il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi);
 		if (instr.writes[reg])
-			return isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG]);
+			return isBeforeClassIdLoad ? onlyWritesValuesThatAreRead(il) : isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG]);
 		if (instr.reads[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
 			return false;
 	}

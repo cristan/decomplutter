@@ -6,6 +6,11 @@ void main() {
     expect(listWhere([-1, 0, 1]), [1]);
   });
 
+  test('tells whether a list has a port', () {
+    expect(listContains([443, 53317], 53317), true);
+    expect(listContains([443, 53317], 8080), false);
+  });
+
   test('puts the chosen theme in the settings', () {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });
