@@ -1,6 +1,5 @@
 #pragma once
 #include "DartText.h"
-#include "UnwrittenCode.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -30,27 +29,17 @@ struct FnParams;
 struct ReturnValueRender;
 struct VarInstance;
 
-// Per-dump tallies of the `// dart:` emitter's outcome, reported once at the end.
-// The emitted kinds count return statements, of which a function with branches has several.
+// Boxed up to Record are counted per return statement, the others per function.
+enum class EmitterOutcome {
+	Real, WithBranches, Boxed, Field, Literal, Double, String, Param, ReturnedCall, JoinedValue, Closure, Record, WithCalls, WithStores,
+	RejectUnreachableCode, RejectIrreducible,
+};
+
+// The outcomes of writing one function as Dart, for the statistics that a run ends with.
 struct EmitterStats {
-	int emittedReal = 0;
-	int emittedWithBranches = 0;
-	int emittedBoxed = 0;
-	int emittedField = 0;
-	int emittedLiteral = 0;
-	int emittedDouble = 0;
-	int emittedString = 0;
-	int emittedParam = 0;
-	int emittedReturnedCall = 0;
-	int emittedJoinedValue = 0;
-	int emittedClosure = 0;
-	int emittedRecord = 0;
-	int emittedWithCalls = 0;
-	int emittedWithStores = 0;
-	int rejectUnreachableCode = 0;
-	int rejectIrreducible = 0;
-	// Without the functions that the two rejects above count.
-	UnwrittenCodeCounts unwrittenCode;
+	std::vector<EmitterOutcome> outcomes;
+	// The kinds of code that keep the function from being complete Dart. Also empty when outcomes has a Reject.
+	std::set<std::string> unwrittenKinds;
 };
 
 // The constructor that takes the fields of a class's objects as named parameters, such as `AnyhowException` or `FR.fromFields`.
@@ -104,7 +93,7 @@ struct DecompiledBody {
 };
 
 // Returns the Dart statements of one function's body,
-// or nothing when part of the function can't be written as Dart. Tallies the outcome into stats.
+// or nothing when part of the function can't be written as Dart. Adds the outcomes to stats.
 std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
 	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
 

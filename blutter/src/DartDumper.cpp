@@ -19,6 +19,7 @@
 #include "FunctionStatements.h"
 #include "MixedBody.h"
 #include "Operation.h"
+#include "UnwrittenCode.h"
 #include "il.h"
 #include "Util.h"
 #include "VarValue.h"
@@ -342,10 +343,11 @@ struct FunctionCode {
 	std::set<std::string> newVariables;
 	std::set<int> namedArgNumbers;
 	std::vector<DartCode> defaultValueSuffixes;
+	EmitterStats stats;
 };
 
 #ifndef NO_CODE_ANALYSIS
-// What decompiling a function reads about the whole app, and what decompiling every function collects.
+// What decompiling a function reads about the whole app, and what it works out that other functions need too.
 struct DecompilationContext {
 	bool isObfuscated;
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
@@ -360,7 +362,6 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, Captures>> capturesOfCreatedClosures;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;
-	EmitterStats emitStats;
 };
 
 // The frame offsets of a function's stack parameters by their indexes, and their number when only its callers show it.
@@ -428,15 +429,15 @@ struct FunctionAnalysis {
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
 
-void printDecompilationStats(const EmitterStats& emitStats)
+void printDecompilationStats(std::map<EmitterOutcome, int> countOfOutcome, const UnwrittenCodeCounts& unwrittenCode)
 {
 	std::cerr << std::format("dart emitter: {} emitted-real ({} with calls, {} with stores, {} with branches)\n",
-		emitStats.emittedReal, emitStats.emittedWithCalls, emitStats.emittedWithStores, emitStats.emittedWithBranches);
+		countOfOutcome[EmitterOutcome::Real], countOfOutcome[EmitterOutcome::WithCalls], countOfOutcome[EmitterOutcome::WithStores], countOfOutcome[EmitterOutcome::WithBranches]);
 	std::cerr << std::format("  emitted-real kinds: literal={} double={} string={} param={} boxed={} field={} returned-call={} joined-value={} closure={} record={}\n",
-		emitStats.emittedLiteral, emitStats.emittedDouble, emitStats.emittedString, emitStats.emittedParam,
-		emitStats.emittedBoxed, emitStats.emittedField, emitStats.emittedReturnedCall, emitStats.emittedJoinedValue, emitStats.emittedClosure, emitStats.emittedRecord);
-	std::cerr << std::format("  rejects: unreachable-code={} irreducible={}\n", emitStats.rejectUnreachableCode, emitStats.rejectIrreducible);
-	std::cerr << unwrittenCodeText(emitStats.unwrittenCode);
+		countOfOutcome[EmitterOutcome::Literal], countOfOutcome[EmitterOutcome::Double], countOfOutcome[EmitterOutcome::String], countOfOutcome[EmitterOutcome::Param],
+		countOfOutcome[EmitterOutcome::Boxed], countOfOutcome[EmitterOutcome::Field], countOfOutcome[EmitterOutcome::ReturnedCall], countOfOutcome[EmitterOutcome::JoinedValue], countOfOutcome[EmitterOutcome::Closure], countOfOutcome[EmitterOutcome::Record]);
+	std::cerr << std::format("  rejects: unreachable-code={} irreducible={}\n", countOfOutcome[EmitterOutcome::RejectUnreachableCode], countOfOutcome[EmitterOutcome::RejectIrreducible]);
+	std::cerr << unwrittenCodeText(unwrittenCode);
 }
 
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
@@ -716,10 +717,10 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const ShownAssembly noAssembly;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		if (analysis.cfg.IsIrreducible())
-			++context.emitStats.rejectIrreducible;
+			result.stats.outcomes.push_back(EmitterOutcome::RejectIrreducible);
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
-			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, context.emitStats);
+			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
 		}
 		if (result.decompiledBody)
 			result.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
@@ -1170,6 +1171,14 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
-	printDecompilationStats(context.emitStats);
+	std::map<EmitterOutcome, int> countOfOutcome;
+	UnwrittenCodeCounts unwrittenCode;
+	for (const auto* dartFn : functions) {
+		const auto& stats = codeOfFunction.at(dartFn).stats;
+		for (const auto outcome : stats.outcomes)
+			++countOfOutcome[outcome];
+		countUnwrittenCode(stats.unwrittenKinds, dartFn->Address(), unwrittenCode);
+	}
+	printDecompilationStats(countOfOutcome, unwrittenCode);
 #endif
 }

@@ -7,6 +7,7 @@
 #include "FunctionStatements.h"
 #include "Operation.h"
 #include "Ssa.h"
+#include "UnwrittenCode.h"
 #include "il.h"
 #include "DartFunction.h"
 #include "DartClass.h"
@@ -123,10 +124,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	auto& consumed = functionStatements.ConsumedByStatements();
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
-			++stats.rejectUnreachableCode;
+			stats.outcomes.push_back(EmitterOutcome::RejectUnreachableCode);
 			return std::nullopt;
 		}
-	std::set<std::string> unwrittenKinds;
+	auto& unwrittenKinds = stats.unwrittenKinds;
 	// The SSA has no values for a loop that starts with the function's first instruction.
 	if (cfg.IsLoopHeader(0))
 		unwrittenKinds.insert("loop");
@@ -190,7 +191,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	}
 	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return HasUnknownArguments(call.text); }))
 		unwrittenKinds.insert("unknown arguments of a call");
-	countUnwrittenCode(unwrittenKinds, cfg.Blocks()[0].startAddr, stats.unwrittenCode);
 	if (!isWritten)
 		return std::nullopt;
 	body.statements = DartTexts(statements);
@@ -198,12 +198,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		body.statements.pop_back();
 	body.namedClasses = consumed.namedClasses;
 	body.argNumbers = consumed.argNumbers;
-	++stats.emittedReal;
+	stats.outcomes.push_back(EmitterOutcome::Real);
 	if (!callAt.empty())
-		++stats.emittedWithCalls;
+		stats.outcomes.push_back(EmitterOutcome::WithCalls);
 	if (!storeAt.empty())
-		++stats.emittedWithStores;
+		stats.outcomes.push_back(EmitterOutcome::WithStores);
 	if (emitter.WroteBranch())
-		++stats.emittedWithBranches;
+		stats.outcomes.push_back(EmitterOutcome::WithBranches);
 	return body;
 }

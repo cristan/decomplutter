@@ -18,10 +18,10 @@ class FunctionValues;
 
 inline const DartText ReturnWithoutValue = "return;";
 
-// The Dart of a value a function returns that it computes, and the tally of EmitterStats that counts it.
+// The Dart of a value a function returns that it computes, and what EmitterStats counts it as.
 struct ComputedReturn {
 	DartText text;
-	int* tally;
+	EmitterOutcome outcome;
 	std::set<uint64_t> instructionAddrs;
 };
 

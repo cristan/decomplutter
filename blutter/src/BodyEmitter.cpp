@@ -44,12 +44,12 @@ void BodyEmitter::computeReturns() {
 			continue;
 		Consumed objectConsumed;
 		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, &stats.emittedClosure, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ tearOff->text, EmitterOutcome::Closure, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
 			continue;
 		}
 		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &stats.emittedLiteral, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, EmitterOutcome::Literal, objectConsumed.instructions });
 			consumed.merge(objectConsumed);
 			continue;
 		}
@@ -61,8 +61,8 @@ void BodyEmitter::computeReturns() {
 			return code.InstructionAt(addr)->Kind() == ILInstr::LoadField || code.InstructionAt(addr)->Kind() == ILInstr::LoadStaticField;
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
-		int& tally = isRecordOrRecordField ? stats.emittedRecord : isField ? stats.emittedField : isClosure ? stats.emittedClosure : objectConsumed.joinedValues.empty() ? stats.emittedBoxed : stats.emittedJoinedValue;
-		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, &tally, objectConsumed.instructions });
+		const auto outcome = isRecordOrRecordField ? EmitterOutcome::Record : isField ? EmitterOutcome::Field : isClosure ? EmitterOutcome::Closure : objectConsumed.joinedValues.empty() ? EmitterOutcome::Boxed : EmitterOutcome::JoinedValue;
+		computedReturnOfBlock.emplace(block, ComputedReturn{ object->text, outcome, objectConsumed.instructions });
 		consumed.merge(objectConsumed);
 	}
 }
@@ -451,14 +451,14 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	}
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
-		++stats.emittedReturnedCall;
+		stats.outcomes.push_back(EmitterOutcome::ReturnedCall);
 		const auto returnedCall = takeCallAtEnd(returnValue, out, instructionAddrs);
 		const DartText returned = returnedCall ? *returnedCall : *resultVariable;
 		appendReturn(returnStatement(values.WritesIntConversion(returnValue) ? WithIntConversion(*code.DefinitionOf(returnValue), returned) : returned));
 		return;
 	}
 	if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
-		++*computed->second.tally;
+		stats.outcomes.push_back(computed->second.outcome);
 		instructionAddrs.insert(computed->second.instructionAddrs.begin(), computed->second.instructionAddrs.end());
 		appendReturn(returnStatement(computed->second.text));
 		return;
@@ -471,24 +471,24 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 			allReturnsWritten = false;
 			return;
 		}
-		++stats.emittedLiteral;
+		stats.outcomes.push_back(EmitterOutcome::Literal);
 		break;
 	case ReturnValueKind::Param:
-		++stats.emittedParam;
+		stats.outcomes.push_back(EmitterOutcome::Param);
 		break;
 	case ReturnValueKind::Double:
 		if (!value.grounded) {
 			allReturnsWritten = false;
 			return;
 		}
-		++stats.emittedDouble;
+		stats.outcomes.push_back(EmitterOutcome::Double);
 		break;
 	case ReturnValueKind::StringLiteral:
 		if (!value.grounded) {
 			allReturnsWritten = false;
 			return;
 		}
-		++stats.emittedString;
+		stats.outcomes.push_back(EmitterOutcome::String);
 		break;
 	case ReturnValueKind::Unwritable:
 		allReturnsWritten = false;
