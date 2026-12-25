@@ -19,10 +19,9 @@ import sys
 import tempfile
 import threading
 
-FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
-UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
+from runnable_dart import errors, make_incomplete, write_runnable_copy
+
 SECONDS_PER_FEATURE = 20
-IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:|\w+\.dart).*\n", re.M)
 
 RUNNER = r'''
 import 'dart:async';
@@ -174,43 +173,6 @@ const neverInline = pragma('vm:never-inline');
 '''
 
 
-def functions(lines):
-    for index, line in enumerate(lines[:-1]):
-        start = FUNCTION_START.match(line)
-        if start and not lines[index + 1].lstrip().startswith('//'):
-            header = index + 1
-            end = start[1] + '}' if lines[header].endswith('{') else ''
-            last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else lines[i].endswith(';'))), header)
-            yield header, last
-
-
-def make_incomplete(path, line_indexes):
-    lines = path.read_text().split('\n')
-    all_functions = list(functions(lines))
-    for index in line_indexes:
-        around = [(last - header, header, last) for header, last in all_functions if header <= index <= last]
-        if not around:
-            lines[index] = ''
-            continue
-        _, header, last = min(around)
-        is_body_replaceable = index != header and lines[header].endswith('{')
-        for i in range(header + 1 if is_body_replaceable else header, last if is_body_replaceable else last + 1):
-            lines[i] = ''
-        if is_body_replaceable:
-            lines[header + 1] = 'incomplete();'
-    path.write_text('\n'.join(lines))
-
-
-def errors(package):
-    output = subprocess.run(['dart', 'analyze', '--format=machine', '.'], cwd=package, capture_output=True, text=True).stdout
-    by_file = collections.defaultdict(set)
-    for line in output.splitlines():
-        severity, _, _, path, line_number, *_ = line.split('|')
-        if severity == 'ERROR':
-            by_file[pathlib.Path(path)].add(int(line_number) - 1)
-    return by_file
-
-
 def feature_calls(source):
     body = re.search(r'^void exercise\w+\(\) \{\n(.*?)^\}', source, re.M | re.S)
     setups = {}
@@ -245,11 +207,7 @@ def run(features_dir, dart_dir, package):
     (package / 'decompiled').mkdir()
     for stem, source in sources.items():
         (package / 'source' / f'{stem}.dart').write_text(source)
-        path = package / 'decompiled' / f'{stem}.dart'
-        dart = IMPORT_OUTSIDE_FEATURES.sub('', (dart_dir / 'testapp/features' / f'{stem}.dart').read_text())
-        dart = re.sub(r"throw UnimplementedError\('decompiled: 0x[0-9a-f]+'\)", 'incomplete()', dart)
-        path.write_text(f"import '../inputs.dart';\n{dart}")
-        make_incomplete(path, [index for index, line in enumerate(path.read_text().split('\n')) if UNKNOWN_ARGUMENTS.search(line.split('//')[0])])
+        write_runnable_copy(dart_dir / 'testapp/features' / f'{stem}.dart', package / 'decompiled', '../inputs.dart')
     support = "import '../inputs.dart';\nvoid use(Object? result) => used.add(result);\n"
     (package / 'source/support.dart').write_text(support + SOURCE_PRAGMAS + 'T unknown<T>() => appInputs.chooseValue<T>();')
     (package / 'decompiled/support.dart').write_text(support + 'T unknown<T>() => appInputs.replayValue();')
