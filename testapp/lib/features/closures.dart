@@ -23,6 +23,9 @@ int Function(int) closureCapturingParameter(int amount) => (int value) => value 
 double Function(double) closureCapturingDouble(double factor) => (double value) => value * factor;
 
 @neverInline
+void Function(String) closureSettingField(ThemeDescription description) => (name) => description.name = name;
+
+@neverInline
 int Function() closureCapturingLocal(int start) {
   var count = start;
   return () => ++count;
@@ -136,6 +139,7 @@ void exerciseClosures() {
   use(closureWithoutCaptures());
   use(closureCapturingParameter(unknown()));
   use(closureCapturingDouble(unknown()));
+  use(closureSettingField(ThemeDescription()));
   use(closureCapturingLocal(unknown()));
   use(capturedIntReadBeforeChange());
   use(capturedTextReadBeforeChange(unknown()));

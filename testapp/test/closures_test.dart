@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/closures.dart';
 
 import 'hidden_from_compiler.dart';
@@ -21,6 +22,12 @@ void main() {
     final themeOrDark = hiddenFromCompiler(genericClosureCapturingParameter<String>('dark'));
     expect(themeOrDark('light'), 'light');
     expect(themeOrDark(null), 'dark');
+  });
+
+  test('changes the name of a theme to the given name', () {
+    final theme = ThemeDescription();
+    closureSettingField(theme)('light');
+    expect(theme.name, 'light');
   });
 
   test('makes a function for whole numbers when asked for one', () {

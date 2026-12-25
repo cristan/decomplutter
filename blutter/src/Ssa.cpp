@@ -557,7 +557,11 @@ private:
 		for (const auto& instr : machineInstrs)
 			if (const int block = blockContaining(instr.addr); block >= 0)
 				instrsOfBlock[block].push_back(&instr);
-		const auto movesSp = [](const MachineInstr* instr) { return instr->writes[A64::SP_REG]; };
+		// In a function without a frame, a field store can save and restore lr on the stack around its call of the write barrier.
+		const auto isInFieldStore = [&](uint64_t addr) {
+			return std::ranges::any_of(il_insns, [&](const auto& il) { return (il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::WriteBarrier) && addr >= il->Start() && addr < il->End(); });
+		};
+		const auto movesSp = [&](const MachineInstr* instr) { return instr->writes[A64::SP_REG] && !isInFieldStore(instr->addr); };
 		std::vector<bool> entrySpAtStart(numBlocks, true);
 		std::vector<bool> entrySpAtEnd(numBlocks, true);
 		const auto& postorder = cfg.PostOrder();
