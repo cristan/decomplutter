@@ -99,6 +99,10 @@ void main() {
     expect([numAddition(443, 80), numAddition(443, -0.1)], [523, 442.9]);
   });
 
+  test('adds a decimal to a number that is whole or a decimal', () {
+    expect([numPlusDouble(443, -0.1), numPlusDouble(0.1, 0.2)], [442.9, 0.30000000000000004]);
+  });
+
   test('rounds to the nearest whole number, and halves away from zero', () {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });

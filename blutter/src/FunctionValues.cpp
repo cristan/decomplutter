@@ -1249,7 +1249,13 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 		return classId == dart::kDoubleCid || classId == dart::kNumberCid || classId == dart::kIntegerCid || (method != nullptr && isDoubleInSource(method->returnType))
 			|| (!type.IsNull() && dart::AbstractType::Handle(type.result_type()).IsDoubleType());
 	};
-	const auto* callee = calledFunction(code.DefinitionOf(object));
+	ILInstr* definition = code.DefinitionOf(object);
+	if (definition != nullptr && definition->Kind() == ILInstr::GdtCall) {
+		// Of what the methods of small ints return, only a double contains an unboxed double.
+		const auto* load = code.ClassIdLoadReadAt(definition->Start(), A64::Register::R0);
+		return load != nullptr && load->mayBeSmi;
+	}
+	const auto* callee = calledFunction(definition);
 	return callee != nullptr && !callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble);
 }
 
