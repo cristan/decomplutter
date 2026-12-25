@@ -291,8 +291,9 @@ struct DartClassSource {
 
 } // namespace
 
-// Returns the function a compiler-generated function wraps: the function a tear-off or a dynamic-invocation forwarder calls,
-// the method a method extractor tears off, or the initializer the getter of a field with one calls.
+// Returns the function a compiler-generated function wraps, such as the function a tear-off or a dynamic-invocation forwarder calls.
+// For a method extractor, that is the method, or the tear-off when the method has no code of its own.
+// For the getter of a field, it is the initializer.
 // Returns nothing for other functions, such as the getter of a field without an initializer and code without a Function object,
 // and when the wrapped function has no code or shares it with another function.
 DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
@@ -309,8 +310,7 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 		target = func.ForwardingTarget();
 		break;
 	case dart::UntaggedFunction::kMethodExtractor:
-		target = dart::Function::Handle(func.extracted_method_closure()).parent_function();
-		break;
+		return codeOfTearOff(app, dart::Function::Handle(func.extracted_method_closure()));
 	case dart::UntaggedFunction::kImplicitGetter:
 		target = dart::Field::Handle(func.accessor_field()).InitializerFunction();
 		break;
@@ -962,7 +962,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				const bool isClosure = isNonImplicitClosure(*dartFn);
 				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
 					&& std::ranges::none_of(dartCls->Functions(),
-						[&](DartFunction* fn) { return !fn->IsClosure() && fn->Name() == dartFn->Name(); });
+						[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn->Name(); });
 				const auto selector = app.SelectorOffset(*dartFn);
 				const auto declarationOf = [&](const FunctionCode& code) {
 					return (classHeader || isClosure) && dartFn->Size() > 0

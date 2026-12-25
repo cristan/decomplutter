@@ -49,6 +49,12 @@ DartFunction* codeOfTearOff(const DartApp& app, const dart::Function& tearOff)
 	return target != nullptr ? target : functionOf(tearOff);
 }
 
+// Returns whether the compiler made the function to get the tear-off of an instance method through the dispatch table.
+bool isMethodExtractor(const DartFunction& dartFn)
+{
+	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsMethodExtractor();
+}
+
 // Returns the closures that dart/ writes in the file of another library than their own.
 // closures has the closures to write inside each function, which puts them in that function's file.
 std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)

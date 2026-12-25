@@ -11,6 +11,7 @@ class DartLibrary;
 
 bool isNonImplicitClosure(const DartFunction& dartFn);
 DartFunction* codeOfTearOff(const DartApp& app, const dart::Function& tearOff);
+bool isMethodExtractor(const DartFunction& dartFn);
 std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 std::unordered_map<const DartFunction*, std::string> numberedClosureNames(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
