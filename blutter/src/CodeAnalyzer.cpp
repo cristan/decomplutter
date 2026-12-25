@@ -37,7 +37,7 @@ void CodeAnalyzer::AnalyzeAll()
 					Analyze(*dartFn);
 		}
 	}
-	// Functions of the SDK whose names are lost are in the recovered library, but their closures still belong to the SDK.
+	// dart/ only has a closure of the SDK or Flutter when a function that dart/ writes creates it.
 	std::vector<DartFunction*> pending = app.AllFunctions();
 	while (!pending.empty()) {
 		auto* creator = pending.back();
@@ -45,7 +45,7 @@ void CodeAnalyzer::AnalyzeAll()
 		if (creator->GetAnalyzedData() == nullptr)
 			continue;
 		for (auto* closure : closuresLoadedBy(app, *creator->GetAnalyzedData()))
-			if (closure->GetAnalyzedData() == nullptr && isNonImplicitClosure(*closure) && (closure->ParentFunction() == nullptr || closure->ParentFunction() == creator)) {
+			if (closure->GetAnalyzedData() == nullptr && isNonImplicitClosure(*closure)) {
 				Analyze(*closure);
 				pending.push_back(closure);
 			}

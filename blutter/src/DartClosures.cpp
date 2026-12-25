@@ -175,7 +175,7 @@ std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLo
 }
 
 // Returns the closures to write inside each function, in address order: the closures whose parent function it is.
-// A closure whose parent function isn't known or has no code goes inside every other function whose code loads the closure's Function object.
+// When the parent function isn't known or isn't written, the closure goes inside every other function whose code loads its Function object.
 std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders)
 {
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closures;
@@ -184,7 +184,7 @@ std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closur
 			continue;
 		if (dartFn->ParentFunction() != nullptr)
 			closures[dartFn->ParentFunction()].push_back(dartFn);
-		else if (const auto it = loaders.find(dartFn); it != loaders.end())
+		if (const auto it = loaders.find(dartFn); it != loaders.end() && (dartFn->ParentFunction() == nullptr || dartFn->ParentFunction()->GetAnalyzedData() == nullptr))
 			for (auto loader : it->second)
 				if (loader != dartFn)
 					closures[loader].push_back(dartFn);
