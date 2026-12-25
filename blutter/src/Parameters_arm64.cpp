@@ -1013,7 +1013,8 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 		case ARM64_INS_BL:
 			if (auto* callee = app.FunctionStartingAt(it.ops(0).imm); callee != nullptr && !callee->IsStub()) {
 				auto& calleeFn = *callee->AsFunction();
-				codeAnalyzer.Analyze(calleeFn);
+				if (!calleeFn.Class().IsInternal())
+					codeAnalyzer.Analyze(calleeFn);
 				if (const auto argumentRegisters = ArgumentRegistersOf(calleeFn))
 					for (const auto reg : *argumentRegisters)
 						recordRead(reg);

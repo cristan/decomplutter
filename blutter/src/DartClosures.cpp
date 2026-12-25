@@ -138,34 +138,39 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 				result.AddReferencesOf(closureSource);
 			}
 	}
-	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url)
+	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + dartFn->Class().DeclaringClass().Library().url)
 		+ (source.declarationWithValue && closuresText.empty() ? source.declarationWithValue->WithClosures(dartOfClosure) : source.head + closuresText + source.body.WithClosures(dartOfClosure));
 	return result;
+}
+
+std::vector<DartFunction*> closuresLoadedBy(const DartApp& app, const AnalyzedFnData& analyzed)
+{
+	const auto& pool = app.GetObjectPool();
+	auto& obj = dart::Object::Handle();
+	std::vector<DartFunction*> closures;
+	for (const auto& asmText : analyzed.asmTexts.Data()) {
+		if (asmText.dataType != AsmText::PoolOffset)
+			continue;
+		const auto idx = dart::ObjectPool::IndexFromOffset(asmText.poolOffset);
+		if (pool.TypeAt(idx) != dart::ObjectPool::EntryType::kTaggedObject)
+			continue;
+		obj = pool.ObjectAt(idx);
+		if (!obj.IsFunction() || !dart::Function::Cast(obj).IsNonImplicitClosureFunction())
+			continue;
+		if (auto* closure = app.FunctionOf(dart::Function::Cast(obj)); closure != nullptr && !closure->IsStub())
+			closures.push_back(closure->AsFunction());
+	}
+	return closures;
 }
 
 // Returns the functions whose code loads each closure's Function object, which code does to create the closure.
 std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLoaders()
 {
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders;
-	const auto& pool = app.GetObjectPool();
-	auto& obj = dart::Object::Handle();
-	for (auto* dartFn : app.AllFunctions()) {
-		const auto analyzed = dartFn->GetAnalyzedData();
-		if (analyzed == nullptr)
-			continue;
-		for (const auto& asmText : analyzed->asmTexts.Data()) {
-			if (asmText.dataType != AsmText::PoolOffset)
-				continue;
-			const auto idx = dart::ObjectPool::IndexFromOffset(asmText.poolOffset);
-			if (pool.TypeAt(idx) != dart::ObjectPool::EntryType::kTaggedObject)
-				continue;
-			obj = pool.ObjectAt(idx);
-			if (!obj.IsFunction() || !dart::Function::Cast(obj).IsNonImplicitClosureFunction())
-				continue;
-			if (auto* closure = app.FunctionOf(dart::Function::Cast(obj)); closure != nullptr && !closure->IsStub())
-				loaders[closure->AsFunction()].insert(dartFn);
-		}
-	}
+	for (auto* dartFn : app.AllFunctions())
+		if (const auto* analyzed = dartFn->GetAnalyzedData())
+			for (auto* closure : closuresLoadedBy(app, *analyzed))
+				loaders[closure].insert(dartFn);
 	return loaders;
 }
 

@@ -402,9 +402,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			if (!dartCls->IsInternal())
 				std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
 
+	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [](DartFunction* dartFn) { return dartFn->Class().IsInternal() && dartFn->GetAnalyzedData() != nullptr; });
+
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
-		if ((!headOfClass.at(&dartFn.Class()).header && !isClosure) || dartFn.Size() <= 0)
+		if ((!isClosure && !headOfClass.at(&dartFn.Class()).header) || dartFn.Size() <= 0)
 			return std::nullopt;
 		const bool onlyExistsAsTearOff = dartFn.IsClosure() && !isClosure && dartFn.ParentFunction() == nullptr
 			&& std::ranges::none_of(dartFn.Class().Functions(),

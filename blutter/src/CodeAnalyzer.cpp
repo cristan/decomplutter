@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "DartClosures.h"
 #include "FunctionInstructions.h"
 #include <ranges>
 #include <set>
@@ -29,15 +30,30 @@ void CodeAnalyzer::AnalyzeAll()
 {
 	for (auto lib : app.libs) {
 		for (auto cls : lib->classes) {
+			if (cls->IsInternal())
+				continue;
 			for (auto dartFn : cls->Functions())
 				Analyze(*dartFn);
 		}
+	}
+	// Functions of the SDK whose names are lost are in the recovered library, but their closures still belong to the SDK.
+	std::vector<DartFunction*> pending = app.AllFunctions();
+	while (!pending.empty()) {
+		auto* creator = pending.back();
+		pending.pop_back();
+		if (creator->GetAnalyzedData() == nullptr)
+			continue;
+		for (auto* closure : closuresLoadedBy(app, *creator->GetAnalyzedData()))
+			if (closure->GetAnalyzedData() == nullptr && isNonImplicitClosure(*closure) && (closure->ParentFunction() == nullptr || closure->ParentFunction() == creator)) {
+				Analyze(*closure);
+				pending.push_back(closure);
+			}
 	}
 }
 
 void CodeAnalyzer::Analyze(DartFunction& dartFn)
 {
-	if (dartFn.Class().IsInternal() || dartFn.Size() == 0 || dartFn.GetAnalyzedData() != nullptr)
+	if (dartFn.Size() == 0 || dartFn.GetAnalyzedData() != nullptr)
 		return;
 
 	// start from PayloadAddress or Address?

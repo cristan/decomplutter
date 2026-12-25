@@ -37,7 +37,7 @@ public:
 		: first_addr{ asm_texts.front().addr }, last_addr{ asm_texts.back().addr }, first_stack_limit_addr{ first_stack_limit_addr }, 
 		  max_param_stack_offset{ max_param_stack_offset }, asm_texts{ std::move(asm_texts) } {}
 
-	std::vector<AsmText>& Data() { return asm_texts; }
+	const std::vector<AsmText>& Data() const { return asm_texts; }
 
 	size_t AtIndex(uint64_t addr) {
 		ASSERT(addr >= first_addr && addr <= last_addr);
@@ -335,7 +335,7 @@ public:
 	CodeAnalyzer(DartApp& app) : app(app) {};
 
 	void AnalyzeAll();
-	// Analyzes a function with code in a library that isn't internal, unless its analysis has started.
+	// Analyzes a function with code, unless its analysis has started.
 	void Analyze(DartFunction& dartFn);
 
 private:
