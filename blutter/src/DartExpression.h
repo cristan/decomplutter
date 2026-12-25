@@ -22,6 +22,8 @@ struct Expression {
 
 constexpr int kAssignmentPrecedence = 1;
 constexpr int kConditionalPrecedence = 3;
+constexpr int kLogicalOrPrecedence = 5;
+constexpr int kLogicalAndPrecedence = 6;
 constexpr int kEqualityPrecedence = 7;
 constexpr int kRelationalPrecedence = 8;
 constexpr int kBitwiseOrPrecedence = 9;
@@ -42,9 +44,13 @@ Expression literal(std::string text);
 struct Condition {
 	DartText text;
 	DartText opposite;
+	int precedence = kEqualityPrecedence;
+	int precedenceOfOpposite = kEqualityPrecedence;
 
-	Condition Negated() const { return { opposite, text }; }
+	Condition Negated() const { return { opposite, text, precedenceOfOpposite, precedence }; }
 };
+
+Condition eitherOf(const Condition& first, const Condition& second);
 
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs);
 

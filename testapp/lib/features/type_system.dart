@@ -238,6 +238,26 @@ bool isNotCheck(Object value) => value is! int;
 @neverInline
 bool isCheckOfClass(Shape shape) => shape is Circle;
 
+class Medium {
+  String get icon => 'file';
+}
+
+class Photo extends Medium {
+  @override
+  String get icon => 'image';
+}
+
+class Panorama extends Photo {
+  @override
+  String get icon => 'wide image';
+}
+
+@neverInline
+List<Medium> mediaOfEachClass() => [Medium(), Photo(), Panorama()];
+
+@neverInline
+String shortMethodsOfSubclasses(Medium medium) => medium.icon;
+
 @neverInline
 bool isCheckOfGeneric(Object value) => value is List<String>;
 
@@ -279,6 +299,8 @@ void exerciseTypeSystem() {
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));
   use(isNotCheck(unknown()));
+  use(mediaOfEachClass());
+  use(shortMethodsOfSubclasses(unknown()));
   use(isCheckOfClass(unknown()));
   use(isCheckOfGeneric(unknown()));
   use(asCast(unknown()));

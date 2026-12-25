@@ -17,6 +17,14 @@ Expression literal(std::string text) {
 	return { std::move(text), precedence };
 }
 
+Condition eitherOf(const Condition& first, const Condition& second) {
+	const auto operands = [](const Condition& condition, int precedence) { return operandText({ condition.text, condition.precedence }, precedence); };
+	const auto negatedFirst = first.Negated();
+	const auto negatedSecond = second.Negated();
+	return { operands(first, kLogicalOrPrecedence) + " || " + operands(second, kLogicalOrPrecedence),
+		operands(negatedFirst, kLogicalAndPrecedence) + " && " + operands(negatedSecond, kLogicalAndPrecedence), kLogicalOrPrecedence, kLogicalAndPrecedence };
+}
+
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {
 	static const std::unordered_map<std::string, std::string> opposite{
 		{ "==", "!=" }, { "!=", "==" }, { "<", ">=" }, { ">=", "<" }, { ">", "<=" }, { "<=", ">" } };

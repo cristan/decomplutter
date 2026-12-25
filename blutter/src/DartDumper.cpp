@@ -623,7 +623,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		auto contexts = contextsOf(code, dartFn, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		clues.namedArgNumbers = contexts.CapturedArgNumbers();
-		const std::function<std::vector<const DartClass*>(int64_t, int64_t)> typesOfClassIds = [&](int64_t firstId, int64_t lastId) { return app.TypesOfClassIds(firstId, lastId); };
+		const std::function<ClassesInIdRange(int64_t, int64_t)> classesWithIds = [&](int64_t firstId, int64_t lastId) { return app.ClassesWithIds(firstId, lastId); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
 		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
@@ -632,7 +632,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, dartFn->EvidenceOfReturnedInt().IsUnboxed(), isGenerativeConstructor, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, typesOfClassIds,
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, dartFn->EvidenceOfReturnedInt().IsUnboxed(), isGenerativeConstructor, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
 				staticFieldAt, stackArgumentCount, writeConstant, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;

@@ -10,6 +10,15 @@
 class DartLibrary;
 class DartFunction;
 
+class DartClass;
+
+struct ClassesInIdRange {
+	// The types that an object has exactly when its class id is in the range, the most specific one first.
+	std::vector<const DartClass*> types;
+	// The only class in the range that objects can have, or null when there are none or several.
+	const DartClass* onlyClass = nullptr;
+};
+
 class DartClass
 {
 public:

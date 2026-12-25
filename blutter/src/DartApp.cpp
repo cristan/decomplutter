@@ -502,7 +502,7 @@ void DartApp::countClassesOfTypes()
 				++concreteClassCountOfType[type];
 }
 
-std::vector<const DartClass*> DartApp::TypesOfClassIds(int64_t firstId, int64_t lastId) const
+ClassesInIdRange DartApp::ClassesWithIds(int64_t firstId, int64_t lastId) const
 {
 	if (firstId < 0 || firstId > lastId || lastId >= (int64_t)classes.size())
 		return {};
@@ -516,7 +516,7 @@ std::vector<const DartClass*> DartApp::TypesOfClassIds(int64_t firstId, int64_t 
 		const auto typesOfClass = dartCls->TypesOfObjects();
 		std::erase_if(types, [&](const DartClass* type) { return std::ranges::find(typesOfClass, type) == typesOfClass.end(); });
 	}
-	return types;
+	return { std::move(types), tested.size() == 1 ? tested.front() : nullptr };
 }
 
 void DartApp::loadStubs(dart::ObjectStore* store)

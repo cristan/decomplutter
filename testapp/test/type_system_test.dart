@@ -30,6 +30,10 @@ void main() {
     expect(isCheck(['LocalSend']), false);
   });
 
+  test('has a different icon for each kind of file', () {
+    expect([shortMethodsOfSubclasses(Medium()), shortMethodsOfSubclasses(Photo()), shortMethodsOfSubclasses(Panorama())], ['file', 'image', 'wide image']);
+  });
+
   test('shows the size of a file in kilobytes', () {
     expect(extensionGetterOnInt(599), '0.6 KB');
     expect(extensionGetterOnInt(443), '0.4 KB');

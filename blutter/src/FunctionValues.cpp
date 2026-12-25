@@ -70,10 +70,10 @@ bool mayMakeSmi(ILInstr* il) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
-	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
+	const std::function<ClassesInIdRange(int64_t firstId, int64_t lastId)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), returnsUnboxedInt(returnsUnboxedInt), returnedValues(code.ReturnedValues()), thisClass(thisClass),
-	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -236,16 +236,36 @@ std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register re
 }
 
 std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {
-	auto types = typesOfClassIds(test.firstId, test.lastId);
-	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
-	const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(type->Name(), type->Library()); });
-	const auto object = types.empty() ? std::nullopt : ObjectAt(test.load->Start(), test.load->objReg, consumed);
+	const auto object = ObjectAt(test.load->Start(), test.load->objReg, consumed);
 	if (!object)
 		return std::nullopt;
-	const auto objectText = operandText(*object, kRelationalPrecedence + 1);
-	const auto typeName = names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed);
-	const Condition isOfType{ objectText + " is " + typeName, objectText + " is! " + typeName };
-	return test.holdsOutsideRange ? isOfType.Negated() : isOfType;
+	std::optional<Condition> isOfAnyType;
+	for (int64_t firstId = test.firstId; firstId <= test.lastId; ) {
+		int64_t lastId = test.lastId;
+		auto isOfType = hasClassId(*object, firstId, lastId, consumed);
+		while (!isOfType && lastId > firstId)
+			isOfType = hasClassId(*object, firstId, --lastId, consumed);
+		if (!isOfType)
+			return std::nullopt;
+		isOfAnyType = isOfAnyType ? eitherOf(*isOfAnyType, *isOfType) : *isOfType;
+		firstId = lastId + 1;
+	}
+	return test.holdsOutsideRange ? isOfAnyType->Negated() : isOfAnyType;
+}
+
+std::optional<Condition> FunctionValues::hasClassId(const Expression& object, int64_t firstId, int64_t lastId, Consumed& consumed) const {
+	auto [types, onlyClass] = classesWithIds(firstId, lastId);
+	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
+	if (!types.empty()) {
+		const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(type->Name(), type->Library()); });
+		const auto objectText = operandText(object, kRelationalPrecedence + 1);
+		const auto typeName = names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed);
+		return Condition{ objectText + " is " + typeName, objectText + " is! " + typeName };
+	}
+	// A class that the VM predefines can have another runtimeType, such as int for a _Smi, and that of a generic class has type arguments.
+	if (onlyClass == nullptr || !names.IsNameable(*onlyClass) || onlyClass->Id() < dart::kNumPredefinedCids || onlyClass->NumTypeParameters() != 0)
+		return std::nullopt;
+	return comparison(operandText(object, kPrimaryPrecedence) + ".runtimeType", "==", names.ClassName(*onlyClass, consumed));
 }
 
 bool FunctionValues::isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const {
@@ -283,9 +303,9 @@ std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Con
 	if (!condition || !trueValue || !falseValue)
 		return std::nullopt;
 	if (trueValue->text == DartText("true") && falseValue->text == DartText("false"))
-		return Expression{ condition->text, kEqualityPrecedence };
+		return Expression{ condition->text, condition->precedence };
 	if (trueValue->text == DartText("false") && falseValue->text == DartText("true"))
-		return Expression{ condition->opposite, kEqualityPrecedence };
+		return Expression{ condition->opposite, condition->precedenceOfOpposite };
 	return Expression{ condition->text + " ? " + trueValue->text + " : " + falseValue->text, kConditionalPrecedence };
 }
 
@@ -310,7 +330,7 @@ std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg
 		return operand ? std::optional(operand->Negated()) : std::nullopt;
 	}
 	const auto text = ObjectAt(addr, reg, consumed);
-	return text ? std::optional(Condition{ text->text, "!" + operandText(*text, kPrefixPrecedence) }) : std::nullopt;
+	return text ? std::optional(Condition{ text->text, "!" + operandText(*text, kPrefixPrecedence), text->precedence, kPrefixPrecedence }) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Consumed& consumed) {
