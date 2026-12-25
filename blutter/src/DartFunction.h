@@ -24,13 +24,6 @@ struct DartFunctionSignature
 	int numOptionalParam{ 0 };
 };
 
-struct ReturnedIntEvidence {
-	bool hasUnboxedInt = false;
-	bool hasObject = false;
-
-	std::optional<bool> IsUnboxed() const { return hasUnboxedInt != hasObject ? std::optional(hasUnboxedInt) : std::nullopt; }
-};
-
 class DartFunction : public DartFnBase
 {
 public:
@@ -88,7 +81,7 @@ public:
 	void SetAnalyzedData(std::unique_ptr<AnalyzedFnData> data);
 	AnalyzedFnData* GetAnalyzedData() { return analyzedData.get(); }
 	ArgumentsInRegisters& ArgumentsFromCallers() { return *argumentsFromCallers; }
-	ReturnedIntEvidence& EvidenceOfReturnedInt() { return evidenceOfReturnedInt; }
+	IntEvidence& EvidenceOfReturnedInt() { return evidenceOfReturnedInt; }
 	bool MayReturnBoxedDouble() const { return mayReturnBoxedDouble; }
 	void SetMayReturnBoxedDouble() { mayReturnBoxedDouble = true; }
 	// The compiler merges functions with equal code.
@@ -126,7 +119,7 @@ private:
 	DartFunctionSignature signature;
 	std::unique_ptr<AnalyzedFnData> analyzedData;
 	std::shared_ptr<ArgumentsInRegisters> argumentsFromCallers = std::make_shared<ArgumentsInRegisters>();
-	ReturnedIntEvidence evidenceOfReturnedInt;
+	IntEvidence evidenceOfReturnedInt;
 	bool mayReturnBoxedDouble = false;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
 

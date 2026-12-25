@@ -14,7 +14,7 @@ void main() {
   });
 
   test('counts the letters of a text, puts it in capitals and takes the first of a list', () {
-    expect(dynamicPropertyGet('LocalSend') == 9, true);
+    expect(dynamicPropertyGet('LocalSend'), 9);
     expect(dynamicMethodCall('dark'), 'DARK');
     expect(dynamicIndex(['ar', 'en']), 'ar');
   });

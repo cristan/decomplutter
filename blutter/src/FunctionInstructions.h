@@ -109,6 +109,9 @@ public:
 	std::set<SsaValue*> ReturnedValues() const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
+	// Returns false for a store in typed data, where 32 bits can be part of an unboxed int.
+	bool StoresObject(const StoreFieldInstr& store) const;
+	bool ReadsLengthOfTypedData(const SsaValue* object) const;
 	// Returns the int that the store puts in the field or list when the code loads it as an immediate.
 	std::optional<int64_t> ConstantIntStoredBy(const StoreFieldInstr& store) const;
 	std::optional<int64_t> ConstantIntStoredBy(const StoreArrayElementInstr& store) const;

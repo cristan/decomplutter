@@ -128,8 +128,10 @@ std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters()
 
 std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) const
 {
-	const bool isUnboxedInt = withUnboxedInt.contains((int)reg);
-	return isUnboxedInt != withObject.contains((int)reg) ? std::optional(isUnboxedInt) : std::nullopt;
+	IntEvidence evidence{ withUnboxedInt.contains((int)reg), withObject.contains((int)reg) };
+	if (const auto fromUse = evidenceFromUse.find((int)reg); fromUse != evidenceFromUse.end())
+		evidence |= fromUse->second;
+	return evidence.IsUnboxed();
 }
 
 std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const

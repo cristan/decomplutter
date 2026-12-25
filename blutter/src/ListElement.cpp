@@ -250,8 +250,8 @@ public:
 		if (lengthStore == afterGrowth.end())
 			return std::nullopt;
 		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(lengthStore->get())->valReg);
-		SsaValue* newLength = leftOperandOfOperationWithOne(newSmiLength, BinaryOpInstr::Op::Shl);
-		if (leftOperandOfOperationWithOne(newLength, BinaryOpInstr::Op::Add) != length)
+		SsaValue* newLength = newSmiLength != nullptr ? code.WithoutIntConversion(newSmiLength) : nullptr;
+		if (newLength == nullptr || numberBeforeAddingOne(newLength) != length)
 			return std::nullopt;
 		// `list.add(x)` is written where the length is compared,
 		// so nothing from there to the store may depend on whether x is added yet.
@@ -310,11 +310,11 @@ private:
 		return load != nullptr && offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() ? load : nullptr;
 	}
 
-	// Returns the left operand of an operation with 1, or null when something else computes the value.
-	SsaValue* leftOperandOfOperationWithOne(const SsaValue* value, BinaryOpInstr::Op op) const {
-		ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	// Returns null when something else computes the value.
+	SsaValue* numberBeforeAddingOne(const SsaValue* value) const {
+		ILInstr* definition = code.DefinitionOf(value);
 		auto* binary = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
-		return binary != nullptr && binary->op == op && binary->lhs.kind == CompareInstr::Operand::Reg && code.ImmediateReadAt(binary->Start(), binary->rhs) == 1 ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
+		return binary != nullptr && binary->op == BinaryOpInstr::Op::Add && binary->lhs.kind == CompareInstr::Operand::Reg && code.ImmediateReadAt(binary->Start(), binary->rhs) == 1 ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
 	}
 
 	// Returns the block's only call when it gets the list as first argument and nothing else there has an effect, or null.
@@ -594,7 +594,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			const SsaValue* value = operation.computedValues[i];
 			ILInstr* definition = code.DefinitionOf(value);
 			const bool isPart = definition != nullptr && isReadOnlyByOperations(value)
-				&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition));
+				&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition));
 			if (!isPart)
 				continue;
 			operation.instructionAddrs.insert(definition->Start());

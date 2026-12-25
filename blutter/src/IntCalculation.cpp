@@ -3,7 +3,7 @@
 #include "FunctionInstructions.h"
 #include "il.h"
 #include <algorithm>
-#include <iterator>
+#include <functional>
 #include <optional>
 #include <ranges>
 #include <vector>
@@ -109,6 +109,51 @@ SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {
 	return result != code.Reaching().defOf.end() ? result->second : nullptr;
 }
 
+namespace {
+
+// Phis join the values of several paths: this checks the value, what it can be, and the phis that it goes into.
+bool anyJoinedValue(SsaValue* value, const std::function<bool(SsaValue*)>& predicate) {
+	std::vector<SsaValue*> valueAndPhis{ value };
+	for (size_t i = 0; i < valueAndPhis.size(); ++i)
+		for (SsaValue* user : valueAndPhis[i]->users)
+			if (user->kind == SsaValue::Phi && user->replacedBy == nullptr && std::ranges::count(valueAndPhis, user) == 0)
+				valueAndPhis.push_back(user);
+	return std::ranges::any_of(PossibleValuesOf({ value }), predicate) || std::ranges::any_of(valueAndPhis, predicate);
+}
+
+bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int>& read) {
+	ILInstr* reader = code.InstructionAt(read.first);
+	if (reader == nullptr)
+		return false;
+	const auto isReadFrom = [&](A64::Register reg) { return read.second == (int)reg; };
+	switch (reader->Kind()) {
+	case ILInstr::InstanceOf:
+	case ILInstr::LoadClassId:
+	case ILInstr::LoadInt32:
+	case ILInstr::LoadTaggedClassIdMayBeSmi:
+	case ILInstr::StoreStaticField:
+	case ILInstr::TestType:
+		return true;
+	case ILInstr::LoadField: return isReadFrom(static_cast<const LoadFieldInstr*>(reader)->objReg);
+	case ILInstr::StoreField: return isReadFrom(static_cast<const StoreFieldInstr*>(reader)->objReg) || code.StoresObject(*static_cast<const StoreFieldInstr*>(reader));
+	case ILInstr::LoadArrayElement: return static_cast<const LoadArrayElementInstr*>(reader)->arrayOp.hasSmiIndex;
+	case ILInstr::StoreArrayElement: {
+		auto* store = static_cast<const StoreArrayElementInstr*>(reader);
+		return (isReadFrom(store->valReg) && store->arrayOp.arrType == ArrayOp::List) || (store->arrayOp.hasSmiIndex && isReadFrom(store->idx.reg));
+	}
+	case ILInstr::MoveArgument:
+		return std::ranges::any_of(code.Reaching().stackArgumentAtCall, [&](const auto& argument) {
+			const auto callKind = code.InstructionAt(argument.first.first)->Kind();
+			return argument.second == read && (callKind == ILInstr::ClosureCall || callKind == ILInstr::DynamicCall);
+		});
+	case ILInstr::Call: return classIdOfListCreatedBy(reader) != dart::kIllegalCid;
+	case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull();
+	default: return false;
+	}
+}
+
+}  // namespace
+
 bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 	const auto isUnboxed = [&](const SsaValue* number) {
 		const ILInstr* definition = code.DefinitionOf(number);
@@ -126,62 +171,25 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 		case ILInstr::StoreField:
 			return static_cast<const StoreFieldInstr*>(reader)->size > dart::kCompressedWordSize && read.first.second == (int)static_cast<const StoreFieldInstr*>(reader)->valReg;
 		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);
-		case ILInstr::LoadArrayElement: return (int)static_cast<const LoadArrayElementInstr*>(reader)->arrReg != read.first.second;
+		case ILInstr::LoadArrayElement: {
+			const auto* load = static_cast<const LoadArrayElementInstr*>(reader);
+			return (int)load->arrReg != read.first.second && !load->arrayOp.hasSmiIndex;
+		}
 		case ILInstr::StoreArrayElement: {
-			const auto& index = static_cast<const StoreArrayElementInstr*>(reader)->idx;
-			return index.kind == VarStorage::Register && (int)index.reg == read.first.second;
+			const auto* store = static_cast<const StoreArrayElementInstr*>(reader);
+			return store->idx.kind == VarStorage::Register && (int)store->idx.reg == read.first.second && !store->arrayOp.hasSmiIndex;
 		}
 		default: return CalculatedInt(code, reader) != nullptr;
 		}
 	};
-	// A value that depends on the path is unboxed when what it can be, or what it is passed on to, is.
-	const auto isAnyUnboxed = [&](const auto& nextOf) {
-		std::vector<SsaValue*> numbers{ value };
-		for (size_t i = 0; i < numbers.size(); ++i) {
-			if (isUnboxed(numbers[i]) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(numbers[i], read); }))
-				return true;
-			for (SsaValue* next : nextOf(numbers[i]))
-				if (std::ranges::count(numbers, next) == 0)
-					numbers.push_back(next);
-		}
-		return false;
-	};
-	const auto valuesOnEachPath = [](const SsaValue* number) {
-		std::vector<SsaValue*> assigned;
-		if (number->kind == SsaValue::Phi)
-			std::ranges::transform(number->operands, std::back_inserter(assigned), finalReplacement);
-		return assigned;
-	};
-	const auto joinedValuesSetTo = [](const SsaValue* number) {
-		auto joined = number->users;
-		std::erase_if(joined, [](const SsaValue* user) { return user->kind != SsaValue::Phi || user->replacedBy != nullptr; });
-		return joined;
-	};
-	return isAnyUnboxed(valuesOnEachPath) || isAnyUnboxed(joinedValuesSetTo);
+	return anyJoinedValue(value, [&](SsaValue* number) {
+		return isUnboxed(number) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(number, read); });
+	});
 }
 
-bool HoldsObject(const FunctionInstructions& code, const SsaValue* value) {
-	return std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) {
-		const ILInstr* reader = read.second == value ? code.InstructionAt(read.first.first) : nullptr;
-		if (reader == nullptr)
-			return false;
-		const auto isReadFrom = [&](A64::Register reg) { return read.first.second == (int)reg; };
-		switch (reader->Kind()) {
-		case ILInstr::LoadInt32:
-		case ILInstr::LoadClassId:
-		case ILInstr::InstanceOf:
-			return true;
-		case ILInstr::LoadField: return isReadFrom(static_cast<const LoadFieldInstr*>(reader)->objReg);
-		case ILInstr::StoreField: {
-			auto* store = static_cast<const StoreFieldInstr*>(reader);
-			// In typed data, 32 bits can be part of an unboxed int, so only values stored in a call's result count.
-			const SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-			const ILInstr* call = object != nullptr ? code.DefinitionOf(object) : nullptr;
-			return isReadFrom(store->objReg) || (store->size == dart::kCompressedWordSize && call != nullptr && call->Kind() == ILInstr::Call);
-		}
-		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull();
-		default: return false;
-		}
+bool HoldsObject(const FunctionInstructions& code, SsaValue* value) {
+	return anyJoinedValue(value, [&](const SsaValue* number) {
+		return std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return read.second == number && readsObject(code, read.first); });
 	});
 }
 

@@ -52,8 +52,8 @@ void main() {
   });
 
   test('counts the bytes in a unit', () {
-    expect(switchOnString(hiddenFromCompiler('KB')) == 1000, true);
-    expect(switchOnString(hiddenFromCompiler('MB')) == 1000000, true);
+    expect(switchOnString(hiddenFromCompiler('KB')), 1000);
+    expect(switchOnString(hiddenFromCompiler('MB')), 1000000);
   });
 
   test('describes a day of the week', () {

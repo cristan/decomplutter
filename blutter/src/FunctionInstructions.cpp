@@ -203,6 +203,25 @@ intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) cons
 	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;
 }
 
+bool FunctionInstructions::StoresObject(const StoreFieldInstr& store) const {
+	const SsaValue* object = ValueReadAt(store.Start(), store.objReg);
+	const auto offset = (int32_t)store.offset + dart::kHeapObjectTag;
+	if (object == nullptr || store.size != dart::kCompressedWordSize || dart::kCompressedWordSize == sizeof(int64_t) || offset % dart::kCompressedWordSize != 0 || dart::IsTypedDataClassId(ClassIdOfCreatedList(object)))
+		return false;
+	if (const auto* load = FieldLoadOf(object); load != nullptr && load->size != dart::kCompressedWordSize)
+		return false;
+	return offset < dart::UntaggedTypedData::payload_offset() || !ReadsLengthOfTypedData(object);
+}
+
+// Code reads the length of typed data from elsewhere before it stores an element.
+// Other classes can have a field at that offset.
+bool FunctionInstructions::ReadsLengthOfTypedData(const SsaValue* object) const {
+	return std::ranges::any_of(il_insns, [&](const auto& il) {
+		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+		return load != nullptr && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && ValueReadAt(load->Start(), load->objReg) == object;
+	});
+}
+
 std::optional<int64_t> FunctionInstructions::ConstantIntStoredBy(const StoreFieldInstr& store) const {
 	return constantIntStoredAt(store.Start(), store.objReg, store.valReg, store.size);
 }

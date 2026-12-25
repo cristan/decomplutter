@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "FunctionInstructions.h"
-#include "IntCalculation.h"
 #include "Operation.h"
 #include "DartClass.h"
 #include "il.h"
@@ -10,12 +9,9 @@ namespace {
 
 struct ListLength {
 	std::optional<int64_t> constant;
-	uint64_t readAddr;
 	A64::Register reg;
 	// Null for a constant.
 	SsaValue* value;
-	// Whether the instruction that reads the length turns it into a Smi.
-	bool isMadeSmi;
 };
 
 // The creation of a list with a fixed length, such as `Float64List(16)` or `List<Object?>.filled(8, null)`.
@@ -25,12 +21,10 @@ public:
 		: Operation({ call->Start() }, call->Start(), list, newObjectName(cls.Name())), cls(cls), typeArguments(typeArguments), length(length) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
-		const auto lengthText = length.constant ? std::optional(literal(std::to_string(*length.constant))) : writeValue(length.readAddr, length.reg, consumed);
+		const auto lengthText = length.constant ? std::optional(literal(std::to_string(*length.constant))) : writeValue(StatementAddr(), length.reg, consumed);
 		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, 1, writeClassName, consumed) : "";
 		if (!lengthText || !typesText)
 			return std::nullopt;
-		if (length.isMadeSmi)
-			consumed.instructions.insert(length.readAddr);
 		const auto type = writeClassName(cls, consumed) + *typesText;
 		return DartCall{ .text = type + (typeArguments != nullptr ? ".filled(" + lengthText->text + ", null)" : "(" + lengthText->text + ")"), .namedClass = &cls, .createdType = type };
 	}
@@ -49,11 +43,8 @@ std::optional<ListLength> lengthPassedIn(const FunctionInstructions& code, const
 	if (object == nullptr)
 		return std::nullopt;
 	if (const auto immediate = Immediate(code.LoadedConstant(object)))
-		return ListLength{ *immediate >> dart::kSmiTagSize, call->Start(), reg, nullptr, false };
-	const ILInstr* definition = code.DefinitionOf(object);
-	const auto* shift = definition != nullptr && MayMakeSmi(definition) ? static_cast<const BinaryOpInstr*>(definition) : nullptr;
-	SsaValue* number = shift != nullptr ? code.ValueReadAt(shift->Start(), shift->lhs.reg) : nullptr;
-	return number != nullptr ? ListLength{ std::nullopt, shift->Start(), shift->lhs.reg, number, true } : ListLength{ std::nullopt, call->Start(), reg, object, false };
+		return ListLength{ *immediate >> dart::kSmiTagSize, reg, nullptr };
+	return ListLength{ std::nullopt, reg, object };
 }
 
 bool canHoldNull(const VarValue& typeArguments) {

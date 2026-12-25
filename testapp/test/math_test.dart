@@ -49,9 +49,9 @@ void main() {
   });
 
   test('keeps a number between 0 and 100', () {
-    expect(intClamp(-1) == 0, true);
-    expect(intClamp(1) == 1, true);
-    expect(intClamp(53317) == 100, true);
+    expect(intClamp(-1), 0);
+    expect(intClamp(1), 1);
+    expect(intClamp(53317), 100);
   });
 
   test('subtracts the second number from the first', () {

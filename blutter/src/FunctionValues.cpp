@@ -396,12 +396,8 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 	return value ? std::optional(*field + " = " + *value) : std::nullopt;
 }
 
-// Returns whether an object of unknown class can be typed data from elsewhere: code reads the length of those before storing an element.
 bool FunctionValues::mayBeTypedData(SsaValue* object) {
-	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && classWithFieldsOf(object) == nullptr && std::ranges::any_of(il_insns, [&](const auto& il) {
-		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
-		return load != nullptr && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && code.ValueReadAt(load->Start(), load->objReg) == object;
-	});
+	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && classWithFieldsOf(object) == nullptr && code.ReadsLengthOfTypedData(object);
 }
 
 std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {

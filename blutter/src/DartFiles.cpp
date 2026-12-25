@@ -388,6 +388,7 @@ void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions
 				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
 					if (il->Kind() == ILInstr::GdtCall)
 						context.argumentsOfDispatchCall.try_emplace(il->Start());
+				interpretLeftShiftsByOne(*dartFn, context);
 				functions.push_back(dartFn);
 				codeOfFunction.emplace(dartFn, functionCode(dartFn, context, declarationOf));
 			}
@@ -419,6 +420,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	findStaticFieldsWithDoubles(context);
 	findWhetherReturnedIntsAreUnboxed(context);
 	findWhereDoublesArePassed(context);
+	for (auto* dartFn : app.AllFunctions())
+		interpretLeftShiftsByOne(*dartFn, context);
 #endif
 
 	const auto paramCountOfSelector = dispatchParameterCounts();

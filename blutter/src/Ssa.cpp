@@ -812,7 +812,8 @@ private:
 		case ILInstr::BoxInt64: {
 			auto* box = static_cast<BoxInt64Instr*>(il);
 			useRegister((int)box->srcReg, block, addr);   // read before the inline allocation clobbers
-			clobberRegister((int)BoxInt64Instr::tempReg, block, addr);
+			if (box->MayAllocate())
+				clobberRegister((int)BoxInt64Instr::tempReg, block, addr);
 			defineRegister((int)box->objReg, block, addr);
 			break;
 		}

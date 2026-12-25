@@ -164,12 +164,69 @@ struct FunctionAnalysis {
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
 
+static bool hasShiftThatMayMakeSmi(DartFunction& dartFn)
+{
+	return dartFn.GetAnalyzedData() != nullptr && std::ranges::any_of(dartFn.GetAnalyzedData()->il_insns, [](const auto& il) { return MayMakeSmi(il.get()); });
+}
+
+static std::vector<SsaValue*> shiftsThatMayMakeSmis(const FunctionInstructions& code)
+{
+	std::vector<SsaValue*> shifts;
+	for (const auto& value : code.Reaching().pool)
+		if (const ILInstr* definition = code.DefinitionOf(value.get()); definition != nullptr && MayMakeSmi(definition) && !SelectedSmiFrom(code, definition))
+			shifts.push_back(value.get());
+	return shifts;
+}
+
+static std::vector<std::pair<DartFunction*, int>> parametersSetTo(const FunctionInstructions& code, const SsaValue* argument)
+{
+	std::vector<std::pair<DartFunction*, int>> parameters;
+	for (const auto& [read, value] : code.Reaching().useOf) {
+		auto* call = value == argument ? code.InstructionOfKindAt<CallInstr>(read.first, ILInstr::Call) : nullptr;
+		if (call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub())
+			parameters.emplace_back(call->GetFunction()->AsFunction(), read.second);
+	}
+	return parameters;
+}
+
+void DartDumper::interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context)
+{
+	if (!hasShiftThatMayMakeSmi(dartFn))
+		return;
+	std::set<uint64_t> addrsOfShiftsMakingSmis;
+	{
+		const FunctionAnalysis analysis(*dartFn.GetAnalyzedData(), context);
+		const auto& code = analysis.code;
+		const auto returnedValues = code.ReturnedValues();
+		for (SsaValue* shift : shiftsThatMayMakeSmis(code)) {
+			IntEvidence evidence{ HoldsUnboxedInt(code, shift), HoldsObject(code, shift) };
+			if (returnedValues.contains(shift))
+				evidence |= dartFn.EvidenceOfReturnedInt();
+			for (const auto& [callee, reg] : parametersSetTo(code, shift))
+				evidence |= callee->ArgumentsFromCallers().evidenceFromUse[reg];
+			if (evidence.IsUnboxed() == false)
+				addrsOfShiftsMakingSmis.insert(shift->defAddr);
+		}
+	}
+	for (auto& il : dartFn.GetAnalyzedData()->il_insns)
+		if (addrsOfShiftsMakingSmis.contains(il->Start())) {
+			const auto* shift = static_cast<const BinaryOpInstr*>(il.get());
+			il = std::make_unique<BoxInt64Instr>(il->Range(), shift->dstReg, shift->lhs.reg);
+		}
+}
+
 void DartDumper::findWhetherEvenNumbersAreSmis(const DecompilationContext& context)
 {
 	std::vector<std::pair<DartFunction*, int>> pending;
-	for (auto* dartFn : app.AllFunctions())
+	for (auto* dartFn : app.AllFunctions()) {
 		for (const int reg : dartFn->ArgumentsFromCallers().withEvenNumber)
 			pending.emplace_back(dartFn, reg);
+		if (!hasShiftThatMayMakeSmi(*dartFn))
+			continue;
+		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
+		for (const SsaValue* shift : shiftsThatMayMakeSmis(analysis.code))
+			std::ranges::copy(parametersSetTo(analysis.code, shift), std::back_inserter(pending));
+	}
 	std::map<std::pair<DartFunction*, int>, std::vector<std::pair<DartFunction*, int>>> passedOnTo;
 	for (size_t i = 0; i < pending.size(); ++i) {
 		const auto [dartFn, reg] = pending[i];
@@ -184,28 +241,20 @@ void DartDumper::findWhetherEvenNumbersAreSmis(const DecompilationContext& conte
 		});
 		if (argument == code.Reaching().pool.end())
 			continue;
-		if (HoldsUnboxedInt(code, argument->get()))
-			dartFn->ArgumentsFromCallers().withUnboxedInt.insert(reg);
-		if (HoldsObject(code, argument->get()))
-			dartFn->ArgumentsFromCallers().withObject.insert(reg);
-		for (const auto& [read, value] : code.Reaching().useOf) {
-			auto* call = value == argument->get() ? code.InstructionOfKindAt<CallInstr>(read.first, ILInstr::Call) : nullptr;
-			if (call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub()) {
-				pending.emplace_back(call->GetFunction()->AsFunction(), read.second);
-				passedOnTo[{ dartFn, reg }].push_back(pending.back());
-			}
+		dartFn->ArgumentsFromCallers().evidenceFromUse[reg] = { HoldsUnboxedInt(code, argument->get()), HoldsObject(code, argument->get()) };
+		for (const auto& parameter : parametersSetTo(code, argument->get())) {
+			pending.push_back(parameter);
+			passedOnTo[{ dartFn, reg }].push_back(parameter);
 		}
 	}
 	for (bool changed = true; changed; ) {
 		changed = false;
 		for (const auto& [parameter, passedOn] : passedOnTo) {
-			auto& arguments = parameter.first->ArgumentsFromCallers();
-			for (const auto& [callee, reg] : passedOn) {
-				if (callee->ArgumentsFromCallers().withUnboxedInt.contains(reg))
-					changed |= arguments.withUnboxedInt.insert(parameter.second).second;
-				if (callee->ArgumentsFromCallers().withObject.contains(reg))
-					changed |= arguments.withObject.insert(parameter.second).second;
-			}
+			auto& evidence = parameter.first->ArgumentsFromCallers().evidenceFromUse[parameter.second];
+			const auto previousEvidence = evidence;
+			for (const auto& [callee, reg] : passedOn)
+				evidence |= callee->ArgumentsFromCallers().evidenceFromUse[reg];
+			changed |= evidence != previousEvidence;
 		}
 	}
 }
@@ -218,7 +267,7 @@ static bool isLoadedAsObject(const FunctionInstructions& code, const SsaValue* v
 		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize)));
 }
 
-// Records how functions return constant ints, and returns those that return an even one other than 0.
+// Records how functions return ints, and returns those that return an int shifted left by 1, or an even constant other than 0.
 std::set<DartFunction*> DartDumper::findFunctionsReturningEvenInts(const DecompilationContext& context)
 {
 	std::set<DartFunction*> withEvenNumber;
@@ -227,7 +276,7 @@ std::set<DartFunction*> DartDumper::findFunctionsReturningEvenInts(const Decompi
 		return load.reg == A64::Register{ A64::Register::R0 } && Immediate(load.value).value_or(0) != 0;
 	};
 	for (auto* dartFn : app.AllFunctions()) {
-		if (dartFn->GetAnalyzedData() == nullptr || std::ranges::none_of(dartFn->GetAnalyzedData()->il_insns, loadsReturnedImmediate))
+		if (dartFn->GetAnalyzedData() == nullptr || (std::ranges::none_of(dartFn->GetAnalyzedData()->il_insns, loadsReturnedImmediate) && !hasShiftThatMayMakeSmi(*dartFn)))
 			continue;
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
@@ -237,7 +286,8 @@ std::set<DartFunction*> DartDumper::findFunctionsReturningEvenInts(const Decompi
 		for (SsaValue* value : code.ReturnedValues()) {
 			const int64_t number = Immediate(code.LoadedConstant(value)).value_or(0);
 			const bool isOdd = number % 2 != 0;
-			if (number != 0 && !isOdd)
+			const ILInstr* definition = code.DefinitionOf(value);
+			if ((number != 0 && !isOdd) || (definition != nullptr && MayMakeSmi(definition)))
 				withEvenNumber.insert(dartFn);
 			evidence.hasUnboxedInt |= isOdd || HoldsUnboxedInt(code, value);
 			evidence.hasObject |= isLoadedAsObject(code, value) || HoldsObject(code, value);

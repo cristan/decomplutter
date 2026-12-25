@@ -90,6 +90,19 @@ struct FnParamInfo {
 	std::string ToString() const;
 };
 
+struct IntEvidence {
+	bool hasUnboxedInt = false;
+	bool hasObject = false;
+
+	std::optional<bool> IsUnboxed() const { return hasUnboxedInt != hasObject ? std::optional(hasUnboxedInt) : std::nullopt; }
+	IntEvidence& operator|=(const IntEvidence& other) {
+		hasUnboxedInt |= other.hasUnboxedInt;
+		hasObject |= other.hasObject;
+		return *this;
+	}
+	bool operator==(const IntEvidence&) const = default;
+};
+
 struct ArgumentsInRegisters {
 	std::set<int> writtenCpuRegisterIndexes;
 	std::set<int> writtenFpuRegisterIndexes;
@@ -102,6 +115,8 @@ struct ArgumentsInRegisters {
 	std::set<int> withEvenNumber;
 	std::set<int> withUnboxedInt;
 	std::set<int> withObject;
+	// How the function itself, and the functions it passes the argument on to, use it, by register.
+	std::map<int, IntEvidence> evidenceFromUse;
 	std::set<int> withValueMadeForCall;
 	// For functions without a name: the length of the shortest constant list that a call passes,
 	// as the compiler can pass more than needed.

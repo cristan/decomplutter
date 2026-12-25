@@ -33,7 +33,7 @@ bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary);
 bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value);
 
 // Returns whether the code uses the value as an object, rather than as an unboxed int.
-bool HoldsObject(const FunctionInstructions& code, const SsaValue* value);
+bool HoldsObject(const FunctionInstructions& code, SsaValue* value);
 
 // Returns the map or set whose length the instruction calculates, or null.
 // A map's data has two places for each entry.

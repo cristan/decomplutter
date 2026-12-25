@@ -540,8 +540,11 @@ class BoxInt64Instr : public ILInstr {
 public:
 	BoxInt64Instr(AddrRange addrRange, A64::Register objReg, A64::Register srcReg) : ILInstr(BoxInt64, addrRange), objReg(objReg), srcReg(srcReg) {}
 
-	// Inline boxing allocates a Mint and clobbers a scratch register.
-	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg, .written = objReg, .clobbered = tempReg }; }
+	// Allocating a Mint clobbers a scratch register.
+	virtual RegisterEffect ForwardingEffect() const { return { .read = srcReg, .written = objReg, .clobbered = MayAllocate() ? tempReg : A64::Register{} }; }
+
+	// An int that the compiler knows to be small takes one instruction, which makes it a Smi.
+	bool MayAllocate() const { return addrRange.end - addrRange.start > sizeof(uint32_t); }
 
 	static constexpr A64::Register tempReg{ dart::AllocateMintABI::kTempReg };
 
