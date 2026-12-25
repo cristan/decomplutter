@@ -702,6 +702,32 @@ std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
 	return cfg.IsLoopHeader(value->block) && std::ranges::any_of(value->operands, addsConstantToVariable) ? "counter" : typeCheck != nullptr ? typeCheck->NameOr("value") : "value";
 }
 
+bool FunctionValues::IsOwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
+	if (!params.typeArguments || value == nullptr)
+		return false;
+	const auto isImplicitParameter = [&](const SsaValue* candidate, const std::string& name) {
+		return candidate != nullptr && candidate->kind == SsaValue::Param && params.implicitParamName == name && !params.ArgNumber(candidate->paramIndex);
+	};
+	if (value->kind == SsaValue::Param)
+		return isImplicitParameter(value, "typeArguments");
+	if (const auto* load = code.FieldLoadOf(value)) {
+		if ((int32_t)load->offset + dart::kHeapObjectTag != params.typeArguments->offsetInClosure || !isImplicitParameter(code.ValueReadAt(load->Start(), load->objReg), "closure"))
+			return false;
+		consumed.instructions.insert(load->Start());
+		return true;
+	}
+	return value->kind == SsaValue::LiveIn && (value->var.slot ? value->var.offset == params.typeArguments->localOffset : value->var.reg == (int)params.typeArguments->reg);
+}
+
+std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
+	if (!params.typeArguments || count > (int)params.typeArguments->parameterNames.size() || !IsOwnTypeArguments(value, consumed))
+		return std::nullopt;
+	std::string text;
+	for (const auto& name : params.typeArguments->parameterNames | std::views::take(count))
+		text += (text.empty() ? "<" : ", ") + name;
+	return text + ">";
+}
+
 std::optional<JoinVariable::Assignment> FunctionValues::AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned) {
 	JoinVariable::Assignment assignment;
 	const auto number = AssignedInt(joinedValue, assigned);

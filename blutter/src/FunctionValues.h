@@ -83,6 +83,9 @@ public:
 	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;
 	// Returns the int that a path sets a joined value to, or null when that isn't known.
 	std::optional<int64_t> AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const;
+	bool IsOwnTypeArguments(const SsaValue* value, Consumed& consumed) const;
+	// Returns the first `count` type arguments of the function, or of the one around a closure, such as `<T>`. Returns nothing for other values.
+	std::optional<std::string> OwnTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
