@@ -2,7 +2,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "DartClass.h"
 #include "DartFnBase.h"
+#include "DartTypes.h"
 #include "Disassembler.h"
 #include <vm/stub_code_list.h>
 
@@ -68,36 +70,39 @@ public:
 //   and call AllocateObjectParameterizedStub if there is a type parameter
 class DartAllocateStub : public DartStub {
 public:
-	DartAllocateStub(const dart::CodePtr ptr, uint64_t addr, int64_t size, uint32_t cid, std::string name, bool isGeneric) :
-		DartStub(ptr, AllocateUserObjectStub, addr, size, std::move(name)), cid(cid), isGeneric(isGeneric) {}
+	DartAllocateStub(const dart::CodePtr ptr, uint64_t addr, int64_t size, const DartClass& dartCls, bool isGeneric) :
+		DartStub(ptr, AllocateUserObjectStub, addr, size, ""), dartCls(dartCls), isGeneric(isGeneric) {}
 	DartAllocateStub() = delete;
 	DartAllocateStub(const DartAllocateStub&) = delete;
 	DartAllocateStub(DartAllocateStub&&) = delete;
 	DartAllocateStub& operator=(const DartAllocateStub&) = delete;
 
-	//virtual std::string Name() const { return "Allocate" + name + "Stub"; }
-	virtual std::string FullName() const { return "Allocate" + name + "Stub"; }
-	virtual uint32_t ReturnType() const { return cid; }
+	virtual std::string Name() const { return dartCls.Name(); }
+	virtual std::string FullName() const { return "Allocate" + Name() + "Stub"; }
+	virtual uint32_t ReturnType() const { return dartCls.Id(); }
 	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const {
 		return isGeneric ? std::vector{ A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } } : std::vector<A64::Register>{};
 	}
 
 private:
-	const uint32_t cid; // class id
+	const DartClass& dartCls;
 	const bool isGeneric;
 };
 
 // TypeTestStub
 class DartTypeStub : public DartStub {
 public:
-	DartTypeStub(const dart::CodePtr ptr, const uint64_t addr, int64_t size, std::string name) :
-		DartStub(ptr, TypeCheckStub, addr, size, std::move(name)) {}
+	DartTypeStub(const dart::CodePtr ptr, const uint64_t addr, int64_t size, const DartAbstractType& type) :
+		DartStub(ptr, TypeCheckStub, addr, size, ""), type(type) {}
 	DartTypeStub() = delete;
 	DartTypeStub(const DartTypeStub&) = delete;
 	DartTypeStub(DartTypeStub&&) = delete;
 	DartTypeStub& operator=(const DartTypeStub&) = delete;
 
-	//virtual std::string Name() const { return "IsType_" + name + "_Stub"; }
-	virtual std::string FullName() const { return "IsType_" + name + "_Stub"; }
+	virtual std::string Name() const { return type.ToString(); }
+	virtual std::string FullName() const { return "IsType_" + Name() + "_Stub"; }
 	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const { return std::nullopt; }
+
+private:
+	const DartAbstractType& type;
 };

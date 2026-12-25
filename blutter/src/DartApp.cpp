@@ -2,8 +2,10 @@
 #include "DartApp.h"
 #include "ElfHelper.h"
 #include "DartLoader.h"
+#include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "DartLiterals.h"
+#include "DartSignature.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/field_table.h>
 #include <vm/stub_code.h>
@@ -374,8 +376,6 @@ void DartApp::LoadInfo()
 
 	loadCodeSizesFromInstructionsTable();
 
-	pickTypeAliasNames();
-
 #ifndef NO_CODE_ANALYSIS
 	if (const auto* table = ig->dispatch_table())
 		loadSelectorOffsets(*table);
@@ -737,8 +737,7 @@ void DartApp::findFunctionInHeap()
 			if (stubs.contains(ep_offset)) {
 				throw std::runtime_error("not allocate stub for user class");
 			}
-			const auto cid = (uint32_t)dart::Class::Cast(obj).id();
-			auto astub = new DartAllocateStub(code_ptr, ep_offset, code.Size(), cid, classes[cid]->name, dart::Class::Cast(obj).NumTypeArguments() != 0);
+			auto astub = new DartAllocateStub(code_ptr, ep_offset, code.Size(), *classes[dart::Class::Cast(obj).id()], dart::Class::Cast(obj).NumTypeArguments() != 0);
 			stubs[ep_offset] = astub;
 		}
 		else if (obj.IsAbstractType()) {
@@ -752,7 +751,7 @@ void DartApp::findFunctionInHeap()
 			if (stubs.contains(ep_offset))
 				throw std::runtime_error("duplitcate stub entry point");
 			auto dartType = typeDb->FindOrAdd(dart::AbstractType::Cast(obj).ptr());
-			auto tstub = new DartTypeStub(code_ptr, ep_offset, code.Size(), dartType->ToString());
+			auto tstub = new DartTypeStub(code_ptr, ep_offset, code.Size(), *dartType);
 			stubs[ep_offset] = tstub;
 		}
 		else if (obj.IsFunction()) {
@@ -1133,6 +1132,49 @@ const DartClass* DartApp::FindClass(const std::string& libraryUrl, const std::st
 		only = dartCls;
 	}
 	return only;
+}
+
+void DartApp::PickClassNames()
+{
+	renameClassesWithUnusableNames();
+	pickTypeAliasNames();
+}
+
+// The obfuscator renames most library URLs to names without a scheme, like LocalSend's `AJk`.
+// The library of recovered functions has none either.
+bool DartApp::IsObfuscated() const
+{
+	return std::ranges::any_of(libs, [](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
+}
+
+// In an obfuscated app, classes of different libraries can have the same name, and a class can be called `is`.
+void DartApp::renameClassesWithUnusableNames()
+{
+	if (!IsObfuscated())
+		return;
+	std::vector<DartClass*> publicClasses;
+	std::unordered_set<std::string> takenNames;
+	for (const auto* dartLib : libs)
+		for (auto* dartCls : dartLib->classes) {
+			takenNames.insert(dartCls->Name());
+			if (!dartCls->Name().starts_with('_') && !dartCls->IsTopClass())
+				publicClasses.push_back(dartCls);
+		}
+	std::ranges::stable_sort(publicClasses, {}, [](const DartClass* dartCls) {
+		return !dartCls->Library().isInternal ? 1 : hasSourceName(*dartCls, true) ? 0 : 2;
+	});
+	std::unordered_set<std::string> namesOfEarlierClasses;
+	for (auto* dartCls : publicClasses) {
+		if ((namesOfEarlierClasses.insert(dartCls->name).second && !Util::IsKeyword(dartCls->name)) || (dartCls->Library().isInternal && hasSourceName(*dartCls, true)))
+			continue;
+		dartCls->nameBeforeRenaming = dartCls->name;
+		const auto newName = Util::FreePublicName(dartCls->name, [&](const std::string& name) { return takenNames.contains(name); });
+		for (auto* dartFn : dartCls->Functions())
+			if (isNamedAfterItsClass(*dartFn))
+				dartFn->name.replace(0, dartCls->name.size(), newName);
+		dartCls->name = newName;
+		takenNames.insert(newName);
+	}
 }
 
 // Picks the typedef name of each private class of a library dart/ writes, unique among all classes, top-level members and typedefs.

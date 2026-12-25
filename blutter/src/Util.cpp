@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <set>
 
 // only ascii and no \0
 static void unescape_char(std::string& s, char c)
@@ -72,13 +73,22 @@ bool Util::IsDartIdentifier(const std::string& name)
 		&& std::ranges::all_of(name, [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; });
 }
 
-std::string Util::FreePublicName(const std::string& privateName, const std::function<bool(const std::string&)>& isTaken)
+bool Util::IsKeyword(const std::string& name)
 {
-	const auto publicName = privateName.substr(privateName.find_first_not_of('_'));
-	auto name = publicName;
-	for (int number = 2; isTaken(name); ++number)
-		name = publicName + std::to_string(number);
-	return name;
+	static const std::set<std::string> keywords{ "assert", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum",
+		"extends", "false", "final", "finally", "for", "if", "in", "is", "new", "null", "rethrow", "return", "super", "switch", "this", "throw", "true", "try",
+		"var", "void", "while", "with", "abstract", "as", "covariant", "deferred", "export", "extension", "external", "factory", "get", "implements", "import",
+		"interface", "late", "library", "mixin", "operator", "part", "required", "set", "static", "typedef" };
+	return keywords.contains(name);
+}
+
+std::string Util::FreePublicName(const std::string& name, const std::function<bool(const std::string&)>& isTaken)
+{
+	const auto publicName = name.substr(name.find_first_not_of('_'));
+	auto freeName = publicName;
+	for (int number = 2; isTaken(freeName) || IsKeyword(freeName); ++number)
+		freeName = publicName + std::to_string(number);
+	return freeName;
 }
 
 std::string Util::IndentedByTwo(const std::string& text)

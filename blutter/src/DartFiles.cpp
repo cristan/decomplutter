@@ -369,10 +369,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
 	std::set<const DartClass*> aliasedClasses;
-	// The obfuscator renames the URLs of most of an app's libraries to names without a scheme, like LocalSend's `AJk`.
-	// The library of recovered functions, which isn't in the snapshot, has none either.
-	const bool isObfuscated = std::ranges::any_of(app.libs,
-		[](const DartLibrary* dartLib) { return dartLib->ptr != nullptr && dartLib->url.find(':') == std::string::npos; });
+	const bool isObfuscated = app.IsObfuscated();
 
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure, std::move(loaders));

@@ -12,8 +12,9 @@
 
 std::string classIdComment(const DartClass& dartCls)
 {
-	return std::format("// class id: {:#x}, size: {:#x}{}", dartCls.Id(), dartCls.Size(),
-		dartCls.Parent() == nullptr ? "" : std::format(", field offset: {:#x}", dartCls.Parent()->Size()));
+	return std::format("// class id: {:#x}, size: {:#x}{}{}", dartCls.Id(), dartCls.Size(),
+		dartCls.Parent() == nullptr ? "" : std::format(", field offset: {:#x}", dartCls.Parent()->Size()),
+		dartCls.NameBeforeRenaming().empty() ? "" : ", name in the app: " + dartCls.NameBeforeRenaming());
 }
 
 // Returns the comments that dart/ has for a class it doesn't declare: the classIdComment, then its declaration.
@@ -54,7 +55,7 @@ bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 	return !library.url.starts_with("dart:_") && hasSourceName(dartCls, isObfuscated);
 }
 
-// An obfuscated app can have classes with the same name in different libraries.
+// Classes of different libraries can have the same name.
 bool isNameableIn(const DartLibrary& library, const DartClass& named, bool isObfuscated)
 {
 	return &named.Library() == &library || (isNameableOutsideItsLibrary(named, isObfuscated)

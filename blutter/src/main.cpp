@@ -38,6 +38,7 @@ int main(int argc, char** argv)
 			app.LoadSdkFactories(args::get(sdkFactories));
 		if (sourceClasses)
 			app.LoadSourceClasses(args::get(sourceClasses));
+		app.PickClassNames();
 		app.ExitScope();
 
 		app.EnterScope();

@@ -29,12 +29,15 @@ public:
 	void LoadSdkFactories(const std::filesystem::path& path);
 	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that source_classes.py writes.
 	void LoadSourceClasses(const std::filesystem::path& path);
+	// Has to come after the two above, which find classes by their name in the source.
+	void PickClassNames();
 	// Returns null unless exactly one class has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uintptr_t heap_base() const { return heap_base_; }
 
+	bool IsObfuscated() const;
 	DartClass* GetClass(intptr_t cid) const;
 	DartFnBase* GetFunction(uint64_t addr);
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
@@ -82,6 +85,7 @@ private:
 	void addStaticFieldsWithoutFieldObject();
 	void finalizeFunctionsInfo();
 	void loadCodeSizesFromInstructionsTable();
+	void renameClassesWithUnusableNames();
 	void pickTypeAliasNames();
 	void loadSelectorOffsets(const dart::DispatchTable& table);
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;

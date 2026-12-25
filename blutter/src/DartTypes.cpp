@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartTypes.h"
 #include "DartClass.h"
+#include "Util.h"
 #include <numeric>
 #include <set>
 
@@ -16,11 +17,8 @@ static std::string joined(const std::vector<std::string>& parts)
 
 std::string TypeParameterName(const dart::TypeParameters& typeParams, intptr_t index)
 {
-	static const std::set<std::string> reservedWords{ "assert", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum",
-		"extends", "false", "final", "finally", "for", "if", "in", "is", "new", "null", "rethrow", "return", "super", "switch", "this", "throw", "true", "try",
-		"var", "void", "while", "with" };
 	const std::string name = dart::String::Handle(typeParams.NameAt(index)).ToCString();
-	return reservedWords.contains(name) ? name + "_" : name;
+	return Util::IsKeyword(name) ? name + "_" : name;
 }
 
 std::string DartTypeArguments::SubvectorName(int len) const
