@@ -292,9 +292,7 @@ private:
 	std::unordered_map<const SsaValue*, bool> holdsDoubles;
 
 	LoadFieldInstr* lengthLoadOf(SsaValue* length, intptr_t lengthOffset) const {
-		ILInstr* definition = code.DefinitionOf(length);
-		SsaValue* loaded = definition != nullptr && definition->Kind() == ILInstr::LoadInt32 ? code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg) : length;
-		auto* load = loaded != nullptr ? code.FieldLoadOf(loaded) : nullptr;
+		auto* load = code.FieldLoadOf(code.WithoutIntConversion(length));
 		return load != nullptr && offsetInObject(load->offset) == lengthOffset && code.ReadsLength(*load) ? load : nullptr;
 	}
 

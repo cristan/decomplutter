@@ -88,7 +88,7 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 std::optional<Expression> FunctionValues::ObjectValue(SsaValue* value, Consumed& consumed) {
 	Consumed valueConsumed;
 	if (auto object = writableValue(value, valueConsumed)) {
-		object->text.MarkAsDartOf(WritesIntConversion(value) ? value : withoutIntConversion(value));
+		object->text.MarkAsDartOf(WritesIntConversion(value) ? value : code.WithoutIntConversion(value));
 		consumed.merge(valueConsumed);
 		return object;
 	}
@@ -513,7 +513,7 @@ std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(IL
 }
 
 std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {
-	const auto result = namedResults.find(withoutIntConversion(value));
+	const auto result = namedResults.find(code.WithoutIntConversion(value));
 	if (result == namedResults.end())
 		return std::nullopt;
 	auto& variable = result->second.variable;
@@ -573,7 +573,7 @@ std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constan
 }
 
 std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
-	if (callInPlace && callInPlace->result == withoutIntConversion(value)) {
+	if (callInPlace && callInPlace->result == code.WithoutIntConversion(value)) {
 		++callInPlace->count;
 		return callInPlace->call;
 	}
@@ -598,7 +598,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		return expression;
 	if (auto constant = tearOffOrObject(LoadedConstant(value), consumed))
 		return constant;
-	if (SsaValue* source = withoutIntConversion(value); source != value) {
+	if (SsaValue* source = code.WithoutIntConversion(value); source != value) {
 		auto number = ObjectValue(source, consumed);
 		if (number)
 			consumed.instructions.insert(value->defAddr);
@@ -1061,7 +1061,7 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || SelectedSmiFrom(code, definition) || order.WritableCalculatedInt(definition) != nullptr))
 		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
-	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
+	return code.WithoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
 }
 
 bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {
@@ -1107,7 +1107,7 @@ bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto
 
 // In Dart, an `int` plus, minus or times a `dynamic` is a `num`.
 std::string FunctionValues::staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const {
-	value = withoutIntConversion(value);
+	value = code.WithoutIntConversion(value);
 	if (Immediate(LoadedConstant(value)))
 		return "int";
 	if (value->kind == SsaValue::Phi) {
@@ -1136,21 +1136,12 @@ std::string FunctionValues::staticTypeOfInt(SsaValue* value, std::set<SsaValue*>
 }
 
 bool FunctionValues::WritesIntConversion(SsaValue* value) const {
-	SsaValue* source = withoutIntConversion(value);
+	SsaValue* source = code.WithoutIntConversion(value);
 	const auto isShown = [&](const SsaValue* number) {
 		const ILInstr* definition = code.DefinitionOf(number);
 		return definition != nullptr && shown.addrs.contains(definition->Start());
 	};
 	return source != value && (isShown(source) || isShown(value));
-}
-
-SsaValue* FunctionValues::withoutIntConversion(SsaValue* value) const {
-	ILInstr* definition = code.DefinitionOf(value);
-	const auto kind = definition != nullptr ? definition->Kind() : ILInstr::Unknown;
-	SsaValue* source = kind == ILInstr::BoxInt64 ? code.ValueReadAt(definition->Start(), static_cast<BoxInt64Instr*>(definition)->srcReg)
-		: kind == ILInstr::LoadInt32 ? code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg)
-		: nullptr;
-	return source != nullptr ? source : value;
 }
 
 std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& consumed) {

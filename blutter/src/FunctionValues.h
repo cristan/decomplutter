@@ -1,6 +1,7 @@
 #pragma once
 #include "DartLiterals.h"
 #include "EvaluationOrder.h"
+#include "FunctionInstructions.h"
 #include "SourceClasses.h"
 #include "Operation.h"
 #include "Ssa.h"
@@ -18,7 +19,6 @@
 class DartNames;
 class FunctionCfg;
 class FunctionContexts;
-class FunctionInstructions;
 struct ClassIdTest;
 struct LateFieldRead;
 struct Loop;
@@ -113,11 +113,11 @@ public:
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
-	size_t TimesRead(SsaValue* value) const { return order.TimesRead(withoutIntConversion(value)); }
+	size_t TimesRead(SsaValue* value) const { return order.TimesRead(code.WithoutIntConversion(value)); }
 	bool IsReadOnce(SsaValue* value) const { return TimesRead(value) == 1; }
 	// Returns whether the Dart of the value has `unboxed(…)` or `boxed(…)` in it.
 	bool WritesIntConversion(SsaValue* value) const;
-	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
+	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(code.WithoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	// Returns the name of the catch block's exception or stack trace, or nothing when no expression reads it.
 	std::optional<std::string> NameOfCaughtObject(int catchBlock, int reg) const;
@@ -209,7 +209,6 @@ private:
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
-	SsaValue* withoutIntConversion(SsaValue* value) const;
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> doubleExpression(SsaValue* value, Consumed& consumed);
 	bool isPartOfDoubleExpression(ILInstr* il) const;

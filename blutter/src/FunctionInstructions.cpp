@@ -173,6 +173,15 @@ const VarValue* FunctionInstructions::LoadedConstant(const SsaValue* value) cons
 	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
 }
 
+SsaValue* FunctionInstructions::WithoutIntConversion(SsaValue* value) const {
+	ILInstr* definition = DefinitionOf(value);
+	const auto kind = definition != nullptr ? definition->Kind() : ILInstr::Unknown;
+	SsaValue* source = kind == ILInstr::BoxInt64 ? ValueReadAt(definition->Start(), static_cast<BoxInt64Instr*>(definition)->srcReg)
+		: kind == ILInstr::LoadInt32 ? ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg)
+		: nullptr;
+	return source != nullptr ? source : value;
+}
+
 std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> pending) {
 	std::set<SsaValue*> possible;
 	while (!pending.empty()) {

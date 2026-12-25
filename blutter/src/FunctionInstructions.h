@@ -103,6 +103,8 @@ public:
 	// Throws when no call that can run is at the address.
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	const VarValue* LoadedConstant(const SsaValue* value) const;
+	// Returns the value that an instruction boxed or unboxed to make this one, or else the value itself.
+	SsaValue* WithoutIntConversion(SsaValue* value) const;
 	// For a value that depends on the path, includes what it can be on each path.
 	std::set<SsaValue*> ReturnedValues() const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.

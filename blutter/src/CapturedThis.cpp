@@ -390,10 +390,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 std::optional<ReturnValueRender> FunctionContexts::parameter(SsaValue* value) const {
 	if (value == nullptr)
 		return std::nullopt;
-	auto* box = value->kind == SsaValue::Def ? code.InstructionOfKindAt<BoxInt64Instr>(value->defAddr, ILInstr::BoxInt64) : nullptr;
-	if (box != nullptr)
-		return parameter(code.ValueReadAt(box->Start(), box->srcReg));
-	auto render = RenderReturnValue(code, analyzed.params, isRecovered, value);
+	auto render = RenderReturnValue(code, analyzed.params, isRecovered, code.WithoutIntConversion(value));
 	return render.kind == ReturnValueKind::Param ? std::optional(std::move(render)) : std::nullopt;
 }
 
