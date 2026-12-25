@@ -5,7 +5,7 @@ import subprocess
 
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
 UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
-IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:|\w+\.dart).*\n", re.M)
+IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:|\w+\.dart|\.\./recovered\.dart).*\n", re.M)
 
 
 def functions(lines):
@@ -50,7 +50,8 @@ def line_indexes_of_unknown_arguments(dart):
 
 
 def write_runnable_copy(decompiled_file, folder, library_defining_incomplete):
-    dart = IMPORT_OUTSIDE_FEATURES.sub('', decompiled_file.read_text())
+    dart = decompiled_file.read_text().replace("import '../../recovered.dart'", "import '../recovered.dart'")
+    dart = IMPORT_OUTSIDE_FEATURES.sub('', dart)
     dart = re.sub(r"throw UnimplementedError\('decompiled: 0x[0-9a-f]+'\)", 'incomplete()', dart)
     path = folder / decompiled_file.name
     path.write_text(f"import '{library_defining_incomplete}';\n{dart}")

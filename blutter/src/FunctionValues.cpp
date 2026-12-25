@@ -79,7 +79,8 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& param
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
 	for (const auto& il : il_insns)
-		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
+		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset)
+				: il->Kind() == ILInstr::LoadStaticField ? staticFieldAt(static_cast<LoadStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
 			field != nullptr && field->cls.IsTopClass())
 			takenNames.insert(names.WrittenFieldName(*field));
 	// The code of a late field read loads the field's Field object.
@@ -109,9 +110,9 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 		&& (!mayMakeSmi(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
 		Consumed valueConsumed;
 		const auto mayChange = [&](uint64_t addr) {
-			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(addr, ILInstr::LoadField);
-			return load != nullptr ? order.MayChangeBefore(useAddrs[0], load)
-				: code.InstructionAt(addr)->Kind() == ILInstr::LoadArrayElement && code.AnyInstructionBetween(addr, useAddrs[0], [](ILInstr* between) { return callsOrStoresField(between) || between->Kind() == ILInstr::StoreArrayElement; });
+			ILInstr* load = code.InstructionAt(addr);
+			return load->Kind() == ILInstr::LoadField || load->Kind() == ILInstr::LoadStaticField ? order.MayChangeBefore(useAddrs[0], load)
+				: load->Kind() == ILInstr::LoadArrayElement && code.AnyInstructionBetween(addr, useAddrs[0], [](ILInstr* between) { return callsOrStoresField(between) || between->Kind() == ILInstr::StoreArrayElement; });
 		};
 		valueConsumed.instructions.insert(il->Start());
 		if (auto computed = ComputedValue(il, valueConsumed); computed && std::ranges::none_of(valueConsumed.instructions, mayChange)) {
@@ -159,8 +160,9 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		const auto falseValue = operandAt(select->falseVal);
 		return trueValue && falseValue ? std::optional(Expression{ condition + trueValue->text + " : " + falseValue->text, 0 }) : std::nullopt;
 	}
-	case ILInstr::LoadField: {
-		const auto loaded = reaching.defOf.find({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg });
+	case ILInstr::LoadField:
+	case ILInstr::LoadStaticField: {
+		const auto loaded = reaching.defOf.find({ il->Start(), (int)il->ForwardingEffect().written });
 		return loaded != reaching.defOf.end() ? fieldRead(loaded->second, il->Start(), consumed) : std::nullopt;
 	}
 	case ILInstr::LoadArrayElement: {
@@ -502,12 +504,13 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).Name()) }) : std::nullopt;
 }
 
-std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed) {
-	const auto def = reaching.defOf.find({ load->Start(), (int)load->dstReg });
-	if (def == reaching.defOf.end() || unboxesDouble(*load))
+std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(ILInstr* load, Consumed& consumed) {
+	const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
+	auto* objectFieldLoad = load->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(load) : nullptr;
+	if (def == reaching.defOf.end() || (objectFieldLoad != nullptr && unboxesDouble(*objectFieldLoad)))
 		return std::nullopt;
 	Consumed ignored;
-	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !contexts.VariableAt(load);
+	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !(objectFieldLoad != nullptr && contexts.VariableAt(objectFieldLoad));
 	if (!isTypeChecked && (nullChecks.IsChecked(def->second) || fieldRead(def->second, std::nullopt, ignored)))
 		return std::nullopt;
 	auto field = fieldRead(def->second, load->Start(), consumed);
@@ -804,7 +807,7 @@ bool FunctionValues::canBeReadAtEndOf(int block, const Consumed& expression) con
 		const auto kind = instruction->Kind();
 		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || isPartOfDoubleExpression(instruction)
 			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
-			|| (kind == ILInstr::LoadField && !order.MayChangeBefore(lastAddr, static_cast<LoadFieldInstr*>(instruction)));
+			|| ((kind == ILInstr::LoadField || kind == ILInstr::LoadStaticField) && !order.MayChangeBefore(lastAddr, instruction));
 	});
 }
 
@@ -860,6 +863,8 @@ std::optional<std::string> FunctionValues::capturedVariableRead(SsaValue* value,
 
 // Returns the Dart of the field that the value was read from, such as `this._offset` or `arg0.field_10`.
 std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
+	if (auto* load = code.StaticFieldLoadOf(value))
+		return staticFieldRead(value, load, readAddr, consumed);
 	auto* load = code.FieldLoadOf(value);
 	if (load == nullptr)
 		return std::nullopt;
@@ -886,6 +891,25 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	return Expression{ std::move(*field), kPrimaryPrecedence };
 }
 
+std::optional<Expression> FunctionValues::staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const {
+	const auto* field = staticFieldAt(load->fieldOffset);
+	if (field == nullptr || isComparedWithSentinel(value) || order.MayChangeBeforeRead(value, load, readAddr))
+		return std::nullopt;
+	const auto name = names.StaticFieldName(*field, false, consumed);
+	if (!name)
+		return std::nullopt;
+	consumed.instructions.insert(load->Start());
+	return literal(*name);
+}
+
+bool FunctionValues::isComparedWithSentinel(const SsaValue* value) const {
+	return std::ranges::any_of(order.ReadAddrs(value), [&](uint64_t addr) {
+		const auto* compare = code.InstructionOfKindAt<CompareInstr>(addr, ILInstr::Compare);
+		const auto* constant = compare != nullptr && compare->rhs.kind == CompareInstr::Operand::Reg ? code.ConstantReadAt(addr, compare->rhs.reg) : nullptr;
+		return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
+	});
+}
+
 std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const {
 	const auto cid = code.ClassIdOfCreatedList(object);
 	const bool isTypedData = dart::IsTypedDataClassId(cid);
@@ -910,6 +934,10 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 }
 
 std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {
+	if (const auto* load = code.StaticFieldLoadOf(value)) {
+		const auto* field = staticFieldAt(load->fieldOffset);
+		return field != nullptr ? std::optional(fromFirstLetter(field->Name()) + (field->Ptr() == nullptr ? "Value" : "")) : std::nullopt;
+	}
 	auto* load = code.FieldLoadOf(value);
 	if (load == nullptr)
 		return std::nullopt;

@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/enums.dart';
 import 'package:testapp/features/fields.dart';
 import 'package:testapp/features/type_system.dart';
 
@@ -12,5 +13,16 @@ void main() {
 
   test('keeps the number of attempts and the delay it is created with', () {
     expect(intsPassedToConstructor(), [3, 250]);
+  });
+
+  test('remembers the flavor of the environment', () {
+    AppConfig.setEnvironment('dark');
+    expect(staticFieldRead(), Flavor.production);
+  });
+
+  test('counts launches', () {
+    final launchesBefore = staticFieldPostIncrement();
+    expect(staticFieldPostIncrement() - launchesBefore, 1);
+    expect(staticFieldIncrement() - launchesBefore, 3);
   });
 }

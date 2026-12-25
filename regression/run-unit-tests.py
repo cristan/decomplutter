@@ -56,26 +56,28 @@ def decompile():
 
 
 def make_runnable():
-    decompiled_app, runnable = work / 'decompiled/dart/testapp', work / 'lib'
+    decompiled, runnable = work / 'decompiled/dart', work / 'lib'
+    decompiled_app = decompiled / 'testapp'
     shutil.rmtree(runnable)
     for folder in ('features', 'test'):
         (runnable / folder).mkdir(parents=True)
     (runnable / 'incomplete.dart').write_text("Never incomplete() => throw 'not all of this function is Dart';\n")
+    write_runnable_copy(decompiled / 'recovered.dart', runnable, 'incomplete.dart')
     for source in (test_app / 'lib/features').glob('*.dart'):
         if 'package:flutter' not in source.read_text():
             write_runnable_copy(decompiled_app / 'features' / source.name, runnable / 'features', '../incomplete.dart')
     shutil.copy(test_app / 'lib/features/support.dart', runnable / 'features')
     for source in (test_app / 'test').glob('*.dart'):
         if source.stem.endswith('_test'):
-            decompiled = (decompiled_app / 'test' / source.name).read_text()
-            (runnable / 'test' / source.name).write_text(re.sub(r"^import '\.\./\.\./", "import 'package:", decompiled, flags=re.M))
+            decompiled_test = (decompiled_app / 'test' / source.name).read_text().replace("import '../../recovered.dart'", "import 'package:testapp/recovered.dart'")
+            (runnable / 'test' / source.name).write_text(re.sub(r"^import '\.\./\.\./", "import 'package:", decompiled_test, flags=re.M))
         else:
             shutil.copy(source, runnable / 'test')
     for _ in range(10):
-        feature_errors = {path: line_indexes for path, line_indexes in errors(runnable).items() if path.parent.name == 'features'}
-        if not feature_errors:
+        errors_outside_tests = {path: line_indexes for path, line_indexes in errors(runnable).items() if path.parent.name != 'test'}
+        if not errors_outside_tests:
             break
-        for path, line_indexes in feature_errors.items():
+        for path, line_indexes in errors_outside_tests.items():
             make_incomplete(path, line_indexes)
 
 

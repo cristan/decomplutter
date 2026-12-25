@@ -104,7 +104,7 @@ public:
 	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
 	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
 	// Returns the read of a field whose type the code checks, or that something may change before the code uses the value, if that read can be written.
-	std::optional<CheckedReadStatement> ChangedFieldReadStatement(LoadFieldInstr* load, Consumed& consumed);
+	std::optional<CheckedReadStatement> ChangedFieldReadStatement(ILInstr* load, Consumed& consumed);
 
 	// Lets the expressions written after this read the value from a variable, which the statement at the address sets.
 	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType = std::nullopt);
@@ -195,6 +195,8 @@ private:
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
+	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;
+	bool isComparedWithSentinel(const SsaValue* value) const;
 	bool mayBeTypedData(SsaValue* object);
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);

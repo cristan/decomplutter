@@ -70,6 +70,7 @@ static bool canBePartOfTypeCheck(ILInstr* il) {
 	case ILInstr::LoadFrameSlot:
 	case ILInstr::StoreFrameSlot:
 	case ILInstr::LoadField:
+	case ILInstr::LoadStaticField:
 	case ILInstr::DecompressPointer:
 	case ILInstr::LoadClassId:
 	case ILInstr::BranchIfSmi:

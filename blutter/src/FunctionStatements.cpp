@@ -133,8 +133,8 @@ void FunctionStatements::writeCalls() {
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {
 			Consumed readConsumed;
 			auto read = values.LateFieldReadStatement(il, readConsumed);
-			if (!read && il->Kind() == ILInstr::LoadField) {
-				read = values.ChangedFieldReadStatement(static_cast<LoadFieldInstr*>(il), readConsumed);
+			if (!read) {
+				read = values.ChangedFieldReadStatement(il, readConsumed);
 				if (read && operations.TypeCheckOf(read->value) == nullptr)
 					statementsOnlyForVariables.insert(il->Start());
 			}

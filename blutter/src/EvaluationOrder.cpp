@@ -226,10 +226,24 @@ bool EvaluationOrder::ReachesAnyBeforeFieldChange(uint64_t from, const std::vect
 	return false;
 }
 
+bool EvaluationOrder::MayChangeBefore(uint64_t addr, ILInstr* load) const {
+	if (addr == load->Start())
+		return false;
+	return load->Kind() == ILInstr::LoadStaticField ? mayChangeBefore(addr, static_cast<LoadStaticFieldInstr*>(load)) : mayChangeBefore(addr, static_cast<LoadFieldInstr*>(load));
+}
+
+bool EvaluationOrder::mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr* load) const {
+	return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
+		if (il->Kind() == ILInstr::StoreStaticField)
+			return static_cast<StoreStaticFieldInstr*>(il)->fieldOffset == load->fieldOffset;
+		return il->Kind() != ILInstr::StoreField && callsOrStoresField(il);
+	});
+}
+
 // Stores to contexts only change captured variables.
-bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
+bool EvaluationOrder::mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
 	const auto variable = contexts.VariableAt(load);
-	if (addr == load->Start() || (variable && variable->isFinal))
+	if (variable && variable->isFinal)
 		return false;
 	const SsaValue* readObject = code.ValueReadAt(load->Start(), load->objReg);
 	const intptr_t createdListCid = readObject != nullptr ? code.ClassIdOfCreatedList(readObject) : dart::kIllegalCid;
@@ -244,7 +258,7 @@ bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const
 	});
 }
 
-bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr* load, std::optional<uint64_t> readAddr) const {
+bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, ILInstr* load, std::optional<uint64_t> readAddr) const {
 	auto readAddrs = readAddr ? std::vector{ *readAddr } : UseAddrs(value);
 	if (!readAddr)
 		std::ranges::copy(EndsOfPathsJoining(value), std::back_inserter(readAddrs));

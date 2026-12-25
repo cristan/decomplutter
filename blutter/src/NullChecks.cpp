@@ -72,7 +72,9 @@ bool NullChecks::isReadOnlyAfterChecks(SsaValue* value) const {
 }
 
 bool NullChecks::IsCheckedWhereRead(SsaValue* value) const {
-	auto* load = code.FieldLoadOf(value);
+	ILInstr* load = code.FieldLoadOf(value);
+	if (load == nullptr)
+		load = code.StaticFieldLoadOf(value);
 	if (!isReadOnlyAfterChecks(value) || (load != nullptr && order.MayChangeBeforeRead(value, load, std::nullopt)))
 		return false;
 	const auto addrs = addrsWhereDartReadsOutsideChecks(value);

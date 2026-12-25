@@ -86,6 +86,10 @@ LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
 	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;
 }
 
+LoadStaticFieldInstr* FunctionInstructions::StaticFieldLoadOf(const SsaValue* value) const {
+	return value->kind == SsaValue::Def ? InstructionOfKindAt<LoadStaticFieldInstr>(value->defAddr, ILInstr::LoadStaticField) : nullptr;
+}
+
 // A hash table keeps other small ints where lists and typed data keep their length,
 // but code mostly reads several of its fields.
 bool FunctionInstructions::ReadsLength(const LoadFieldInstr& load) const {

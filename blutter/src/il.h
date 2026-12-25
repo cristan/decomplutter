@@ -699,7 +699,6 @@ public:
 		return std::format("{} = LoadStaticField({:#x})", dstReg.Name(), fieldOffset);
 	}
 
-protected:
 	A64::Register dstReg;
 	uint32_t fieldOffset;
 };

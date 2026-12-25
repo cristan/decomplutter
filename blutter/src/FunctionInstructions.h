@@ -82,8 +82,9 @@ public:
 	}
 
 	ILInstr* DefinitionOf(const SsaValue* value) const;
-	// Returns the instruction that loads the value from a field, or null when the value comes from something else.
+	// Returns the instruction that loads the value from a field of an object, or null when the value comes from something else.
 	LoadFieldInstr* FieldLoadOf(const SsaValue* value) const;
+	LoadStaticFieldInstr* StaticFieldLoadOf(const SsaValue* value) const;
 	// Returns whether the instruction loads the length of a string, list or typed data.
 	bool ReadsLength(const LoadFieldInstr& load) const;
 	// Objects of other classes can have an unboxed double where a boxed double has its value.

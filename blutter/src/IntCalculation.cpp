@@ -21,7 +21,7 @@ std::optional<int64_t> constantOperand(const FunctionInstructions& code, const I
 bool holdsObject(const FunctionInstructions& code, const ILInstr* il, const CompareInstr::Operand& operand) {
 	const SsaValue* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(il->Start(), operand.reg) : nullptr;
 	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	return definition != nullptr && (definition->Kind() == ILInstr::BoxInt64
+	return definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
 		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize));
 }
 

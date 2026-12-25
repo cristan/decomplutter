@@ -208,6 +208,7 @@ def run(features_dir, dart_dir, package):
     for stem, source in sources.items():
         (package / 'source' / f'{stem}.dart').write_text(source)
         write_runnable_copy(dart_dir / 'testapp/features' / f'{stem}.dart', package / 'decompiled', '../inputs.dart')
+    write_runnable_copy(dart_dir / 'recovered.dart', package, 'inputs.dart')
     support = "import '../inputs.dart';\nvoid use(Object? result) => used.add(result);\n"
     (package / 'source/support.dart').write_text(support + SOURCE_PRAGMAS + 'T unknown<T>() => appInputs.chooseValue<T>();')
     (package / 'decompiled/support.dart').write_text(support + 'T unknown<T>() => appInputs.replayValue();')
@@ -224,7 +225,7 @@ def run(features_dir, dart_dir, package):
                 for index in line_indexes:
                     lines[index] = re.sub(r'\(\) \{.*', '() => incomplete(),', lines[index])
                 path.write_text('\n'.join(lines))
-            elif path.parent.name == 'decompiled':
+            elif path.parent.name == 'decompiled' or path.name == 'recovered.dart':
                 make_incomplete(path, line_indexes)
             else:
                 sys.exit(f'{path} does not compile: lines {sorted(index + 1 for index in line_indexes)}')

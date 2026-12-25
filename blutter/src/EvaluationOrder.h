@@ -11,6 +11,7 @@ class FunctionInstructions;
 class ILInstr;
 struct LateFieldRead;
 class LoadFieldInstr;
+class LoadStaticFieldInstr;
 class Operations;
 struct ShownAssembly;
 struct SsaValue;
@@ -42,8 +43,8 @@ public:
 
 	bool MayChangeFieldsBetween(uint64_t from, uint64_t to) const;
 	bool ReachesAnyBeforeFieldChange(uint64_t from, const std::vector<uint64_t>& addrs) const;
-	bool MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;
-	bool MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr* load, std::optional<uint64_t> readAddr) const;
+	bool MayChangeBefore(uint64_t addr, ILInstr* load) const;
+	bool MayChangeBeforeRead(const SsaValue* value, ILInstr* load, std::optional<uint64_t> readAddr) const;
 
 	// Reading the field can run its initializer or throw, so the order changes when its value is used after a later call or field store,
 	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
@@ -61,6 +62,8 @@ private:
 
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
 	std::vector<const SsaValue*> valuesComputedFromReadAt(uint64_t readAddr) const;
+	bool mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;
+	bool mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr* load) const;
 	bool mayChangeFields(ILInstr* il) const;
 	bool isEvaluatedFirst(const SsaValue* value, uint64_t addr) const;
 };

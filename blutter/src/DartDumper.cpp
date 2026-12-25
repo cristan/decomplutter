@@ -214,7 +214,7 @@ static bool isLoadedAsObject(const FunctionInstructions& code, const SsaValue* v
 {
 	const auto* constant = code.LoadedConstant(value);
 	const ILInstr* definition = code.DefinitionOf(value);
-	return (constant != nullptr && !Immediate(constant)) || (definition != nullptr && (definition->Kind() == ILInstr::BoxInt64
+	return (constant != nullptr && !Immediate(constant)) || (definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
 		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize)));
 }
 

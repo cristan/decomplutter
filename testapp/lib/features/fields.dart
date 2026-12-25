@@ -57,6 +57,9 @@ AppConfig staticFinalSingleton() => AppConfig.instance;
 @neverInline
 int staticFieldIncrement() => AppConfig.launches += 1;
 
+@neverInline
+int staticFieldPostIncrement() => AppConfig.launches++;
+
 class Countdown {
   int seconds = unknown();
   Object? label;
@@ -147,6 +150,7 @@ void exerciseFields() {
   use(staticFieldRead());
   use(staticFinalSingleton());
   use(staticFieldIncrement());
+  use(staticFieldPostIncrement());
   final countdown = Countdown();
   countdown.intFieldUsedAfterChange();
   use(countdown.doubleReturnedAfterFieldAssignment(unknown()));
