@@ -288,6 +288,35 @@ class ImageUpload extends Upload {
 @neverInline
 ImageUpload superConstructorCall(String name) => ImageUpload(name);
 
+class TrayIcon {
+  bool isShown = false;
+
+  @neverInline
+  void show() {
+    isShown = true;
+  }
+}
+
+class AppWindow {
+  bool isOpen = false;
+
+  @neverInline
+  void open() {
+    isOpen = true;
+  }
+}
+
+class Desktop {
+  late TrayIcon trayIcon;
+  late AppWindow window;
+}
+
+@neverInline
+void callsOfMethodsWithEqualCode(Desktop desktop) {
+  desktop.trayIcon.show();
+  desktop.window.open();
+}
+
 class PriceFormatter {
   final String currency;
 
@@ -413,6 +442,13 @@ void exerciseClasses() {
   use(lateFieldWithoutInitializer(unknown()));
   use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
   use(superConstructorCall(unknown()));
+  final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
+  callsOfMethodsWithEqualCode(desktop);
+  use(desktop.trayIcon.isShown);
+  use(desktop.window.isOpen);
+  // The app keeps the names of both methods because closures are made of them.
+  use(desktop.trayIcon.show);
+  use(desktop.window.open);
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));

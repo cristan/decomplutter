@@ -33,6 +33,15 @@ void main() {
     expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
   });
 
+  test('shows the tray icon and opens the window', () {
+    final trayIcon = TrayIcon();
+    final window = AppWindow();
+    callsOfMethodsWithEqualCode(Desktop()
+      ..trayIcon = trayIcon
+      ..window = window);
+    expect([trayIcon.isShown, window.isOpen], [true, true]);
+  });
+
   test('gives back the temperature in Fahrenheit that it was set to', () {
     expect(instanceSetter(212.0), 212.0);
   });

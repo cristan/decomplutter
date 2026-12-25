@@ -367,7 +367,7 @@ void DartApp::LoadInfo()
 	auto ig = dart::Isolate::Current()->group();
 
 	loadFromClassTable(ig);
-	countClassesOfTypes();
+	findConcreteSubtypes();
 
 	auto store = ig->object_store();
 
@@ -506,12 +506,12 @@ static bool isConcrete(const DartClass* dartCls)
 	return dartCls != nullptr && !dart::Class::Handle(dartCls->Ptr()).is_abstract();
 }
 
-void DartApp::countClassesOfTypes()
+void DartApp::findConcreteSubtypes()
 {
 	for (const auto* dartCls : classes)
 		if (isConcrete(dartCls))
 			for (const auto* type : dartCls->TypesOfObjects())
-				++concreteClassCountOfType[type];
+				classes.at(type->Id())->concreteSubtypes.push_back(dartCls);
 }
 
 ClassesInIdRanges DartApp::ClassesWithIds(const std::vector<ClassIdRange>& ranges) const
@@ -526,7 +526,7 @@ ClassesInIdRanges DartApp::ClassesWithIds(const std::vector<ClassIdRange>& range
 	if (tested.empty())
 		return {};
 	auto types = tested.front()->TypesOfObjects();
-	std::erase_if(types, [&](const DartClass* type) { return concreteClassCountOfType.at(type) != tested.size(); });
+	std::erase_if(types, [&](const DartClass* type) { return type->concreteSubtypes.size() != tested.size(); });
 	for (const auto* dartCls : tested) {
 		const auto typesOfClass = dartCls->TypesOfObjects();
 		std::erase_if(types, [&](const DartClass* type) { return std::ranges::find(typesOfClass, type) == typesOfClass.end(); });

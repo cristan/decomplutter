@@ -26,18 +26,18 @@ bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value)
 	});
 }
 
-std::string sharedCodeComment(const DartFunction& target) {
+std::string sharedCodeComment(const DartFunction& target, const DartClass* classWithoutMethod = nullptr) {
 	if (const auto literal = target.OnlyReturnedLiteral())
 		return "/* ignores its arguments and returns " + *literal + " */";
 	std::set<std::string> sharingNames;
 	for (const auto* fn : target.CallableFunctionsWithItsCode())
-		sharingNames.insert(nameWithClass(*fn));
+		sharingNames.insert(nameWithClass(*fn) + (classWithoutMethod != nullptr && classWithoutMethod->Name() == fn->Class().Name() ? " of " + fn->Class().Library().url : ""));
 	if (sharingNames.empty() && !target.IsClosure())
 		sharingNames.insert(nameWithClass(target));
 	std::string text;
 	for (const auto& name : sharingNames)
 		text += (text.empty() ? "/* same code as " : ", ") + name;
-	return text.empty() ? "" : text + " */";
+	return text.empty() ? "" : text + (classWithoutMethod != nullptr ? ", maybe another name */" : " */");
 }
 
 }  // namespace
@@ -46,7 +46,12 @@ bool CallWriter::receiverMayRun(CallInstr* call, DartFunction& fn) {
 	if (fn.Ptr() == dart::Function::null() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
 		return true;
 	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
-	return receiver == nullptr || !values.IsThis(receiver) || thisClass->MayRun(fn);
+	if (receiver == nullptr)
+		return true;
+	if (values.IsThis(receiver))
+		return thisClass->MayRun(fn);
+	const auto* cls = values.DeclaredClassOf(receiver);
+	return cls == nullptr || cls->ValuesOfTypeMayRun(fn);
 }
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
@@ -96,8 +101,10 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			dart = instanceCall(*fn, call, consumed);
 		}
 		const bool mayRun = receiverMayRun(call, *fn);
-		if (dart && !mayRun)
-			dart->text += " " + sharedCodeComment(*target);
+		if (dart && !mayRun) {
+			SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
+			dart->text += " " + sharedCodeComment(*target, values.IsThis(receiver) ? thisClass : values.DeclaredClassOf(receiver));
+		}
 		if (dart)
 			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
 		if (mayRun)

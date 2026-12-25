@@ -355,6 +355,11 @@ bool DartClass::MayRun(const DartFunction& method) const
 	return false;
 }
 
+bool DartClass::ValuesOfTypeMayRun(const DartFunction& method) const
+{
+	return concreteSubtypes.empty() || std::ranges::any_of(concreteSubtypes, [&](const DartClass* cls) { return cls->MayRun(method); });
+}
+
 std::string DartClass::FullNameWithPackage() const
 {
 	return "[" + lib.url + "] " + name + typeVectorName;

@@ -80,7 +80,7 @@ private:
 	DartLibrary* addLibraryClass(const dart::Library& library, const dart::Class& cls);
 	DartLibrary* addLibrary(const dart::Library& library);
 	void loadFromClassTable(dart::IsolateGroup* ig);
-	void countClassesOfTypes();
+	void findConcreteSubtypes();
 	DartField* addField(const dart::Field& field);
 	void loadStubs(dart::ObjectStore* store);
 	DartClass& findOrAddClassOf(const dart::Function& func);
@@ -118,7 +118,6 @@ private:
 	// some class might be null
 	std::vector<DartClass*> classes;
 	std::vector<DartClass*> topClasses;
-	std::unordered_map<const DartClass*, size_t> concreteClassCountOfType;
 	std::unordered_map<uint64_t, DartFunction*> functions;
 	// Functions of libraries that dart/ writes, by their Function object, that `functions` lacks because another function has their address.
 	std::map<intptr_t, DartFunction*> functionsAtTakenAddresses;

@@ -921,8 +921,7 @@ std::string FunctionValues::nullCheckOf(const SsaValue* value) {
 	return isDoneByGetter ? "" : "!";
 }
 
-// Returns null unless the value comes from a late field, or the source of Flutter or the Dart SDK gives its type.
-const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
+const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param) {
@@ -954,7 +953,7 @@ const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
 	if (IsThis(object))
 		return thisClass;
-	const auto* cls = declaredClassOf(object);
+	const auto* cls = DeclaredClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
 }
 

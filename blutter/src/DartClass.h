@@ -137,6 +137,9 @@ public:
 	bool HasOwnVersionOf(const DartFunction& method) const;
 	// Returns whether an object of the class or one of its subclasses can run the method.
 	bool MayRun(const DartFunction& method) const;
+	// Like MayRun, for a value declared as this type, so it includes classes that implement it.
+	// True when no concrete class is known.
+	bool ValuesOfTypeMayRun(const DartFunction& method) const;
 
 	void PrintHead(std::ostream& of);
 
@@ -182,6 +185,8 @@ private:
 	const SourceClass* sourceClass = nullptr;
 	std::vector<int32_t> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;
+	// The classes that objects of the type can have, which is empty for types such as `dynamic`.
+	std::vector<const DartClass*> concreteSubtypes;
 	std::map<std::string, PublicFactory> publicFactoryOfConstructor;
 	std::vector<DartFunction*> functions;
 	MadeInFirstProcess madeInFirstProcess;

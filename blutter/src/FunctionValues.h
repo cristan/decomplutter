@@ -86,6 +86,8 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
+	// Returns null unless the value comes from a late field, or the source of Flutter or the Dart SDK gives its type.
+	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
@@ -196,7 +198,6 @@ private:
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	const SourceClass::Field* sourceFieldOf(SsaValue* value);
-	const DartClass* declaredClassOf(SsaValue* value);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	bool isKnownClosure(SsaValue* value) const;
 	bool isRecordParameter(SsaValue* value) const;
