@@ -136,14 +136,15 @@ std::string FunctionAssembly::ilBodyOf(ILInstr* il) const
 std::string FunctionAssembly::TextOf(ILInstr* il) const
 {
 	const auto instrs = code.MachineInstructionsOf(il);
-	if (instrs.size() != 1) {
+	const auto& asmText = analyzed.asmTexts.AtAddr(il->Start());
+	if (instrs.size() != 1 || (il->Kind() == ILInstr::LoadValue && asmText.dataType == AsmText::PoolOffset)) {
 		std::string text = ilBodyOf(il);
+		const bool showsWholeValue = IsForwardableConstant(il->GetRegisterLoad().value);
 		for (const auto& instr : instrs)
-			if (const auto& asmText = analyzed.asmTexts.AtAddr(instr.addr); asmText.dataType == AsmText::PoolOffset)
-				text += "  // " + annotationOf(asmText);
+			if (const auto& instrText = analyzed.asmTexts.AtAddr(instr.addr); instrText.dataType == AsmText::PoolOffset && !showsWholeValue)
+				text += "  // " + annotationOf(instrText);
 		return text;
 	}
-	const auto& asmText = analyzed.asmTexts.AtAddr(il->Start());
 	std::istringstream line(asmText.text);
 	std::string text, operands;
 	line >> text;

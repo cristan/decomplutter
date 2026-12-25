@@ -84,7 +84,7 @@ Dart is only written when we're certain it's correct. In a method that isn't com
 ```dart
 // final trimResult = field_14.field_28.field_8.trim();
 // …
-// final r4_afe5f8 = asm("ldr x4, [PP, #0x240]  // [pp+0x240] List(5) [0, 0x2, 0, 0x2, Null]");
+// final r4_afe5f8 = asm("r4 = const [0, 0x2, 0, 0x2, null]  // [pp+0x240] List(5) [0, 0x2, 0, 0x2, Null]");
 // final r0_afe5fc = asm("r0 = GDT[cid_x0 + -0xffe]()  // calls one of `contains`, `get length`, `runFix`", r0: classId(trimResult), r1: trimResult, r2: ".", r4: r4_afe5f8);
 ```
 
