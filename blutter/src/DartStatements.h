@@ -18,7 +18,7 @@ struct DartStatement {
 		BreakLoop,
 		Continue,
 		Try,        // body, with its Catch statements in elseBody
-		Catch,      // body when the `try` before it throws, with its variables in text
+		Catch,      // body when the `try` before it throws, with its type and variables in text
 	} kind;
 	DartText text;
 	std::vector<std::string> variables = {};
@@ -35,6 +35,8 @@ struct DartStatement {
 };
 
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements);
+
+bool CanReachEnd(const std::vector<DartStatement>& statements);
 
 std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements);
 

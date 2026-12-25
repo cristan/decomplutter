@@ -294,7 +294,7 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 	};
 	std::vector<DartStatement> statementsOfCatchBlock;
 	writeFrom(catchBlock, statementsOfCatchBlock);
-	DartStatement tryStatement{ .kind = DartStatement::Try, .elseBody = { catchClause(std::move(statementsOfCatchBlock), catchBlock) } };
+	DartStatement tryStatement{ .kind = DartStatement::Try, .elseBody = catchClauses(std::move(statementsOfCatchBlock), catchBlock) };
 	const auto first = std::ranges::find_if(statements, hasCaughtCall);
 	if (first == statements.end() || !std::ranges::includes(InstructionAddrsOf(statements), caughtAddrs)) {
 		allTriesWritten = false;
@@ -322,7 +322,29 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 	return statements;
 }
 
-DartStatement BodyEmitter::catchClause(std::vector<DartStatement> body, int catchBlock) const {
+std::vector<DartStatement> BodyEmitter::catchClauses(std::vector<DartStatement> statements, int catchBlock) const {
+	std::vector<DartStatement> clauses;
+	while (!statements.empty() && statements.front().kind == DartStatement::If && statements.front().condition->typeTest) {
+		DartStatement test = statements.front();
+		const auto& [value, type, holdsForType] = *test.condition->typeTest;
+		auto& body = holdsForType ? test.body : test.elseBody;
+		auto& others = holdsForType ? test.elseBody : test.body;
+		if (value->kind != SsaValue::SetByRuntime || value->var.slot || value->block != catchBlock || (statements.size() > 1 && CanReachEnd(body)))
+			break;
+		clauses.push_back(catchClause(std::move(body), type, catchBlock));
+		clauses.back().instructionAddrs = std::move(test.instructionAddrs);
+		statements.erase(statements.begin());
+		statements.insert(statements.begin(), std::make_move_iterator(others.begin()), std::make_move_iterator(others.end()));
+	}
+	// A `rethrow` of all other exceptions needs no clause.
+	if (!clauses.empty() && statements.size() == 1 && statements.front().text == Rethrow)
+		clauses.back().instructionAddrs.merge(statements.front().instructionAddrs);
+	else
+		clauses.push_back(catchClause(std::move(statements), {}, catchBlock));
+	return clauses;
+}
+
+DartStatement BodyEmitter::catchClause(std::vector<DartStatement> body, const DartText& type, int catchBlock) const {
 	const auto variablesRead = VariablesReadIn(body);
 	const auto nameWhenRead = [&](int reg) {
 		const auto name = values.NameOfCaughtObject(catchBlock, reg);
@@ -330,7 +352,10 @@ DartStatement BodyEmitter::catchClause(std::vector<DartStatement> body, int catc
 	};
 	const auto exception = nameWhenRead(dart::kExceptionObjectReg);
 	const auto stackTrace = nameWhenRead(dart::kStackTraceObjectReg);
-	return { .kind = DartStatement::Catch, .text = "catch (" + exception.value_or("_") + (stackTrace ? ", " + *stackTrace : "") + ")", .body = std::move(body) };
+	DartText text = type == DartText() ? "" : "on " + type;
+	if (exception || stackTrace || type == DartText())
+		text += (type == DartText() ? "" : " ") + ("catch (" + exception.value_or("_") + (stackTrace ? ", " + *stackTrace : "") + ")");
+	return { .kind = DartStatement::Catch, .text = text, .body = std::move(body) };
 }
 
 std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out) {

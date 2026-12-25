@@ -17,6 +17,7 @@ class FunctionStatements;
 class FunctionValues;
 
 inline const DartText ReturnWithoutValue = "return;";
+inline const DartText Rethrow = "rethrow;";
 
 // The Dart of a value a function returns that it computes, and what EmitterStats counts it as.
 struct ComputedReturn {
@@ -114,7 +115,8 @@ private:
 	std::optional<int> writeBlock(int block, std::vector<DartStatement>& out);
 	// Puts the statements whose errors the catch block catches in a `try`.
 	std::vector<DartStatement> withTry(std::vector<DartStatement> statements, int catchBlock);
-	DartStatement catchClause(std::vector<DartStatement> body, int catchBlock) const;
+	std::vector<DartStatement> catchClauses(std::vector<DartStatement> statements, int catchBlock) const;
+	DartStatement catchClause(std::vector<DartStatement> body, const DartText& type, int catchBlock) const;
 	std::optional<int> writeGoTo(int to, std::vector<DartStatement>& out);
 	std::optional<int> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out);
 	std::optional<int> writeJump(int from, int to, std::vector<DartStatement>& out);

@@ -95,33 +95,6 @@ bool needsLabel(const std::vector<DartStatement>& statements, int header, bool i
 	});
 }
 
-bool canReachEnd(const std::vector<DartStatement>& statements) {
-	if (statements.empty())
-		return true;
-	const auto& last = statements.back();
-	switch (last.kind) {
-	case DartStatement::Simple:
-	case DartStatement::Declare:
-	case DartStatement::Assign:
-	case DartStatement::Labeled:
-		return true;
-	case DartStatement::If:
-		return canReachEnd(last.body) || canReachEnd(last.elseBody);
-	case DartStatement::Try:
-		return canReachEnd(last.body) || std::ranges::any_of(last.elseBody, [](const DartStatement& catchClause) { return canReachEnd({ catchClause }); });
-	case DartStatement::Catch:
-		return canReachEnd(last.body);
-	case DartStatement::Loop:
-		return last.condition || containsJump(last.body, DartStatement::BreakLoop, last.block);
-	case DartStatement::Return:
-	case DartStatement::Break:
-	case DartStatement::BreakLoop:
-	case DartStatement::Continue:
-		return false;
-	}
-	return true;
-}
-
 std::string assignedText(const std::vector<std::string>& variables) {
 	std::string names;
 	for (const auto& variable : variables)
@@ -164,7 +137,7 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 				break;
 			}
 			const auto ifText = "if (" + statement.condition->text + ") {\n" + indentedTexts(statement.body, innermostHeader) + "}";
-			if (!canReachEnd(statement.body)) {
+			if (!CanReachEnd(statement.body)) {
 				texts.push_back(ifText);
 				std::ranges::move(textsInLoop(statement.elseBody, innermostHeader), std::back_inserter(texts));
 			}
@@ -205,6 +178,33 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 }
 
 }  // namespace
+
+bool CanReachEnd(const std::vector<DartStatement>& statements) {
+	if (statements.empty())
+		return true;
+	const auto& last = statements.back();
+	switch (last.kind) {
+	case DartStatement::Simple:
+	case DartStatement::Declare:
+	case DartStatement::Assign:
+	case DartStatement::Labeled:
+		return true;
+	case DartStatement::If:
+		return CanReachEnd(last.body) || CanReachEnd(last.elseBody);
+	case DartStatement::Try:
+		return CanReachEnd(last.body) || std::ranges::any_of(last.elseBody, [](const DartStatement& catchClause) { return CanReachEnd({ catchClause }); });
+	case DartStatement::Catch:
+		return CanReachEnd(last.body);
+	case DartStatement::Loop:
+		return last.condition || containsJump(last.body, DartStatement::BreakLoop, last.block);
+	case DartStatement::Return:
+	case DartStatement::Break:
+	case DartStatement::BreakLoop:
+	case DartStatement::Continue:
+		return false;
+	}
+	return true;
+}
 
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements) {
 	std::set<std::string> variables;

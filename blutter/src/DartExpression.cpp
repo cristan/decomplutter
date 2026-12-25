@@ -20,11 +20,11 @@ Expression literal(std::string text) {
 
 Condition conditionThat(const Expression& value) {
 	const bool hasOpposite = value.opposite != DartText();
-	return { value.text, hasOpposite ? value.opposite : "!" + operandText(value, kPrefixPrecedence), value.precedence, hasOpposite ? value.precedenceOfOpposite : kPrefixPrecedence };
+	return { value.text, hasOpposite ? value.opposite : "!" + operandText(value, kPrefixPrecedence), value.precedence, hasOpposite ? value.precedenceOfOpposite : kPrefixPrecedence, {}, value.typeTest };
 }
 
 Expression valueOf(const Condition& condition) {
-	return { .text = condition.text, .precedence = condition.precedence, .opposite = condition.opposite, .precedenceOfOpposite = condition.precedenceOfOpposite, .isBool = true };
+	return { .text = condition.text, .precedence = condition.precedence, .opposite = condition.opposite, .precedenceOfOpposite = condition.precedenceOfOpposite, .isBool = true, .typeTest = condition.typeTest };
 }
 
 Condition eitherOf(const Condition& first, const Condition& second) {
@@ -36,10 +36,16 @@ Condition eitherOf(const Condition& first, const Condition& second) {
 }
 
 Condition Condition::Negated() const {
-	Condition negated{ opposite, text, precedenceOfOpposite, precedence, comparedToNull };
+	Condition negated{ opposite, text, precedenceOfOpposite, precedence, comparedToNull, typeTest };
+	if (negated.typeTest)
+		negated.typeTest->holdsForType = !negated.typeTest->holdsForType;
 	if (negated.comparedToNull)
 		negated.comparedToNull->holdsForNull = !negated.comparedToNull->holdsForNull;
 	return negated;
+}
+
+Condition isInstanceOf(const DartText& operand, const SsaValue* value, const DartText& type) {
+	return { operand + " is " + type, operand + " is! " + type, kRelationalPrecedence, kRelationalPrecedence, {}, TypeTest{ value, type, true } };
 }
 
 Condition comparisonToNull(const Expression& operand, const SsaValue* value, bool holdsForNull) {

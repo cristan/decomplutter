@@ -242,14 +242,15 @@ std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register re
 
 std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {
 	std::optional<Condition> isOfAnyType;
+	const SsaValue* value = code.ValueReadAt(test.load->Start(), test.load->objReg);
 	for (int64_t firstId = test.firstId; firstId <= test.lastId; ) {
 		const auto object = ObjectAt(test.load->Start(), test.load->objReg, consumed);
 		if (!object)
 			return std::nullopt;
 		int64_t lastId = test.lastId;
-		auto isOfType = hasClassId(*object, firstId, lastId, consumed);
+		auto isOfType = hasClassId(*object, value, firstId, lastId, consumed);
 		while (!isOfType && lastId > firstId)
-			isOfType = hasClassId(*object, firstId, --lastId, consumed);
+			isOfType = hasClassId(*object, value, firstId, --lastId, consumed);
 		if (!isOfType)
 			return std::nullopt;
 		isOfAnyType = isOfAnyType ? eitherOf(*isOfAnyType, *isOfType) : *isOfType;
@@ -258,14 +259,12 @@ std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consu
 	return test.holdsOutsideRange ? isOfAnyType->Negated() : isOfAnyType;
 }
 
-std::optional<Condition> FunctionValues::hasClassId(const Expression& object, int64_t firstId, int64_t lastId, Consumed& consumed) const {
+std::optional<Condition> FunctionValues::hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const {
 	auto [types, onlyClass] = classesWithIds({ firstId, lastId });
 	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
 	if (!types.empty()) {
 		const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(type->Name(), type->Library()); });
-		const auto objectText = operandText(object, kRelationalPrecedence + 1);
-		const auto typeName = names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed);
-		return Condition{ objectText + " is " + typeName, objectText + " is! " + typeName };
+		return isInstanceOf(operandText(object, kRelationalPrecedence + 1), value, names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed));
 	}
 	// A class that the VM predefines can have another runtimeType, such as int for a _Smi, and that of a generic class has type arguments.
 	if (onlyClass == nullptr || !names.IsNameable(*onlyClass) || onlyClass->Id() < dart::kNumPredefinedCids || onlyClass->NumTypeParameters() != 0)

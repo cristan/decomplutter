@@ -28,6 +28,12 @@ constexpr int kMultiplicativePrecedence = 14;
 constexpr int kPrefixPrecedence = 15;
 constexpr int kPrimaryPrecedence = 17;
 
+struct TypeTest {
+	const SsaValue* value;
+	DartText type;
+	bool holdsForType;
+};
+
 // A Dart expression, and how tightly it binds, numbered as Dart's precedence levels are:
 // an operand of an operator that binds tighter needs parentheses.
 struct Expression {
@@ -38,6 +44,8 @@ struct Expression {
 	DartText opposite = {};
 	int precedenceOfOpposite = kEqualityPrecedence;
 	bool isBool = false;
+	// Set when it only tests a type.
+	std::optional<TypeTest> typeTest = {};
 };
 
 // Returns the operand, in parentheses when it binds less tightly than the precedence.
@@ -58,9 +66,13 @@ struct Condition {
 		bool holdsForNull;
 	};
 	std::optional<NullComparison> comparedToNull = {};
+	// Set when it only tests a type.
+	std::optional<TypeTest> typeTest = {};
 
 	Condition Negated() const;
 };
+
+Condition isInstanceOf(const DartText& operand, const SsaValue* value, const DartText& type);
 
 Condition comparisonToNull(const Expression& operand, const SsaValue* value, bool holdsForNull);
 

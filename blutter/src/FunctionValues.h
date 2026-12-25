@@ -167,7 +167,7 @@ private:
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
 	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
-	std::optional<Condition> hasClassId(const Expression& object, int64_t firstId, int64_t lastId, Consumed& consumed) const;
+	std::optional<Condition> hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const;
 	bool isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);

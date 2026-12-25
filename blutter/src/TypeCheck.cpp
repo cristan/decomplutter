@@ -171,7 +171,7 @@ public:
 		if (!typeText)
 			return std::nullopt;
 		const auto operand = operandText(*valueText, kRelationalPrecedence + 1);
-		const Condition isInstance{ operand + " is " + *typeText, operand + " is! " + *typeText, kRelationalPrecedence, kRelationalPrecedence };
+		const auto isInstance = isInstanceOf(operand, value, *typeText);
 		return DartCall{ .text = isInstance.text, .precedence = isInstance.precedence, .condition = isInstance };
 	}
 
