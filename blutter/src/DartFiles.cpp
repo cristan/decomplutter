@@ -44,6 +44,34 @@ static std::string casePattern(const std::string& text)
 	return pattern;
 }
 
+static std::string jsonQuote(std::string_view text)
+{
+	std::string result = "\"";
+	for (const unsigned char ch : text) {
+		switch (ch) {
+		case '\\': result += "\\\\"; break;
+		case '"': result += "\\\""; break;
+		case '\n': result += "\\n"; break;
+		case '\r': result += "\\r"; break;
+		case '\t': result += "\\t"; break;
+		default: result += (ch < 0x20 ? '?' : (char)ch); break;
+		}
+	}
+	return result + '"';
+}
+
+static std::string sourceOriginOf(const DartLibrary& library)
+{
+	if (!library.isInternal)
+		return "application_source";
+	if (library.url.starts_with("package:flutter/") || library.url.starts_with("package:flutter_localizations/")
+		|| library.url == "dart:ui" || library.url.starts_with("dart:ui/"))
+		return "flutter_sdk";
+	if (library.url.starts_with("dart:"))
+		return "dart_sdk";
+	return "internal_sdk";
+}
+
 namespace {
 
 std::string dedentedByTwo(const std::string& text)
@@ -548,6 +576,59 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
+
+	// Keep a stable retained-function denominator beside the generated Dart tree.
+	// SDK/internal functions are recorded as dependency candidates and remain
+	// unresolved until an explicit matching SDK provenance file is supplied.
+	{
+		std::ostringstream facts;
+		facts << "{\n  \"format\": \"decomplutter-function-facts-v1\",\n";
+		facts << "  \"retained_function_count\": " << app.AllFunctions().size() << ",\n  \"functions\": [\n";
+		std::unordered_map<std::string, size_t> idCounts;
+		for (size_t index = 0; index < app.AllFunctions().size(); ++index) {
+			const auto* dartFn = app.AllFunctions()[index];
+			if (dartFn == nullptr)
+				continue;
+			const auto& library = dartFn->Class().Library();
+			const auto size = (uint64_t)std::max<int64_t>(0, dartFn->Size());
+			const auto idBase = std::format("fn:{:#x}:{:#x}:{}:{}:{}", dartFn->Address(), size, library.url, dartFn->Class().Id(), dartFn->Name());
+			const auto ordinal = ++idCounts[idBase];
+			const auto id = ordinal == 1 ? idBase : std::format("{}#{}", idBase, ordinal);
+			const auto codeIt = codeOfFunction.find(const_cast<DartFunction*>(dartFn));
+			const bool emitted = codeIt != codeOfFunction.end() && codeIt->second.declaration.has_value();
+			const bool decompiled = codeIt != codeOfFunction.end() && codeIt->second.decompiledBody.has_value();
+			const bool hasAssembly = codeIt != codeOfFunction.end() && !codeIt->second.asmComments.empty();
+			std::string dartFile;
+			if (const auto file = fileOfLibrary.find(&library); file != fileOfLibrary.end()) {
+				const auto relative = file->second.lexically_relative(dartDir);
+				dartFile = (relative.empty() || relative.native().starts_with("..")) ? file->second.filename().generic_string() : relative.generic_string();
+			}
+			const auto status = library.isInternal ? "internal_library" : dartFn->Size() == 0 ? "no_code" : decompiled ? "source_emitted" : emitted ? "source_emitted_body_unresolved" : hasAssembly ? "assembly_only" : "unresolved";
+			const auto signatureStatus = dartFn->Size() == 0 ? "no_code" : codeIt != codeOfFunction.end() && codeIt->second.declaration ? "known" : "unknown";
+			const auto bodyStatus = dartFn->Size() == 0 ? "no_code" : decompiled ? "decompiled" : hasAssembly ? "assembly_only" : "unknown";
+			facts << (index == 0 ? "    {\n" : ",\n    {\n")
+				<< "      \"id\": " << jsonQuote(id) << ",\n"
+				<< "      \"address_range\": {\"start\": " << dartFn->Address() << ", \"end\": " << dartFn->AddressEnd() << "},\n"
+				<< "      \"library_url\": " << jsonQuote(library.url) << ",\n"
+				<< "      \"class_id\": " << dartFn->Class().Id() << ",\n"
+				<< "      \"class_name\": " << jsonQuote(dartFn->Class().Name()) << ",\n"
+				<< "      \"name\": " << jsonQuote(dartFn->Name()) << ",\n"
+				<< "      \"kind\": \"unknown\",\n"
+				<< "      \"source_origin\": " << jsonQuote(sourceOriginOf(library)) << ",\n"
+				<< "      \"analyzed\": " << (const_cast<DartFunction*>(dartFn)->GetAnalyzedData() != nullptr ? "true" : "false") << ",\n"
+				<< "      \"emitted_source\": " << (emitted ? "true" : "false") << ",\n"
+				<< "      \"dart_file\": " << jsonQuote(dartFile) << ",\n"
+				<< "      \"signature_status\": " << jsonQuote(signatureStatus) << ",\n"
+				<< "      \"signature_text\": " << jsonQuote(codeIt != codeOfFunction.end() && codeIt->second.declaration ? codeIt->second.declaration->text : "") << ",\n"
+				<< "      \"body_status\": " << jsonQuote(bodyStatus) << ",\n"
+				<< "      \"status\": " << jsonQuote(status) << ",\n"
+				<< "      \"raw_analysis\": null,\n"
+				<< "      \"evidence\": [" << jsonQuote(std::format("DartFiles.cpp:functions[{}]", index)) << "]\n"
+				<< "    }";
+		}
+		facts << "\n  ]\n}\n";
+		std::ofstream(dartDir.parent_path() / "aot_function_facts.json") << facts.str();
+	}
 
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;
