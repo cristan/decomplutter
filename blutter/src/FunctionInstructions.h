@@ -20,8 +20,11 @@ bool allocatesObject(ILInstr* il);
 
 bool allocatesClosure(ILInstr* il);
 
+// Returns kIllegalCid when the instruction doesn't create a list.
+intptr_t classIdOfListCreatedBy(ILInstr* il);
+
 // Returns whether the instruction stores a field or makes a call.
-// Calls of the stubs that allocate an object, a closure, a context, an array or a growable list don't count, as those can't change a field.
+// Calls of the stubs that allocate an object, a closure, a context or a list don't count, as those can't change a field.
 bool callsOrStoresField(ILInstr* il);
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.

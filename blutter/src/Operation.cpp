@@ -85,6 +85,10 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
 				operations.Add(std::move(interpolation));
 		}
+	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
+			if (auto list = FindListCreation(code, call, fieldsConstructorOfClassId))
+				operations.Add(std::move(list));
 	std::vector<std::unique_ptr<TypeCheck>> typeChecks;
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))

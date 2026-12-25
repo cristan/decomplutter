@@ -84,6 +84,7 @@ public:
 	std::string SubvectorName(int len) const;
 	std::string ToString() const { return args.empty() ? std::string() : SubvectorName((int)args.size()); }
 	size_t Length() const { return args.size(); }
+	const DartAbstractType& At(size_t index) const { return *args.at(index); }
 	DartTypeArguments Sublist(size_t first, size_t count) const { return DartTypeArguments({ args.begin() + first, args.begin() + first + count }); }
 	// Returns the type arguments in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
 	std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;

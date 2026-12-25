@@ -113,6 +113,10 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
+// Returns the creation of typed data or of a list filled with null, such as `Float64List(16)`,
+// or null when that can't be written.
+std::unique_ptr<Operation> FindListCreation(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+
 // Finds the creation of an empty map or set with constant type arguments, which the compiler inlines.
 // Returns null for other calls.
 std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, CallInstr* call);

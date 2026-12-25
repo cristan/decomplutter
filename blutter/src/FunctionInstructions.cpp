@@ -22,8 +22,13 @@ bool allocatesClosure(ILInstr* il) {
 	return callee != nullptr && callee->IsStub() && callee->Name().starts_with("AllocateClosure");
 }
 
+intptr_t classIdOfListCreatedBy(ILInstr* il) {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
+}
+
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || IsCallTo(il, "AllocateArrayStub") || IsCallTo(il, "AllocateGrowableArrayStub"))
+	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.mayStoreToMemory);
@@ -119,8 +124,7 @@ const VarValue* FunctionInstructions::LoadedConstant(const SsaValue* value) cons
 
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {
 	ILInstr* definition = DefinitionOf(object);
-	auto* callee = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
-	return callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
+	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;
 }
 
 std::optional<int64_t> FunctionInstructions::ConstantIntStoredBy(const StoreFieldInstr& store) const {

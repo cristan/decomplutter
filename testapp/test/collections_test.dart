@@ -36,6 +36,14 @@ void main() {
     expect(setLiteral('b'), {'b'});
   });
 
+  test('starts a list of numbers with zeros', () {
+    expect(typedListOfZeros(3), [0.0, 0.0, 0.0]);
+  });
+
+  test('starts a list with two empty places', () {
+    expect(listOfNulls(), [null, null]);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

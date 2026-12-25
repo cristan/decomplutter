@@ -190,6 +190,12 @@ Uint8List typedList(int length) {
 }
 
 @neverInline
+Float64List typedListOfZeros(int length) => Float64List(length);
+
+@neverInline
+List<String?> listOfNulls() => List.filled(2, null);
+
+@neverInline
 int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 
 @neverInline
@@ -247,6 +253,8 @@ void exerciseCollections() {
   use(setContains(unknown(), unknown()));
   use(listToSet(unknown()));
   use(typedList(unknown()));
+  use(typedListOfZeros(unknown()));
+  use(listOfNulls());
   use(typedListRead(unknown()));
   use(byteDataRead(unknown()));
 }
