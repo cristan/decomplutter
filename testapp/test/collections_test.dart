@@ -31,6 +31,11 @@ void main() {
     expect(constListOfObjects().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });
 
+  test('keeps a name once when it is added twice', () {
+    expect(setLiteral('Documents'), {'Documents', 'b'});
+    expect(setLiteral('b'), {'b'});
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

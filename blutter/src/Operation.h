@@ -113,6 +113,10 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
 std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
+// Finds the creation of an empty map or set with constant type arguments, which the compiler inlines.
+// Returns null for other calls.
+std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, CallInstr* call);
+
 // Returns the string interpolation that the call computes, such as `"Hello, ${arg0}!"`,
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);

@@ -68,6 +68,12 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 			if (SsaValue* object = ConstructedObject(code, call))
 				constructedAllocations.insert(object->defAddr);
 	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
+			if (auto emptyMapOrSet = FindEmptyMapOrSet(code, call)) {
+				constructedAllocations.insert(call->Start());
+				operations.Add(std::move(emptyMapOrSet));
+			}
+	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
 			operations.Add(std::move(creation));
 	for (const auto& il : reachable)
