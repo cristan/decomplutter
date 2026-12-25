@@ -702,23 +702,33 @@ std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
 	return cfg.IsLoopHeader(value->block) && std::ranges::any_of(value->operands, addsConstantToVariable) ? "counter" : typeCheck != nullptr ? typeCheck->NameOr("value") : "value";
 }
 
+std::optional<JoinVariable::Assignment> FunctionValues::AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned) {
+	JoinVariable::Assignment assignment;
+	const auto number = AssignedInt(joinedValue, assigned);
+	const auto text = number ? literal(std::to_string(*number)) : ObjectValue(assigned, assignment.consumed);
+	if (!text || !canBeReadAtEndOf(block, assignment.consumed))
+		return std::nullopt;
+	assignment.value = *text;
+	if (number)
+		assignment.consumed.instructions.insert(assigned->defAddr);
+	return assignment;
+}
+
 bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 	std::vector<std::optional<std::string>> assignedTypes;
 	const auto preds = cfg.ReachablePreds(value->block);
 	const bool isBool = isKnownBool(value);
 	for (size_t i = 0; i < preds.size(); ++i) {
 		SsaValue* operand = finalReplacement(value->operands[i]);
-		JoinVariable::Assignment& assignment = variable.assignmentAfterBlock[preds[i]];
-		if (operand == value)
+		if (operand == value) {
+			variable.assignmentAfterBlock[preds[i]];
 			continue;
-		const auto number = AssignedInt(value, operand);
-		const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
-		if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
+		}
+		auto assignment = AssignmentAtEndOf(preds[i], value, operand);
+		if (!assignment)
 			return false;
-		assignment.value = *assigned;
-		assignment.value.isBool |= assignment.value.text != DartText("null") && (isBool || isKnownBool(operand));
-		if (number)
-			assignment.consumed.instructions.insert(operand->defAddr);
+		assignment->value.isBool |= assignment->value.text != DartText("null") && (isBool || isKnownBool(operand));
+		variable.assignmentAfterBlock[preds[i]] = std::move(*assignment);
 		assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));
 	}
 	variable.type = A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal() ? "double" : commonType(assignedTypes);

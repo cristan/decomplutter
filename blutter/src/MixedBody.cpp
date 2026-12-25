@@ -249,9 +249,13 @@ private:
 		}
 		if (ILInstr* definition = code.DefinitionOf(value); definition != nullptr && unwritableValuesReadBy(definition).empty())
 			addrs.insert(definition->Start());
-		for (SsaValue* operand : value->operands)
-			if (SsaValue* replacement = finalReplacement(operand); value->kind != SsaValue::Phi || !(isWritable(replacement) || statements.Values().AssignedInt(value, replacement)) || ConvertsInt(code.DefinitionOf(replacement)) || LoadsUnboxedInt(code.DefinitionOf(replacement)))
-				addDefinitions(replacement, addrs);
+		const auto preds = value->kind == SsaValue::Phi ? code.Cfg().ReachablePreds(value->block) : std::vector<int>();
+		for (size_t i = 0; i < value->operands.size(); ++i) {
+			SsaValue* operand = finalReplacement(value->operands[i]);
+			ILInstr* definition = code.DefinitionOf(operand);
+			if (value->kind != SsaValue::Phi || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
+				addDefinitions(operand, addrs);
+		}
 	}
 };
 
