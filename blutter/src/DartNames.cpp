@@ -74,6 +74,8 @@ std::string DartNames::FieldName(const DartField& field, bool isSetter, Consumed
 }
 
 std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
+	if (!isSetter && field.cls.Name() == "PlatformDispatcher" && field.cls.Library().url == "dart:ui" && field.Name() == "_instance")
+		return "instance";
 	if (!HasUsableName(field))
 		return std::nullopt;
 	consumed.staticFields.insert(&field);
