@@ -84,7 +84,7 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		if (!ilEnter) {
 			// no EnterFrame at a beginning of function. likely to be leaf function.
 			// TODO:
-			addParametersReadAtEntry(insn);
+			addParametersReadAtEntry();
 			return;
 		}
 		fnInfo->AddIL(std::move(ilEnter));
@@ -94,7 +94,7 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		auto ilAlloc = processAllocateStackInstr(insn);
 		if (!ilAlloc) {
 			// no local variable (very rare)
-			addParametersReadAtEntry(insn);
+			addParametersReadAtEntry();
 			return;
 		}
 		fnInfo->AddIL(std::move(ilAlloc));
@@ -941,18 +941,18 @@ private:
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
 // A direct call reads the registers its callee is passed arguments in.
 // Compiled code only depends on such a register's value when the caller passed an argument in it.
-std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIterator& it)
+std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry()
 {
-	std::vector<A64::Register> read, written;
+	std::vector<A64::Register> read;
+	std::bitset<A64::Register::kNumberOfRegisters> written;
 	const auto recordRead = [&](A64::Register reg) {
-		if (isAllowedParameterRegister(reg) && std::ranges::find(written, reg) == written.end() && std::ranges::find(read, reg) == read.end())
+		if (!written[reg] && std::ranges::find(read, reg) == read.end())
 			read.push_back(reg);
 	};
 	bool storedOnStack = false;
-	for (; !it.IsEnd(); ++it) {
-		switch (it.id()) {
-		case ARM64_INS_BL:
-			if (auto* callee = app.FunctionStartingAt(it.ops(0).imm); callee != nullptr && !callee->IsStub()) {
+	for (const auto& instr : fnInfo->machineInstrs) {
+		if (instr.id == ARM64_INS_BL) {
+			if (auto* callee = app.FunctionStartingAt(instr.branchTarget); callee != nullptr && !callee->IsStub()) {
 				auto& calleeFn = *callee->AsFunction();
 				if (!calleeFn.Class().IsInternal())
 					codeAnalyzer.Analyze(calleeFn);
@@ -963,30 +963,15 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry(AsmIt
 					recordRead(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] });
 			}
 			return read;
-		case ARM64_INS_BLR: case ARM64_INS_BR: case ARM64_INS_RET:
-			return read;
 		}
-		if (it.IsBranch())
+		if (instr.id == ARM64_INS_BLR || instr.id == ARM64_INS_BR || instr.id == ARM64_INS_RET || (instr.id == ARM64_INS_B && instr.cc == ARM64_CC_INVALID))
 			return read;
-		const bool isLoadPair = it.id() == ARM64_INS_LDP || it.id() == ARM64_INS_LDNP || it.id() == ARM64_INS_LDPSW;
-		// Xoring a register with itself, which Dart does to zero it, doesn't depend on what the register held.
-		const bool zeroes = it.id() == ARM64_INS_EOR && it.op_count() == 3 && it.ops(1).type == ARM64_OP_REG && it.ops(2).type == ARM64_OP_REG
-			&& it.ops(1).reg == it.ops(0).reg && it.ops(2).reg == it.ops(0).reg;
-		const int writtenOperandCount = !writesFirstOperand(it) ? 0 : isLoadPair ? 2 : 1;
-		const bool isFramePush = it.id() == ARM64_INS_STP && it.ops(0).reg == CSREG_DART_FP && it.ops(1).reg == ARM64_REG_LR;
-		for (int i = 0; i < it.op_count() && !zeroes; ++i) {
-			const auto& op = it.ops(i);
-			if (op.type == ARM64_OP_MEM) {
-				storedOnStack = storedOnStack || (writtenOperandCount == 0 && op.mem.base == CSREG_DART_SP && !isFramePush);
-				recordRead(op.mem.base);
-				recordRead(op.mem.index);
-			}
-			else if (op.type == ARM64_OP_REG && i >= writtenOperandCount)
-				recordRead(op.reg);
-		}
-		for (int i = 0; i < writtenOperandCount && i < it.op_count(); ++i)
-			if (it.ops(i).type == ARM64_OP_REG)
-				written.push_back(A64::Register{ it.ops(i).reg });
+		for (const auto reg : allowedParameterRegisters)
+			if (instr.reads[reg])
+				recordRead(reg);
+		const bool isFramePush = instr.reads[A64::Register::FP] && instr.reads[A64::Register::LR];
+		storedOnStack = storedOnStack || (instr.mayStoreToMemory && instr.reads[A64::SP_REG] && !isFramePush);
+		written |= instr.writes;
 	}
 	return read;
 }
@@ -1040,8 +1025,7 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 			break;
 	}
 
-	AsmIterator entry(insn, asm_insns.FirstPtr()->address);
-	for (const auto reg : parameterRegistersReadAtEntry(entry))
+	for (const auto reg : parameterRegistersReadAtEntry())
 		if (std::ranges::none_of(paramRegs, [&](const TmpParamReg& param) { return param.reg == reg; }))
 			paramRegs.push_back(TmpParamReg{ .reg = reg });
 
@@ -1050,13 +1034,12 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 
 // Adds the register parameters of a function whose prologue has no stack allocation and so no parameter handling,
 // which reads each in the register it arrives in.
-void FunctionAnalyzer::addParametersReadAtEntry(AsmIterator& insn)
+void FunctionAnalyzer::addParametersReadAtEntry()
 {
 	fnInfo->InitVars();
 	fnInfo->InitState();
-	AsmIterator entry(insn, asm_insns.FirstPtr()->address);
 	std::vector<TmpParamReg> paramRegs;
-	for (const auto reg : parameterRegistersReadAtEntry(entry))
+	for (const auto reg : parameterRegistersReadAtEntry())
 		paramRegs.push_back(TmpParamReg{ .reg = reg });
 	addRegisterParameters(paramRegs);
 	fnInfo->DestroyState();

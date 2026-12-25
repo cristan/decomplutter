@@ -76,8 +76,8 @@ public:
 		A64::Register dstReg;
 	};
 	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
-	void addParametersReadAtEntry(AsmIterator& insn);
-	std::vector<A64::Register> parameterRegistersReadAtEntry(AsmIterator& it);
+	void addParametersReadAtEntry();
+	std::vector<A64::Register> parameterRegistersReadAtEntry();
 
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
