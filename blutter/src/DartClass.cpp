@@ -36,6 +36,11 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 		//fields.push_back(dartField);
 	}
 
+	if (cls.is_abstract())
+		type = ABSTRACT;
+	else if (cls.is_enum_class())
+		type = ENUM;
+
 	if (!cls.is_loaded() || id <= dart::kLastInternalOnlyCid) {
 		// can assume the class is native type (also no parent class)
 		// there is no info (except class name) for native type.
@@ -67,10 +72,6 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 
 		// In AOT, all class is finalized
 		//cls.is_finalized()
-		if (cls.is_abstract())
-			type = ABSTRACT;
-		else if (cls.is_enum_class())
-			type = ENUM;
 
 		num_type_parameters = (uint32_t)cls.NumTypeParameters();
 		num_type_arguments = (uint32_t)cls.NumTypeArguments();

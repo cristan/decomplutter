@@ -58,6 +58,7 @@ public:
 	// Returns the mixin of the Dart SDK or Flutter that the compiler copied its functions from, or the class itself.
 	const DartClass& DeclaringClass() const;
 	dart::ClassPtr Ptr() const { return ptr; }
+	bool IsAbstract() const { return type == ABSTRACT; }
 	DartClass* Parent() const { return superCls; }
 	// Returns the mixin of a class that the compiler made for a `with`, or of a `class A = B with C`, or null for other classes.
 	const DartClass* Mixin() const { return mixin; }

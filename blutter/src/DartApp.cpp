@@ -161,7 +161,7 @@ const DispatchTargets& DartApp::DispatchTargetsAt(int64_t offset) const
 	std::unordered_set<const dart::UntaggedFunction*> checked;
 	for (const auto* receiverClass : classes) {
 		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
-		if (!addr || dart::Class::Handle(receiverClass->Ptr()).is_abstract())
+		if (!addr || receiverClass->IsAbstract())
 			continue;
 		const auto methods = methodsOfCode.find(*addr);
 		if (methods == methodsOfCode.end()) {
@@ -185,7 +185,7 @@ std::set<DartFnBase*> DartApp::DispatchEntriesAt(int64_t offset) const
 	std::unordered_set<uint64_t> addrs;
 	for (const auto* receiverClass : classes) {
 		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
-		if (addr && !addrs.contains(*addr) && !dart::Class::Handle(receiverClass->Ptr()).is_abstract())
+		if (addr && !receiverClass->IsAbstract())
 			addrs.insert(*addr);
 	}
 	std::set<DartFnBase*> entries;
@@ -243,7 +243,7 @@ std::vector<int64_t> DartApp::offsetsThatFit(const dart::Function& method) const
 	while (!pending.empty()) {
 		const auto cid = pending.back();
 		pending.pop_back();
-		if (!dart::Class::Handle(classes[cid]->Ptr()).is_abstract())
+		if (!classes[cid]->IsAbstract())
 			for (const int64_t index : indexes->second) {
 				const int64_t offset = index - cid;
 				if (isChecked[offset - lowestOffset])
@@ -269,7 +269,7 @@ bool DartApp::selectorFitsOffset(const dart::Function& method, int64_t offset) c
 		pending.pop_back();
 		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
 			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
-		if (dart::Class::Handle(classes[cid]->Ptr()).is_abstract())
+		if (classes[cid]->IsAbstract())
 			continue;
 		const auto addr = dispatchEntryAddress(offset, cid);
 		if (!addr)
@@ -503,7 +503,7 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 
 static bool isConcrete(const DartClass* dartCls)
 {
-	return dartCls != nullptr && !dart::Class::Handle(dartCls->Ptr()).is_abstract();
+	return dartCls != nullptr && !dartCls->IsAbstract();
 }
 
 void DartApp::findConcreteSubtypes()
