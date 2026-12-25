@@ -54,7 +54,7 @@ std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, con
 }
 
 bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary) {
-	if (binary->width != sizeof(int64_t) || binary->mayNegateBool() || selectedNumbers(code, binary) || holdsObject(code, binary, binary->lhs) || holdsObject(code, binary, binary->rhs))
+	if (binary->width != sizeof(int64_t) || NegatesBool(code, binary) || selectedNumbers(code, binary) || holdsObject(code, binary, binary->lhs) || holdsObject(code, binary, binary->rhs))
 		return false;
 	const auto rhs = constantOperand(code, binary, binary->rhs);
 	switch (binary->op) {
@@ -76,6 +76,22 @@ std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, con
 	selected->whereTrue /= 2;
 	selected->whereFalse /= 2;
 	return selected;
+}
+
+bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary) {
+	if (!binary->mayNegateBool())
+		return false;
+	const auto* operand = code.ValueReadAt(binary->Start(), binary->lhs.reg);
+	const ILInstr* definition = operand != nullptr ? code.DefinitionOf(operand) : nullptr;
+	if (definition == nullptr)
+		return true;
+	switch (definition->Kind()) {
+	case ILInstr::LoadInt32:
+	case ILInstr::Unknown: return false;
+	case ILInstr::LoadField: return static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize;
+	case ILInstr::LoadArrayElement: return static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.size == dart::kCompressedWordSize;
+	default: return CalculatedInt(code, definition) == nullptr;
+	}
 }
 
 SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {

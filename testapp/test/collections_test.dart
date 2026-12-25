@@ -48,6 +48,10 @@ void main() {
     expect(listOfNulls(), [null, null]);
   });
 
+  test('adds 16 to a number, and removes it again the second time', () {
+    expect([typedListXorAssignment(2), typedListXorAssignment(2)], [16, 0]);
+  });
+
   test('starts a PNG file with its signature', () {
     expect(typedListIndexAssignment(137), [137, 80, 78, 71]);
   });

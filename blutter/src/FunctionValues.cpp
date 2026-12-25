@@ -277,7 +277,7 @@ bool FunctionValues::isCalculated(const CompareInstr* compare, const CompareInst
 	const auto* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(compare->Start(), operand.reg) : nullptr;
 	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	return definition != nullptr && (definition->Kind() == ILInstr::UnaryOp || definition->Kind() == ILInstr::Unknown
-		|| (definition->Kind() == ILInstr::BinaryOp && !static_cast<BinaryOpInstr*>(definition)->mayNegateBool()));
+		|| (definition->Kind() == ILInstr::BinaryOp && !NegatesBool(code, static_cast<BinaryOpInstr*>(definition))));
 }
 
 // Returns the condition under which the compared registers hold the same object, such as `arg0 == QuickSaveMode.on`.
@@ -323,7 +323,7 @@ std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg
 	if (value != nullptr && isKnownInt(value))
 		return std::nullopt;
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	if (definition != nullptr && definition->Kind() == ILInstr::BinaryOp && static_cast<BinaryOpInstr*>(definition)->mayNegateBool()) {
+	if (definition != nullptr && definition->Kind() == ILInstr::BinaryOp && NegatesBool(code, static_cast<BinaryOpInstr*>(definition))) {
 		consumed.instructions.insert(definition->Start());
 		const auto operand = BoolAt(definition->Start(), static_cast<BinaryOpInstr*>(definition)->lhs.reg, consumed);
 		return operand ? std::optional(operand->Negated()) : std::nullopt;
@@ -333,7 +333,7 @@ std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg
 }
 
 std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Consumed& consumed) {
-	SsaValue* operand = binary->mayNegateBool() ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
+	SsaValue* operand = NegatesBool(code, binary) ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
 	const auto value = operand != nullptr && !isKnownInt(operand) ? ObjectValue(operand, consumed) : std::nullopt;
 	if (!value)
 		return std::nullopt;
@@ -1051,7 +1051,7 @@ bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto
 	return std::ranges::any_of(order.UseAddrs(value), [&](uint64_t addr) {
 		ILInstr* reader = code.InstructionAt(addr);
 		if (reader->Kind() == ILInstr::BinaryOp)
-			return static_cast<BinaryOpInstr*>(reader)->mayNegateBool() && code.ValueReadAt(addr, static_cast<BinaryOpInstr*>(reader)->lhs.reg) == value;
+			return NegatesBool(code, static_cast<BinaryOpInstr*>(reader)) && code.ValueReadAt(addr, static_cast<BinaryOpInstr*>(reader)->lhs.reg) == value;
 		if (reader->Kind() != ILInstr::ConditionalBranch)
 			return false;
 		const auto* branch = static_cast<ConditionalBranchInstr*>(reader);

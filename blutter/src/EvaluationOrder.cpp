@@ -183,7 +183,7 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 			computed.push_back(object);
 		break;
 	case ILInstr::BinaryOp:
-		if (static_cast<BinaryOpInstr*>(il)->mayNegateBool() || SelectedSmiFrom(code, il)) {
+		if (NegatesBool(code, static_cast<BinaryOpInstr*>(il)) || SelectedSmiFrom(code, il)) {
 			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
 			break;
 		}

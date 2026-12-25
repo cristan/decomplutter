@@ -214,6 +214,11 @@ Float64List typedListOfZeros(int length) => Float64List(length);
 @neverInline
 List<String?> listOfNulls() => List.filled(2, null);
 
+final _flags = Uint8List(4);
+
+@neverInline
+int typedListXorAssignment(int index) => _flags[index] ^= 16;
+
 @neverInline
 Uint8List typedListIndexAssignment(int first) {
   final bytes = Uint8List(4);
@@ -329,6 +334,7 @@ void exerciseCollections() {
   use(typedList(unknown()));
   use(typedListOfZeros(unknown()));
   use(listOfNulls());
+  use(typedListXorAssignment(unknown()));
   use(typedListIndexAssignment(unknown()));
   use(listFilledSwap(unknown(), unknown()));
   use(listFilledIndexAssignment(unknown()));
