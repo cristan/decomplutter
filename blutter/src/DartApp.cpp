@@ -74,7 +74,7 @@ void DartApp::ExitScope()
 
 DartClass* DartApp::GetClass(intptr_t cid) const
 {
-	if ((size_t)cid > classes.size()) {
+	if ((size_t)cid >= classes.size()) {
 		// assume top level class
 		return topClasses.at(dart::ClassTable::IndexFromTopLevelCid(cid));
 	}
