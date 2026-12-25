@@ -207,7 +207,7 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 	case dart::kStringCid: return static_cast<const VarString*>(value)->truncated ? "" : constantText(static_cast<const VarString*>(value)->str);
 	case dart::kClosureCid: {
 		const auto* closure = static_cast<const VarClosure*>(value);
-		if (closure->declaration == nullptr || !closure->typeArguments.empty())
+		if (closure->declaration == nullptr || closure->typeArgumentCount != 0)
 			return "";
 		const auto& owner = closure->declaration->Class();
 		return "function " + (owner.IsTopClass() ? "" : owner.Name() + ".") + closure->declaration->Name();

@@ -24,12 +24,11 @@ Condition comparison(const DartText& lhs, const std::string& op, const DartText&
 }
 
 void Consumed::add(const ReturnValueRender& render) {
-	namedClasses.insert(render.namedClasses.begin(), render.namedClasses.end());
 	if (render.argNumber)
 		argNumbers.insert(*render.argNumber);
 }
 
-std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed, size_t first) {
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {
 	if (typeArguments.RawTypeId() == dart::kNullCid) {
 		std::string text = "<dynamic";
 		for (size_t i = 1; i < count; ++i)
@@ -39,13 +38,12 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 	if (typeArguments.RawTypeId() != dart::kTypeArgumentsCid)
 		return std::nullopt;
 	const auto types = static_cast<const VarTypeArgument&>(typeArguments).typeArgs.Sublist(first, count);
-	consumed.namedClasses.merge(types.NamedClasses());
-	return types.ToDartSyntax(DartTypeScope{});
+	return types.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } });
 }
 
-std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, Consumed& consumed, size_t first) {
-	return typeArguments == dart::TypeArguments::null() ? TypeArgumentsText(VarNull(), count, consumed)
-		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, consumed, first);
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {
+	return typeArguments == dart::TypeArguments::null() ? TypeArgumentsText(VarNull(), count, writeClassName, consumed)
+		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, writeClassName, consumed, first);
 }
 
 DartText withResultVariable(const DartCall& call) {

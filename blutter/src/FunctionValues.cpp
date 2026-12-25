@@ -61,10 +61,10 @@ bool mayMakeSmi(ILInstr* il) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarValue&)>& constantObject,
+	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
-	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -502,7 +502,12 @@ std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* consta
 }
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
-	return constant != nullptr ? expressionOf(constantObject(*constant), consumed) : std::nullopt;
+	Consumed constantConsumed;
+	auto expression = constant != nullptr ? writeConstant(*constant, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
+	if (!expression || !names.AreNameable(constantConsumed.namedClasses))
+		return std::nullopt;
+	consumed.merge(constantConsumed);
+	return expression;
 }
 
 std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {
@@ -556,7 +561,7 @@ std::optional<Expression> FunctionValues::constantOrParameter(SsaValue* value, C
 }
 
 std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
-	if (!render.grounded || !names.AreNameable(render.namedClasses))
+	if (!render.grounded)
 		return std::nullopt;
 	consumed.add(render);
 	auto expression = literal(render.text);

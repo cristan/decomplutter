@@ -2,6 +2,7 @@
 #include "DartEmitter.h"
 #include "DartText.h"
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -82,10 +83,16 @@ struct Consumed {
 	}
 };
 
+// Returns the name by which the code names a class, and adds the class to consumed.
+using ClassNameWriter = std::function<std::string(const DartClass& cls, Consumed& consumed)>;
+
+// Returns the Dart of an enum value, object, list, map or set, or nothing for other constants and when part of it can't be written.
+using ConstantWriter = std::function<std::optional<Expression>(const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed)>;
+
 // Returns the constant's `count` type arguments from `first` on in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
 // A null constant means that all of them are dynamic.
-std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, Consumed& consumed, size_t first = 0);
-std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, Consumed& consumed, size_t first = 0);
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0);
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0);
 
 // The Dart text of a call, the class of the object it creates, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.

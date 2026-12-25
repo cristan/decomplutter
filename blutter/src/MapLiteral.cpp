@@ -36,7 +36,7 @@ static std::optional<DartText> mapEntries(const FunctionInstructions& code, FnPa
 	return text;
 }
 
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed) {
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) {
 	if (!IsCallTo(call, kMapFromLiteral))
 		return std::nullopt;
 	const auto* typeArguments = code.StackArgumentConstant(call, 1);
@@ -45,7 +45,7 @@ std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& p
 	const auto entries = mapEntries(code, params, isRecovered, call, writeValue, consumed);
 	if (!entries)
 		return std::nullopt;
-	const auto typesText = TypeArgumentsText(*typeArguments, 2, consumed);
+	const auto typesText = TypeArgumentsText(*typeArguments, 2, writeClassName, consumed);
 	if (!typesText)
 		return std::nullopt;
 	return *typesText + "{" + *entries + "}";

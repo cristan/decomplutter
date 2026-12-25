@@ -8,12 +8,12 @@
 #include "il.h"
 #include <algorithm>
 
-TypeCheck::TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
-	: Operation(instructionAddrs, statementAddr, nullptr, ""), test(test), value(value), typeText(std::move(typeText)), namedClasses(std::move(namedClasses)), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
+TypeCheck::TypeCheck(const TestTypeInstr* test, SsaValue* value, const DartClass* classOfTypeParameters, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
+	: Operation(instructionAddrs, statementAddr, nullptr, ""), test(test), value(value), classOfTypeParameters(classOfTypeParameters), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
 
-std::optional<DartCall> TypeCheck::Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const {
+std::optional<DartCall> TypeCheck::Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto valueText = writeValue(test->Start(), TestTypeInstr::instanceReg, consumed);
-	auto cast = valueText ? Cast(*valueText, writeValue, consumed) : std::nullopt;
+	auto cast = valueText ? Cast(*valueText, writeValue, writeClassName, consumed) : std::nullopt;
 	return cast ? std::optional(DartCall{ std::move(*cast) }) : std::nullopt;
 }
 
@@ -21,13 +21,21 @@ std::string TypeCheck::NameOr(const std::string& otherName) const {
 	return Util::IsDartIdentifier(test->valueName) ? test->valueName : otherName;
 }
 
-std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, Consumed& consumed) const {
-	const auto cast = operandText(valueText, kRelationalPrecedence + 1) + " as " + typeText;
+bool TypeCheck::ChecksElementTypeOf(const SsaValue* list) const {
+	return typeArgumentsOwner == list && test->type.ToDartSyntax(DartTypeScope{ .namesByIndex = true }) == "X0";
+}
+
+std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto owner = typeArgumentsLoad != nullptr ? writeValue(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg, consumed) : std::nullopt;
 	if (typeArgumentsLoad != nullptr && !owner)
 		return std::nullopt;
-	consumed.namedClasses.insert(namedClasses.begin(), namedClasses.end());
+	const DartTypeScope scope{ .cls = classOfTypeParameters, .namesByIndex = owner.has_value(), .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } };
+	const auto cast = operandText(valueText, kRelationalPrecedence + 1) + " as " + test->type.ToDartSyntax(scope).value();
 	return owner ? cast + " /* of " + owner->text + " */" : cast;
+}
+
+bool TypeCheck::IsForDouble() const {
+	return test->type.IsType() && static_cast<const DartType&>(test->type).Class().Id() == dart::kDoubleCid;
 }
 
 static bool canBePartOfTypeCheck(ILInstr* il) {
@@ -106,16 +114,15 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 	auto* typeArgumentsLoad = code.FieldLoadOf(typeArguments);
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
 		&& contexts.PathsToThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg)).contains(FieldPath{});
-	auto typeText = test->type.ToDartSyntax(DartTypeScope{ usesTypeArgumentsOfThis ? thisClass : nullptr });
+	const auto* classOfTypeParameters = usesTypeArgumentsOfThis ? thisClass : nullptr;
 	SsaValue* typeArgumentsOwner = nullptr;
-	if (!typeText && typeArgumentsLoad != nullptr && !usesTypeArgumentsOfThis) {
-		typeText = test->type.ToDartSyntax(DartTypeScope{ .namesByIndex = true });
+	if (!test->type.ToDartSyntax(DartTypeScope{ classOfTypeParameters })) {
+		if (typeArgumentsLoad == nullptr || usesTypeArgumentsOfThis || !test->type.ToDartSyntax(DartTypeScope{ .namesByIndex = true }))
+			return nullptr;
 		typeArgumentsOwner = code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg);
 		if (typeArgumentsOwner == nullptr)
 			return nullptr;
 	}
-	if (!typeText)
-		return nullptr;
 	uint64_t startAddr = 0;
 	for (const auto reg : { dart::TypeTestABI::kInstantiatorTypeArgumentsReg, dart::TypeTestABI::kFunctionTypeArgumentsReg }) {
 		const auto* write = code.LastWriteOfRegister(A64::Register{ reg }, test->Start());
@@ -133,5 +140,5 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 		typeArgumentsLoad = nullptr;
 	else if (isReadOnlyBy(code, typeArguments, *instructionAddrs))
 		instructionAddrs->insert(typeArgumentsLoad->Start());
-	return std::make_unique<TypeCheck>(test, value, *typeText, test->type.NamedClasses(), *instructionAddrs, statementAddr, typeArgumentsLoad, typeArgumentsOwner);
+	return std::make_unique<TypeCheck>(test, value, classOfTypeParameters, *instructionAddrs, statementAddr, typeArgumentsLoad, typeArgumentsOwner);
 }

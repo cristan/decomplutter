@@ -1,5 +1,6 @@
 #pragma once
 #include "DartCode.h"
+#include "DartExpression.h"
 #include "InheritedSignature.h"
 #include <functional>
 #include <optional>
@@ -11,8 +12,6 @@
 class FunctionInstructions;
 struct FnParams;
 struct MachineInstr;
-struct ReturnValueRender;
-struct VarValue;
 
 struct ArgumentCounts {
 	// The arguments on the stack, the implicit one included, when each call passes the same number and at least one.
@@ -37,7 +36,7 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, con
 bool isNamedAfterItsClass(const DartFunction& dartFn);
 std::string nameWithClass(const DartFunction& fn);
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
-	const std::function<ReturnValueRender(const VarValue&)>& constantObject);
+	const ConstantWriter& writeConstant);
 bool isAnonymous(const DartFunction& closure);
 std::string closureName(const DartFunction& closure, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 ParametersInRegisters explicitParameters(DartFunction& dartFn);

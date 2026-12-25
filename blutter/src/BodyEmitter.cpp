@@ -467,10 +467,6 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	const ReturnValueRender value = RenderReturnValue(code, params, isRecovered, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
-		if (!names.AreNameable(value.namedClasses)) {
-			allReturnsWritten = false;
-			return;
-		}
 		stats.outcomes.push_back(EmitterOutcome::Literal);
 		break;
 	case ReturnValueKind::Param:

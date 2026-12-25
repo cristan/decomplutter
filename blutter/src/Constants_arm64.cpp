@@ -36,8 +36,7 @@ static std::string constantCommentText(DartApp& app, const dart::Object& obj);
 
 static std::optional<std::string> collectionCommentText(DartApp& app, const dart::Object& obj)
 {
-	const auto collection = ConstantCollection(obj, *app.TypeDb(), [&](const dart::Object& element) { return std::optional(constantCommentText(app, element)); });
-	return collection ? std::optional(collection->text) : std::nullopt;
+	return ConstantCollection(obj, *app.TypeDb(), DartTypeScope{}, [&](const dart::Object& element) { return std::optional(constantCommentText(app, element)); });
 }
 
 // Returns a constant object as its type and the values of its fields, like LocalSend's `EdgeInsets{field_8: 10.0, field_10: 20.0, field_18: 10.0, field_20: 20.0}`.
@@ -89,6 +88,13 @@ static std::string constantCommentText(DartApp& app, const dart::Object& obj)
 	const auto& cls = *app.GetClass(obj.GetClassId());
 	const auto name = enumValueName(app, obj, cls);
 	return Util::IsDartIdentifier(cls.Name()) && Util::IsDartIdentifier(name) ? cls.Name() + "." + name : constantObjectText(app, dart::Instance::Cast(obj), cls);
+}
+
+static std::unique_ptr<VarValue> typeArgumentsValue(DartApp& app, dart::TypeArgumentsPtr typeArguments)
+{
+	if (typeArguments == dart::TypeArguments::null())
+		return std::make_unique<VarNull>();
+	return std::make_unique<VarTypeArgument>(*app.TypeDb()->FindOrAdd(typeArguments));
 }
 
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
@@ -172,10 +178,9 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		case dart::kClosureCid: {
 			const auto& closure = dart::Closure::Cast(obj);
 			const auto& function = dart::Function::Handle(closure.function());
-			Consumed typesConsumed;
-			const auto typeArguments = function.NumTypeParameters() == 0 || closure.delayed_type_arguments() == dart::Object::empty_type_arguments().ptr() ? ""
-				: TypeArgumentsText(closure.delayed_type_arguments(), function.NumTypeParameters(), *app.TypeDb(), typesConsumed);
-			return new VarClosure(typeArguments ? codeOfTearOff(app, function) : nullptr, typeArguments.value_or(""), std::move(typesConsumed.namedClasses), obj.ToCString());
+			const auto typeArguments = closure.delayed_type_arguments();
+			const size_t typeArgumentCount = typeArguments == dart::Object::empty_type_arguments().ptr() ? 0 : function.NumTypeParameters();
+			return new VarClosure(codeOfTearOff(app, function), typeArgumentCount, typeArgumentsValue(app, typeArguments), obj.ToCString());
 		}
 		case dart::kRecordCid: {
 			// temporary expression for Record object (need full object for analysis)

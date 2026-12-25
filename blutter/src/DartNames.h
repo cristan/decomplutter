@@ -26,6 +26,7 @@ public:
 
 	// Returns the name by which the code names the class, which is that of its typedef for a private class of another library.
 	std::string ClassName(const DartClass& cls, Consumed& consumed) const;
+	ClassNameWriter WriterOfClassNames() const { return [this](const DartClass& cls, Consumed& consumed) { return ClassName(cls, consumed); }; }
 
 	// A parameter hides a top-level variable of the same name.
 	bool HasUsableName(const DartField& field) const;
@@ -45,6 +46,7 @@ public:
 	std::optional<Expression> TearOff(const VarValue* constant, Consumed& consumed) const;
 
 private:
+	std::optional<std::string> tornOffName(DartFunction& tornOff, const std::string& typeArguments, Consumed& consumed) const;
 	// Another library can only read a private field by its getter, which isn't the same when cls or a class between it and declaring overrides it.
 	bool IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const;
 

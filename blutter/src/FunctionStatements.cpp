@@ -21,10 +21,10 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParam
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
-	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarValue&)>& constantObject,
+	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
 	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, typesOfClassIds, staticFieldAt, constantObject, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, thisClass, typesOfClassIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
 	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersOf, names, order, values, arguments),
 	asmWriter(code, params, isRecovered, values, contexts, shownAssembly) {
 	writeCalls();
@@ -46,7 +46,7 @@ void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, Ss
 		call = { .text = operandText({ call.text, std::exchange(precedence, kPrimaryPrecedence) }, kPrimaryPrecedence) + "!" };
 	const auto* typeCheck = operations.TypeCheckOf(result);
 	if (typeCheck != nullptr && call.ifNullSuffix == DartText() && order.ReachesAnyBeforeFieldChange(addr, { typeCheck->StatementAddr() })) {
-		if (const auto cast = typeCheck->Cast({ call.text, precedence }, values.ObjectValueWriter(), checksConsumed)) {
+		if (const auto cast = typeCheck->Cast({ call.text, precedence }, values.ObjectValueWriter(), names.WriterOfClassNames(), checksConsumed)) {
 			call.text = *cast;
 			checksConsumed.instructions.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
 		}
@@ -94,7 +94,7 @@ void FunctionStatements::writeCalls() {
 			continue;
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
-			if (auto written = operation->Write(values.ObjectValueWriter(), [&](const DartClass& cls, Consumed& classConsumed) { return names.ClassName(cls, classConsumed); }, operationConsumed)) {
+			if (auto written = operation->Write(values.ObjectValueWriter(), names.WriterOfClassNames(), operationConsumed)) {
 				if (asmWriter.MixesInAssembly())
 					written->text += operation->OmissionComment();
 				if (operation->Result() == nullptr) {
@@ -216,14 +216,14 @@ void FunctionStatements::writeCalls() {
 			continue;
 		}
 		Consumed mapConsumed;
-		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), mapConsumed);
+		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
 		if (!map && describesUnwritableValues) {
 			const ValueWriter writeSsaName = [&](uint64_t addr, A64::Register reg, Consumed&) {
 				SsaValue* value = code.ValueReadAt(addr, reg);
 				return value != nullptr ? std::optional(literal(SsaName(value, params, isRecovered))) : std::nullopt;
 			};
 			mapConsumed = {};
-			map = MapLiteral(code, params, isRecovered, call, writeSsaName, mapConsumed);
+			map = MapLiteral(code, params, isRecovered, call, writeSsaName, names.WriterOfClassNames(), mapConsumed);
 		}
 		if (map) {
 			consume(il->Start(), mapConsumed);
@@ -308,6 +308,7 @@ std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments()
 			continue;
 		comments.emplace(il->Start(), textOf(value->text));
 		consumed.results.merge(valueConsumed.results);
+		consumed.aliasedClasses.merge(valueConsumed.aliasedClasses);
 	}
 	DeclareResults();
 	for (const auto& [addr, call] : callAt) {

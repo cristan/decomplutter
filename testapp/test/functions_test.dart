@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/functions.dart';
+import 'package:testapp/features/objects.dart';
 
 void main() {
   test('joins the name and version, without the platform', () {
@@ -22,6 +23,12 @@ void main() {
   test('says "Good day" only when it has to be formal', () {
     expect(callWithOptionalPositional('LocalSend', false), 'Hello, LocalSend');
     expect(callWithOptionalPositional('LocalSend', true), 'Good day, LocalSend');
+  });
+
+  test('tells an unchanged alias from a new one and a removed one', () {
+    expect(isUnchanged(unchanged), true);
+    expect(isUnchanged('LocalSend'), false);
+    expect(isUnchanged(null), false);
   });
 
   test('calls someone without a name anonymous', () {

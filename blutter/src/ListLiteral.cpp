@@ -13,7 +13,7 @@ public:
 	ListLiteral(SsaValue* list, const std::set<uint64_t>& instructionAddrs, const VarValue& typeArguments, std::vector<FilledArray::Element> elements)
 		: Operation(instructionAddrs, *instructionAddrs.rbegin(), list, newObjectName("List")), typeArguments(typeArguments), elements(std::move(elements)) {}
 
-	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
 		DartText text;
 		for (const auto& element : elements) {
 			const auto elementText = ElementText(element, writeValue, consumed);
@@ -21,7 +21,7 @@ public:
 				return std::nullopt;
 			text += (text == "" ? "" : ", ") + *elementText;
 		}
-		const auto typesText = TypeArgumentsText(typeArguments, 1, consumed);
+		const auto typesText = TypeArgumentsText(typeArguments, 1, writeClassName, consumed);
 		return typesText ? std::optional(DartCall{ *typesText + "[" + text + "]" }) : std::nullopt;
 	}
 

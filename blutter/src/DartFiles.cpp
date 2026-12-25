@@ -413,8 +413,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		codeOfFunction.emplace(dartFn, FunctionCode{ .declaration = declarationOf(*dartFn, {}) });
 #endif
 
-	for (auto* dartFn : functions)
-		if (const auto& code = codeOfFunction.at(dartFn); code.declaration) {
+	for (auto* dartFn : functions) {
+		const auto& code = codeOfFunction.at(dartFn);
+		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
+		if (code.declaration) {
 			dartSources.emplace(dartFn, dartFunctionSource(*code.declaration, *dartFn, code.decompiledBody, code.asmComments, code.callsInitAsync, code.newVariables));
 			if (code.decompiledBody) {
 				addFieldUses(*code.decompiledBody, classes);
@@ -422,6 +424,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				declareVariablesWithoutFieldObject(code.decompiledBody->namedTopLevelVariables);
 			}
 		}
+	}
 
 	for (auto dartLib : app.libs) {
 		if (dartLib->isInternal)

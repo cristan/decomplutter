@@ -114,7 +114,7 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 	return literal;
 }
 
-std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {
+std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {
 	std::vector<dart::ObjectPtr> keys, values;
 	auto typeArguments = dart::TypeArguments::null();
 	switch (collection.GetClassId()) {
@@ -144,8 +144,7 @@ std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartT
 	}
 	if (typeArguments == dart::TypeArguments::null())
 		return std::nullopt;
-	const auto* types = typeDb.FindOrAdd(typeArguments);
-	const auto typesText = types->ToDartSyntax(DartTypeScope{});
+	const auto typesText = typeDb.FindOrAdd(typeArguments)->ToDartSyntax(scope);
 	if (!typesText)
 		return std::nullopt;
 	std::string elements;
@@ -157,7 +156,7 @@ std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartT
 		elements += (i == 0 ? "" : ", ") + *key + (keys.empty() ? "" : ": ") + *value;
 	}
 	const bool isList = collection.GetClassId() == dart::kImmutableArrayCid;
-	return DartCode{ *typesText + (isList ? "[" : "{") + elements + (isList ? "]" : "}"), types->NamedClasses() };
+	return *typesText + (isList ? "[" : "{") + elements + (isList ? "]" : "}");
 }
 
 ReturnValueRender RenderConstant(VarValue* value) {
@@ -167,7 +166,7 @@ ReturnValueRender RenderConstant(VarValue* value) {
 	case dart::kNullCid:
 		return { "null", true, ReturnValueKind::Literal };   // VarNull renders "Null"
 	case dart::kBoolCid:
-		return { value->ToString(), true, ReturnValueKind::Literal, {}, true };
+		return { value->ToString(), true, ReturnValueKind::Literal, true };
 	case dart::kIntegerCid:
 		// A NativeInt is an immediate the code loads. A function returning an unboxed int loads the int itself,
 		// and one returning a boxed int loads its tagged form, twice its value, so the immediate alone doesn't give the int.
@@ -176,13 +175,6 @@ ReturnValueRender RenderConstant(VarValue* value) {
 		return { value->ToString(), true, ReturnValueKind::Literal };
 	case dart::kDoubleCid:
 		return { renderDartDouble(static_cast<VarDouble*>(value)->val), true, ReturnValueKind::Double };
-	case dart::kInstanceCid: {
-		auto* instance = static_cast<VarInstance*>(value);
-		const bool isDartEnumValue = !instance->enumValueName.empty() && Util::IsDartIdentifier(instance->cls->Name())
-			&& Util::IsDartIdentifier(instance->enumValueName);
-		return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls }, true }
-			: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
-	}
 	case dart::kStringCid: {
 		auto* str = static_cast<VarString*>(value);
 		std::string text;

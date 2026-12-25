@@ -338,18 +338,22 @@ std::string nameWithClass(const DartFunction& fn)
 }
 
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
-	const std::function<ReturnValueRender(const VarValue&)>& constantObject)
+	const ConstantWriter& writeConstant)
 {
 	std::vector<DartCode> suffixes;
 	for (const auto& param : params.params) {
 		auto& suffix = suffixes.emplace_back();
 		if (!param.val)
 			continue;
-		auto render = RenderConstant(param.val.get());
-		if (!render.grounded)
-			render = constantObject(*param.val);
-		if (render.grounded && std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
-			suffix = DartCode{ " = " + render.text, render.namedClasses };
+		if (const auto render = RenderConstant(param.val.get()); render.grounded) {
+			suffix.text = " = " + render.text;
+			continue;
+		}
+		Consumed consumed;
+		const auto writeOwnName = [](const DartClass& cls, Consumed& named) { named.namedClasses.insert(&cls); return cls.Name(); };
+		const auto object = writeConstant(*param.val, writeOwnName, consumed);
+		if (object && std::ranges::all_of(consumed.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
+			suffix = DartCode{ " = " + object->text.WithClosures({}), consumed.namedClasses };
 		else
 			suffix.text = std::format(" /* = {} */", param.val->ToString());
 	}

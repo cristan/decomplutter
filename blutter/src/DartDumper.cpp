@@ -498,8 +498,8 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
 				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
-		const std::function<ReturnValueRender(const VarValue&)> constantObject = [&](const VarValue& constant) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId); };
-		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
+		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
+		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);
 		const auto& captures = capturesOf(dartFn, context);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
 		auto contexts = contextsOf(code, dartFn, captures, context);
@@ -514,7 +514,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
 			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, typesOfClassIds,
-				staticFieldAt, stackArgumentCount, constantObject, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
+				staticFieldAt, stackArgumentCount, writeConstant, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
@@ -530,7 +530,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		if (!analysis.cfg.IsIrreducible() && !isFinished) {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
-			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, clues.namedArgNumbers)) {
+			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, clues.namedArgNumbers, result.classesAliasedInComments)) {
 				if (dartFn->IsClosure())
 					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
 						result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
@@ -548,7 +548,12 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (result.declaration && !result.asmComments.empty())
 			return result;
 
-		const auto comments = analysis.cfg.IsIrreducible() ? std::unordered_map<uint64_t, std::string>{} : functionStatements(operations, noAssembly, true).AssemblyComments();
+		std::unordered_map<uint64_t, std::string> comments;
+		if (!analysis.cfg.IsIrreducible()) {
+			auto statements = functionStatements(operations, noAssembly, true);
+			comments = statements.AssemblyComments();
+			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
+		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);
 	}
 	return result;

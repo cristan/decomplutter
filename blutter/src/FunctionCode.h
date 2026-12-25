@@ -8,6 +8,8 @@
 struct FunctionCode {
 	// Empty when dart/ doesn't need the function's assembly.
 	std::string asmComments;
+	// The classes that asmComments names by their typedef.
+	std::set<const DartClass*> classesAliasedInComments;
 	std::optional<DartCode> declaration;
 	std::optional<DecompiledBody> decompiledBody;
 	bool callsInitAsync = false;

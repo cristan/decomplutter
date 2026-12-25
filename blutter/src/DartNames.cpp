@@ -99,18 +99,27 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 std::optional<Expression> DartNames::TearOff(const VarValue* constant, Consumed& consumed) const {
 	const auto* closure = constant != nullptr && constant->RawTypeId() == dart::kClosureCid ? static_cast<const VarClosure*>(constant) : nullptr;
 	auto* tornOff = closure != nullptr ? closure->declaration : nullptr;
-	if (tornOff == nullptr || (!tornOff->Class().IsTopClass() && !IsNameable(tornOff->Class())))
+	if (tornOff == nullptr)
 		return std::nullopt;
-	consumed.namedClasses.insert(closure->namedClasses.begin(), closure->namedClasses.end());
-	if (!isNamedAfterItsClass(*tornOff)) {
-		const auto name = StaticFunctionName(*tornOff, consumed);
-		return name ? std::optional(literal(*name + closure->typeArguments)) : std::nullopt;
+	Consumed tearOffConsumed;
+	const auto typeArguments = closure->typeArgumentCount == 0 ? "" : TypeArgumentsText(*closure->typeArguments, closure->typeArgumentCount, WriterOfClassNames(), tearOffConsumed);
+	const auto name = tornOffName(*tornOff, typeArguments.value_or(""), tearOffConsumed);
+	if (!typeArguments || !name || !AreNameable(tearOffConsumed.namedClasses))
+		return std::nullopt;
+	consumed.merge(tearOffConsumed);
+	return literal(*name);
+}
+
+std::optional<std::string> DartNames::tornOffName(DartFunction& tornOff, const std::string& typeArguments, Consumed& consumed) const {
+	if (!isNamedAfterItsClass(tornOff)) {
+		const auto name = StaticFunctionName(tornOff, consumed);
+		return name ? std::optional(*name + typeArguments) : std::nullopt;
 	}
-	const auto& cls = tornOff->Class();
-	const auto constructorName = tornOff->Name().substr(std::min(cls.Name().size() + 1, tornOff->Name().size()));
+	const auto& cls = tornOff.Class();
+	const auto constructorName = tornOff.Name().substr(std::min(cls.Name().size() + 1, tornOff.Name().size()));
 	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || IsPrivateToOtherLibrary(constructorName, cls.Library()))
 		return std::nullopt;
-	return Expression{ std::format("{}{}.{}", ClassName(cls, consumed), closure->typeArguments, constructorName.empty() ? "new" : constructorName), kPrimaryPrecedence };
+	return std::format("{}{}.{}", ClassName(cls, consumed), typeArguments, constructorName.empty() ? "new" : constructorName);
 }
 
 // Returns the name by which the code reads or sets the field, which is that of an accessor for a private field of another library.

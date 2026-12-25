@@ -251,7 +251,7 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 		if (typeArguments == nullptr)
 			return std::nullopt;
 		const size_t firstTypeArgument = code.SlotOfTypeArguments(call) ? 0 : objectCls.FirstTypeParameterIndex();
-		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), consumed, firstTypeArgument);
+		const auto text = TypeArgumentsText(*typeArguments, objectCls.NumTypeParameters(), names.WriterOfClassNames(), consumed, firstTypeArgument);
 		if (!text)
 			return std::nullopt;
 		typesText = *text;

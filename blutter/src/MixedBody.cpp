@@ -295,7 +295,7 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 }  // namespace
 
 std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const Operations& operations,
-	const std::function<std::string(ILInstr*)>& textOf, const std::function<FunctionStatements(const Operations&, const ShownAssembly&)>& statementsShowing, std::set<int>& argNumbers) {
+	const std::function<std::string(ILInstr*)>& textOf, const std::function<FunctionStatements(const Operations&, const ShownAssembly&)>& statementsShowing, std::set<int>& argNumbers, std::set<const DartClass*>& aliasedClasses) {
 	const auto& cfg = code.Cfg();
 	if (cfg.HasLoop())
 		return std::nullopt;
@@ -326,6 +326,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 				next.insert(code.InstructionsIn(block).back()->Start());
 		if (next.empty() && missing.IsEmpty()) {
 			argNumbers.merge(statements.ConsumedByStatements().argNumbers);
+			aliasedClasses = statements.ConsumedByStatements().aliasedClasses;
 			auto texts = DartTexts(body);
 			if (texts.back() == ReturnWithoutValue)
 				texts.pop_back();

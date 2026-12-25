@@ -367,7 +367,7 @@ std::string CallArguments::typeArgumentPart(const ILInstr* call, const Described
 		return *own;
 	const auto* typeArguments = code.StackArgumentConstant(call, described.stackCount);
 	Consumed typesConsumed;
-	const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described.typeArgumentCount, typesConsumed) : std::nullopt;
+	const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described.typeArgumentCount, names.WriterOfClassNames(), typesConsumed) : std::nullopt;
 	if (!text || !names.AreNameable(typesConsumed.namedClasses))
 		return std::string(UnknownTypeArguments);
 	consumed.merge(typesConsumed);

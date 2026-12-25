@@ -19,8 +19,6 @@ class FunctionContexts;
 
 // Returns the Dart of the value that the instruction at addr reads from reg, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(uint64_t addr, A64::Register reg, Consumed& consumed)>;
-// Returns the name by which the code names a class, and adds the class to consumed.
-using ClassNameWriter = std::function<std::string(const DartClass& cls, Consumed& consumed)>;
 
 // Returns the Dart of an element of a list or map literal.
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
@@ -59,24 +57,23 @@ private:
 // A type check of an `as`, or one that Dart does itself for a covariant parameter or a `dynamic` value.
 class TypeCheck : public Operation {
 public:
-	TypeCheck(const TestTypeInstr* test, SsaValue* value, std::string typeText, std::set<const DartClass*> namedClasses, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner);
+	TypeCheck(const TestTypeInstr* test, SsaValue* value, const DartClass* classOfTypeParameters, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner);
 
-	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override;
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override;
 	std::vector<SsaValue*> ReadValues() const override { return typeArgumentsOwner != nullptr ? std::vector{ value, typeArgumentsOwner } : std::vector{ value }; }
 
 	const TestTypeInstr* Test() const { return test; }
 	SsaValue* Value() const { return value; }
-	bool ChecksElementTypeOf(const SsaValue* list) const { return typeArgumentsOwner == list && typeText == "X0"; }
+	bool ChecksElementTypeOf(const SsaValue* list) const;
 	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
 	std::string NameOr(const std::string& otherName) const;
-	std::optional<DartText> Cast(const Expression& valueText, const ValueWriter& writeValue, Consumed& consumed) const;
-	bool IsForDouble() const { return typeText == "double" || typeText == "double?"; }
+	std::optional<DartText> Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
+	bool IsForDouble() const;
 
 private:
 	const TestTypeInstr* test;
 	SsaValue* value;
-	std::string typeText;
-	std::set<const DartClass*> namedClasses;
+	const DartClass* classOfTypeParameters;
 	// Where the type arguments come from: their load and the object that has them.
 	// Null when the type needs no such object.
 	const LoadFieldInstr* typeArgumentsLoad;
@@ -135,4 +132,4 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the Dart of a map literal when the call creates one.
 // Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed);
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);

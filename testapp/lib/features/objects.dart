@@ -29,6 +29,12 @@ bool callAfterCallInBranch(Object value, bool isUsed) {
 @neverInline
 bool hasEmptyText(Object value) => value.toString().isEmpty;
 
+class _Unchanged {
+  const _Unchanged();
+}
+
+const unchanged = _Unchanged();
+
 @neverInline
 bool symbolComparison(Symbol field) => field == #alias;
 

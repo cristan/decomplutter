@@ -1,4 +1,5 @@
 import 'enums.dart';
+import 'objects.dart';
 import 'support.dart';
 
 @neverInline
@@ -35,6 +36,9 @@ String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = cons
 
 @neverInline
 Function tearOffWithNamedDefaults() => namedDefaults;
+
+@neverInline
+bool isUnchanged(Object? alias) => alias == unchanged;
 
 @neverInline
 String exclaim(String text) => '$text!';
@@ -160,6 +164,7 @@ void exerciseFunctions() {
   use(tearOffWithPositionalDefaults());
   use(namedDefaults());
   use(tearOffWithNamedDefaults());
+  use(isUnchanged(unknown()));
   use(callOfTornOffFunction(unknown()));
   use(tearOffOfCalledFunction());
   use(argumentOfUnusedParameter(DescriberUsingLast(), unknown()));

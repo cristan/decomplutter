@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <optional>
 #include <set>
 
@@ -21,6 +22,8 @@ struct DartTypeScope {
 	const DartClass* classWithNames{ nullptr };
 	// Whether to name the type parameters of an unknown class by their position, such as `X0` for its first one.
 	bool namesByIndex{ false };
+	// Returns the name the code uses for a class. When empty, that is the class's own name.
+	std::function<std::string(const DartClass&)> className{};
 };
 
 // Returns the name that dart/ gives a type parameter, which is `is_` when the obfuscator named it `is`.

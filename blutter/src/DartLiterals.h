@@ -1,11 +1,10 @@
 #pragma once
-#include "DartCode.h"
 #include <functional>
 #include <optional>
-#include <set>
 #include <string>
 
-class DartClass;
+class DartTypeDb;
+struct DartTypeScope;
 class FunctionInstructions;
 struct FnParams;
 struct SsaValue;
@@ -25,10 +24,10 @@ std::optional<std::string> DartLiteral(const dart::Object& value);
 
 // Returns a const list, map or set without `const`,
 // or nothing for arguments descriptors, other objects, and when a type or element can't be written.
-std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const std::function<std::optional<std::string>(const dart::Object&)>& elementText);
+std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText);
 
 enum class ReturnValueKind {
-	Literal,        // int, bool or null literal, an enum value, or a const list, map or set
+	Literal,        // int, bool or null literal
 	Double,         // double literal
 	StringLiteral,  // String literal
 	Param,          // a function parameter
@@ -42,9 +41,7 @@ struct ReturnValueRender {
 	std::string text;
 	bool grounded;
 	ReturnValueKind kind;
-	// The classes that text names, such as the enum of an enum value.
-	std::set<const DartClass*> namedClasses;
-	// Whether it is an enum or bool constant, whose own `==` is true only for itself.
+	// Whether it is a bool constant, whose own `==` is true only for itself.
 	bool equalsOnlyItself = false;
 	std::optional<int> argNumber;
 };
