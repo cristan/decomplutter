@@ -53,7 +53,12 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, DartApp& app) {
 	const auto* source = cls.SourceMethod(method.UserVisibleNameCString());
 	auto* registered = app.FunctionOf(method);
 	auto* analyzed = registered != nullptr && !registered->IsStub() && registered->AsFunction()->GetAnalyzedData() != nullptr ? registered->AsFunction() : nullptr;
-	MethodArguments arguments{ .mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed), .count = argumentCountFromKind(method) };
+	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
+	MethodArguments arguments{
+		.mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed),
+		.needDescriptorWhenOnStack = kPassesArgumentsInRegisters && method.IsRegularFunction() && method.UserVisibleNameCString()[0] == '_' && !declaring.Library().url.starts_with("dart:"),
+		.count = argumentCountFromKind(method),
+	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
 		arguments.haveNoOptionalOrTypeParameters = true;
 	else if (!type.IsNull())
@@ -75,6 +80,8 @@ bool mayTake(const MethodArguments& method, const PassedArgumentCounts& passed) 
 	if ((!passed.haveDescriptor && method.haveNoOptionalOrTypeParameters == false) || (method.count && (*method.count < passed.minCount || *method.count > passed.maxCount)))
 		return false;
 	if (method.areOnStack && *method.areOnStack != (passed.maxInCpuRegisters == 0))
+		return false;
+	if (method.needDescriptorWhenOnStack && !passed.haveDescriptor && passed.maxInCpuRegisters == 0)
 		return false;
 	return std::ranges::all_of(method.readRegisters, [&](A64::Register reg) {
 		const auto isPassed = [&](const auto& order, int firstRegister, int maxCount) {
