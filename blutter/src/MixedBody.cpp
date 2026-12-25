@@ -242,7 +242,7 @@ private:
 		if (ILInstr* definition = code.DefinitionOf(value); definition != nullptr && unwritableValuesReadBy(definition).empty())
 			addrs.insert(definition->Start());
 		for (SsaValue* operand : value->operands)
-			if (SsaValue* replacement = finalReplacement(operand); value->kind != SsaValue::Phi || !isWritable(replacement) || ConvertsInt(code.DefinitionOf(replacement)) || LoadsUnboxedInt(code.DefinitionOf(replacement)))
+			if (SsaValue* replacement = finalReplacement(operand); value->kind != SsaValue::Phi || !(isWritable(replacement) || statements.Values().UnboxedConstant(value, replacement)) || ConvertsInt(code.DefinitionOf(replacement)) || LoadsUnboxedInt(code.DefinitionOf(replacement)))
 				addDefinitions(replacement, addrs);
 	}
 };

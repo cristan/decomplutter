@@ -2,7 +2,11 @@
 #include "IntCalculation.h"
 #include "FunctionInstructions.h"
 #include "il.h"
+#include <algorithm>
+#include <iterator>
 #include <optional>
+#include <ranges>
+#include <vector>
 
 namespace {
 
@@ -45,6 +49,47 @@ SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {
 		dstReg = static_cast<const BinaryOpInstr*>(il)->dstReg;
 	const auto result = code.Reaching().defOf.find({ il->Start(), (int)dstReg });
 	return result != code.Reaching().defOf.end() ? result->second : nullptr;
+}
+
+bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
+	const auto isUnboxed = [&](const SsaValue* number) {
+		const ILInstr* definition = code.DefinitionOf(number);
+		return definition != nullptr && (definition->Kind() == ILInstr::LoadInt32 || CalculatedInt(code, definition) != nullptr);
+	};
+	const auto isReadUnboxed = [&](const SsaValue* number, const auto& read) {
+		const ILInstr* reader = read.second == number ? code.InstructionAt(read.first.first) : nullptr;
+		if (reader == nullptr)
+			return false;
+		switch (reader->Kind()) {
+		case ILInstr::BoxInt64: return true;
+		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);
+		default: return CalculatedInt(code, reader) != nullptr;
+		}
+	};
+	// A value that depends on the path is unboxed when what it can be, or what it is passed on to, is.
+	const auto isAnyUnboxed = [&](const auto& nextOf) {
+		std::vector<SsaValue*> numbers{ value };
+		for (size_t i = 0; i < numbers.size(); ++i) {
+			if (isUnboxed(numbers[i]) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(numbers[i], read); }))
+				return true;
+			for (SsaValue* next : nextOf(numbers[i]))
+				if (std::ranges::count(numbers, next) == 0)
+					numbers.push_back(next);
+		}
+		return false;
+	};
+	const auto valuesOnEachPath = [](const SsaValue* number) {
+		std::vector<SsaValue*> assigned;
+		if (number->kind == SsaValue::Phi)
+			std::ranges::transform(number->operands, std::back_inserter(assigned), finalReplacement);
+		return assigned;
+	};
+	const auto joinedValuesSetTo = [](const SsaValue* number) {
+		auto joined = number->users;
+		std::erase_if(joined, [](const SsaValue* user) { return user->kind != SsaValue::Phi || user->replacedBy != nullptr; });
+		return joined;
+	};
+	return isAnyUnboxed(valuesOnEachPath) || isAnyUnboxed(joinedValuesSetTo);
 }
 
 std::string VariableNameForIntCalculation(const ILInstr* il) {

@@ -590,12 +590,15 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 		for (size_t i = 0; i < preds.size(); ++i) {
 			SsaValue* operand = finalReplacement(value->operands[i]);
 			JoinVariable::Assignment assignment;
-			const auto assigned = ObjectValue(operand, assignment.consumed);
+			const auto number = UnboxedConstant(value, operand);
+			const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
 			if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 				return std::nullopt;
 			assignment.text = assigned->text;
+			if (number)
+				assignment.consumed.instructions.insert(operand->defAddr);
 			variable.assignmentAfterBlock.emplace(preds[i], std::move(assignment));
-			assignedTypes.push_back(createdOrLiteralType(operand));
+			assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));
 		}
 		const auto* typeCheck = operations.TypeCheckOf(value);
 		variable.name = takeName(typeCheck != nullptr ? typeCheck->NameOr("value") : "value", takenNames);
@@ -604,6 +607,11 @@ std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed&
 	}
 	consumed.joinedValues.insert(value);
 	return Expression{ joinVariables.at(value).name, kPrimaryPrecedence };
+}
+
+std::optional<int64_t> FunctionValues::UnboxedConstant(SsaValue* joinedValue, const SsaValue* assigned) const {
+	const auto number = Immediate(LoadedConstant(assigned));
+	return number && HoldsUnboxedInt(code, joinedValue) ? number : std::nullopt;
 }
 
 // Returns the type of a value that a constructor or factory creates or that the function loads as a literal, such as `String` or `Null`.
@@ -866,6 +874,36 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 		return true;
 	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
 	return withoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
+}
+
+// In Dart, an `int` plus, minus or times a `dynamic` is a `num`.
+std::string FunctionValues::staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const {
+	value = withoutIntConversion(value);
+	if (Immediate(LoadedConstant(value)))
+		return "int";
+	if (value->kind == SsaValue::Phi) {
+		if (!joinedInts.insert(value).second)
+			return "int";
+		return std::ranges::all_of(value->operands, [&](SsaValue* operand) {
+			SsaValue* assigned = finalReplacement(operand);
+			return assigned == value || Immediate(LoadedConstant(assigned)) || (isKnownInt(assigned) && staticTypeOfInt(assigned, joinedInts) != "num");
+		}) ? "int" : "dynamic";
+	}
+	const ILInstr* definition = code.DefinitionOf(value);
+	if (definition == nullptr || order.WritableCalculatedInt(definition) == nullptr) {
+		const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
+		return argNumber && declaredParameterType(*argNumber).IsIntType() ? "int" : "dynamic";
+	}
+	const auto typeAt = [&](const CompareInstr::Operand& operand) {
+		return code.ImmediateReadAt(definition->Start(), operand) ? "int" : staticTypeOfInt(code.ValueReadAt(definition->Start(), operand.reg), joinedInts);
+	};
+	if (definition->Kind() == ILInstr::UnaryOp)
+		return typeAt(CompareInstr::Operand::FromReg(static_cast<const UnaryOpInstr*>(definition)->srcReg));
+	auto* binary = static_cast<const BinaryOpInstr*>(definition);
+	using Op = BinaryOpInstr::Op;
+	const bool keepsNum = binary->op == Op::Add || binary->op == Op::Sub || binary->op == Op::Mul;
+	const auto lhsType = typeAt(binary->lhs);
+	return lhsType == "int" && keepsNum && typeAt(binary->rhs) != "int" ? "num" : lhsType;
 }
 
 bool FunctionValues::WritesIntConversion(SsaValue* value) const {

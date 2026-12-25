@@ -80,6 +80,8 @@ public:
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
+	// Returns the unboxed int that a path sets a joined value to, or null when it isn't a constant or may be an object.
+	std::optional<int64_t> UnboxedConstant(SsaValue* joinedValue, const SsaValue* assigned) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
@@ -147,6 +149,7 @@ private:
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
 	bool isKnownInt(SsaValue* value) const;
+	std::string staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
