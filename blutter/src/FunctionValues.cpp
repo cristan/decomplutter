@@ -354,10 +354,14 @@ std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Regis
 		: index.kind == VarStorage::Register ? ObjectAt(addr, index.reg, consumed) : literal(index.Name());
 	if (!arrayText || !indexText)
 		return std::nullopt;
+	if (arrayOp.arrType == ArrayOp::String)
+		return Expression{ operandText(*arrayText, kPrimaryPrecedence) + ".codeUnitAt(" + indexText->text + ")", kPrimaryPrecedence };
 	return Expression{ operandText(*arrayText, kPrimaryPrecedence) + "[" + indexText->text + "]", kPrimaryPrecedence };
 }
 
 std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	if (store->arrayOp.arrType == ArrayOp::String)
+		return std::nullopt;
 	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
 	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
