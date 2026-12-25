@@ -56,6 +56,9 @@ bool stringIsEmpty(String text) => text.isEmpty;
 bool stringEquals(String a, String b) => a == b;
 
 @neverInline
+bool equalsNullCharacter(String data) => data == '\u0000';
+
+@neverInline
 int stringCompareTo(String a, String b) => a.compareTo(b);
 
 @neverInline
@@ -154,6 +157,7 @@ void exerciseStrings() {
   use(stringLength(unknown()));
   use(stringIsEmpty(unknown()));
   use(stringEquals(unknown(), unknown()));
+  use(equalsNullCharacter(unknown()));
   use(stringCompareTo(unknown(), unknown()));
   use(substring(unknown()));
   use(indexOf(unknown(), unknown()));

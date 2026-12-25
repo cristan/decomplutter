@@ -179,7 +179,7 @@ std::string sourceConstantText(const dart::Object& value, const std::unordered_m
 	if (value.IsDouble())
 		return constantText(dart::Double::Cast(value).value());
 	if (value.IsString())
-		return constantText(std::string(value.ToCString()));
+		return constantText(Util::Utf8(dart::String::Cast(value)));
 	if (value.IsSmi() || value.IsMint())
 		return value.ToCString();
 	if (value.IsArray()) {
@@ -217,7 +217,7 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 	case dart::kBoolCid: return static_cast<const VarBoolean*>(value)->val ? "true" : "false";
 	case dart::kIntegerCid: return std::to_string(static_cast<const VarInteger*>(value)->Value());
 	case dart::kDoubleCid: return constantText(static_cast<const VarDouble*>(value)->val);
-	case dart::kStringCid: return static_cast<const VarString*>(value)->truncated ? "" : constantText(static_cast<const VarString*>(value)->str);
+	case dart::kStringCid: return constantText(static_cast<const VarString*>(value)->str);
 	case dart::kClosureCid: {
 		const auto* closure = static_cast<const VarClosure*>(value);
 		if (closure->declaration == nullptr || closure->typeArgumentCount != 0)

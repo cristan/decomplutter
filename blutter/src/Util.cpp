@@ -6,13 +6,12 @@
 #include <cctype>
 #include <functional>
 #include <set>
+#include <platform/unicode.h>
 
-// only ascii and no \0
 static void unescape_char(std::string& s, char c)
 {
     switch (c)
     {
-    case '\a': s += "\\a"; break;
     case '\b': s += "\\b"; break;
     case '\f': s += "\\f"; break;
     case '\n': s += "\\n"; break;
@@ -23,17 +22,22 @@ static void unescape_char(std::string& s, char c)
     case '\'': s += "\\'"; break;
     case '\"': s += "\\\""; break;
     case '\?': s += "\\\?"; break;
-    default:   s += c; break;
+    default:   s += (unsigned char)c < 0x20 || c == 0x7f ? std::format("\\x{:02x}", c) : std::string(1, c); break;
     }
 }
 
 
-std::string Util::UnescapeWithQuote(const char* s)
+std::string Util::Utf8(const dart::String& text)
+{
+    return { text.ToCString(), (size_t)dart::Utf8::Length(text) };
+}
+
+std::string Util::UnescapeWithQuote(const std::string& text)
 {
     std::string res;
-    res.reserve(strlen(s) * 2);
+    res.reserve(text.size() * 2);
     res += '"';
-    while (char c = *s++) {
+    for (const char c : text) {
         unescape_char(res, c);
     }
     res += '"';

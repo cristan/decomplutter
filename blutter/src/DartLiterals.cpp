@@ -13,39 +13,6 @@
 
 namespace {
 
-// Dart source is UTF-8 and dart::String::ToCString() already hands back UTF-8, so a valid multi-byte
-// sequence reproduces its code units when passed through verbatim. A malformed sequence has no
-// certain code units; false then gates the string to the fallback.
-bool isValidUtf8(const std::string& bytes) {
-	size_t i = 0;
-	const size_t size = bytes.size();
-	while (i < size) {
-		const unsigned char lead = bytes[i];
-		if (lead < 0x80) {
-			++i;
-			continue;
-		}
-		int length;
-		uint32_t codepoint, lowest;
-		if ((lead & 0xE0) == 0xC0) { length = 2; codepoint = lead & 0x1F; lowest = 0x80; }
-		else if ((lead & 0xF0) == 0xE0) { length = 3; codepoint = lead & 0x0F; lowest = 0x800; }
-		else if ((lead & 0xF8) == 0xF0) { length = 4; codepoint = lead & 0x07; lowest = 0x10000; }
-		else return false;
-		if (i + length > size)
-			return false;
-		for (int k = 1; k < length; ++k) {
-			const unsigned char cont = bytes[i + k];
-			if ((cont & 0xC0) != 0x80)
-				return false;
-			codepoint = (codepoint << 6) | (cont & 0x3F);
-		}
-		if (codepoint < lowest || codepoint > 0x10FFFF || (codepoint >= 0xD800 && codepoint <= 0xDFFF))
-			return false;
-		i += length;
-	}
-	return true;
-}
-
 std::optional<std::string> constantRecord(const dart::Record& record, const std::function<std::optional<std::string>(const dart::Object&)>& fieldText) {
 	const auto& names = dart::Array::Handle(record.GetFieldNames(dart::Thread::Current()));
 	const intptr_t fieldCount = record.num_fields();
@@ -84,10 +51,8 @@ std::string renderDartDouble(double val) {
 	return hasExponent || text.find('.') != std::string::npos ? text : text + ".0";
 }
 
-bool encodeDartString(const std::string& bytes, std::string& out) {
-	if (!isValidUtf8(bytes))
-		return false;
-	out = "\"";
+std::string encodeDartString(const std::string& bytes) {
+	std::string out = "\"";
 	for (unsigned char ch : bytes) {
 		switch (ch) {
 		case '\\': out += "\\\\"; break;
@@ -103,11 +68,11 @@ bool encodeDartString(const std::string& bytes, std::string& out) {
 				out += esc;
 			}
 			else
-				out += (char)ch;   // printable ASCII, or a verified UTF-8 byte
+				out += (char)ch;   // printable ASCII, or a UTF-8 byte
 		}
 	}
 	out += "\"";
-	return true;
+	return out;
 }
 
 std::optional<std::string> DartLiteral(const dart::Object& value) {
@@ -119,14 +84,7 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 		return dart::Bool::Cast(value).value() ? "true" : "false";
 	if (!value.IsString())
 		return std::nullopt;
-	const auto& text = dart::String::Cast(value);
-	for (intptr_t i = 0; i < text.Length(); i++)
-		if (text.CharAt(i) == 0)
-			return std::nullopt;
-	std::string literal;
-	if (!encodeDartString(text.ToCString(), literal))
-		return std::nullopt;
-	return literal;
+	return encodeDartString(Util::Utf8(dart::String::Cast(value)));
 }
 
 std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {
@@ -192,12 +150,8 @@ ReturnValueRender RenderConstant(VarValue* value) {
 		return { value->ToString(), true, ReturnValueKind::Literal };
 	case dart::kDoubleCid:
 		return { renderDartDouble(static_cast<VarDouble*>(value)->val), true, ReturnValueKind::Double };
-	case dart::kStringCid: {
-		auto* str = static_cast<VarString*>(value);
-		std::string text;
-		const bool grounded = !str->truncated && encodeDartString(str->str, text);
-		return { grounded ? std::move(text) : std::string(), grounded, ReturnValueKind::StringLiteral };
-	}
+	case dart::kStringCid:
+		return { encodeDartString(static_cast<VarString*>(value)->str), true, ReturnValueKind::StringLiteral };
 	default:
 		return { "", false, ReturnValueKind::Unwritable };
 	}

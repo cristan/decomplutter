@@ -204,7 +204,7 @@ std::string AsmWriter::callWhenEqual(ILInstr* compare) const {
 }
 
 std::optional<DartText> AsmWriter::Write(ILInstr* il, Consumed& consumed) {
-	DartText text = "asm(" + Util::UnescapeWithQuote((shown.textOf(il) + callWhenEqual(il)).c_str());
+	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + callWhenEqual(il));
 	const bool readsUnwrittenRegisters = takesArgumentsInRegisters(il) || il->Kind() == ILInstr::Return;
 	for (const auto& input : inputsOf(il)) {
 		const auto held = textOf(input, consumed);

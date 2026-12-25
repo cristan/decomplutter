@@ -19,6 +19,11 @@ void main() {
     expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
   });
 
+  test('tells the null character from an empty text', () {
+    expect(equalsNullCharacter('\u0000'), true);
+    expect(equalsNullCharacter(''), false);
+  });
+
   test('puts as many spaces before a text as asked, and none when no number is given', () {
     expect(callWithValueOrFallback('LocalSend', 3), '   LocalSend');
     expect(callWithValueOrFallback('LocalSend', null), 'LocalSend');

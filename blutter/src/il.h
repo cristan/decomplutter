@@ -737,7 +737,7 @@ public:
 		: ILInstr(TestType, addrRange), type(type), valueName(std::move(valueName)) {}
 
 	virtual std::string ToString() {
-		return std::format("{} as {}{}", instanceReg.Name(), type.ToString(), valueName.empty() ? "" : "  // " + Util::UnescapeWithQuote(valueName.c_str()));
+		return std::format("{} as {}{}", instanceReg.Name(), type.ToString(), valueName.empty() ? "" : "  // " + Util::UnescapeWithQuote(valueName));
 	}
 
 	static constexpr A64::Register instanceReg{ dart::TypeTestABI::kInstanceReg };

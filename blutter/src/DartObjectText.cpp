@@ -12,7 +12,7 @@ const std::string& DartDumper::getQuoteString(dart::Object& obj)
 	auto& txt = quoteStringCache[ptr];
 	// because string is always quotes, empty string means inserting a new one
 	if (txt.empty()) {
-		txt = Util::UnescapeWithQuote(obj.ToCString());
+		txt = Util::UnescapeWithQuote(Util::Utf8(dart::String::Cast(obj)));
 	}
 	return txt;
 }

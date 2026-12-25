@@ -4,7 +4,8 @@
 class Util
 {
 public:
-	static std::string UnescapeWithQuote(const char* s);
+	static std::string Utf8(const dart::String& text);
+	static std::string UnescapeWithQuote(const std::string& text);
 	static std::string Quote(const std::string& s);
 	// escape for a Python string literal (quoted with ' or ")
 	static std::string EscapePython(std::string_view s);

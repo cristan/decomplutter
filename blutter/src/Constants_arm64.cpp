@@ -122,13 +122,8 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 		}
 
 		auto& obj = dart::Object::Handle(ptr);
-		if (obj.IsString()) {
-			auto& str = dart::String::Cast(obj);
-			bool truncated = false;
-			for (intptr_t i = 0, n = str.Length(); i < n; ++i)
-				if (str.CharAt(i) == 0) { truncated = true; break; }
-			return new VarString(str.ToCString(), truncated);
-		}
+		if (obj.IsString())
+			return new VarString(Util::Utf8(dart::String::Cast(obj)));
 
 		// use TypedData or TypedDataBase ?
 		if (obj.IsTypedData()) {
