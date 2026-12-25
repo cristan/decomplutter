@@ -45,11 +45,6 @@ public:
 	if (!(cond)) throw InsnException(#cond, insn); \
   } while (false)
 
-struct StoreLocalResult {
-	arm64_reg srcReg;
-	int fpOffset;
-};
-
 class FunctionAnalyzer
 {
 public:
@@ -79,7 +74,7 @@ public:
 	void addParametersReadAtEntry();
 	std::vector<A64::Register> parameterRegistersReadAtEntry();
 
-	std::optional<StoreLocalResult> handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
+	std::unique_ptr<StoreFrameSlotInstr> handleStoreLocal(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
 
 	void handleVariableInitialization(AsmIterator& insn);
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT

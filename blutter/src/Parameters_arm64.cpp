@@ -21,54 +21,19 @@ static bool isRegisterMove(const AsmIterator& insn)
 	return insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_REG && insn.ops(1).reg != CSREG_DART_NULL;
 }
 
-std::optional<StoreLocalResult> FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg)
+std::unique_ptr<StoreFrameSlotInstr> FunctionAnalyzer::handleStoreLocal(AsmIterator& insn, A64::Register expectedSrcReg)
 {
 	if (insn.address() == firstJumpBackTarget)
-		return std::nullopt;
-
-	arm64_reg srcReg = ARM64_REG_INVALID;
-	int offset = 0;
-	auto saved_ins = insn.Current();
-
-	const auto strWithRegOffset = [&] {
-		const auto tmpReg = insn.ops(0).reg;
-		++insn;
-		if (insn.id() == ARM64_INS_STR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.index == tmpReg &&
-			(expected_src_reg == ARM64_REG_INVALID || expected_src_reg == insn.ops(0).reg))
-		{
-			srcReg = insn.ops(0).reg;
-			++insn;
-		}
-		else {
-			offset = 0;
-		}
-	};
-
-	if (fnInfo->stackSize > 0x100 && insn.id() == ARM64_INS_MOVN) {
-		offset = insn.ops(1).imm << insn.ops(1).shift.value;
-		offset = ~offset;
-		// Dart use movn for setting offset only if the offset is less than -0x100
-		if (offset < -0x100)
-			strWithRegOffset();
-	}
-	else if (fnInfo->stackSize > 0x200 && insn.id() == ARM64_INS_ORR && insn.ops(1).reg == ARM64_REG_XZR && insn.ops(2).type == ARM64_OP_IMM) {
-		offset = insn.ops(2).imm;
-		if (offset <= 0x200)
-			strWithRegOffset();
-	}
-	else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP &&
-		(expected_src_reg == ARM64_REG_INVALID || expected_src_reg == insn.ops(0).reg))
-	{
-		srcReg = insn.ops(0).reg;
-		offset = insn.ops(1).mem.disp;
-		++insn;
-	}
-
-	if (offset == 0) {
-		insn.SetCurrent(saved_ins);
-		return std::nullopt;
-	}
-	return StoreLocalResult{ srcReg, offset };
+		return nullptr;
+	InsnMarker marker(insn);
+	auto il = processFrameSlotInstr(insn);
+	if (il == nullptr || il->Kind() != ILInstr::StoreFrameSlot)
+		return nullptr;
+	std::unique_ptr<StoreFrameSlotInstr> store{ static_cast<StoreFrameSlotInstr*>(il.release()) };
+	if (store->fpOffset > 0 || (expectedSrcReg.IsSet() && store->srcReg != expectedSrcReg))
+		return nullptr;
+	marker.Take();
+	return store;
 }
 
 static uint64_t findFirstJumpBackTarget(const std::vector<MachineInstr>& instrs)
@@ -1255,7 +1220,7 @@ void FunctionAnalyzer::handleParameterMovesAndStores(AsmIterator& insn)
 		while (const auto store = handleStoreLocal(insn)) {
 			progressed = true;
 
-			const auto srcReg = A64::Register{ store->srcReg };
+			const auto srcReg = store->srcReg;
 			if (fnInfo->typeArgumentReg == srcReg)
 				fnInfo->typeArgumentLocalOffset = store->fpOffset;
 			else if (auto* val = valueIn(srcReg))
