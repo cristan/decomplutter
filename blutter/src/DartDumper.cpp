@@ -193,7 +193,7 @@ void DartDumper::interpretLeftShiftsByOne(DartFunction& dartFn, const Decompilat
 {
 	if (!hasShiftThatMayMakeSmi(dartFn))
 		return;
-	std::set<uint64_t> addrsOfShiftsMakingSmis;
+	std::map<uint64_t, bool> isDoubledAt;
 	{
 		const FunctionAnalysis analysis(*dartFn.GetAnalyzedData(), context);
 		const auto& code = analysis.code;
@@ -204,14 +204,18 @@ void DartDumper::interpretLeftShiftsByOne(DartFunction& dartFn, const Decompilat
 				evidence |= dartFn.EvidenceOfReturnedInt();
 			for (const auto& [callee, reg] : parametersSetTo(code, shift))
 				evidence |= callee->ArgumentsFromCallers().evidenceFromUse[reg];
-			if (evidence.IsUnboxed() == false)
-				addrsOfShiftsMakingSmis.insert(shift->defAddr);
+			if (const auto isUnboxed = evidence.IsUnboxed())
+				isDoubledAt.emplace(shift->defAddr, *isUnboxed);
 		}
 	}
 	for (auto& il : dartFn.GetAnalyzedData()->il_insns)
-		if (addrsOfShiftsMakingSmis.contains(il->Start())) {
+		if (const auto found = isDoubledAt.find(il->Start()); found != isDoubledAt.end()) {
 			const auto* shift = static_cast<const BinaryOpInstr*>(il.get());
-			il = std::make_unique<BoxInt64Instr>(il->Range(), shift->dstReg, shift->lhs.reg);
+			const bool isDoubled = found->second;
+			if (isDoubled)
+				il = std::make_unique<BinaryOpInstr>(il->Range(), BinaryOpInstr::Op::Mul, shift->width, shift->dstReg, shift->lhs, CompareInstr::Operand::FromImm(2));
+			else
+				il = std::make_unique<BoxInt64Instr>(il->Range(), shift->dstReg, shift->lhs.reg);
 		}
 }
 

@@ -25,6 +25,10 @@ void main() {
         'H He Li Be B C Az O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr');
   });
 
+  test('doubles a number and the next one, and adds the results', () {
+    expect(localFunction(443), 1774);
+  });
+
   test('writes "files" after the number', () {
     expect(functionCallWithNamedArgument((count, {other}) => '$count $other', 443), '443 files');
   });
