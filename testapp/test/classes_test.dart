@@ -27,6 +27,10 @@ void main() {
     expect(objectHashCode(HttpAddress('0.0.0.0', 53317)) == objectHashCode(HttpAddress('0.0.0.0', 443)), false);
   });
 
+  test('gives an HTTP status its code as its number', () {
+    expect(objectHashCode(HttpStatus(403)), 403);
+  });
+
   test('gives the old name of a theme only when the theme gets another name', () {
     final dark = ThemeDescription()..name = 'dark';
     expect([replacedName(dark, hiddenFromCompiler(true)), dark.name], ['dark', 'light']);

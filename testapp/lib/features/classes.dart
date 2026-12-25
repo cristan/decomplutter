@@ -102,6 +102,18 @@ class HttpsAddress extends DeviceAddress {
   HttpsAddress(super.ip, super.port);
 }
 
+class HttpStatus {
+  final int code;
+
+  HttpStatus(this.code);
+
+  @override
+  bool operator ==(Object other) => other is HttpStatus && other.code == code;
+
+  @override
+  int get hashCode => code;
+}
+
 class Temperature {
   double _celsius = 0;
 
@@ -467,6 +479,7 @@ void exerciseClasses() {
   use(toStringOverride(unknown()));
   use(objectHashCode(HttpAddress(unknown(), unknown())));
   use(objectHashCode(HttpsAddress(unknown(), unknown())));
+  use(objectHashCode(HttpStatus(unknown())));
   use(instanceSetter(unknown()));
   use(createWithZeroDouble());
   use(indexOperators(unknown(), unknown()));

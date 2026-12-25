@@ -86,10 +86,13 @@ struct StackParams {
 
 static int stackParameterCountFromReads(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
 {
+	const bool hasFrame = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::EnterFrame; });
 	int count = 0;
 	for (const auto& il : il_insns)
 		if (il->Kind() == ILInstr::LoadFrameSlot)
 			count = std::max(count, static_cast<LoadFrameSlotInstr*>(il.get())->fpOffset / (int)sizeof(void*) - 1);
+		else if (il->Kind() == ILInstr::LoadStackSlot && !hasFrame)
+			count = std::max(count, static_cast<LoadStackSlotInstr*>(il.get())->slot + 1);
 	return count;
 }
 
