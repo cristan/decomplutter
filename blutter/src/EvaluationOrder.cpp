@@ -80,6 +80,18 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	return addrs;
 }
 
+std::vector<uint64_t> EvaluationOrder::EndsOfPathsJoining(const SsaValue* value) const {
+	std::vector<uint64_t> addrs;
+	for (const auto* user : value->users)
+		if (user->kind == SsaValue::Phi && user->replacedBy == nullptr) {
+			const auto preds = code.Cfg().ReachablePreds(user->block);
+			for (size_t i = 0; i < preds.size(); ++i)
+				if (finalReplacement(user->operands[i]) == value)
+					addrs.push_back(code.Cfg().BlockEnd(preds[i]) - 1);
+		}
+	return addrs;
+}
+
 bool EvaluationOrder::IsUsedOnceInItsLoop(const SsaValue* value) const {
 	const auto useAddrs = UseAddrs(value);
 	const auto isInOtherLoop = [&](uint64_t addr) { return code.AllLoops().InnermostAround(code.BlockOf(addr)) != code.AllLoops().InnermostAround(code.BlockOf(value->defAddr)); };
@@ -214,7 +226,10 @@ bool EvaluationOrder::MayChangeBefore(uint64_t addr, LoadFieldInstr* load) const
 }
 
 bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr* load, std::optional<uint64_t> readAddr) const {
-	return std::ranges::any_of(readAddr ? std::vector{ *readAddr } : UseAddrs(value), [&](uint64_t addr) { return MayChangeBefore(addr, load); });
+	auto readAddrs = readAddr ? std::vector{ *readAddr } : UseAddrs(value);
+	if (!readAddr)
+		std::ranges::copy(EndsOfPathsJoining(value), std::back_inserter(readAddrs));
+	return std::ranges::any_of(readAddrs, [&](uint64_t addr) { return MayChangeBefore(addr, load); });
 }
 
 bool EvaluationOrder::IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const {

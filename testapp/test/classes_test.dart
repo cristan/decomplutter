@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/classes.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('describes a dog as an animal and a good dog', () {
     expect(superCall('Aves'), 'An animal called Aves, a good dog');
@@ -13,6 +15,13 @@ void main() {
 
   test('reading the token signs in, even when nothing uses it', () {
     expect(lateFieldWithUnusedValue(), 'signed in');
+  });
+
+  test('gives the old name of a theme only when the theme gets another name', () {
+    final dark = ThemeDescription()..name = 'dark';
+    expect([replacedName(dark, hiddenFromCompiler(true)), dark.name], ['dark', 'light']);
+    final blue = ThemeDescription()..name = 'blue';
+    expect([replacedName(blue, hiddenFromCompiler(false)), blue.name], [null, 'blue']);
   });
 
   test('an upload can get its folder after it is created', () {

@@ -55,13 +55,7 @@ std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value) con
 			addrs.push_back(use);
 		}
 	}
-	for (const auto* user : value->users)
-		if (user->kind == SsaValue::Phi && user->replacedBy == nullptr) {
-			const auto preds = code.Cfg().ReachablePreds(user->block);
-			for (size_t i = 0; i < preds.size(); ++i)
-				if (finalReplacement(user->operands[i]) == value)
-					addrs.push_back(code.Cfg().BlockEnd(preds[i]) - 1);
-		}
+	std::ranges::copy(order.EndsOfPathsJoining(value), std::back_inserter(addrs));
 	return addrs;
 }
 

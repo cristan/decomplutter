@@ -174,6 +174,17 @@ String fieldStores() {
   return '${description.name}: ${description.sentence}';
 }
 
+@neverInline
+String? replacedName(ThemeDescription description, bool isReplaced) {
+  String? name = description.name;
+  if (isReplaced) {
+    description.name = 'light';
+  } else {
+    name = null;
+  }
+  return name;
+}
+
 class ParentClass {
   String? value;
 
@@ -368,6 +379,7 @@ void exerciseClasses() {
   use(superParameters(unknown(), unknown()));
   use(instanceMethodReadingTopLevel(unknown()));
   use(fieldStores());
+  use(replacedName(unknown(), unknown()));
   final child = ChildClass()..overriddenMethod();
   use(child.localFunctionNamedLikeInheritedMethod());
   use(child.value);
