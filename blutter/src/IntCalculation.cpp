@@ -69,6 +69,11 @@ bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary
 
 }  // namespace
 
+bool MayMakeSmi(const ILInstr* il) {
+	const auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(il) : nullptr;
+	return binary != nullptr && binary->op == Op::Shl && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;
+}
+
 std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, const ILInstr* il) {
 	auto selected = selectedNumbers(code, il);
 	if (!selected || selected->whereTrue % 2 != 0 || selected->whereFalse % 2 != 0)
@@ -115,11 +120,9 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 			return false;
 		switch (reader->Kind()) {
 		case ILInstr::BoxInt64: return true;
-		case ILInstr::BinaryOp: {
-			auto* binary = static_cast<const BinaryOpInstr*>(reader);
-			const bool makesSmi = binary->op == Op::Shl && binary->width == sizeof(int64_t) && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;
-			return makesSmi || CalculatedInt(code, reader) != nullptr;
-		}
+		case ILInstr::BinaryOp:
+			// A 32-bit shift can double a Smi, to index the arguments descriptor.
+			return (MayMakeSmi(reader) && static_cast<const BinaryOpInstr*>(reader)->width == sizeof(int64_t)) || CalculatedInt(code, reader) != nullptr;
 		case ILInstr::StoreField:
 			return static_cast<const StoreFieldInstr*>(reader)->size > dart::kCompressedWordSize && read.first.second == (int)static_cast<const StoreFieldInstr*>(reader)->valReg;
 		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);

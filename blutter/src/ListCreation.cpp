@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionInstructions.h"
+#include "IntCalculation.h"
 #include "Operation.h"
 #include "DartClass.h"
 #include "il.h"
@@ -49,8 +50,9 @@ std::optional<ListLength> lengthPassedIn(const FunctionInstructions& code, const
 		return std::nullopt;
 	if (const auto immediate = Immediate(code.LoadedConstant(object)))
 		return ListLength{ *immediate >> dart::kSmiTagSize, call->Start(), reg, nullptr, false };
-	const auto* shift = object->kind == SsaValue::Def ? code.InstructionOfKindAt<BinaryOpInstr>(object->defAddr, ILInstr::BinaryOp) : nullptr;
-	SsaValue* number = shift != nullptr && shift->op == BinaryOpInstr::Op::Shl && shift->rhs.kind == CompareInstr::Operand::Imm && shift->rhs.imm == dart::kSmiTagSize ? code.ValueReadAt(shift->Start(), shift->lhs.reg) : nullptr;
+	const ILInstr* definition = code.DefinitionOf(object);
+	const auto* shift = definition != nullptr && MayMakeSmi(definition) ? static_cast<const BinaryOpInstr*>(definition) : nullptr;
+	SsaValue* number = shift != nullptr ? code.ValueReadAt(shift->Start(), shift->lhs.reg) : nullptr;
 	return number != nullptr ? ListLength{ std::nullopt, shift->Start(), shift->lhs.reg, number, true } : ListLength{ std::nullopt, call->Start(), reg, object, false };
 }
 

@@ -3,6 +3,7 @@
 #include "DartCode.h"
 #include "CodeAnalyzer.h"
 #include "FunctionInstructions.h"
+#include "IntCalculation.h"
 #include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "il.h"
@@ -67,13 +68,9 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 			collectSelectedValues(code, select, operand, seen, out);
 		return;
 	}
-	case ILInstr::BinaryOp: {
-		// Shifting left by the tag size is how an untagged int becomes a Smi.
-		auto* op = static_cast<BinaryOpInstr*>(il);
-		const bool tagsSmi = op->op == BinaryOpInstr::Op::Shl && op->rhs.kind == CompareInstr::Operand::Imm && op->rhs.imm == dart::kSmiTagSize;
-		out.push_back({ tagsSmi ? ReturnedValue::BoxedOrTaggedInt : ReturnedValue::Unknown });
+	case ILInstr::BinaryOp:
+		out.push_back({ MayMakeSmi(il) ? ReturnedValue::BoxedOrTaggedInt : ReturnedValue::Unknown });
 		return;
-	}
 	default:
 		out.push_back({ ReturnedValue::Unknown });
 	}

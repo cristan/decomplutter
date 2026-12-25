@@ -63,11 +63,6 @@ bool mayBeSmi(const VarValue* value) {
 	return loaded != 0 && loaded % 2 == 0;
 }
 
-bool mayMakeSmi(ILInstr* il) {
-	auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(il) : nullptr;
-	return binary != nullptr && binary->op == BinaryOpInstr::Op::Shl && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;
-}
-
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
@@ -107,7 +102,7 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 		return literal(constant->ToString());
 	const auto useAddrs = order.UseAddrs(value);
 	if (il != nullptr && useAddrs.size() == 1 && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0
-		&& (!mayMakeSmi(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
+		&& (!MayMakeSmi(il) || code.InstructionOfKindAt<BinaryOpInstr>(useAddrs[0], ILInstr::BinaryOp) != nullptr)) {
 		Consumed valueConsumed;
 		const auto mayChange = [&](uint64_t addr) {
 			ILInstr* load = code.InstructionAt(addr);

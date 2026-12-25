@@ -18,6 +18,9 @@ struct SelectedSmi {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// Returns whether the instruction shifts an int left by 1, which either makes a small int an object or doubles it.
+bool MayMakeSmi(const ILInstr* il);
+
 std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, const ILInstr* il);
 
 // Returns the result when a Dart operator always gives the same int, or null.

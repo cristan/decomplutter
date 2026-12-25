@@ -350,10 +350,9 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 		return literal(std::to_string(static_cast<const VarInteger*>(constant)->val >> dart::kSmiTagSize));
 	SsaValue* value = code.ValueReadAt(storeAddr, reg);
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	auto* shift = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
-	if (shift == nullptr || shift->op != BinaryOpInstr::Op::Shl || shift->rhs.kind != CompareInstr::Operand::Imm || shift->rhs.imm != dart::kSmiTagSize)
+	if (definition == nullptr || !MayMakeSmi(definition))
 		return stackArgument(call, slot, consumed);
-	SsaValue* number = code.ValueReadAt(shift->Start(), shift->lhs.reg);
+	SsaValue* number = code.ValueReadAt(definition->Start(), static_cast<BinaryOpInstr*>(definition)->lhs.reg);
 	return number != nullptr ? argumentValue(number, true, consumed) : std::nullopt;
 }
 
