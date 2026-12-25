@@ -33,9 +33,9 @@ struct AsmText {
 
 class AsmTexts {
 public:
-	AsmTexts(std::vector<AsmText> asm_texts, uint64_t first_stack_limit_addr, int max_param_stack_offset)
-		: first_addr{ asm_texts.front().addr }, last_addr{ asm_texts.back().addr }, first_stack_limit_addr{ first_stack_limit_addr }, 
-		  max_param_stack_offset{ max_param_stack_offset }, asm_texts{ std::move(asm_texts) } {}
+	AsmTexts(std::vector<AsmText> asm_texts, uint64_t first_stack_limit_addr)
+		: first_addr{ asm_texts.front().addr }, last_addr{ asm_texts.back().addr }, first_stack_limit_addr{ first_stack_limit_addr },
+		  asm_texts{ std::move(asm_texts) } {}
 
 	const std::vector<AsmText>& Data() const { return asm_texts; }
 
@@ -53,13 +53,10 @@ public:
 
 	uint64_t FirstStackLimitAddress() const { return first_stack_limit_addr; }
 
-	int MaxParamStackOffset() const { return max_param_stack_offset; }
-
 private:
 	uint64_t first_addr;
 	uint64_t last_addr;
 	uint64_t first_stack_limit_addr;
-	int max_param_stack_offset;
 	std::vector<AsmText> asm_texts;
 };
 
@@ -321,7 +318,6 @@ public:
 	FnParams params;
 	std::vector<std::unique_ptr<ILInstr>> il_insns;
 
-	//int firstParamOffset{ 0 };
 	// TODO: initialization list in prologue, type argument (from ArgumentsDescriptor or Closure)
 	A64::Register closureContextReg;
 	int32_t closureContextLocalOffset{ 0 }; // offset from FP (local variable)

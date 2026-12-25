@@ -977,7 +977,6 @@ AsmTexts CodeAnalyzer::convertAsm(AsmInstructions& asm_insns)
 	// convert register name in op_str
 	std::vector<AsmText> asm_texts(asm_insns.Count());
 	uint64_t first_stack_limit_addr = 0;
-	int max_param_stack_offset = 0;
 
 	for (size_t i = 0; i < asm_insns.Count(); i++) {
 		auto insn = asm_insns.Ptr(i);
@@ -1035,13 +1034,6 @@ AsmTexts CodeAnalyzer::convertAsm(AsmInstructions& asm_insns)
 					else if (op_ptr[1] == '2' && op_ptr[2] == '9') {
 						*ptr++ = 'f';
 						*ptr++ = 'p';
-						// save maximum stack offset for accessing parameter
-						if (insn->id == ARM64_INS_LDR) {
-							auto& op = insn->detail->arm64.operands[1];
-							if (op.mem.base == CSREG_DART_FP && op.mem.disp > max_param_stack_offset) {
-								max_param_stack_offset = op.mem.disp;
-							}
-						}
 					}
 					else if (op_ptr[1] == '3' && op_ptr[2] == '0') {
 						*ptr++ = 'l';
@@ -1071,7 +1063,7 @@ AsmTexts CodeAnalyzer::convertAsm(AsmInstructions& asm_insns)
 		*ptr = '\0';
 	}
 
-	return AsmTexts{ asm_texts, first_stack_limit_addr, max_param_stack_offset };
+	return AsmTexts{ asm_texts, first_stack_limit_addr };
 }
 
 #endif // NO_CODE_ANALYSIS

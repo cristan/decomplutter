@@ -82,7 +82,6 @@ public:
 	StoreLocalResult handleStoreLocal(AsmIterator& insn, arm64_reg expected_src_reg = ARM64_REG_INVALID);
 
 	void handleVariableInitialization(AsmIterator& insn);
-	bool mightBeFirstParamOffset(int offset) const;
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
 	void handleClosureContext(AsmIterator& insn, arm64_reg firstParamReg);
 	void handleDelayedTypeArguments(AsmIterator& insn, arm64_reg firstParamReg);

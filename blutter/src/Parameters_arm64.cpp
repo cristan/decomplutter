@@ -1123,19 +1123,6 @@ void FunctionAnalyzer::handleVariableInitialization(AsmIterator& insn)
 	}
 }
 
-bool FunctionAnalyzer::mightBeFirstParamOffset(int offset) const
-{
-	if (offset <= sizeof(void*))
-		return false;
-	if (dartFn->NumParam() != 0) {
-		if (offset != dartFn->FirstParamOffset())
-			return false;
-	}
-	else if (offset != fnInfo->asmTexts.MaxParamStackOffset())
-		return false;
-	return true;
-}
-
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
 void FunctionAnalyzer::handleClosureContext(AsmIterator& insn, arm64_reg firstParamReg)
 {
@@ -1178,7 +1165,7 @@ void FunctionAnalyzer::handleDelayedTypeArguments(AsmIterator& insn, arm64_reg f
 	const auto arg1Reg = [&] {
 		//int32_t stack_offset = 0;
 		arm64_reg a1reg = ARM64_REG_INVALID;
-		if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && mightBeFirstParamOffset(insn.ops(1).mem.disp)) {
+		if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp == dartFn->FirstParamOffset()) {
 			//stack_offset = insn.ops(1).mem.disp;
 			a1reg = insn.ops(0).reg;
 			++insn;
@@ -1442,15 +1429,10 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 
 			// if no saving function arguments (no optional parameter), a first argument MUST be loaded first.
 			if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
-				const auto firstParamOffset = insn.ops(1).mem.disp;
-				// function might have multiple parameter but the function uses only last parameter
-				// so, below detection might be wrong
-				if (!mightBeFirstParamOffset(firstParamOffset))
+				if (insn.ops(1).mem.disp != dartFn->FirstParamOffset())
 					return nullptr;
 				firstParamReg = insn.ops(0).reg;
-				// Note: this might not be first function argument
 				fnInfo->State()->SetRegister(A64::Register{ insn.ops(0).reg }, fnInfo->Vars()->ValParam(0));
-				//const int numParam = ((firstParamOffset - 0x10) / sizeof(void*)) + 1;
 				++insn;
 			}
 		}
