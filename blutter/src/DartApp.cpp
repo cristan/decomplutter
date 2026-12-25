@@ -803,8 +803,12 @@ void DartApp::findFunctionInHeap()
 			methodsOfCode[func.entry_point() - base()].push_back(func_ptr);
 			methodsOfMember[memberOf(func)].push_back(func_ptr);
 		}
-		if (canBeCalledDirectly(func))
-			callableFunctionsOfCode[func.entry_point() - base()].push_back(func_ptr);
+		if (canBeCalledDirectly(func)) {
+			const auto ep_offset = func.entry_point() - base();
+			callableFunctionsOfCode[ep_offset].push_back(func_ptr);
+			if (!stubs.contains(ep_offset))
+				addFunction(ep_offset, func);
+		}
 	}
 }
 
