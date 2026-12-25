@@ -357,22 +357,38 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 	return number != nullptr ? argumentValue(number, true, consumed) : std::nullopt;
 }
 
-std::optional<std::string> CallArguments::ownTypeArguments(const ILInstr* call, int slot, int count) const {
-	if (!params.typeArguments || !code.Reaching().stackArgumentAtCall.contains({ call->Start(), slot }) || count > (int)params.typeArguments->parameterNames.size())
-		return std::nullopt;
-	const auto& [reg, localOffset, parameterNames] = *params.typeArguments;
-	const auto* value = valueInStackSlot(call, slot);
-	if (value == nullptr || value->kind != SsaValue::LiveIn || (value->var.slot ? value->var.offset != localOffset : value->var.reg != (int)reg))
+bool CallArguments::isOwnTypeArguments(const SsaValue* value) const {
+	if (!params.typeArguments || value == nullptr)
+		return false;
+	if (value->kind == SsaValue::Param)
+		return params.implicitParamName == "typeArguments" && !params.ArgNumber(value->paramIndex);
+	return value->kind == SsaValue::LiveIn && (value->var.slot ? value->var.offset == params.typeArguments->localOffset : value->var.reg == (int)params.typeArguments->reg);
+}
+
+std::optional<std::string> CallArguments::ownTypeArguments(const SsaValue* value, int count) const {
+	if (!isOwnTypeArguments(value) || count > (int)params.typeArguments->parameterNames.size())
 		return std::nullopt;
 	std::string text;
-	for (const auto& name : parameterNames | std::views::take(count))
+	for (const auto& name : params.typeArguments->parameterNames | std::views::take(count))
 		text += (text.empty() ? "<" : ", ") + name;
 	return text + ">";
 }
 
-std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed) const {
+std::optional<std::string> CallArguments::instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
+	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	auto* stub = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
+	if (stub == nullptr || !stub->IsStub() || !stub->Name().starts_with("InstantiateTypeArguments")
+		|| !isOwnTypeArguments(code.ValueReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg })))
+		return std::nullopt;
+	auto text = constantTypeArguments(code.ConstantReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }), count, consumed, params.typeArguments->parameterNames);
+	if (text)
+		consumed.instructions.insert(definition->Start());
+	return text;
+}
+
+std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames) const {
 	Consumed typesConsumed;
-	auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, count, names.WriterOfClassNames(), typesConsumed) : std::nullopt;
+	auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, count, names.WriterOfClassNames(), typesConsumed, 0, functionTypeParameterNames) : std::nullopt;
 	if (!text || !names.AreNameable(typesConsumed.namedClasses))
 		return std::nullopt;
 	consumed.merge(typesConsumed);
@@ -382,16 +398,23 @@ std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* 
 std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
 	if (described.typeArgumentCount == 0)
 		return "";
-	if (const auto own = ownTypeArguments(call, described.stackCount, described.typeArgumentCount))
+	const auto* passed = code.Reaching().stackArgumentAtCall.contains({ call->Start(), described.stackCount }) ? valueInStackSlot(call, described.stackCount) : nullptr;
+	if (const auto own = ownTypeArguments(passed, described.typeArgumentCount))
 		return *own;
+	if (const auto instantiated = instantiatedTypeArguments(passed, described.typeArgumentCount, consumed))
+		return *instantiated;
 	return constantTypeArguments(code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed).value_or(std::string(UnknownTypeArguments));
 }
 
 DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) {
 	const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[0] };
+	SsaValue* value = code.ArgumentIn(call, reg);
+	if (const auto own = ownTypeArguments(value, count))
+		return *own;
+	if (const auto instantiated = instantiatedTypeArguments(value, count, consumed))
+		return *instantiated;
 	if (const auto constant = constantTypeArguments(code.ConstantReadAt(call->Start(), reg), count, consumed))
 		return *constant;
-	SsaValue* value = code.ArgumentIn(call, reg);
 	const auto object = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
 	return object ? "/* <" + object->text + "> */" : DartText(std::string(UnknownTypeArguments));
 }

@@ -11,6 +11,10 @@ void main() {
     expect(typeArgumentPassedOn<String>(['LocalSend', 'Aves']), 'LocalSend');
   });
 
+  test('gives the first map of a list when asked through another function', () {
+    expect(typeArgumentInMapTypePassedOn<int>([{'LocalSend': 53317}, {'https': 443}]), {'LocalSend': 53317});
+  });
+
   test('shows the age and city only when details are asked, and otherwise the age 30', () {
     expect(callWithNamedParameters('LocalSend', 'Utrecht', true), 'LocalSend, 40, Utrecht');
     expect(callWithNamedParameters('LocalSend', 'Utrecht', false), 'LocalSend, 30, null');

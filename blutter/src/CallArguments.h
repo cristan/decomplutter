@@ -87,10 +87,13 @@ private:
 	// Returns nothing for an even number other than 0 when it isn't known whether it is the int itself or a Smi, twice the int.
 	std::optional<Expression> argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed);
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
-	// Returns the calling function's own type arguments, such as `<T>`, when the call passes those on, or nothing.
-	std::optional<std::string> ownTypeArguments(const ILInstr* call, int slot, int count) const;
-	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed) const;
+	bool isOwnTypeArguments(const SsaValue* value) const;
+	// Returns the calling function's own type arguments, such as `<T>`, or nothing for other values.
+	std::optional<std::string> ownTypeArguments(const SsaValue* value, int count) const;
+	// Returns type arguments that contain the calling function's type parameters, such as `<List<T>>`, or nothing for other values.
+	std::optional<std::string> instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
+	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames = {}) const;
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
-	// Such as `<String>`, or `/* <list.field_8> */` when they aren't constant.
+	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for other type arguments.
 	DartText typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed);
 };

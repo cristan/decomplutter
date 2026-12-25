@@ -121,7 +121,8 @@ using ConstantWriter = std::function<std::optional<Expression>(const VarValue& c
 
 // Returns the constant's `count` type arguments from `first` on in Dart's syntax, such as `<String, int>`, or nothing when Dart can't write one of them.
 // A null constant means that all of them are dynamic.
-std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0);
+std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0,
+	const std::vector<std::string>& functionTypeParameterNames = {});
 std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0);
 
 // The Dart text of a call, the class of the object it creates, if any,

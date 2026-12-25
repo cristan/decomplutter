@@ -753,14 +753,24 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	return context;
 }
 
+static bool mayHaveTypeArgumentsOfOuterFunction(const DartFunction& dartFn)
+{
+	if (!dartFn.IsClosure())
+		return false;
+	const auto& signature = signatureOf(dartFn);
+	return signature.IsNull() || signature.NumParentTypeArguments() != 0;
+}
+
 void DartDumper::addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
 {
 	auto* data = dartFn.GetAnalyzedData();
 	if (const auto paramCount = stackParams(&dartFn, context).offsetOfParam.size())
 		setPositionsFromStackSlots(data->params, (int)paramCount);
-	if (data->typeArgumentReg.IsSet() && !dartFn.IsClosure())
+	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };
+	if (dartFn.ArgumentsFromCallers().typeArgumentCount && !data->params.typeArguments)
+		data->params.typeArguments = OwnTypeArguments{ data->params[0].paramReg, 0, typeParameterNames(dartFn, context.argumentCountsOfFunction.at(&dartFn)) };
 }
 
 void DartDumper::numberAndNameParameters(const DecompilationContext& context)
