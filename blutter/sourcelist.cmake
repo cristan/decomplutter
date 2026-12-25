@@ -80,6 +80,8 @@ set(SRCS
     FridaWriter.cpp
     FridaWriter.h
     FunctionAnalyzer_arm64.h
+    FunctionAssembly.cpp
+    FunctionAssembly.h
     FunctionCfg.cpp
     FunctionCfg.h
     FunctionCode.cpp
