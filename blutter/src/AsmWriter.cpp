@@ -170,9 +170,17 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 	if (const auto context = contexts.TextOfOwnContext(input.value))
 		return *context;
 	if (input.value != nullptr && input.value->kind == SsaValue::LiveIn) {
+		if (const auto typeArguments = values.OwnTypeArguments(input.value, consumed))
+			return *typeArguments;
 		const auto& [isSlot, reg, offset] = input.value->var;
-		if (!isSlot)
-			return std::ranges::any_of(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il.get(), A64::Register::Value(reg)); }) ? std::nullopt : std::optional<DartText>(ofCaller(A64::Register::Value(reg)));
+		if (!isSlot) {
+			const auto setup = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il.get(), A64::Register::Value(reg)); });
+			if (setup == code.All().end())
+				return ofCaller(A64::Register::Value(reg));
+			const auto writers = code.MachineInstructionsOf(setup->get()) | std::views::reverse;
+			const auto lastWriter = std::ranges::find_if(writers, [&](const MachineInstr& instr) { return instr.writes[reg]; });
+			return lastWriter->addr == params.typeArgumentCountLoadAddr ? std::optional<DartText>("callerR4.field_10") : std::nullopt;
+		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;
 	}
 	if (std::set<const SsaValue*> visited; input.value != nullptr && (joinsConvertedInt(input.value, visited) || isUnboxedParameter(input.value)))

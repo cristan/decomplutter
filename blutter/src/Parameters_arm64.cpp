@@ -106,6 +106,7 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 		return;
 
 	const auto typeArgLenReg = ToCapstoneReg(insn.ops(0).reg);
+	fnInfo->params.typeArgumentCountLoadAddr = insn.address();
 	++insn;
 
 	handleExtraDecompressPointer(insn, typeArgLenReg);

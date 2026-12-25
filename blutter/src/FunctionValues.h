@@ -86,6 +86,8 @@ public:
 	bool IsOwnTypeArguments(const SsaValue* value, Consumed& consumed) const;
 	// Returns the first `count` type arguments of the function, or of the one around a closure, such as `<T>`. Returns nothing for other values.
 	std::optional<std::string> OwnTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
+	// Returns all type arguments of the function, such as `<T, R>`, or `typeArguments` without known names. Returns nothing for other values.
+	std::optional<std::string> OwnTypeArguments(const SsaValue* value, Consumed& consumed) const;
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;

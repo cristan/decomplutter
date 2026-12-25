@@ -728,10 +728,19 @@ std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* valu
 	return text + ">";
 }
 
+std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
+	if (!IsOwnTypeArguments(value, consumed))
+		return std::nullopt;
+	const auto& parameterNames = params.typeArguments->parameterNames;
+	return parameterNames.empty() ? "typeArguments" : OwnTypeArguments(value, (int)parameterNames.size(), consumed);
+}
+
 std::optional<JoinVariable::Assignment> FunctionValues::AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned) {
 	JoinVariable::Assignment assignment;
 	const auto number = AssignedInt(joinedValue, assigned);
-	const auto text = number ? literal(std::to_string(*number)) : ObjectValue(assigned, assignment.consumed);
+	auto text = number ? literal(std::to_string(*number)) : ObjectValue(assigned, assignment.consumed);
+	if (const auto typeArguments = shown.textOf != nullptr && !text ? OwnTypeArguments(assigned, assignment.consumed) : std::nullopt)
+		text = literal(*typeArguments);
 	auto readAtEnd = assignment.consumed.instructions;
 	if (const auto read = FindLateFieldRead(code, assigned); read && order.KeepsOrderAtEndOf(block, *read))
 		std::erase_if(readAtEnd, [&](uint64_t addr) { return (addr >= read->load->Start() && addr < read->end) || addr == read->stubCall->Start(); });

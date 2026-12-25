@@ -198,6 +198,7 @@ struct FnParams {
 	// A Dart function has at most one: the receiver, a factory's type arguments, or the closure object.
 	std::optional<std::string> implicitParamName;
 	std::optional<OwnTypeArguments> typeArguments;
+	std::optional<uint64_t> typeArgumentCountLoadAddr;
 	bool isNamedParam{ false };
 	// The names that replace argN, by N.
 	std::map<int, std::string> replacementNameOfArg;
