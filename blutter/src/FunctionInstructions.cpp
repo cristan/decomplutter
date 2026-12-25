@@ -655,7 +655,8 @@ std::optional<NullCheck> FunctionInstructions::NullCheckAtEndOf(int block) const
 		return std::nullopt;
 	const auto errorInstructions = InstructionsIn(errorBlock);
 	const auto throwingCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
-		return IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub");
+		return IsCallTo(il.get(), "NullCastErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullCastErrorSharedWithFPURegsStub")
+			|| IsCallTo(il.get(), "NullErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "NullErrorSharedWithFPURegsStub");
 	});
 	if (throwingCall == errorInstructions.end())
 		return std::nullopt;

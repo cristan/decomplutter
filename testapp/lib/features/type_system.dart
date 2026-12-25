@@ -208,6 +208,18 @@ class NumberBox<T extends num> {
   double half() => value / 2;
 }
 
+class Labeled<T> {
+  final T label;
+
+  Labeled(this.label);
+}
+
+@neverInline
+Labeled<String?> withoutLabel() => Labeled(null);
+
+@neverInline
+bool readOfGenericField(Labeled<String> labeled) => labeled.label.length > 5;
+
 @neverInline
 double genericClassWithBound(int value) => NumberBox(value).half();
 
@@ -295,6 +307,8 @@ void exerciseTypeSystem() {
   use(finalClass(unknown()));
   use(baseClassOverride());
   use(genericClass(unknown()));
+  use(withoutLabel());
+  use(readOfGenericField(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

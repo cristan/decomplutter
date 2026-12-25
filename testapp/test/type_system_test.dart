@@ -34,6 +34,10 @@ void main() {
     expect([shortMethodsOfSubclasses(Medium()), shortMethodsOfSubclasses(Photo()), shortMethodsOfSubclasses(Panorama())], ['file', 'image', 'wide image']);
   });
 
+  test('tells whether a label has more than five letters', () {
+    expect([readOfGenericField(Labeled('DCIM')), readOfGenericField(Labeled('Music')), readOfGenericField(Labeled('Documents'))], [false, false, true]);
+  });
+
   test('shows the size of a file in kilobytes', () {
     expect(extensionGetterOnInt(599), '0.6 KB');
     expect(extensionGetterOnInt(443), '0.4 KB');
