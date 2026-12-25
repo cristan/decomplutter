@@ -48,6 +48,10 @@ enum Coin {
 
   const Coin(this.cents, this.rareYears);
 
+  static final Map<int, Coin> _coinOfCents = {penny.cents: penny, dime.cents: dime};
+
+  static Map<int, Coin> get byCents => _coinOfCents;
+
   @neverInline
   double get euros => cents / 100;
 }
@@ -121,6 +125,7 @@ void exerciseEnums() {
   use(enumFieldWithSet(unknown(), unknown()));
   use(enhancedEnumMethod(unknown()));
   use(enumCompareTo(unknown(), unknown()));
+  use(Coin.byCents);
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot));
   use(mapWithUnusedEnumAsKey(PurchaseItem.donate5));

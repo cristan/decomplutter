@@ -2,6 +2,10 @@ import 'package:test/test.dart';
 import 'package:testapp/features/enums.dart';
 
 void main() {
+  test('there are coins of 1 and 10 cents', () {
+    expect(Coin.byCents, {1: Coin.penny, 10: Coin.dime});
+  });
+
   test('a penny from 1909 is rare, a dime from that year is not', () {
     expect(enumFieldWithSet(Coin.penny, 1909), true);
     expect(enumFieldWithSet(Coin.dime, 1909), false);

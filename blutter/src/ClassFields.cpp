@@ -374,12 +374,15 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 	return text ? std::optional(Expression{ (isEnumValue || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
 }
 
-// Returns the declarations of a class's fields, and of its FieldsConstructor when it needs one, such as `AnyhowException({this.field_8});`.
+// Returns the declarations of a class's fields and of the FieldsConstructor it may need, but for an enum only those of its static fields.
 std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes)
 {
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
+	const bool isEnum = isEnumClass(dartCls);
 	std::vector<DartCode> declarations;
 	for (auto dartField : dartCls.Fields()) {
+		if (isEnum && !dartField->IsStatic())
+			continue;
 		// A field whose initializer is written is already declared by it.
 		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
 			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, classes.typeDb)))
@@ -402,6 +405,8 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 			declarations.push_back(dartCodeOf(std::format("{}set {}({} value) => {} = value;", prefix, name, type.text, dartField->Name()), { type }));
 		}
 	}
+	if (isEnum)
+		return declarations;
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets()) {
 		const auto type = droppedFieldType(dartCls, offset, classes);

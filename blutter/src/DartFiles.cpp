@@ -167,7 +167,6 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 
 struct ClassHead {
 	bool isTopLevel;
-	bool isEnum;
 	std::vector<DartCode> enumDeclarations;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
@@ -197,7 +196,7 @@ struct DartFile {
 // Returns the source of the class, when it has any, and of the extensions whose members the compiler made functions of the class.
 std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
 {
-	const auto& [isTopLevel, isEnum, enumDeclarations, classHeader] = head;
+	const auto& [isTopLevel, enumDeclarations, classHeader] = head;
 	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
 	std::vector<DartClassSource> extensions;
 	std::unordered_map<std::string, size_t> extensionIndex;
@@ -226,7 +225,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 		}
 	}
 
-	if (classHeader && !isEnum) {
+	if (classHeader) {
 		dartClass.classOfFields = &dartCls;
 		dartClass.initializedFields = std::move(initializedFields);
 	}
@@ -348,7 +347,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
 			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
 				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
 		}
 	}
 	return headOfClass;
