@@ -21,6 +21,7 @@ struct CapturedVariable {
 	std::string name;
 	// Whether its only value is stored before every creation of a closure that captures it.
 	bool isFinal;
+	bool isDouble;
 
 	bool operator==(const CapturedVariable&) const = default;
 };

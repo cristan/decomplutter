@@ -20,6 +20,9 @@ int Function(int) closureWithoutCaptures() => (int value) => value + 1;
 int Function(int) closureCapturingParameter(int amount) => (int value) => value + amount;
 
 @neverInline
+double Function(double) closureCapturingDouble(double factor) => (double value) => value * factor;
+
+@neverInline
 int Function() closureCapturingLocal(int start) {
   var count = start;
   return () => ++count;
@@ -126,6 +129,7 @@ void exerciseClosures() {
   use(callClosureInTopLevelVariable(unknown()));
   use(closureWithoutCaptures());
   use(closureCapturingParameter(unknown()));
+  use(closureCapturingDouble(unknown()));
   use(closureCapturingLocal(unknown()));
   use(capturedIntReadBeforeChange());
   use(capturedTextReadBeforeChange(unknown()));
