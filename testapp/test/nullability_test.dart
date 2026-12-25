@@ -13,4 +13,9 @@ void main() {
     expect(nullAwareAssignment(null), [1]);
     expect(nullAwareAssignment([443]), [443, 1]);
   });
+
+  test('leaves out a missing name', () {
+    expect(nullAwareElements(null, 'DCIM'), ['DCIM']);
+    expect(nullAwareElements('Documents', 'DCIM'), ['Documents', 'DCIM']);
+  });
 }

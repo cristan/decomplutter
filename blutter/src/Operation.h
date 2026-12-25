@@ -112,7 +112,7 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 // or null when it computes none or its parts aren't known.
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
 
-// Adds the reads and writes of list elements, each with the checks that it does itself.
+// Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it does itself.
 void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.

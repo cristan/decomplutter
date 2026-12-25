@@ -65,6 +65,15 @@ std::vector<SsaValue*> withStoredValue(std::vector<SsaValue*> values, const Fill
 	return values;
 }
 
+// The code of `list.add(x)`, which calls a method that makes a larger array when the old one is full.
+struct InlinedAdd {
+	List list;
+	const CompareInstr* compare;
+	std::set<uint64_t> instructionAddrs;
+	// What the instructions compute, which later code can read too.
+	std::vector<SsaValue*> computedValues;
+};
+
 class ListElementRead : public Operation {
 public:
 	ListElementRead(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, SsaValue* element, const List& list, const ListIndex& index)
@@ -100,6 +109,24 @@ private:
 	List list;
 	ListIndex index;
 	FilledArray::Element stored;
+};
+
+class ListAdd : public Operation {
+public:
+	ListAdd(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const List& list, FilledArray::Element added)
+		: Operation(instructionAddrs, statementAddr, nullptr, {}), list(list), added(std::move(added)) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
+		const auto listText = writeValue(list.read.addr, list.read.reg, consumed);
+		const auto addedText = listText ? ElementText(added, writeValue, consumed) : std::nullopt;
+		return addedText ? std::optional(DartCall{ operandText(*listText, kPrimaryPrecedence) + ".add(" + *addedText + ")" }) : std::nullopt;
+	}
+
+	std::vector<SsaValue*> ReadValues() const override { return withStoredValue({ list.object }, added); }
+
+private:
+	List list;
+	FilledArray::Element added;
 };
 
 ListIndex indexIn(const FunctionInstructions& code, uint64_t addr, A64::Register reg) {
@@ -166,6 +193,64 @@ public:
 		}
 	}
 
+	std::optional<InlinedAdd> InlinedAddEndingAt(ILInstr* il) const {
+		auto* elementStore = code.InstructionOfKindAt<StoreArrayElementInstr>(il->Start(), ILInstr::StoreArrayElement);
+		if (elementStore == nullptr || !isListElement(elementStore->arrayOp) || elementStore->idx.kind != VarStorage::Register)
+			return std::nullopt;
+		SsaValue* length = code.ValueReadAt(il->Start(), elementStore->idx.reg);
+		SsaValue* array = code.ValueReadAt(il->Start(), elementStore->arrReg);
+		auto* dataLoad = dataLoadOf(array);
+		if (length == nullptr || dataLoad == nullptr)
+			return std::nullopt;
+		const List list{ code.ValueReadAt(dataLoad->Start(), dataLoad->objReg), { dataLoad->Start(), dataLoad->objReg }, dataLoad };
+		const int block = code.BlockOf(il->Start());
+		const auto preds = code.Cfg().ReachablePreds(block);
+		const auto growBlock = std::ranges::find_if(preds, [&](int pred) { return growCallIn(pred, list.object) != nullptr; });
+		if (list.object == nullptr || code.BlockOf(dataLoad->Start()) != block || preds.size() != 2 || growBlock == preds.end())
+			return std::nullopt;
+		const int blockBefore = preds[growBlock == preds.begin()];
+		const auto branch = code.EqualityBranchAtEndOf(blockBefore);
+		if (!branch || code.Cfg().ReachablePreds(*growBlock) != std::vector{ blockBefore } || code.BlockOf(branch->targetWhereEqual) != *growBlock || !isLengthOf(list, length, branch->compare->Start()))
+			return std::nullopt;
+		SsaValue* compared = code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg);
+		SsaValue* capacity = branch->compare->rhs.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(branch->compare->Start(), branch->compare->rhs.reg) : nullptr;
+		if (compared != length)
+			std::swap(compared, capacity);
+		auto* capacityLoad = capacity != nullptr ? lengthLoadOf(capacity) : nullptr;
+		SsaValue* oldArray = capacityLoad != nullptr ? code.ValueReadAt(capacityLoad->Start(), capacityLoad->objReg) : nullptr;
+		auto* oldArrayLoad = dataLoadOf(oldArray);
+		if (compared != length || oldArrayLoad == nullptr || code.ValueReadAt(oldArrayLoad->Start(), oldArrayLoad->objReg) != list.object || !isUnchangedBetween(list, oldArrayLoad->Start(), branch->compare->Start()))
+			return std::nullopt;
+
+		const auto afterGrowth = code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, il->Start());
+		const auto lengthStore = std::ranges::find_if(afterGrowth, [&](const auto& other) {
+			auto* store = code.InstructionOfKindAt<StoreFieldInstr>(other->Start(), ILInstr::StoreField);
+			return store != nullptr && offsetInObject(store->offset) == dart::GrowableObjectArray::length_offset() && code.ValueReadAt(store->Start(), store->objReg) == list.object;
+		});
+		if (lengthStore == afterGrowth.end())
+			return std::nullopt;
+		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(lengthStore->get())->valReg);
+		SsaValue* newLength = leftOperandOfOperationWithOne(newSmiLength, BinaryOpInstr::Op::Shl);
+		if (leftOperandOfOperationWithOne(newLength, BinaryOpInstr::Op::Add) != length)
+			return std::nullopt;
+		// `list.add(x)` is written where the length is compared,
+		// so nothing from there to the store may depend on whether x is added yet.
+		const auto isIndependent = [&](const auto& other) {
+			if (other == *lengthStore || other.get() == dataLoad)
+				return true;
+			if (other->Kind() == ILInstr::StoreField)
+				return code.StoreInBoxedDouble(code.ValueReadAt(other->Start(), static_cast<StoreFieldInstr*>(other.get())->objReg)) == other.get();
+			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(other->Start(), ILInstr::LoadField);
+			const bool mayReadList = load != nullptr && (code.ValueReadAt(load->Start(), load->objReg) == array || other->Start() < (*lengthStore)->Start());
+			return !mayReadList && other->Kind() != ILInstr::LoadArrayElement && other->Kind() != ILInstr::StoreArrayElement && !callsOrStoresField(other.get());
+		};
+		if (!std::ranges::all_of(afterGrowth, isIndependent))
+			return std::nullopt;
+		return InlinedAdd{ list, branch->compare,
+			{ branch->compare->Start(), code.InstructionsIn(blockBefore).back()->Start(), growCallIn(*growBlock, list.object)->Start(), (*lengthStore)->Start(), il->Start() },
+			{ array, newSmiLength, newLength, capacity, length, oldArray } };
+	}
+
 	// Returns whether the instruction loads the length of a list or the array of a growable one.
 	bool LoadsPartOfList(ILInstr* il) const {
 		auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
@@ -190,6 +275,26 @@ private:
 	LoadFieldInstr* dataLoadOf(const SsaValue* array) const {
 		auto* load = array != nullptr ? code.FieldLoadOf(array) : nullptr;
 		return load != nullptr && offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() ? load : nullptr;
+	}
+
+	// Returns the left operand of an operation with 1, or null when something else computes the value.
+	SsaValue* leftOperandOfOperationWithOne(const SsaValue* value, BinaryOpInstr::Op op) const {
+		ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+		auto* binary = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
+		return binary != nullptr && binary->op == op && binary->lhs.kind == CompareInstr::Operand::Reg && code.ImmediateReadAt(binary->Start(), binary->rhs) == 1 ? code.ValueReadAt(binary->Start(), binary->lhs.reg) : nullptr;
+	}
+
+	// Returns the block's only call when it gets the list as first argument and nothing else there has an effect, or null.
+	ILInstr* growCallIn(int block, const SsaValue* list) const {
+		ILInstr* onlyCall = nullptr;
+		for (const auto& il : code.InstructionsIn(block)) {
+			if (il->Kind() == ILInstr::StoreArrayElement || (callsOrStoresField(il.get()) && onlyCall != nullptr))
+				return nullptr;
+			if (callsOrStoresField(il.get()))
+				onlyCall = il.get();
+		}
+		auto* callee = onlyCall != nullptr && onlyCall->Kind() == ILInstr::Call ? static_cast<CallInstr*>(onlyCall)->GetFunction() : nullptr;
+		return callee != nullptr && !callee->IsStub() && code.FirstArgument(onlyCall) == list ? onlyCall : nullptr;
 	}
 
 	// Another class can have a field at this offset,
@@ -285,8 +390,8 @@ private:
 	}
 };
 
-// An operation whose loads aren't added yet.
-// A load is part of it when only operations read the result.
+// An operation whose loads and calculations aren't added yet.
+// Each is part of it when only operations read the result.
 struct FoundOperation {
 	std::set<uint64_t> instructionAddrs;
 	std::vector<SsaValue*> computedValues;
@@ -301,9 +406,18 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 	// The load of a growable list's array looks like a read of an array's first element,
 	// so these are skipped below.
 	std::set<const ILInstr*> dataLoads;
+	std::set<uint64_t> elementStoresOfAdds;
+	auto instructionsWithoutOperation = code.All() | std::views::filter([&](const auto& il) { return code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr; });
+	for (const auto& il : instructionsWithoutOperation)
+		if (const auto add = accesses.InlinedAddEndingAt(il.get())) {
+			elementStoresOfAdds.insert(il->Start());
+			dataLoads.insert(add->list.dataLoad);
+			const auto added = StoredElement(code, params, isRecovered, il->Start(), static_cast<StoreArrayElementInstr*>(il.get())->valReg);
+			foundOperations.push_back({ add->instructionAddrs, add->computedValues, [=](const auto& addrs) { return std::make_unique<ListAdd>(addrs, add->compare->Start(), add->list, added); } });
+		}
 	std::vector<ListAccess> elementAccesses;
-	for (const auto& il : code.All())
-		if (const auto access = code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr ? accesses.AccessBy(il.get()) : std::nullopt) {
+	for (const auto& il : instructionsWithoutOperation)
+		if (const auto access = !elementStoresOfAdds.contains(il->Start()) ? accesses.AccessBy(il.get()) : std::nullopt) {
 			elementAccesses.push_back(*access);
 			dataLoads.insert(access->list.dataLoad);
 		}
@@ -354,7 +468,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			const SsaValue* value = operation.computedValues[i];
 			ILInstr* definition = code.DefinitionOf(value);
 			const bool isPart = definition != nullptr && isReadOnlyByOperations(value)
-				&& (definition->Kind() == ILInstr::LoadInt32 || accesses.LoadsPartOfList(definition));
+				&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition));
 			if (!isPart)
 				continue;
 			operation.instructionAddrs.insert(definition->Start());
