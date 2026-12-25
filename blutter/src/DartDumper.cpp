@@ -323,6 +323,14 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 	return function != nullptr && !function->IsStub() && function->AsFunction()->Ptr() == target.ptr() ? function->AsFunction() : nullptr;
 }
 
+struct ClassHead {
+	bool isTopLevel;
+	bool isEnum;
+	std::optional<std::vector<std::string>> enumLines;
+	// Empty for a top-level class, nothing when dart/ can't declare the class.
+	std::optional<DartCode> header;
+};
+
 struct FunctionCode {
 	// Empty when dart/ doesn't need the function's assembly.
 	std::string asmComments;
@@ -662,7 +670,7 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	return writes;
 }
 
-FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(const FunctionCode&)>& declarationOf)
+FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const FunctionCode&)>& declarationOf)
 {
 	std::ostringstream asmBody;
 	FunctionCode result;
@@ -803,7 +811,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			}
 		}
 		result.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
-		result.declaration = declarationOf(result);
+		result.declaration = declarationOf(*dartFn, result);
 		if (result.declaration && isFinished)
 			return result;
 		if (result.declaration && !result.asmComments.empty())
@@ -889,7 +897,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const auto numberedNameOfClosure = numberedClosureNames(closures);
 	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
-	std::unordered_map<DartFunction*, std::string> asmOfFunctionWithoutDart;
 	std::vector<std::tuple<std::filesystem::path, const DartLibrary*, std::vector<DartClassSource>>> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
@@ -938,6 +945,43 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dart::Class::Handle(dartCls->Mixin()->Ptr()).is_mixin_class())
 			mixins.insert(dartCls->Mixin());
 
+	std::unordered_map<const DartClass*, ClassHead> headOfClass;
+	std::vector<DartFunction*> functions;
+	for (auto dartLib : app.libs) {
+		if (dartLib->isInternal)
+			continue;
+		for (auto dartCls : dartLib->classes) {
+			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
+			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
+			auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
+				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
+			auto header = isTopLevel ? std::optional<DartCode>(DartCode{})
+				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, std::move(enumLines), std::move(header) });
+			std::ranges::copy(dartCls->Functions(), std::back_inserter(functions));
+		}
+	}
+
+	const auto declarationOf = [&](DartFunction& dartFn, const FunctionCode& code) -> std::optional<DartCode> {
+		const bool isClosure = isNonImplicitClosure(dartFn);
+		if ((!headOfClass.at(&dartFn.Class()).header && !isClosure) || dartFn.Size() <= 0)
+			return std::nullopt;
+		const bool onlyExistsAsTearOff = dartFn.IsClosure() && !isClosure && dartFn.ParentFunction() == nullptr
+			&& std::ranges::none_of(dartFn.Class().Functions(),
+				[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn.Name(); });
+		const auto selector = app.SelectorOffset(dartFn);
+		return dartSignature(dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
+			selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0, code.defaultValueSuffixes,
+			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
+	};
+	std::unordered_map<const DartFunction*, FunctionCode> codeOfFunction;
+	for (auto* dartFn : functions)
+#ifndef NO_CODE_ANALYSIS
+		codeOfFunction.emplace(dartFn, functionCode(dartFn, context, declarationOf));
+#else
+		codeOfFunction.emplace(dartFn, FunctionCode{ .declaration = declarationOf(*dartFn, {}) });
+#endif
+
 	for (auto dartLib : app.libs) {
 		if (dartLib->isInternal)
 			continue;
@@ -950,12 +994,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		std::vector<DartClassSource> dartClasses;
 
 		for (auto dartCls : dartLib->classes) {
-			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
-			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
-			const auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
-				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
-			const auto classHeader = isTopLevel ? std::optional<DartCode>(DartCode{})
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
+			const auto& [isTopLevel, isEnum, enumLines, classHeader] = headOfClass.at(dartCls);
 			DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
 			if (dartClass.header) {
 				classes.declaredClasses.insert(dartCls);
@@ -977,26 +1016,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 			for (auto dartFn : dartCls->Functions()) {
 				const bool isClosure = isNonImplicitClosure(*dartFn);
-				const bool onlyExistsAsTearOff = dartFn->IsClosure() && !isClosure && dartFn->ParentFunction() == nullptr
-					&& std::ranges::none_of(dartCls->Functions(),
-						[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn->Name(); });
-				const auto selector = app.SelectorOffset(*dartFn);
-				const auto declarationOf = [&](const FunctionCode& code) {
-					return (classHeader || isClosure) && dartFn->Size() > 0
-						? dartSignature(*dartFn, onlyExistsAsTearOff, code.namedArgNumbers, code.inferredType, code.argumentCountsFromCallers,
-							selector ? paramCountOfSelector.at({ *selector, dartFn->Name() }) : 0, code.defaultValueSuffixes,
-							closureName(*dartFn, numberedNameOfClosure), overriddenSignature(*dartFn, app, isObfuscated), *app.TypeDb()) : std::nullopt;
-				};
-#ifndef NO_CODE_ANALYSIS
-				const auto code = functionCode(dartFn, context, declarationOf);
-#else
-				const FunctionCode code{ .declaration = declarationOf({}) };
-#endif
+				const auto& code = codeOfFunction.at(dartFn);
 				const auto& signature = code.declaration;
-				if (!signature && dartFn->Size() > 0) {
+				if (!signature && dartFn->Size() > 0)
 					dartClass.functionsWithoutDart.push_back(dartFn);
-					asmOfFunctionWithoutDart.emplace(dartFn, code.asmComments);
-				}
 				if (signature) {
 					if (code.decompiledBody) {
 						for (const auto& call : code.decompiledBody->fieldsConstructorCalls)
@@ -1120,7 +1143,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			for (const auto dartFn : dartClass.functionsWithoutDart) {
 				if (const auto wrapped = wrappedFunction(*dartFn); wrapped != nullptr && functionsWithDart.contains(wrapped))
 					continue;
-				auto source = commentedFunction(*dartFn, asmOfFunctionWithoutDart.at(dartFn));
+				auto source = commentedFunction(*dartFn, codeOfFunction.at(dartFn).asmComments);
 				// A closure goes inside the Dart of the function that creates it, so the closures of a function without Dart go after it.
 				if (const auto it = closures.find(dartFn); it != closures.end())
 					for (const auto closure : it->second)
