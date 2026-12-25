@@ -26,6 +26,8 @@ struct Var {
 
 bool isSsaReg(int reg);
 
+std::string SlotName(int fpOffset);
+
 struct SsaValue {
 	// Record is the unboxed record that a function returns, and RecordField the r0 or r1 of a call that returns one.
 	// SetByRuntime is an exception, stack trace, constant or boxed number that the runtime passes to a catch block.

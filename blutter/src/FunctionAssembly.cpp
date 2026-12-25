@@ -165,11 +165,30 @@ std::string FunctionAssembly::TextOf(ILInstr* il) const
 	return text + (annotation.empty() ? "" : "  // " + annotation) + variableOf(il);
 }
 
+// Returns the notes for calls that a catch block handles, by address.
+static std::unordered_map<uint64_t, std::string> catchNotes(const FunctionCfg& cfg)
+{
+	std::unordered_map<uint64_t, std::string> texts;
+	for (const auto& caught : cfg.ReachableCallsInTry()) {
+		auto& text = texts[caught.call->addr] = std::format("  ; if it throws -> {:#x}", caught.call->catchAddr);
+		for (const auto& input : caught.call->inputs) {
+			const auto source = input.constant != nullptr ? input.constant->ToString() : SlotName(input.sourceOffset);
+			text += ", " + SlotName(input.offset) + "=" + (input.boxesNumber ? "boxed(" + source + ")" : source);
+		}
+	}
+	return texts;
+}
+
 std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotations& ssa, const std::unordered_map<uint64_t, std::string>& expressionAt,
 	const std::unordered_map<uint64_t, std::string>& anchorsByAddress) const
 {
 	std::ostringstream asmBody;
 	const auto branchConds = cfg.RecoveredConditions();
+	const auto notes = catchNotes(cfg);
+	const auto catchNoteAt = [&](uint64_t a) -> std::string {
+		const auto it = notes.find(a);
+		return it != notes.end() ? it->second : std::string();
+	};
 	const auto condOf = [&](uint64_t a) -> std::string {
 		const auto it = branchConds.find(a);
 		return it != branchConds.end() ? "  ; " + it->second : std::string();
@@ -230,9 +249,9 @@ std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotatio
 		}
 
 		if (extra.empty())
-			asmBody << std::format("{:#x}: {}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr));
+			asmBody << std::format("{:#x}: {}{}{}\n", asmText.addr, &asmText.text[0], ssaAsmOf(asmText.addr), catchNoteAt(asmText.addr));
 		else
-			asmBody << std::format("{:#x}: {}  ; {}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr));
+			asmBody << std::format("{:#x}: {}  ; {}{}{}\n", asmText.addr, &asmText.text[0], extra, ssaAsmOf(asmText.addr), catchNoteAt(asmText.addr));
 	}
 	return asmBody.str();
 }

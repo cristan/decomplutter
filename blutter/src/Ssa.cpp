@@ -40,14 +40,14 @@ bool isSsaReg(int reg) {
 	return reg == 19 || reg == 20 || reg == 23 || reg == 25 || A64::Register{ (A64::Register::Value)reg }.IsDecimal();
 }
 
+std::string SlotName(int fpOffset) {
+	return std::format("[fp,{:#x}]", fpOffset);
+}
+
 namespace {
 
 std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
-}
-
-std::string slotName(int offset) {
-	return std::format("[fp,{:#x}]", offset);
 }
 
 Var RegVar(int reg) {
@@ -549,7 +549,7 @@ private:
 		}
 		SsaValue* value = readRegister(reg, block);
 		writeSlot(SlotVar(fpOffset), block, value);
-		recordUse(addr, slotName(fpOffset), value);
+		recordUse(addr, SlotName(fpOffset), value);
 	}
 
 	void findAddrsWithEntrySp() {
@@ -1127,7 +1127,7 @@ SsaValue* finalReplacement(SsaValue* value) {
 }
 
 std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecovered) {
-	const auto registerOrSlotName = [&] { return value->var.slot ? slotName(value->var.offset) : regName(value->var.reg); };
+	const auto registerOrSlotName = [&] { return value->var.slot ? SlotName(value->var.offset) : regName(value->var.reg); };
 	switch (value->kind) {
 	case SsaValue::Param:
 		return params.OwnName(value->paramIndex, isRecovered).value_or(params.ArgName(value->paramIndex));
