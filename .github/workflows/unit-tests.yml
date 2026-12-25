@@ -1,0 +1,19 @@
+name: Unit tests on decompiled code
+
+on: push
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y libcapstone-dev libicu-dev ninja-build
+      - run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      # packages/ has the library of the Dart VM, which takes two minutes to build.
+      - uses: actions/cache@v6
+        with:
+          path: packages
+          key: ${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
+      - run: regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
