@@ -174,11 +174,11 @@ public:
 		switch (il->Kind()) {
 		case ILInstr::LoadArrayElement: {
 			auto* load = static_cast<LoadArrayElementInstr*>(il);
-			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx)) : std::nullopt;
+			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx, load->arrayOp.hasSmiIndex)) : std::nullopt;
 		}
 		case ILInstr::StoreArrayElement: {
 			auto* store = static_cast<StoreArrayElementInstr*>(il);
-			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx)) : std::nullopt;
+			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx, store->arrayOp.hasSmiIndex)) : std::nullopt;
 		}
 		case ILInstr::LoadField: {
 			auto* load = static_cast<LoadFieldInstr*>(il);
@@ -268,8 +268,13 @@ private:
 		return load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset() && code.ReadsLength(*load) ? load : nullptr;
 	}
 
-	ListIndex indexOf(ILInstr* il, const VarStorage& index) const {
-		return index.kind == VarStorage::Register ? indexIn(code, il->Start(), index.reg) : ListIndex{ {}, nullptr, index.offset };
+	ListIndex indexOf(ILInstr* il, const VarStorage& index, bool isSmi) const {
+		if (index.kind != VarStorage::Register)
+			return { {}, nullptr, index.offset };
+		auto found = indexIn(code, il->Start(), index.reg);
+		if (found.constant && isSmi)
+			*found.constant >>= dart::kSmiTagSize;
+		return found;
 	}
 
 	LoadFieldInstr* dataLoadOf(const SsaValue* array) const {

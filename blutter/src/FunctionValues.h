@@ -161,7 +161,7 @@ private:
 	bool isKnownInt(SsaValue* value) const;
 	std::string staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
-	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, Consumed& consumed);
+	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;

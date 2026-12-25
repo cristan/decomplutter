@@ -682,6 +682,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const int64_t arrayDataOffset = dart::Array::data_offset() - dart::kHeapObjectTag;
 			// TODO: objReg type MUST be Dart array
 			auto idx = VarStorage::NewSmallImm(0);
+			ArrayOp arrayOp(dart::kCompressedWordSize, false, ArrayOp::List);
 			bool hasExplicitArrayDataOffset = false;
 			if (insn.ops(2).type == ARM64_OP_IMM) {
 				// const int64_t offset = index * index_scale + HeapDataOffset(is_external, cid);
@@ -704,6 +705,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				if (!shiftCompatible)
 					return nullptr;
 				idx = VarStorage(A64::Register{ insn.ops(2).reg });
+				arrayOp.hasSmiIndex = shift.value + 1 == arrayOp.SizeLog2();
 				++insn;
 
 				// newer Dart ARM64 may fold data offset into STR mem.disp
@@ -743,7 +745,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			INSN_ASSERT(il_wb->isArray);
 			INSN_ASSERT(il_wb->objReg == objReg && il_wb->valReg == valReg);
 
-			ArrayOp arrayOp(dart::kCompressedWordSize, false, ArrayOp::List);
 			return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, arrayOp);
 		}
 
@@ -771,10 +772,11 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const auto arr_data_offset = insn.ops(1).mem.disp;
 			if (insn.ops(1).mem.base != tmpReg || arr_data_offset < 8)
 				return nullptr;
-			const auto arrayOp = getArrayOp(insn, arr_data_offset);
+			auto arrayOp = getArrayOp(insn, arr_data_offset);
 			if (!arrayOp.IsArrayOp())
 				return nullptr;
 			const auto idxShiftVal = arrayOp.SizeLog2();
+			arrayOp.hasSmiIndex = shift.value + 1 == idxShiftVal;
 			if (arrayOp.arrType == ArrayOp::List || arrayOp.arrType == ArrayOp::Unknown) {
 				// A register index is the shape of an array access; a shift that matches no
 				// known element size (a SIMD lane) still leaves it one, so take it without
@@ -789,7 +791,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			else if (shift.value + 1 == idxShiftVal) {
 				//if (idxShiftVal)
 				//	INSN_ASSERT(ext == ARM64_EXT_SXTW);
-				// TODO: this index is Smi
 			}
 			else {
 				//FATAL("invalid shift for array operation");
