@@ -31,6 +31,14 @@ bool isDartType(const std::string& type)
 
 }  // namespace
 
+void DartCode::AddReferencesOf(const DartCode& other)
+{
+	namedClasses.insert(other.namedClasses.begin(), other.namedClasses.end());
+	namedFunctions.insert(other.namedFunctions.begin(), other.namedFunctions.end());
+	namedTopLevelVariables.insert(other.namedTopLevelVariables.begin(), other.namedTopLevelVariables.end());
+	usesMathLibrary |= other.usesMathLibrary;
+}
+
 // Returns a type in Dart's syntax for code with scope, or nothing when ToDartSyntax returns nothing for it.
 std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope)
 {

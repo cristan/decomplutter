@@ -130,15 +130,12 @@ DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surrounding
 		dartOfClosure = namesOfClosures(it->second, numberedNameOfClosure);
 		for (auto closure : it->second)
 			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
-				auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
+				const auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
 				if ((isAnonymous(*closure) || source.capturingClosures.contains(closure)) && source.body.UseCount(closure) == 1)
 					dartOfClosure[closure] = functionExpression(closureName(*closure, numberedNameOfClosure), closureSource.text);
 				else
 					closuresText += Util::IndentedByTwo(closureSource.text);
-				result.namedClasses.merge(closureSource.namedClasses);
-				result.namedFunctions.merge(closureSource.namedFunctions);
-				result.namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
-				result.usesMathLibrary |= closureSource.usesMathLibrary;
+				result.AddReferencesOf(closureSource);
 			}
 	}
 	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + library.url)

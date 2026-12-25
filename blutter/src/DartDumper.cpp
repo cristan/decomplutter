@@ -1123,30 +1123,23 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 	std::set<std::string> importedUris;
 	for (const auto& [dartFile, dartLib, dartClasses] : dartFiles) {
-		std::ostringstream file;
-		std::set<const DartClass*> namedClasses;
-		std::set<DartFunction*> namedFunctions;
-		std::set<const DartField*> namedTopLevelVariables;
-		bool usesMathLibrary = false;
+		DartCode file;
 		for (const auto& dartClass : dartClasses) {
 			std::string declarations;
 			for (const auto& declaration : dartClass.declarations) {
 				declarations += declaration.text + "\n";
-				namedClasses.insert(declaration.namedClasses.begin(), declaration.namedClasses.end());
+				file.AddReferencesOf(declaration);
 			}
 			if (dartClass.header) {
-				file << "\n" << dartClass.header->text << Util::IndentedByTwo(declarations);
-				namedClasses.insert(dartClass.header->namedClasses.begin(), dartClass.header->namedClasses.end());
+				file.text += "\n" + dartClass.header->text + Util::IndentedByTwo(declarations);
+				file.AddReferencesOf(*dartClass.header);
 			}
 			else if (!declarations.empty())
-				file << "\n" << declarations;
+				file.text += "\n" + declarations;
 			for (const auto dartFn : dartClass.functions) {
-				auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
-				file << (dartClass.header ? Util::IndentedByTwo(source.text) : source.text);
-				namedClasses.merge(source.namedClasses);
-				namedFunctions.merge(source.namedFunctions);
-				namedTopLevelVariables.merge(source.namedTopLevelVariables);
-				usesMathLibrary |= source.usesMathLibrary;
+				const auto source = sourceWithClosures(dartFn, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
+				file.text += dartClass.header ? Util::IndentedByTwo(source.text) : source.text;
+				file.AddReferencesOf(source);
 			}
 			for (const auto dartFn : dartClass.functionsWithoutDart) {
 				if (const auto wrapped = wrappedFunction(*dartFn); wrapped != nullptr && functionsWithDart.contains(wrapped))
@@ -1156,23 +1149,20 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				if (const auto it = closures.find(dartFn); it != closures.end())
 					for (const auto closure : it->second)
 						if (dartSources.contains(closure)) {
-							auto closureSource = sourceWithClosures(closure, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
+							const auto closureSource = sourceWithClosures(closure, dartFn->Class().Library(), dartSources, closures, numberedNameOfClosure);
 							source += closureSource.text;
-							namedClasses.merge(closureSource.namedClasses);
-							namedFunctions.merge(closureSource.namedFunctions);
-							namedTopLevelVariables.merge(closureSource.namedTopLevelVariables);
-							usesMathLibrary |= closureSource.usesMathLibrary;
+							file.AddReferencesOf(closureSource);
 						}
-				file << (dartClass.header ? Util::IndentedByTwo(source) : source);
+				file.text += dartClass.header ? Util::IndentedByTwo(source) : source;
 			}
 			if (dartClass.header)
-				file << "}\n";
+				file.text += "}\n";
 		}
 		std::filesystem::create_directories(dartFile.parent_path());
-		const auto namesOfImport = importedNames(dartFile, *dartLib, namedClasses, aliasedClasses, namedFunctions, namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
+		const auto namesOfImport = importedNames(dartFile, *dartLib, file.namedClasses, aliasedClasses, file.namedFunctions, file.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
-		std::ofstream(dartFile) << (usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << file.str();
+		std::ofstream(dartFile) << (file.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << file.text;
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);

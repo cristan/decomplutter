@@ -19,6 +19,8 @@ struct DartCode {
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	bool usesMathLibrary = false;
+
+	void AddReferencesOf(const DartCode& other);
 };
 
 // A function's Dart source without indentation, split where the source of the closures written inside it goes.
