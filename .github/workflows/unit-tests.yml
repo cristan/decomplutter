@@ -5,6 +5,9 @@ on: push
 jobs:
   unit-tests:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libcapstone-dev libicu-dev ninja-build
@@ -17,3 +20,29 @@ jobs:
           path: packages
           key: ${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
       - run: regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
+      - name: Show each test file as a check
+        uses: actions/github-script@v9
+        if: ${{ !cancelled() }}
+        with:
+          script: |
+            const lines = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/unit-tests/results.json`, 'utf8').trim().split('\n')
+            const events = lines.map(line => JSON.parse(line))
+            const testDoneEvents = Object.fromEntries(events.filter(event => event.type === 'testDone').map(event => [event.testID, event]))
+            for (const { suite } of events.filter(event => event.type === 'suite')) {
+              const tests = events.filter(event => event.test?.suiteID === suite.id && !testDoneEvents[event.test.id]?.hidden).map(event => event.test)
+              const passedTests = tests.filter(test => testDoneEvents[test.id]?.result === 'success')
+              await github.rest.checks.create({
+                ...context.repo,
+                head_sha: context.sha,
+                name: require('path').basename(suite.path, '_test.dart').replaceAll('_', ' '),
+                conclusion: passedTests.length === tests.length ? 'success' : 'failure',
+                output: {
+                  title: `${passedTests.length} of ${tests.length} passed`,
+                  summary: tests.map(test => {
+                    const errors = events.filter(event => event.type === 'error' && event.testID === test.id)
+                    const errorLines = errors.flatMap(event => ['```', ...event.error.split('\n'), ...event.stackTrace.trimEnd().split('\n'), '```'])
+                    return [`- ${passedTests.includes(test) ? '✅' : '❌'} ${test.name}`, ...errorLines.map(line => `  ${line}`)].join('\n')
+                  }).join('\n'),
+                },
+              })
+            }

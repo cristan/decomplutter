@@ -97,7 +97,7 @@ compile_app_with_tests()
 decompile()
 make_runnable()
 # dart test can't stop a loop that never ends.
-result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test lib/test'], cwd=work)
+result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
 flaws = list(flaws_in_decompiled_tests())
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
