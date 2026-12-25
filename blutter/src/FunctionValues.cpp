@@ -354,10 +354,14 @@ std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Regis
 		: index.kind == VarStorage::Register ? ObjectAt(addr, index.reg, consumed) : literal(index.Name());
 	if (!arrayText || !indexText)
 		return std::nullopt;
+	if (arrayOp.arrType == ArrayOp::String)
+		return Expression{ operandText(*arrayText, kPrimaryPrecedence) + ".codeUnitAt(" + indexText->text + ")", kPrimaryPrecedence };
 	return Expression{ operandText(*arrayText, kPrimaryPrecedence) + "[" + indexText->text + "]", kPrimaryPrecedence };
 }
 
 std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	if (store->arrayOp.arrType == ArrayOp::String)
+		return std::nullopt;
 	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
 	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
@@ -894,7 +898,20 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
-	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
+	// A typed-data object can be stored in a field before its elements are
+	// accessed. When its class is not available, the length load is still a
+	// stable typed-data fact. Preserve the element access for that case instead
+	// of inventing a field name such as field_18.
+	const auto payloadOffset = (int32_t)dart::UntaggedTypedData::payload_offset();
+	if (size != 0 && mayBeTypedData(object) && offset >= payloadOffset && (offset - payloadOffset) % size == 0)
+		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string((offset - payloadOffset) / size) + "]";
+	const auto fieldClass = classWithFieldsOf(object);
+	if (!isSetter && fieldClass != nullptr && fieldClass->Ptr() != dart::Class::null()
+		&& dart::Class::Handle(fieldClass->Ptr()).is_enum_class())
+		for (auto* declaring = fieldClass; declaring != nullptr; declaring = declaring->Parent())
+			if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Name() == "_name")
+				return operandText(*objectText, kPrimaryPrecedence) + ".name";
+	const auto name = names.InstanceFieldName(fieldClass, offset, isSetter, consumed);
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
@@ -930,6 +947,32 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 	}
 	if (const auto* field = sourceFieldOf(value))
 		return field->cls;
+	// A field's source declaration may be unavailable even though its AOT Field
+	// object still retains a concrete declared type.  This is common for an app
+	// field such as `late MobileScannerController _controller`: the next access
+	// through that field otherwise loses the receiver class and is emitted as a
+	// synthetic `field_<offset>` access.  Recover only an exact class type from
+	// the field metadata.  Generic type parameters and dynamic fields remain
+	// unresolved instead of guessing a receiver.
+	if (auto* load = code.FieldLoadOf(value)) {
+		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+		const DartClass* owner = object != nullptr ? (IsThis(object) ? thisClass : declaredClassOf(object)) : nullptr;
+		for (const auto* declaring = owner; declaring != nullptr; declaring = declaring->Parent()) {
+			const auto* dartField = declaring->InstanceField((int32_t)load->offset + dart::kHeapObjectTag);
+			if (dartField == nullptr || dartField->Ptr() == nullptr)
+				continue;
+			const auto& type = dart::AbstractType::Handle(dart::Field::Handle(dartField->Ptr()).type());
+			if (!type.IsType())
+				break;
+			const auto candidates = classesWithIds(type.type_class_id(), type.type_class_id()).types;
+			const auto exact = std::ranges::find_if(candidates, [&](const DartClass* candidate) {
+				return candidate != nullptr && candidate->Id() == (uint32_t)type.type_class_id();
+			});
+			if (exact != candidates.end())
+				return *exact;
+			break;
+		}
+	}
 	const auto* callee = calledFunction(code.DefinitionOf(value));
 	const auto* method = callee != nullptr ? callee->Class().SourceMethod(callee->Name()) : nullptr;
 	return method != nullptr ? method->returnedClass : nullptr;
