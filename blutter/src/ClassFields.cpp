@@ -141,6 +141,30 @@ std::optional<std::string> symbolLiteral(const dart::Instance& symbol, uintptr_t
 	return Util::IsDartIdentifier(text) ? std::optional("#" + text) : std::nullopt;
 }
 
+dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase)
+{
+	const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset);
+	return slot->IsHeapObject() ? slot->Decompress(heapBase) : slot->DecompressSmi();
+}
+
+std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+	const ClassNameWriter& writeClassName, Consumed& consumed)
+{
+	const auto& dartCls = *app.GetClass(obj.GetClassId());
+	if (dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
+		const DartField* dartField = nullptr;
+		for (const auto* owner = &dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
+			dartField = owner->InstanceField(offset);
+		const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset));
+		const auto* sourceField = dartCls.SourceField(offset);
+		const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
+		if (type == "double")
+			return renderDartDouble(std::bit_cast<double>(bits));
+		return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
+	}
+	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writeClassName, consumed);
+}
+
 // Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
 std::optional<std::string> constantObjectCreation(const dart::Instance& obj, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
@@ -159,24 +183,7 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 			return std::nullopt;
 		typesText = *text;
 	}
-	const auto ptr = dart::UntaggedObject::ToAddr(obj.ptr());
-	const auto bitmap = dartCls->UnboxedFieldsBitmap();
-	const auto valueAt = [&](int32_t offset) -> std::optional<std::string> {
-		if (bitmap.Get(offset / dart::kCompressedWordSize)) {
-			const DartField* dartField = nullptr;
-			for (const auto* owner = dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
-				dartField = owner->InstanceField(offset);
-			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(ptr + offset));
-			const auto* sourceField = dartCls->SourceField(offset);
-			const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
-			if (type == "double")
-				return renderDartDouble(std::bit_cast<double>(bits));
-			return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
-		}
-		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
-		const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
-		return constantText(fieldValue, app, fieldsConstructorOfClassId, writeClassName, consumed);
-	};
+	const auto valueAt = [&](int32_t offset) { return constantFieldText(obj, offset, app, fieldsConstructorOfClassId, writeClassName, consumed); };
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
 	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
@@ -194,7 +201,7 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 		const auto* ownField = dartCls->InstanceField(offset);
 		const auto name = dartCls->FieldParameterName(offset);
 		const auto value = valueAt(offset);
-		if (bitmap.Get(offset / dart::kCompressedWordSize))
+		if (dartCls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
 		if (value == "null")
 			continue;
