@@ -40,7 +40,7 @@ struct ClassesWithFields {
 std::string dartFieldComment(const dart::Field& field);
 DartCode typeOfConstantValues(const DartField& dartField);
 #ifndef NO_CODE_ANALYSIS
-std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs);
+std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated);
 #endif
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);

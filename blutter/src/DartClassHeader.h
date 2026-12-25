@@ -15,6 +15,7 @@ struct ClassHierarchy {
 
 std::string classHeadComment(DartClass& dartCls);
 bool hasSourceName(const DartClass& dartCls, bool isObfuscated);
+bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated);
 bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
 bool isNameableIn(const DartLibrary& library, const DartClass& named, bool isObfuscated);
 ClassHierarchy classHierarchy(const DartClass& dartCls, DartTypeDb& typeDb);

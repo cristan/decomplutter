@@ -491,8 +491,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			clues.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
-		// A private class of the SDK or Flutter is written by its private name, which no file of dart/ can use,
-		// as dart/ has no file for its library to declare a public name in.
+		// A private class of the SDK or Flutter that dart/ doesn't declare is written by its private name, which no file of dart/ can use.
 		const std::function<bool(const DartClass&)> isNameable = [&](const DartClass& dartCls) {
 			const bool isPrivateClassOfSdkOrFlutter = dartCls.Name().starts_with('_') && dartCls.Library().isInternal;
 			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
@@ -598,7 +597,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			if (!argumentsOnStack)
 				argumentsOnStack = 1;
 		}
-	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
+	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs, isObfuscated);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));

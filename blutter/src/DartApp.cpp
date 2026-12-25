@@ -1177,7 +1177,7 @@ void DartApp::renameClassesWithUnusableNames()
 	}
 }
 
-// Picks the typedef name of each private class of a library dart/ writes, unique among all classes, top-level members and typedefs.
+// Picks the typedef name of each private class dart/ declares, unique among all classes, top-level members and typedefs.
 void DartApp::pickTypeAliasNames()
 {
 	std::unordered_set<std::string> takenNames;
@@ -1190,11 +1190,10 @@ void DartApp::pickTypeAliasNames()
 			if (fn->Size() > 0)
 				takenNames.insert(fn->Name());
 	}
+	const bool isObfuscated = IsObfuscated();
 	for (const auto* dartLib : libs) {
-		if (dartLib->isInternal)
-			continue;
 		for (auto* dartCls : dartLib->classes) {
-			if (!dartCls->Name().starts_with('_'))
+			if (!dartCls->Name().starts_with('_') || !isDeclaredInDartFolder(*dartCls, isObfuscated))
 				continue;
 			dartCls->aliasName = Util::FreePublicName(dartCls->Name(), [&](const std::string& name) { return takenNames.contains(name); });
 			takenNames.insert(dartCls->aliasName);
@@ -1382,7 +1381,8 @@ void DartApp::loadFromObjectPool()
 			if (obj.IsField()) {
 				const auto& field = dart::Field::Cast(obj);
 				auto dartCls = GetClass(field.Owner().untag()->id());
-				auto dartField = dartCls->AddField(field.ptr());
+				const auto existingField = std::ranges::find(dartCls->Fields(), field.ptr(), &DartField::Ptr);
+				auto dartField = existingField != dartCls->Fields().end() ? *existingField : dartCls->AddField(field.ptr());
 				if (dartField->IsStatic()) {
 					ASSERT(!staticFields.contains(dartField->Offset()));
 					staticFields[dartField->Offset()] = dartField;

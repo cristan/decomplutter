@@ -212,7 +212,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 
 	for (auto dartFn : dartCls.Functions()) {
 		if (!dartSources.contains(dartFn)) {
-			if (dartFn->Size() > 0)
+			if (dartFn->Size() > 0 && !dartCls.Library().isInternal)
 				dartClass.functionsWithoutDart.push_back(dartFn);
 			continue;
 		}
@@ -332,10 +332,11 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 {
 	const auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
+	const bool isObfuscated = app.IsObfuscated();
 	for (auto dartLib : app.libs) {
-		if (dartLib->isInternal)
-			continue;
 		for (auto dartCls : dartLib->classes) {
+			if (!isDeclaredInDartFolder(*dartCls, isObfuscated))
+				continue;
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
 			auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
@@ -424,7 +425,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 
 	for (auto dartLib : app.libs) {
-		if (dartLib->isInternal)
+		std::vector<DartClass*> classesOfFile;
+		std::ranges::copy_if(dartLib->classes, std::back_inserter(classesOfFile), [&](const DartClass* dartCls) { return headOfClass.contains(dartCls); });
+		if (classesOfFile.empty())
 			continue;
 
 		auto out_file = dartLib->FilePath(dartDir.string());
@@ -433,7 +436,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		takenPaths.insert(toLower(out_file));
 
 		std::vector<DartClassSource> dartClasses;
-		for (auto dartCls : dartLib->classes) {
+		if (dartLib->isInternal)
+			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Classes of {} that the obfuscator seems to have renamed, without their functions.", dartLib->url) } } });
+		for (auto dartCls : classesOfFile) {
 			const auto& head = headOfClass.at(dartCls);
 			if (head.header && !head.isTopLevel) {
 				classes.declaredClasses.insert(dartCls);

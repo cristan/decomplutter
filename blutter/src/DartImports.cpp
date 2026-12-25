@@ -72,11 +72,11 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		const auto& classLibrary = dartCls->Library();
 		const auto name = className(*dartCls);
 		const bool isAliased = aliasedClasses.contains(dartCls);
-		if (&classLibrary == &library || declarationsWithName.at(name) > 1 || (!isAliased && !isNameableOutsideItsLibrary(*dartCls, isObfuscated)))
+		if ((&classLibrary == &library && declaredClasses.contains(dartCls)) || declarationsWithName.at(name) > 1 || (!isAliased && !isNameableOutsideItsLibrary(*dartCls, isObfuscated)))
 			continue;
 		if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end() && declaredClasses.contains(dartCls))
 			namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
-		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && classLibrary.url != "dart:core")
+		else if (classLibrary.isInternal && classLibrary.ptr != nullptr && classLibrary.url != "dart:core" && hasSourceName(*dartCls, isObfuscated))
 			namesOfImport[uriToImport(classLibrary.url)].insert(name);
 	}
 	const auto importTopLevelName = [&](const std::string& name, const DartLibrary& declaringLibrary, bool isInDartFile) {

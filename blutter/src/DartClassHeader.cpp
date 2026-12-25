@@ -29,8 +29,8 @@ std::string classHeadComment(DartClass& dartCls)
 	return comment;
 }
 
-// Returns whether a class of the SDK or of Flutter has the name its source gives it:
-// in an obfuscated app only when the VM has a symbol for its name, such as Future and _RegExp have, as the obfuscator renamed the others.
+// Returns whether an SDK or Flutter class is known to have its source name:
+// in obfuscated apps, when the VM or its library's source has that name.
 bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 {
 	static const std::unordered_set<std::string_view> vmSymbols{
@@ -38,21 +38,22 @@ bool hasSourceName(const DartClass& dartCls, bool isObfuscated)
 		PREDEFINED_SYMBOLS_LIST(SYMBOL_LITERAL)
 #undef SYMBOL_LITERAL
 	};
-	return !isObfuscated || vmSymbols.contains(dartCls.Name());
+	return !isObfuscated || vmSymbols.contains(dartCls.Name()) || (dartCls.Source() != nullptr && dartCls.Mixin() == nullptr);
+}
+
+bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated)
+{
+	return !dartCls.Library().isInternal || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
 }
 
 // Returns whether dart/ can import a class into the files of other libraries:
 // not when its name is private, which only its own library can use,
-// nor when it is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now,
-// nor when it is of the SDK or of Flutter and lost its name.
+// nor when it kept its name and is of the SDK's private libraries, such as dart:_http, which nothing is imported from for now.
 bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated)
 {
-	const auto& library = dartCls.Library();
 	if (dartCls.Name().starts_with('_'))
 		return false;
-	if (!library.isInternal)
-		return true;
-	return !library.url.starts_with("dart:_") && hasSourceName(dartCls, isObfuscated);
+	return isDeclaredInDartFolder(dartCls, isObfuscated) || (hasSourceName(dartCls, isObfuscated) && !dartCls.Library().url.starts_with("dart:_"));
 }
 
 // Classes of different libraries can have the same name.
