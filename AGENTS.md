@@ -24,9 +24,4 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
 - Before improving how an app is decompiled, find the testapp/ feature that compiles to the same assembly,
   and compare its decompiled Dart with its source. Add a minimal feature only when none does.
 - The test app serves real apps: change it to reproduce what real apps do, not to raise how much of it decompiles.
-- The unit tests in testapp/test are compiled and decompiled together with the test app, so even a new test can break an older one.
-- When an improvement can have a unit test that fails without it, add one in the same commit, with values that would show a mistake.
-  If a value makes it fail, fix the cause. Only if the mistake is in older code, leave the value out and say why in the commit message.
-- When your commit makes an older unit test fail, fix decomplutter, not the test.
-  Only if for now it would have to guess, take out the checks that fail, in a commit of its own that says what it can't tell.
-- Choose improvements by what you see in real apps, not to make a test possible.
+- Whenever you decompile a new construct or fix an issue, add a unit test for it.
