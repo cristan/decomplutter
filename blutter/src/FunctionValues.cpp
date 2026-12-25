@@ -584,6 +584,13 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		consumed.results.insert(value);
 		return Expression{ WritesIntConversion(value) ? WithIntConversion(*code.DefinitionOf(value), *variable) : *variable, kPrimaryPrecedence };
 	}
+	if (value->kind == SsaValue::SetByRuntime && !value->var.slot && !describesUnwritableValues) {
+		auto& name = nameOfCaughtObject[{ value->block, value->var.reg }];
+		if (name.empty())
+			name = takeName(value->var.reg == dart::kExceptionObjectReg ? "error" : "stackTrace", takenNames);
+		consumed.caughtObjects.insert(value);
+		return Expression{ name, kPrimaryPrecedence };
+	}
 	if (value->kind == SsaValue::RecordField) {
 		const auto record = ObjectValue(value->operands[0], consumed);
 		return record ? std::optional(Expression{ record->text + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;
@@ -735,6 +742,11 @@ std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const 
 std::optional<int64_t> FunctionValues::AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const {
 	const auto number = Immediate(LoadedConstant(assigned));
 	return !number || HoldsUnboxedInt(code, joinedValue) ? number : returnedValues.contains(joinedValue) ? ReturnedInt(assigned) : std::nullopt;
+}
+
+std::optional<std::string> FunctionValues::NameOfCaughtObject(int catchBlock, int reg) const {
+	const auto name = nameOfCaughtObject.find({ catchBlock, reg });
+	return name != nameOfCaughtObject.end() ? std::optional(name->second) : std::nullopt;
 }
 
 bool FunctionValues::AssignLoopVariable(SsaValue* value) {

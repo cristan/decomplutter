@@ -459,6 +459,10 @@ inline bool IsThrow(ILInstr* il) {
 	return IsCallTo(il, "ThrowStub");
 }
 
+inline bool IsRethrow(ILInstr* il) {
+	return IsCallTo(il, "ReThrowStub");
+}
+
 inline bool IsTrap(ILInstr* il) {
 	return il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.id == ARM64_INS_BRK;
 }

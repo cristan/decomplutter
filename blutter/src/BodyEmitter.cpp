@@ -13,12 +13,17 @@
 
 BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
 	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
-	isGenerativeConstructor(isGenerativeConstructor), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
-	instructionsOfStatement(functionStatements.InstructionsOfStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
+	isGenerativeConstructor(isGenerativeConstructor), functionStatements(functionStatements), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
+	instructionsOfStatement(functionStatements.InstructionsOfStatement()), valuesReadByStatement(functionStatements.ValuesReadByStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
 	stats(stats), immediatelyDominatedBlocks(blocks.size()) {
-	for (const int block : cfg.PostOrder() | std::views::reverse)
-		if (block != 0)
-			immediatelyDominatedBlocks[cfg.Idom()[block]].push_back(block);
+	for (const int block : cfg.PostOrder() | std::views::reverse) {
+		if (block == 0)
+			continue;
+		// A failed check's code is written with the check, so a catch block that only it leads to belongs to the block before.
+		int dominator = block;
+		do dominator = cfg.Idom()[dominator]; while (cfg.EndsInThrowingStubCall(dominator));
+		immediatelyDominatedBlocks[dominator].push_back(block);
+	}
 	computeReturns();
 }
 
@@ -36,17 +41,17 @@ void BodyEmitter::computeReturns() {
 			continue;
 		Consumed objectConsumed;
 		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ *tearOff, EmitterOutcome::Closure, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ *tearOff, EmitterOutcome::Closure, objectConsumed.instructions, objectConsumed.VariablesRead() });
 			consumed.merge(objectConsumed);
 			continue;
 		}
 		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ *object, EmitterOutcome::Literal, objectConsumed.instructions });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ *object, EmitterOutcome::Literal, objectConsumed.instructions, objectConsumed.VariablesRead() });
 			consumed.merge(objectConsumed);
 			continue;
 		}
 		if (const auto number = values.ReturnedInt(returnValue->second)) {
-			computedReturnOfBlock.emplace(block, ComputedReturn{ literal(std::to_string(*number)), EmitterOutcome::Literal, { returnValue->second->defAddr } });
+			computedReturnOfBlock.emplace(block, ComputedReturn{ literal(std::to_string(*number)), EmitterOutcome::Literal, { returnValue->second->defAddr }, {} });
 			consumed.instructions.insert(returnValue->second->defAddr);
 			continue;
 		}
@@ -59,7 +64,7 @@ void BodyEmitter::computeReturns() {
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });
 		const auto outcome = isRecordOrRecordField ? EmitterOutcome::Record : isField ? EmitterOutcome::Field : isClosure ? EmitterOutcome::Closure : objectConsumed.joinedValues.empty() ? EmitterOutcome::Boxed : EmitterOutcome::JoinedValue;
-		computedReturnOfBlock.emplace(block, ComputedReturn{ *object, outcome, objectConsumed.instructions });
+		computedReturnOfBlock.emplace(block, ComputedReturn{ *object, outcome, objectConsumed.instructions, objectConsumed.VariablesRead() });
 		consumed.merge(objectConsumed);
 	}
 }
@@ -76,6 +81,7 @@ std::set<int> BodyEmitter::writeConditions() {
 			if (const auto condition = conditionWhereTaken(block, conditionConsumed)) {
 				conditionOfBlock.emplace(block, *condition);
 				instructionsOfCondition.emplace(block, conditionConsumed.instructions).first->second.insert(code.InstructionsIn(block).back()->Start());
+				valuesReadByCondition.emplace(block, conditionConsumed.VariablesRead());
 				consumed.merge(conditionConsumed);
 			}
 			else
@@ -104,7 +110,10 @@ ILInstr* BodyEmitter::ConditionInstruction(int block) const {
 std::vector<DartStatement> BodyEmitter::Statements() {
 	std::vector<DartStatement> statements;
 	writeFrom(0, statements);
-	return WithChoicesAsValues(std::move(statements));
+	const auto writtenAddrs = InstructionAddrsOf(statements);
+	if (cfg.HasCatchBlock() && std::ranges::any_of(code.All(), [&](const auto& il) { return cfg.Idom()[code.BlockOf(il->Start())] != -1 && code.MayThrow(il.get()) && !writtenAddrs.contains(il->Start()); }))
+		allTriesWritten = false;
+	return WithChoicesAsValues(WithDeclarationsBeforeTry(std::move(statements)));
 }
 
 void BodyEmitter::addJoinedValuesOfAssignments() {
@@ -224,7 +233,8 @@ void BodyEmitter::writeFrom(std::optional<int> block, std::vector<DartStatement>
 std::optional<int> BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStatement>& out) {
 	auto blockAfter = code.AllLoops().BlockAfter(loop);
 	const bool followsOnlyThisLoop = blockAfter && cfg.Dominates(loop.header, *blockAfter) && !isWrittenAfterOpenLoop(*blockAfter);
-	if (followsOnlyThisLoop && (readsVariablesOf(loop, *blockAfter) || leadsToOtherBlockAfter(loop, *blockAfter)))
+	const auto isInCatchBlockInLoop = [&] { return cfg.CatchBlockAround(*blockAfter) != cfg.CatchBlockAround(loop.header); };
+	if (followsOnlyThisLoop && (readsVariablesOf(loop, *blockAfter) || leadsToOtherBlockAfter(loop, *blockAfter) || isInCatchBlockInLoop()))
 		blockAfter.reset();
 	if (blockAfter && followsOnlyThisLoop)
 		declareJoinedValues(joinedValuesWhere([&](int join) { return join == *blockAfter; }), out);
@@ -241,11 +251,19 @@ std::optional<int> BodyEmitter::writeBlock(int block, std::vector<DartStatement>
 	auto statementsOfBlock = statementsOf(block);
 	std::vector<DartStatement> leadingToJoin;
 	auto blockAfter = blocks[block].succs.empty() ? std::nullopt : writeBranch(block, statementsOfBlock, leadingToJoin);
-	std::ranges::move(statementsOfBlock, std::back_inserter(out));
+	const bool hasCatchBlock = std::ranges::any_of(immediatelyDominatedBlocks[block], [&](int dominated) { return cfg.IsCatchBlock(dominated); });
+	if (!hasCatchBlock)
+		std::ranges::move(statementsOfBlock, std::back_inserter(out));
 	declareJoinedValues(joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
 	if (blocks[block].succs.empty())
-		writeReturn(block, out);
+		writeReturn(block, hasCatchBlock ? statementsOfBlock : out);
 	for (const int dominated : immediatelyDominatedBlocks[block]) {
+		if (cfg.IsCatchBlock(dominated)) {
+			writeFrom(std::exchange(blockAfter, std::nullopt), leadingToJoin);
+			std::ranges::move(leadingToJoin, std::back_inserter(statementsOfBlock));
+			leadingToJoin = withTry(std::exchange(statementsOfBlock, {}), dominated);
+			continue;
+		}
 		if (!isJoin(dominated) || isWrittenAfterOpenLoop(dominated))
 			continue;
 		writeFrom(std::exchange(blockAfter, std::nullopt), leadingToJoin);
@@ -262,6 +280,59 @@ std::optional<int> BodyEmitter::writeBlock(int block, std::vector<DartStatement>
 	return blockAfter;
 }
 
+std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> statements, int catchBlock) {
+	std::set<uint64_t> caughtAddrs;
+	for (const auto& call : cfg.CallsCaughtBy(catchBlock))
+		if (ILInstr* il = code.InstructionContaining(call.addr); code.MayThrow(il))
+			caughtAddrs.insert(il->Start());
+	const auto isCaught = [&](uint64_t addr) { return caughtAddrs.contains(addr); };
+	const auto hasCaughtCall = [&](const DartStatement& statement) { return std::ranges::any_of(InstructionAddrsOf({ statement }), isCaught); };
+	// A `try` inside the statement catches what its body throws.
+	const std::function<bool(const DartStatement&)> throwsUncaughtError = [&](const DartStatement& statement) {
+		return std::ranges::any_of(statement.instructionAddrs, [&](uint64_t addr) { return !isCaught(addr) && code.MayThrow(code.InstructionAt(addr)); })
+			|| (statement.kind != DartStatement::Try && std::ranges::any_of(statement.body, throwsUncaughtError)) || std::ranges::any_of(statement.elseBody, throwsUncaughtError);
+	};
+	std::vector<DartStatement> statementsOfCatchBlock;
+	writeFrom(catchBlock, statementsOfCatchBlock);
+	DartStatement tryStatement{ .kind = DartStatement::Try, .elseBody = { catchClause(std::move(statementsOfCatchBlock), catchBlock) } };
+	const auto first = std::ranges::find_if(statements, hasCaughtCall);
+	if (first == statements.end() || !std::ranges::includes(InstructionAddrsOf(statements), caughtAddrs)) {
+		allTriesWritten = false;
+		return statements;
+	}
+	const auto afterLast = std::ranges::find_if(statements | std::views::reverse, hasCaughtCall).base();
+	const auto end = std::any_of(afterLast, statements.end(), throwsUncaughtError) ? afterLast : statements.end();
+	const auto addrsInTry = InstructionAddrsOf({ first, end });
+	// A `try` can't hold the declaration of a captured variable that code outside it uses.
+	const auto isUsedElsewhere = [&](uint64_t addr) {
+		if (!IsCallTo(code.InstructionAt(addr), "AllocateContextStub"))
+			return false;
+		SsaValue* context = code.ResultOfCallAt(addr);
+		return std::ranges::any_of(reaching.useOf, [&](const auto& read) {
+			const auto* reader = code.InstructionAt(read.first.first);
+			return read.second == context && !addrsInTry.contains(reader->Start()) && reader->Kind() != ILInstr::MoveReg && reader->Kind() != ILInstr::StoreFrameSlot && !functionStatements.IsStoreWithoutStatement(reader->Start());
+		});
+	};
+	if (std::any_of(first, afterLast, throwsUncaughtError) || std::ranges::any_of(addrsInTry, isUsedElsewhere)) {
+		allTriesWritten = false;
+		return statements;
+	}
+	tryStatement.body.assign(std::make_move_iterator(first), std::make_move_iterator(end));
+	statements.insert(statements.erase(first, end), std::move(tryStatement));
+	return statements;
+}
+
+DartStatement BodyEmitter::catchClause(std::vector<DartStatement> body, int catchBlock) const {
+	const auto variablesRead = VariablesReadIn(body);
+	const auto nameWhenRead = [&](int reg) {
+		const auto name = values.NameOfCaughtObject(catchBlock, reg);
+		return name && variablesRead.contains(*name) ? name : std::nullopt;
+	};
+	const auto exception = nameWhenRead(dart::kExceptionObjectReg);
+	const auto stackTrace = nameWhenRead(dart::kStackTraceObjectReg);
+	return { .kind = DartStatement::Catch, .text = "catch (" + exception.value_or("_") + (stackTrace ? ", " + *stackTrace : "") + ")", .body = std::move(body) };
+}
+
 std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out) {
 	const auto& succs = blocks[block].succs;
 	if (succs.size() == 1) {
@@ -273,7 +344,7 @@ std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement
 	const int notTaken = succs[1];
 	if (conditionOfBlock.contains(block) || blocksWithUnwrittenCondition.contains(block)) {
 		// What runs when the branch isn't taken goes first, as that is the order in which the code lays them out.
-		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].Negated(), .instructionAddrs = instructionsOfCondition[block] };
+		DartStatement ifStatement{ .kind = DartStatement::If, .condition = conditionOfBlock[block].Negated(), .instructionAddrs = instructionsOfCondition[block], .variablesRead = variablesOf(valuesReadByCondition[block]) };
 		moveCallAtEndIntoCondition(block, ifStatement, statementsOfBlock);
 		writeFrom(writeJump(block, notTaken, ifStatement.body), ifStatement.body);
 		writeFrom(writeJump(block, taken, ifStatement.elseBody), ifStatement.elseBody);
@@ -304,13 +375,15 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 		std::vector<std::string> names;
 		DartText newValues;
 		std::set<uint64_t> instructionAddrs;
+		std::set<std::string> variablesRead;
 		for (SsaValue* value : assigned) {
 			newValues += (names.empty() ? "" : ", ") + assignmentOf(value).value.text;
 			names.push_back(values.VariableOfJoinedValue(value).name);
 			instructionAddrs.insert(assignmentOf(value).consumed.instructions.begin(), assignmentOf(value).consumed.instructions.end());
+			variablesRead.merge(variablesOf(assignmentOf(value).consumed.VariablesRead()));
 		}
 		out.push_back({ .kind = DartStatement::Assign, .text = isDeclaration ? values.VariableOfJoinedValue(assigned.front()).type : "", .variables = std::move(names),
-			.value = assigned.size() == 1 ? assignmentOf(assigned.front()).value : Expression{ "(" + newValues + ")", kPrimaryPrecedence }, .instructionAddrs = std::move(instructionAddrs) });
+			.value = assigned.size() == 1 ? assignmentOf(assigned.front()).value : Expression{ "(" + newValues + ")", kPrimaryPrecedence }, .instructionAddrs = std::move(instructionAddrs), .variablesRead = std::move(variablesRead) });
 	}
 }
 
@@ -350,9 +423,19 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 			if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())
 				statement.instructionAddrs.insert(others->second.begin(), others->second.end());
 		}
+		if (const auto valuesRead = valuesReadByStatement.find(addr); valuesRead != valuesReadByStatement.end())
+			statement.variablesRead = variablesOf(valuesRead->second);
 		statements.push_back(std::move(statement));
 	}
 	return statements;
+}
+
+std::set<std::string> BodyEmitter::variablesOf(const std::set<SsaValue*>& valuesRead) const {
+	std::set<std::string> variables;
+	for (SsaValue* value : valuesRead)
+		variables.insert(value->kind == SsaValue::SetByRuntime ? *values.NameOfCaughtObject(value->block, value->var.reg)
+			: consumed.joinedValues.contains(value) ? values.VariableOfJoinedValue(value).name : *values.ResultVariable(value));
+	return variables;
 }
 
 std::optional<Condition> BodyEmitter::conditionWhereTaken(int block, Consumed& conditionConsumed) {
@@ -405,10 +488,12 @@ bool BodyEmitter::endsWithCallFor(SsaValue* value, const std::vector<DartStateme
 	return variable && callAt.contains(values.StatementAddr(value)) && !statements.empty() && statements.back().kind == DartStatement::Assign && statements.back().variables == std::vector{ *variable };
 }
 
-std::optional<Expression> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs) {
+std::optional<Expression> BodyEmitter::takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, DartStatement& reader) {
 	if (value == nullptr || !endsWithCallFor(value, out))
 		return std::nullopt;
-	instructionAddrs.merge(out.back().instructionAddrs);
+	reader.instructionAddrs.merge(out.back().instructionAddrs);
+	reader.variablesRead.merge(out.back().variablesRead);
+	reader.variablesRead.erase(*values.ResultVariable(value));
 	out.pop_back();
 	return resultOf(callAt.at(values.StatementAddr(value)));
 }
@@ -427,7 +512,7 @@ void BodyEmitter::moveCallAtEndIntoAssignment(int from, int to, std::vector<Dart
 		const bool isBool = first.value.isBool;
 		first.value = resultOf(callAt.at(values.StatementAddr(value)));
 		first.value.isBool |= isBool;
-		takeCallAtEnd(value, statementsOfBlock, first.instructionAddrs);
+		takeCallAtEnd(value, statementsOfBlock, first);
 		return;
 	}
 }
@@ -442,12 +527,15 @@ void BodyEmitter::moveCallAtEndIntoCondition(int block, DartStatement& ifStateme
 	if (values.WriteWithCallInPlace(*result, resultOf(callAt.at(values.StatementAddr(*result))), [&] { condition = dartConditionWhereTaken(block, ignored); }) != 1 || !condition)
 		return;
 	ifStatement.condition = condition->Negated();
-	takeCallAtEnd(*result, out, ifStatement.instructionAddrs);
+	takeCallAtEnd(*result, out, ifStatement);
 }
 
 void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
-	std::set<uint64_t> instructionAddrs;
-	const auto appendReturn = [&](Expression value) { out.push_back({ .kind = DartStatement::Return, .value = std::move(value), .instructionAddrs = std::move(instructionAddrs) }); };
+	DartStatement returned{ .kind = DartStatement::Return };
+	const auto appendReturn = [&](Expression value) {
+		returned.value = std::move(value);
+		out.push_back(std::move(returned));
+	};
 	const auto retAddr = retAddrOfBlock.find(block);
 	if (retAddr == retAddrOfBlock.end()) {
 		const auto instructions = code.InstructionsIn(block);
@@ -458,17 +546,18 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 			allReturnsWritten = false;   // indirect tail, or a trap after something not written as Dart
 		else {
 			out.back().instructionAddrs.insert(last->Start());
-			if (ILInstr* call = instructions[instructions.size() - 2].get(); IsThrow(call)) {
-				DartText thrown = std::move(out.back().text);
-				instructionAddrs = std::move(out.back().instructionAddrs);
+			if (ILInstr* call = instructions[instructions.size() - 2].get(); IsThrow(call) || IsRethrow(call)) {
+				returned = std::move(out.back());
+				returned.kind = DartStatement::Return;
 				out.pop_back();
-				const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out, instructionAddrs);
-				out.push_back({ .kind = DartStatement::Return, .text = thrownCall ? "throw " + thrownCall->text + ";" : thrown, .instructionAddrs = std::move(instructionAddrs) });
+				if (const auto thrownCall = takeCallAtEnd(code.ValueReadAt(call->Start(), A64::Register::R0), out, returned))
+					returned.text = "throw " + thrownCall->text + ";";
+				out.push_back(std::move(returned));
 			}
 		}
 		return;
 	}
-	instructionAddrs.insert(retAddr->second);
+	returned.instructionAddrs.insert(retAddr->second);
 	if (asmWriter.Shows(retAddr->second)) {
 		Consumed returnConsumed;
 		const auto text = asmWriter.Write(code.InstructionAt(retAddr->second), returnConsumed);
@@ -479,19 +568,22 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 	if (isGenerativeConstructor) {
-		out.push_back({ .kind = DartStatement::Return, .text = ReturnWithoutValue, .instructionAddrs = std::move(instructionAddrs) });
+		returned.text = ReturnWithoutValue;
+		out.push_back(std::move(returned));
 		return;
 	}
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);
 	if (const auto resultVariable = values.ResultVariable(returnValue)) {
 		stats.outcomes.push_back(EmitterOutcome::ReturnedCall);
-		const auto returned = takeCallAtEnd(returnValue, out, instructionAddrs).value_or(literal(*resultVariable));
-		appendReturn(values.WritesIntConversion(returnValue) ? Expression{ WithIntConversion(*code.DefinitionOf(returnValue), returned.text), kPrimaryPrecedence } : returned);
+		returned.variablesRead.insert(*resultVariable);
+		const auto result = takeCallAtEnd(returnValue, out, returned).value_or(literal(*resultVariable));
+		appendReturn(values.WritesIntConversion(returnValue) ? Expression{ WithIntConversion(*code.DefinitionOf(returnValue), result.text), kPrimaryPrecedence } : result);
 		return;
 	}
 	if (const auto computed = computedReturnOfBlock.find(block); computed != computedReturnOfBlock.end()) {
 		stats.outcomes.push_back(computed->second.outcome);
-		instructionAddrs.insert(computed->second.instructionAddrs.begin(), computed->second.instructionAddrs.end());
+		returned.instructionAddrs.insert(computed->second.instructionAddrs.begin(), computed->second.instructionAddrs.end());
+		returned.variablesRead = variablesOf(computed->second.valuesRead);
 		appendReturn(computed->second.value);
 		return;
 	}

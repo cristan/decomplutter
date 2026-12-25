@@ -23,6 +23,7 @@ struct ComputedReturn {
 	Expression value;
 	EmitterOutcome outcome;
 	std::set<uint64_t> instructionAddrs;
+	std::set<SsaValue*> valuesRead;
 };
 
 // Writes a block's code before that of the blocks it dominates, so every variable is declared before its uses and in their scope.
@@ -40,6 +41,7 @@ public:
 
 	std::vector<DartStatement> Statements();
 	bool WroteAllReturns() const { return allReturnsWritten; }
+	bool WroteAllTries() const { return allTriesWritten; }
 	// Returns the values that change in a loop in a way that can't be written.
 	const std::set<SsaValue*>& UnwrittenLoopVariables() const { return unwrittenLoopVariables; }
 
@@ -55,11 +57,13 @@ private:
 	FnParams& params;
 	bool isRecovered;
 	bool isGenerativeConstructor;
+	const FunctionStatements& functionStatements;
 	const DartNames& names;
 	const std::map<uint64_t, DartCall>& callAt;
 	const std::map<uint64_t, DartText>& storeAt;
 	const std::map<uint64_t, DartText>& unsetFieldCommentAt;
 	const std::map<uint64_t, std::set<uint64_t>>& instructionsOfStatement;
+	const std::map<uint64_t, std::set<SsaValue*>>& valuesReadByStatement;
 	Consumed& consumed;
 	FunctionValues& values;
 	AsmWriter& asmWriter;
@@ -70,6 +74,7 @@ private:
 	std::unordered_map<int, ComputedReturn> computedReturnOfBlock;
 	std::map<int, Condition> conditionOfBlock;
 	std::map<int, std::set<uint64_t>> instructionsOfCondition;
+	std::map<int, std::set<SsaValue*>> valuesReadByCondition;
 	std::set<int> blocksWithUnwrittenCondition;
 	std::set<int> blocksWithConditionInAssembly;
 	std::set<SsaValue*> unwrittenLoopVariables;
@@ -80,6 +85,7 @@ private:
 	};
 	std::vector<OpenLoop> openLoops;
 	bool allReturnsWritten = true;
+	bool allTriesWritten = true;
 
 	void computeReturns();
 	void addJoinedValuesOfAssignments();
@@ -89,7 +95,7 @@ private:
 	// Returns whether the branch jumps past an instruction that is shown as assembly.
 	bool skipsAssembly(int block) const;
 	bool endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const;
-	std::optional<Expression> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
+	std::optional<Expression> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, DartStatement& reader);
 	void moveCallAtEndIntoAssignment(int from, int to, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& assignments);
 	void moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out);
 	bool isJoin(int block) const;
@@ -106,11 +112,15 @@ private:
 	// These return the block whose code comes next in out, if any.
 	std::optional<int> writeLoop(const Loop& loop, std::vector<DartStatement>& out);
 	std::optional<int> writeBlock(int block, std::vector<DartStatement>& out);
+	// Puts the statements whose errors the catch block catches in a `try`.
+	std::vector<DartStatement> withTry(std::vector<DartStatement> statements, int catchBlock);
+	DartStatement catchClause(std::vector<DartStatement> body, int catchBlock) const;
 	std::optional<int> writeGoTo(int to, std::vector<DartStatement>& out);
 	std::optional<int> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out);
 	std::optional<int> writeJump(int from, int to, std::vector<DartStatement>& out);
 
 	std::vector<DartStatement> statementsOf(int block) const;
+	std::set<std::string> variablesOf(const std::set<SsaValue*>& valuesRead) const;
 	std::optional<Condition> conditionWhereTaken(int block, Consumed& conditionConsumed);
 	std::optional<Condition> dartConditionWhereTaken(int block, Consumed& conditionConsumed);
 	void writeReturn(int block, std::vector<DartStatement>& out);

@@ -39,6 +39,27 @@ int catchSpecificType(String text) {
 }
 
 @neverInline
+int catchSeveralTypes(String text) {
+  try {
+    if (text.isEmpty) throw StateError('No text');
+    return int.parse(text);
+  } on FormatException {
+    return -1;
+  } on StateError {
+    return -2;
+  }
+}
+
+@neverInline
+String catchNullCheck(String? text) {
+  try {
+    return text!;
+  } catch (error) {
+    return 'none';
+  }
+}
+
+@neverInline
 String catchWithStackTrace(String text) {
   try {
     return int.parse(text).toString();
@@ -67,6 +88,43 @@ int rethrowException(List<String> log, String text) {
 }
 
 @neverInline
+int throwWithStackTrace(String text) {
+  try {
+    return int.parse(text);
+  } catch (error, stackTrace) {
+    Error.throwWithStackTrace(StateError('No number: $text'), stackTrace);
+  }
+}
+
+@neverInline
+String tryBeforeLoop(String text, String length) {
+  final int wantedLength;
+  try {
+    wantedLength = int.parse(length);
+  } catch (error) {
+    return text;
+  }
+  var padded = text;
+  while (padded.length < wantedLength) {
+    padded = '0$padded';
+  }
+  return padded;
+}
+
+@neverInline
+int tryInLoop(String text) {
+  var radix = 10;
+  while (true) {
+    try {
+      return int.parse(text, radix: radix);
+    } catch (error) {
+      if (radix == 16) rethrow;
+      radix += 6;
+    }
+  }
+}
+
+@neverInline
 int multipleCatches(List<int> numbers, int index) {
   try {
     return numbers[index] ~/ numbers[0];
@@ -83,8 +141,13 @@ void exerciseExceptions() {
   use(throwExpression(unknown()));
   use(tryCatch(unknown()));
   use(catchSpecificType(unknown()));
+  use(catchSeveralTypes(unknown()));
+  use(catchNullCheck(unknown()));
   use(catchWithStackTrace(unknown()));
   use(tryFinally(unknown(), unknown()));
   use(rethrowException(unknown(), unknown()));
+  use(throwWithStackTrace(unknown()));
+  use(tryBeforeLoop(unknown(), unknown()));
+  use(tryInLoop(unknown()));
   use(multipleCatches(unknown(), unknown()));
 }

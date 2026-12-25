@@ -2,7 +2,9 @@
 #include "DartStatements.h"
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -19,7 +21,11 @@ void removeJumpsAtEnd(std::vector<DartStatement>& statements, DartStatement::Kin
 	if (statements.empty() || statements.back().kind == DartStatement::Loop)
 		return;
 	removeJumpsAtEnd(statements.back().body, jump, block);
-	removeJumpsAtEnd(statements.back().elseBody, jump, block);
+	if (statements.back().kind == DartStatement::Try)
+		for (auto& catchClause : statements.back().elseBody)
+			removeJumpsAtEnd(catchClause.body, jump, block);
+	else
+		removeJumpsAtEnd(statements.back().elseBody, jump, block);
 }
 
 bool containsJump(const std::vector<DartStatement>& statements, DartStatement::Kind jump, int block) {
@@ -28,9 +34,9 @@ bool containsJump(const std::vector<DartStatement>& statements, DartStatement::K
 	});
 }
 
-bool containsBreakOutsideLoops(const std::vector<DartStatement>& statements, int block) {
+bool containsBreakOutsideLoopsAndTries(const std::vector<DartStatement>& statements, int block) {
 	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
-		return jumpsTo(statement, DartStatement::Break, block) || (statement.kind != DartStatement::Loop && (containsBreakOutsideLoops(statement.body, block) || containsBreakOutsideLoops(statement.elseBody, block)));
+		return jumpsTo(statement, DartStatement::Break, block) || (statement.kind != DartStatement::Loop && statement.kind != DartStatement::Try && (containsBreakOutsideLoopsAndTries(statement.body, block) || containsBreakOutsideLoopsAndTries(statement.elseBody, block)));
 	});
 }
 
@@ -101,6 +107,10 @@ bool canReachEnd(const std::vector<DartStatement>& statements) {
 		return true;
 	case DartStatement::If:
 		return canReachEnd(last.body) || canReachEnd(last.elseBody);
+	case DartStatement::Try:
+		return canReachEnd(last.body) || std::ranges::any_of(last.elseBody, [](const DartStatement& catchClause) { return canReachEnd({ catchClause }); });
+	case DartStatement::Catch:
+		return canReachEnd(last.body);
 	case DartStatement::Loop:
 		return last.condition || containsJump(last.body, DartStatement::BreakLoop, last.block);
 	case DartStatement::Return:
@@ -179,6 +189,13 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 			texts.push_back((needsLabel(statement.body, statement.block) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition ? statement.condition->text : "true") + ") {\n")
 				+ indentedTexts(statement.body, statement.block) + "}");
 			break;
+		case DartStatement::Try:
+			texts.push_back("try {\n" + indentedTexts(statement.body, innermostHeader) + "}");
+			for (const auto& catchClause : statement.elseBody)
+				texts.back() += " " + catchClause.text + " {\n" + indentedTexts(catchClause.body, innermostHeader) + "}";
+			break;
+		case DartStatement::Catch:
+			break;
 		case DartStatement::BreakLoop:
 		case DartStatement::Continue:
 			texts.push_back((statement.kind == DartStatement::BreakLoop ? "break" : "continue") + (statement.block == innermostHeader ? "" : std::format(" loop{}", statement.block)) + ";");
@@ -188,6 +205,16 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 }
 
 }  // namespace
+
+std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements) {
+	std::set<std::string> variables;
+	for (const auto& statement : statements) {
+		variables.insert(statement.variablesRead.begin(), statement.variablesRead.end());
+		variables.merge(VariablesReadIn(statement.body));
+		variables.merge(VariablesReadIn(statement.elseBody));
+	}
+	return variables;
+}
 
 std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements) {
 	std::set<uint64_t> addrs;
@@ -199,11 +226,60 @@ std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statemen
 	return addrs;
 }
 
+static void countReads(const std::vector<DartStatement>& statements, std::map<std::string, int>& readCounts) {
+	for (const auto& statement : statements) {
+		for (const auto& variable : statement.variablesRead)
+			++readCounts[variable];
+		countReads(statement.body, readCounts);
+		countReads(statement.elseBody, readCounts);
+	}
+}
+
+// Moves the declarations for which the predicate holds from the statements to `declarations`.
+static void takeDeclarations(std::vector<DartStatement>& statements, const std::function<bool(const std::string&)>& predicate, std::vector<DartStatement>& declarations) {
+	for (auto& statement : statements) {
+		if (statement.kind == DartStatement::Assign && statement.text != DartText() && predicate(statement.variables.front())) {
+			declarations.push_back({ .kind = DartStatement::Declare, .text = statement.text == DartText("final") ? "dynamic" : statement.text, .variables = statement.variables, .timesRead = statement.timesRead });
+			statement.text = "";
+		}
+		else if (statement.kind == DartStatement::Declare && predicate(statement.variables.front()))
+			declarations.push_back(statement);
+		takeDeclarations(statement.body, predicate, declarations);
+		takeDeclarations(statement.elseBody, predicate, declarations);
+	}
+	std::erase_if(statements, [&](const DartStatement& statement) { return statement.kind == DartStatement::Declare && predicate(statement.variables.front()); });
+}
+
+static std::vector<DartStatement> withDeclarationsBeforeTry(std::vector<DartStatement> statements, const std::map<std::string, int>& readCounts) {
+	std::vector<DartStatement> written;
+	for (auto& statement : statements) {
+		statement.body = withDeclarationsBeforeTry(std::move(statement.body), readCounts);
+		statement.elseBody = withDeclarationsBeforeTry(std::move(statement.elseBody), readCounts);
+		if (statement.kind == DartStatement::Try) {
+			std::map<std::string, int> readCountsInBody;
+			countReads(statement.body, readCountsInBody);
+			takeDeclarations(statement.body, [&](const std::string& variable) { return readCounts.contains(variable) && readCounts.at(variable) > readCountsInBody[variable]; }, written);
+		}
+		written.push_back(std::move(statement));
+	}
+	return written;
+}
+
+std::vector<DartStatement> WithDeclarationsBeforeTry(std::vector<DartStatement> statements) {
+	std::map<std::string, int> readCounts;
+	countReads(statements, readCounts);
+	return withDeclarationsBeforeTry(std::move(statements), readCounts);
+}
+
 std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statements, int block) {
 	removeJumpsAtEnd(statements, DartStatement::Break, block);
 	if (!containsJump(statements, DartStatement::Break, block))
 		return statements;
-	return { DartStatement{ .kind = DartStatement::Labeled, .block = block, .body = std::move(statements) } };
+	const auto firstWithJump = std::ranges::find_if(statements, [&](const DartStatement& statement) { return containsJump({ statement }, DartStatement::Break, block); });
+	DartStatement labeled{ .kind = DartStatement::Labeled, .block = block, .body = { std::make_move_iterator(firstWithJump), std::make_move_iterator(statements.end()) } };
+	statements.erase(firstWithJump, statements.end());
+	statements.push_back(std::move(labeled));
+	return statements;
 }
 
 DartStatement WithMergedTests(DartStatement ifStatement) {
@@ -222,6 +298,7 @@ DartStatement WithMergedTests(DartStatement ifStatement) {
 		const auto leadsToOther = eitherOf(first, second);
 		condition = isInBody ? leadsToOther.Negated() : leadsToOther;
 		ifStatement.instructionAddrs.merge(test.instructionAddrs);
+		ifStatement.variablesRead.merge(test.variablesRead);
 		other.front().instructionAddrs.merge(InstructionAddrsOf(sharesBody ? test.body : test.elseBody));
 		nested = sharesBody ? std::move(test.elseBody) : std::move(test.body);
 		return true;
@@ -231,7 +308,7 @@ DartStatement WithMergedTests(DartStatement ifStatement) {
 }
 
 bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block) {
-	return breakCount(statements, block) == 1 && !jumpsTo(statements.back(), DartStatement::Break, block) && containsBreakOutsideLoops(statements, block);
+	return breakCount(statements, block) == 1 && !jumpsTo(statements.back(), DartStatement::Break, block) && containsBreakOutsideLoopsAndTries(statements, block);
 }
 
 std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock) {
@@ -314,6 +391,7 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 		return loop;
 	loop.condition = onlyBreaks(test.body) ? test.condition->Negated() : test.condition;
 	loop.instructionAddrs = test.instructionAddrs;
+	loop.variablesRead = test.variablesRead;
 	auto repeated = onlyBreaks(test.body) ? test.elseBody : test.body;
 	repeated.insert(repeated.end(), std::make_move_iterator(loop.body.begin() + 1), std::make_move_iterator(loop.body.end()));
 	loop.body = std::move(repeated);

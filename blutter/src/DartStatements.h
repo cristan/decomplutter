@@ -17,6 +17,8 @@ struct DartStatement {
 		Loop,       // body, which repeats while condition holds, or until a BreakLoop when it has none
 		BreakLoop,
 		Continue,
+		Try,        // body, with its Catch statements in elseBody
+		Catch,      // body when the `try` before it throws, with its variables in text
 	} kind;
 	DartText text;
 	std::vector<std::string> variables = {};
@@ -29,20 +31,26 @@ struct DartStatement {
 	std::vector<DartStatement> elseBody;
 	// The addresses of the instructions that its text or condition stands for.
 	std::set<uint64_t> instructionAddrs = {};
+	std::set<std::string> variablesRead = {};
 };
+
+std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements);
 
 std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements);
 
-// Removes the Breaks to the block that end the statements, and labels the statements when other Breaks to it remain.
+// Removes the Breaks to the block that end the statements. If others remain, labels the statements from the first that contains one.
 std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statements, int block);
 
 // Merges an if statement with another that is all one of its branches has, when both lead to the same code.
 DartStatement WithMergedTests(DartStatement ifStatement);
 
-// Returns whether the statements have exactly one Break to the block, and it is inside one of them but outside loops.
+// Returns whether the statements have exactly one Break to the block, and it is inside one of them but outside loops and `try` statements.
 bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block);
 
 std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock);
+
+// Moves a variable's declaration to before the `try` when code outside the `try` body reads it.
+std::vector<DartStatement> WithDeclarationsBeforeTry(std::vector<DartStatement> statements);
 
 // Writes if statements that only choose a value as `? :`, and moves values into a next statement that only returns, assigns or tests them.
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);

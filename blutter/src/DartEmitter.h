@@ -32,7 +32,7 @@ struct VarInstance;
 // Boxed up to Record are counted per return statement, the others per function.
 enum class EmitterOutcome {
 	Real, WithBranches, Boxed, Field, Literal, Double, String, Param, ReturnedCall, JoinedValue, Closure, Record, WithCalls, WithStores,
-	RejectUnreachableCode, RejectCatchBlock, RejectIrreducible,
+	RejectUnreachableCode, RejectIrreducible,
 };
 
 // The outcomes of writing one function as Dart, for the statistics that a run ends with.

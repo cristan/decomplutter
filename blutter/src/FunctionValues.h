@@ -119,6 +119,8 @@ public:
 	bool WritesIntConversion(SsaValue* value) const;
 	uint64_t StatementAddr(SsaValue* value) const { return namedResults.at(withoutIntConversion(value)).statementAddr; }
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
+	// Returns the name of the catch block's exception or stack trace, or nothing when no expression reads it.
+	std::optional<std::string> NameOfCaughtObject(int catchBlock, int reg) const;
 	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
 	// Works out what each path sets the variable of a value that changes in a loop to, and returns whether that can be written.
 	bool AssignLoopVariable(SsaValue* value);
@@ -154,6 +156,7 @@ private:
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
+	std::map<std::pair<int, int>, std::string> nameOfCaughtObject; // keyed by the catch block and the register
 	struct CallInPlace {
 		SsaValue* result;
 		Expression call;

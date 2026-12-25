@@ -37,6 +37,8 @@ public:
 	const std::map<uint64_t, DartText>& UnsetFieldCommentAt() const { return unsetFieldCommentAt; }
 	// The addresses of the instructions that each statement stands for, besides the one at its own address.
 	const std::map<uint64_t, std::set<uint64_t>>& InstructionsOfStatement() const { return instructionsOfStatement; }
+	// The values that the statement at the address reads from variables.
+	const std::map<uint64_t, std::set<SsaValue*>>& ValuesReadByStatement() const { return valuesReadByStatement; }
 	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
 	bool IsStoreWithoutStatement(uint64_t addr) const { return storesWithoutStatement.contains(addr); }
 	bool IsContext(SsaValue* value);
@@ -67,6 +69,7 @@ private:
 	std::map<uint64_t, DartText> storeAt;
 	std::map<uint64_t, DartText> unsetFieldCommentAt;
 	std::map<uint64_t, std::set<uint64_t>> instructionsOfStatement;
+	std::map<uint64_t, std::set<SsaValue*>> valuesReadByStatement;
 	std::set<uint64_t> storesWithoutStatement;
 	std::set<uint64_t> statementsOnlyForVariables;
 

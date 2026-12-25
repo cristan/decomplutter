@@ -434,6 +434,12 @@ std::vector<ReachableCallInTry> FunctionCfg::CallsCaughtBy(int catchBlock) const
 	return calls;
 }
 
+std::optional<int> FunctionCfg::CatchBlockAround(int block) const {
+	while (!IsCatchBlock(block) && block != idom[block])
+		block = idom[block];
+	return IsCatchBlock(block) ? std::optional(block) : std::nullopt;
+}
+
 std::vector<uint64_t> FunctionCfg::EndsOfPathsInto(int block) const {
 	std::vector<uint64_t> addrs;
 	for (const int pred : ReachablePreds(block))

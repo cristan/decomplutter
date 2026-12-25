@@ -127,10 +127,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			stats.outcomes.push_back(EmitterOutcome::RejectUnreachableCode);
 			return std::nullopt;
 		}
-	if (cfg.HasCatchBlock()) {
-		stats.outcomes.push_back(EmitterOutcome::RejectCatchBlock);
-		return std::nullopt;
-	}
 	auto& unwrittenKinds = stats.unwrittenKinds;
 	// The SSA has no values for a loop that starts with the function's first instruction.
 	if (cfg.IsLoopHeader(0))
@@ -183,13 +179,15 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		unwrittenKinds.insert("class that dart/ has no name for");
 
 	const auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::vector<DartStatement>{};
-	const bool isWritten = unwrittenKinds.empty() && emitter.WroteAllReturns();
+	const bool isWritten = unwrittenKinds.empty() && emitter.WroteAllReturns() && emitter.WroteAllTries();
 	if (!isWritten) {
 		for (const auto& [retAddr, returnValue] : reaching.returnOf)
 			if (!isGenerativeConstructor && !emitter.ComputesReturnOf(code.BlockOf(retAddr))) {
 				const auto& kinds = unwrittenCode.KindsOf(returnValue);
 				unwrittenKinds.insert(kinds.begin(), kinds.end());
 			}
+		if (!emitter.WroteAllTries())
+			unwrittenKinds.insert("catch block");
 		if (unwrittenKinds.empty())
 			unwrittenKinds.insert("return value");
 	}

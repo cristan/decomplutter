@@ -37,6 +37,7 @@ bool FunctionStatements::IsContext(SsaValue* value) {
 
 void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementConsumed) {
 	instructionsOfStatement[statementAddr].insert(statementConsumed.instructions.begin(), statementConsumed.instructions.end());
+	valuesReadByStatement[statementAddr].merge(statementConsumed.VariablesRead());
 	consumed.merge(statementConsumed);
 }
 
@@ -190,6 +191,7 @@ void FunctionStatements::writeCalls() {
 				auto awaitedCall = callAt.extract(values.StatementAddr(awaited)).mapped();
 				callConsumed.instructions = std::move(instructionsOfStatement.at(values.StatementAddr(awaited)));
 				callConsumed.instructions.insert(values.StatementAddr(awaited));
+				valuesReadByStatement[il->Start()] = valuesReadByStatement[values.StatementAddr(awaited)];
 				consume(il->Start(), callConsumed);
 				awaitedCall.text = "await " + awaitedCall.text;
 				awaitedCall.createdType.reset();
@@ -205,6 +207,23 @@ void FunctionStatements::writeCalls() {
 			if (const auto thrown = values.ObjectAt(call->Start(), A64::Register::R0, callConsumed)) {
 				consume(il->Start(), callConsumed);
 				callAt.emplace(il->Start(), DartCall{ "throw " + thrown->text });
+			}
+			continue;
+		}
+		if (IsRethrow(call)) {
+			SsaValue* exception = code.ValueReadAt(call->Start(), A64::Register{ dart::kExceptionObjectReg });
+			SsaValue* stackTrace = code.ValueReadAt(call->Start(), A64::Register{ dart::kStackTraceObjectReg });
+			const auto catchBlock = code.Cfg().CatchBlockAround(code.BlockOf(call->Start()));
+			const auto isCaught = [&](const SsaValue* value, int reg) { return catchBlock == value->block && value->kind == SsaValue::SetByRuntime && !value->var.slot && value->var.reg == reg; };
+			if (isCaught(exception, dart::kExceptionObjectReg) && isCaught(stackTrace, dart::kStackTraceObjectReg)) {
+				callAt.emplace(il->Start(), DartCall{ "rethrow" });
+				continue;
+			}
+			const auto thrown = values.ObjectValue(exception, callConsumed);
+			const auto trace = values.ObjectValue(stackTrace, callConsumed);
+			if (thrown && trace) {
+				consume(il->Start(), callConsumed);
+				callAt.emplace(il->Start(), DartCall{ "Error.throwWithStackTrace(" + thrown->text + ", " + trace->text + ")" });
 			}
 			continue;
 		}

@@ -83,6 +83,7 @@ struct Consumed {
 	std::set<uint64_t> instructions;
 	std::set<SsaValue*> results;
 	std::set<SsaValue*> joinedValues;
+	std::set<SsaValue*> caughtObjects;
 	std::set<const DartField*> staticFields;
 	std::set<const DartClass*> namedClasses;
 	std::set<int> argNumbers;
@@ -96,10 +97,17 @@ struct Consumed {
 	bool usesMathLibrary = false;
 
 	void add(const ReturnValueRender& render);
+	std::set<SsaValue*> VariablesRead() const {
+		auto values = results;
+		values.insert(caughtObjects.begin(), caughtObjects.end());
+		values.insert(joinedValues.begin(), joinedValues.end());
+		return values;
+	}
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
 		results.merge(other.results);
 		joinedValues.merge(other.joinedValues);
+		caughtObjects.merge(other.caughtObjects);
 		staticFields.merge(other.staticFields);
 		namedClasses.merge(other.namedClasses);
 		argNumbers.merge(other.argNumbers);

@@ -83,6 +83,8 @@ public:
 	// Ordered by address.
 	const std::vector<ReachableCallInTry>& ReachableCallsInTry() const { return reachableCallsInTry; }
 	std::vector<ReachableCallInTry> CallsCaughtBy(int catchBlock) const;
+	// Returns the innermost catch block that every path to the block goes through, itself included.
+	std::optional<int> CatchBlockAround(int block) const;
 	// Returns the address where each operand of the block's phis gets its value: the end of a block before it, or a call that throws.
 	std::vector<uint64_t> EndsOfPathsInto(int block) const;
 

@@ -55,6 +55,32 @@ ILInstr* FunctionInstructions::DefinitionOf(const SsaValue* value) const {
 	return value->kind == SsaValue::Def ? InstructionAt(value->defAddr) : nullptr;
 }
 
+ILInstr* FunctionInstructions::InstructionContaining(uint64_t addr) const {
+	return std::prev(std::ranges::upper_bound(il_insns, addr, {}, &ILInstr::Start))->get();
+}
+
+bool FunctionInstructions::MayThrow(ILInstr* il) const {
+	switch (il->Kind()) {
+	case ILInstr::AllocateObject:
+	case ILInstr::BoxInt64:
+	case ILInstr::CheckStackOverflow:
+	case ILInstr::InitAsync:
+	case ILInstr::StoreArrayElement:
+	case ILInstr::StoreField:
+	case ILInstr::WriteBarrier:
+		return false;
+	case ILInstr::DoubleToInt:
+		return true;
+	case ILInstr::Call:
+		if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || IsCallTo(il, "CloneContextStub") || classIdOfListCreatedBy(il) != dart::kIllegalCid)
+			return false;
+		break;
+	default:
+		break;
+	}
+	return std::ranges::any_of(MachineInstructionsOf(il), [](const MachineInstr& instr) { return instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR; });
+}
+
 LoadFieldInstr* FunctionInstructions::FieldLoadOf(const SsaValue* value) const {
 	auto* load = value->kind == SsaValue::Def ? InstructionOfKindAt<LoadFieldInstr>(value->defAddr, ILInstr::LoadField) : nullptr;
 	return load != nullptr && (int)load->dstReg == value->var.reg ? load : nullptr;
@@ -216,8 +242,9 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 			initialized.storeOfField[(int32_t)store->offset + dart::kHeapObjectTag] = store;
 		}
 	}
+	const uint64_t lastStoreAddr = *initialized.instructionAddrs.rbegin();
 	const auto usesObjectBeforeLastStore = [&](const auto& use) {
-		return use.second == initialized.object && use.first.first <= *initialized.instructionAddrs.rbegin() && !storeTargets.contains(use.first);
+		return use.second == initialized.object && !storeTargets.contains(use.first) && !AlwaysRunsBefore(lastStoreAddr, use.first.first);
 	};
 	if (std::ranges::any_of(reaching.useOf, usesObjectBeforeLastStore) || std::ranges::any_of(reaching.registerAtCall, usesObjectBeforeLastStore))
 		return std::nullopt;
