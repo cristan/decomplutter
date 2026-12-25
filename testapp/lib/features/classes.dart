@@ -260,6 +260,14 @@ String lateFieldLeftUnsetByConstructor(String folder, String file) {
   return upload.path();
 }
 
+class ImageUpload extends Upload {
+  @neverInline
+  ImageUpload(String name) : super('$name.png');
+}
+
+@neverInline
+ImageUpload superConstructorCall(String name) => ImageUpload(name);
+
 class PriceFormatter {
   final String currency;
 
@@ -360,6 +368,7 @@ void exerciseClasses() {
   use(lateFieldWithUnusedValue());
   use(lateFieldWithoutInitializer(unknown()));
   use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
+  use(superConstructorCall(unknown()));
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(staticMethodCall(unknown()));

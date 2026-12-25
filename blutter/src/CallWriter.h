@@ -20,9 +20,9 @@ struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
+	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, bool isGenerativeConstructor, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
 		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), thisClass(thisClass), dispatchedMembersOf(dispatchedMembersOf),
+		: code(code), thisClass(thisClass), isGenerativeConstructor(isGenerativeConstructor), dispatchedMembersOf(dispatchedMembersOf),
 		names(names), order(order), values(values), arguments(arguments) {}
 
 	struct DirectCallText {
@@ -51,6 +51,7 @@ public:
 private:
 	const FunctionInstructions& code;
 	const DartClass* thisClass;
+	bool isGenerativeConstructor;
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf;
 	const DartNames& names;
 	const EvaluationOrder& order;
@@ -61,6 +62,8 @@ private:
 	// Can return a function that `this` can't run,
 	// when the app has lost the name of the one that is called.
 	DartFunction* calledFunction(CallInstr* call);
+
+	std::optional<DartCall> superConstructorCall(CallInstr* call, Consumed& consumed);
 
 	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
 	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.

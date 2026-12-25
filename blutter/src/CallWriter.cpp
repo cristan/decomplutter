@@ -78,6 +78,8 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return std::nullopt;
 	auto* target = call->GetFunction()->AsFunction();
+	if (auto superCall = superConstructorCall(call, consumed))
+		return DirectCallText{ std::move(*superCall), callResultName(*target), kPrimaryPrecedence };
 	if (auto* fn = calledFunction(call)) {
 		auto dart = staticCall(*fn, call, consumed);
 		if (!dart) {
@@ -96,6 +98,32 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	const auto name = std::format("fn_{:#x}", target->Address());
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
 	return DirectCallText{ DartCall{ name + sharedCodeComment(*target) + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
+}
+
+// Such as `super.fromReference(arg0)`.
+std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consumed& consumed) {
+	// The compiler merges functions with equal code, so a later call of that code on `this` can be of a method.
+	const auto callsSameCodeOnThis = [&](ILInstr* il) {
+		return il->Kind() == ILInstr::Call && static_cast<CallInstr*>(il)->GetFunction() == call->GetFunction() && values.IsThis(code.FirstArgument(il));
+	};
+	if (!isGenerativeConstructor || code.AnyInstructionBetween(code.All().front()->Start(), call->Start(), callsSameCodeOnThis))
+		return std::nullopt;
+	const auto callable = call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode();
+	const auto constructorOf = [&](const DartClass* cls) -> DartFunction* {
+		const auto constructor = std::ranges::find_if(callable, [&](const DartFunction* fn) { return &fn->Class() == cls && dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor(); });
+		return constructor != callable.end() ? *constructor : nullptr;
+	};
+	DartFunction* constructor = nullptr;
+	for (const auto* superclass = thisClass->Parent(); constructor == nullptr && superclass != nullptr; superclass = superclass->IsMixinApplication() ? superclass->Parent() : nullptr)
+		constructor = constructorOf(superclass);
+	Consumed callConsumed;
+	const auto receiver = constructor != nullptr ? arguments.InstanceReceiver(*constructor, call, callConsumed) : std::nullopt;
+	if (!receiver || receiver->expression.text != DartText("this"))
+		return std::nullopt;
+	const auto name = constructor->ConstructorName();
+	const auto passed = arguments.ArgumentsOf(*constructor, call, callConsumed);
+	consumed.merge(callConsumed);
+	return DartCall{ "super" + (name.empty() ? "" : "." + name) + CallArguments::Text(passed) };
 }
 
 std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {

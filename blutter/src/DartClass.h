@@ -95,6 +95,8 @@ public:
 	// Includes the fields of superclasses.
 	const SourceClass::Field* SourceField(int32_t offset) const;
 	const SourceClass::Method* SourceMethod(const std::string& name) const;
+	// Such as `_ThemeData&Object&Diagnosticable`, whose constructors only call those of its superclass.
+	bool IsMixinApplication() const { return is_transformed_mixin; }
 	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
 	// A public factory of the SDK that only passes its parameters to a private constructor, such as `RegExp` for `_RegExp`.
