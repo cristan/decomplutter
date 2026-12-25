@@ -11,7 +11,7 @@ Give each agent the type `decomplutter`, except the one that runs `/code-review`
 
 Tell each agent not to wait with `sleep`: put the next step in the same command, or run the first step in the background and continue when the message comes that it's done. Only use `sleep` for something that can't tell when it's done, such as a server that is starting.
 
-1. Balance your effort between code quality and building what turns the most assembly into Dart. A big cleanup gets a round of its own, a small one waits until that code changes anyway. Tell the agent what was reported, and what this run already threw away and why.
+1. What breaks the golden rule goes first. Otherwise, balance your effort between code quality and building what turns the most assembly into Dart. A big cleanup gets a round of its own, a small one waits until that code changes anyway. Tell the agent what was reported, and what this run already threw away and why.
 2. Judge the change. If it changes the Dart, try to find cases where it writes wrong Dart, also with functions you write yourself. Throw it away if what gets better isn't worth the extra code and whatever gets worse, or if it's a workaround that AGENTS.md doesn't allow.
 3. Run `/code-review high only the uncommitted change, not the unpushed commits before it`. Fix only bugs that happen in a real app, or that take no extra code to fix.
 

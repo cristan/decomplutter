@@ -11,7 +11,7 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
 # Output
 
 - Ideally, what is decompiled is working Dart. What we cannot decompile yet goes into dart/ as comments. However, the compiled app sometimes lacks what Dart needs to compile, such as types, parameters or access to a private name. Non-compiling Dart that correctly describes the code is better than no Dart at all.
-- Someone reading dart/ should be able to work out everything the app does.
+- The golden rule: someone reading dart/ should be able to work out everything the app does.
   That's why a function's address is written above it, so a call in the assembly (`bl #0xdcf3b0`) leads to the function it calls,
   and why a function keeps its assembly unless its Dart says everything that assembly does.
 - Made-up names belong in that Dart: name a thing after what it holds when the code shows that,
