@@ -101,6 +101,8 @@ What you need to know to read that assembly:
 - What the method was called with, such as `arg0`, can be an int itself or an object.
 - For a small int in an object's place, a register holds twice its value. A number in an `asm` line, such as `r1: 4`, is what the register itself holds, so it can stand for `2`.
 
+The compiler can drop an enum value that the app never has, even when a `switch` still handles it. A dropped value that came before a kept one is named after its index, such as `_value2`. An enum without kept values only shows `_value0`. Other dropped values aren't shown, so code can handle an index that no value has.
+
 Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or later are supported.
 
 <!-- MarkdownTOC -->

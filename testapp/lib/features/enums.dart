@@ -77,6 +77,26 @@ Direction enhancedEnumMethod(Direction direction) => direction.opposite;
 @neverInline
 int enumCompareTo(Direction a, Direction b) => a.compareTo(b);
 
+/// No code uses `neutral`, so the compiler drops it.
+enum SchemeVariant {
+  monochrome('monochrome'),
+  neutral('neutral'),
+  tonalSpot('tonal spot');
+
+  final String label;
+
+  const SchemeVariant(this.label);
+}
+
+@neverInline
+String fieldOfEnumWithUnusedValue(SchemeVariant variant) => 'Scheme: ${variant.label}';
+
+/// The only function that gets one of its values ignores it, so the compiler drops all of them.
+enum PurchaseItem { donate5, donate10 }
+
+@neverInline
+Map<PurchaseItem, String> mapWithUnusedEnumAsKey(PurchaseItem ignored) => {};
+
 /// Creates the values that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
 List<Object> createEnumArguments() => [Coin.penny, Coin.dime, Direction.north];
@@ -96,4 +116,7 @@ void exerciseEnums() {
   use(enhancedEnumField(unknown()));
   use(enhancedEnumMethod(unknown()));
   use(enumCompareTo(unknown(), unknown()));
+  use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
+  use(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot));
+  use(mapWithUnusedEnumAsKey(PurchaseItem.donate5));
 }

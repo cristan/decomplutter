@@ -332,7 +332,7 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 
 std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std::unordered_set<const DartClass*>& mixins)
 {
-	const auto enumConstantsByCid = enumConstants();
+	auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
 	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
@@ -347,8 +347,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 				continue;
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
-			auto enumLines = isEnum && enumConstantsByCid.contains(dartCls->Id())
-				? dartEnumLines(*dartCls, enumConstantsByCid.at(dartCls->Id())) : std::nullopt;
+			auto enumLines = isEnum ? dartEnumLines(*dartCls, enumConstantsByCid[dartCls->Id()]) : std::nullopt;
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{})
 				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
 			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())

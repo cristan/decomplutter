@@ -3,6 +3,7 @@
 #include "ClassFields.h"
 #include "DartLiterals.h"
 #include "DartApp.h"
+#include "DartEmitter.h"
 #include <map>
 #include <unordered_set>
 #include <optional>
@@ -56,12 +57,7 @@ std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> DartDumper::enumCon
 	return constants;
 }
 
-// Returns the lines of an enum's Dart source that come before its functions: its values, and its own fields and constructor if it has any.
-// The values come from the enum's constant objects, such as `queue,` up to `finished;` for LocalSend's FileStatus.
-// A value the compiler dropped before the last value it kept is named after its index, like `_value2`; one after it is left out.
-// The enum's own fields are written with types that fit the values their constant objects hold, and a const constructor takes them,
-// so each value passes what its constant object holds in them, like `zhTw("zh", null, "TW")`.
-// For now, returns nothing for an enum with fields that has a value named after its index, and for an enum with a field value that fieldValueLiteral can't write.
+// Returns the lines that declare an enum's values, own fields and constructor, or nothing when fieldValueLiteral can't write a field value.
 std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dartCls, const std::vector<dart::InstancePtr>& constants)
 {
 	const auto store = dart::IsolateGroup::Current()->object_store();
@@ -90,14 +86,15 @@ std::optional<std::vector<std::string>> DartDumper::dartEnumLines(DartClass& dar
 			declaration += "(" + arguments + ")";
 		valueDeclarations.emplace(index, declaration);
 	}
-	const auto lastIndex = valueDeclarations.rbegin()->first;
-	if (!ownFields.empty() && valueDeclarations.size() != (size_t)lastIndex + 1)
-		return std::nullopt;
 
 	std::vector<std::string> lines;
+	const auto lastIndex = valueDeclarations.empty() ? 0 : valueDeclarations.rbegin()->first;
+	if ((int64_t)valueDeclarations.size() != lastIndex + 1)
+		lines.push_back("// The app lacks the values that are named after their index here. More may be missing after the last value.");
+	const auto lostValueArguments = ownFields.empty() ? "" : std::format("({})", UnknownArguments);
 	for (int64_t index = 0; index <= lastIndex; index++) {
 		const auto it = valueDeclarations.find(index);
-		lines.push_back((it != valueDeclarations.end() ? it->second : std::format("_value{}", index)) + (index == lastIndex ? ";" : ","));
+		lines.push_back((it != valueDeclarations.end() ? it->second : std::format("_value{}{}", index, lostValueArguments)) + (index == lastIndex ? ";" : ","));
 	}
 	std::string parameters;
 	for (const auto dartField : ownFields) {
