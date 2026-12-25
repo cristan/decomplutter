@@ -36,6 +36,7 @@ set(SRCS
     DartExpression.h
     DartField.cpp
     DartField.h
+    DartFiles.cpp
     DartFnBase.h
     DartFunction.cpp
     DartFunction.h
@@ -63,6 +64,7 @@ set(SRCS
     DartThreadInfo.h
     DartTypes.cpp
     DartTypes.h
+    DecompilationContext.h
     Disassembler.cpp
     Disassembler.h
     Disassembler_arm64.cpp
