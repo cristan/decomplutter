@@ -568,8 +568,7 @@ private:
 			if (const auto argumentRegisters = arguments.KnownRegisters())
 				for (const auto reg : *argumentRegisters)
 					useRegister((int)reg, block, addr);
-			else
-				recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters, block, addr);
+			recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters + arguments.possibleLeftoverCount, block, addr);
 		}
 		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 			useRegister(0, block, addr);

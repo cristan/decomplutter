@@ -6,6 +6,10 @@ void main() {
     expect(listWhere([-1, 0, 1]), [1]);
   });
 
+  test('removes the zeros from a list', () {
+    expect(listRemoveWhere([443, 0, 53317, 0]), [443, 53317]);
+  });
+
   test('tells whether a list has a port', () {
     expect(listContains([443, 53317], 53317), true);
     expect(listContains([443, 53317], 8080), false);

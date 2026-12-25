@@ -498,6 +498,38 @@ static bool onlyWritesValuesThatAreRead(const ILInstr* il) {
 	}
 }
 
+bool FunctionInstructions::IsLeftoverOfCopiedArgument(const ILInstr* call, A64::Register reg) const {
+	const auto isArgumentRegister = [](A64::Register candidate) {
+		return std::ranges::any_of(dart::DartCallingConvention::kCpuRegistersForArgs, [&](auto argumentReg) { return candidate == A64::Register{ argumentReg }; });
+	};
+	const auto onlyPredecessor = [&](int block) {
+		auto preds = cfg.ReachablePreds(block);
+		std::erase_if(preds, [&](int pred) { return cfg.IsSlowPath(pred) || pred >= block; });
+		return preds.size() == 1 ? std::optional(preds.front()) : std::nullopt;
+	};
+	std::set<int> laterWritten;
+	bool isCopied = false;
+	bool isReadOtherwise = false;
+	size_t endIndex = indexOf(call->Start());
+	for (std::optional<int> block = BlockOf(call->Start()); block; block = onlyPredecessor(*block), endIndex = block ? firstIndexOfBlock[*block + 1] : 0)
+		for (size_t index = endIndex; index > firstIndexOfBlock[*block]; ) {
+			const auto& instr = machineInstrs[--index];
+			const auto* move = InstructionOfKindAt<MoveRegInstr>(instr.addr, ILInstr::MoveReg);
+			// A move from another argument register can itself be how the compiler passes the value.
+			if (instr.writes[reg])
+				return isReadOtherwise && (move == nullptr || !isArgumentRegister(move->srcReg));
+			if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+				return isReadOtherwise;
+			isCopied |= move != nullptr && move->srcReg == reg && isArgumentRegister(move->dstReg) && !laterWritten.contains((int)move->dstReg);
+			// A copy alone proves nothing: `view.layout(bounds, bounds)` also copies the value.
+			isReadOtherwise |= isCopied && move == nullptr && instr.reads[reg] && instr.id != ARM64_INS_CMP && InstructionOfKindAt<StoreFrameSlotInstr>(instr.addr, ILInstr::StoreFrameSlot) == nullptr;
+			for (const auto argumentReg : dart::DartCallingConvention::kCpuRegistersForArgs)
+				if (instr.writes[A64::Register{ argumentReg }])
+					laterWritten.insert((int)A64::Register{ argumentReg });
+		}
+	return isReadOtherwise;
+}
+
 bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const {
 	const bool isDispatchCall = call->Kind() == ILInstr::GdtCall;
 	bool isBeforeClassIdLoad = false;

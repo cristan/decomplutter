@@ -77,6 +77,8 @@ private:
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
 	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
+	// Such as `/* maybe bounds */` for `view.layout(bounds)`, which can compile to the same instructions as `view.layout(bounds, bounds)`.
+	std::optional<Expression> possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	// Returns the number of arguments, the receiver included, when the call passes all on the stack without an arguments descriptor, or nothing.

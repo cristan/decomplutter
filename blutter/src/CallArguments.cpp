@@ -34,13 +34,15 @@ std::optional<CallArguments::PassedArguments> withTypeArguments(std::string type
 
 }  // namespace
 
-DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
-	if (!passed)
-		return std::format("({})", UnknownArguments);
+static DartText joined(const std::vector<Expression>& arguments) {
 	DartText text;
-	for (const auto& argument : passed->arguments)
+	for (const auto& argument : arguments)
 		text += (text == "" ? "" : ", ") + argument.text;
-	return passed->typeArguments + "(" + text + ")";
+	return text;
+}
+
+DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
+	return passed ? passed->typeArguments + "(" + joined(passed->arguments) + ")" : std::format("({})", UnknownArguments);
 }
 
 bool mayHoldDouble(const dart::AbstractType& type) {
@@ -63,6 +65,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	}
 	else if (!described && registers && !code.HasStackArguments(call)) {
 		arguments = argumentsInRegisters(call, *registers | std::views::drop(1), argumentsConsumed);
+		if (fromCallers.possibleLeftoverCount != 0)
+			arguments.push_back(possibleLeftovers(call, fromCallers, argumentsConsumed));
 	}
 	else {
 		return std::nullopt;
@@ -71,6 +75,14 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	if (passed)
 		consumed.merge(argumentsConsumed);
 	return passed;
+}
+
+std::optional<Expression> CallArguments::possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed) {
+	std::vector<A64::Register> registers;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(passed.maxInCpuRegisters) | std::views::take(passed.possibleLeftoverCount))
+		registers.push_back(A64::Register{ reg });
+	const auto leftovers = withTypeArguments("", argumentsInRegisters(call, registers, consumed));
+	return leftovers ? std::optional(Expression{ "/* maybe " + joined(leftovers->arguments) + " */", kPrimaryPrecedence }) : std::nullopt;
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
