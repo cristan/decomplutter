@@ -141,6 +141,8 @@ std::optional<std::string> symbolLiteral(const dart::Instance& symbol, uintptr_t
 	return Util::IsDartIdentifier(text) ? std::optional("#" + text) : std::nullopt;
 }
 
+}  // namespace
+
 dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase)
 {
 	const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset);
@@ -164,6 +166,8 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 	}
 	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writeClassName, consumed);
 }
+
+namespace {
 
 // Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
@@ -314,7 +318,6 @@ DartCode typeOfConstantValues(const DartField& dartField)
 	return type;
 }
 
-#ifndef NO_CODE_ANALYSIS
 // Returns the FieldsConstructor of each class whose name is a Dart identifier, by class id.
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs, bool isObfuscated)
 {
@@ -326,7 +329,6 @@ std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::ve
 	}
 	return constructors;
 }
-#endif
 
 // Moves what constant objects of a class show of its inherited fields to the classes that declare those.
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)

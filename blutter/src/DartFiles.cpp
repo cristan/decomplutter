@@ -168,7 +168,7 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 struct ClassHead {
 	bool isTopLevel;
 	bool isEnum;
-	std::optional<std::vector<std::string>> enumLines;
+	std::vector<DartCode> enumDeclarations;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
 };
@@ -197,11 +197,8 @@ struct DartFile {
 // Returns the source of the class, when it has any, and of the extensions whose members the compiler made functions of the class.
 std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
 {
-	const auto& [isTopLevel, isEnum, enumLines, classHeader] = head;
-	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader };
-	if (enumLines)
-		for (const auto& line : *enumLines)
-			dartClass.declarations.push_back(DartCode{ line });
+	const auto& [isTopLevel, isEnum, enumDeclarations, classHeader] = head;
+	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
 	std::vector<DartClassSource> extensions;
 	std::unordered_map<std::string, size_t> extensionIndex;
 	const auto extensionSource = [&](const std::string& header) -> DartClassSource& {
@@ -335,6 +332,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 	auto enumConstantsByCid = enumConstants();
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
+	const auto fieldsConstructorOfClassId = fieldsConstructors(app.libs, isObfuscated);
 	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
 	for (const auto* dartCls : app.classes)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dartCls->IsInternal() && std::ranges::any_of(dartCls->Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0; })) {
@@ -347,12 +345,10 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 				continue;
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
-			auto enumLines = isEnum ? dartEnumLines(*dartCls, enumConstantsByCid[dartCls->Id()]) : std::nullopt;
-			auto header = isTopLevel ? std::optional<DartCode>(DartCode{})
-				: isEnum && !enumLines ? std::nullopt : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
+			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls));
 			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
 				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, std::move(enumLines), std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isEnum, isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
 		}
 	}
 	return headOfClass;

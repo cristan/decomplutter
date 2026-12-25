@@ -40,12 +40,13 @@ Flavor enumByName(String name) => Flavor.values.byName(name);
 Flavor? enumFromString(String name) => Flavor.values.where((flavor) => flavor.name == name).firstOrNull;
 
 enum Coin {
-  penny(1),
-  dime(10);
+  penny(1, {1909, 1914}),
+  dime(10, {1894, 1916});
 
   final int cents;
+  final Set<int> rareYears;
 
-  const Coin(this.cents);
+  const Coin(this.cents, this.rareYears);
 
   @neverInline
   double get euros => cents / 100;
@@ -56,6 +57,9 @@ double enhancedEnumGetter(Coin coin) => coin.euros;
 
 @neverInline
 int enhancedEnumField(Coin coin) => coin.cents;
+
+@neverInline
+bool enumFieldWithSet(Coin coin, int year) => coin.rareYears.contains(year);
 
 enum Direction implements Comparable<Direction> {
   north,
@@ -114,6 +118,7 @@ void exerciseEnums() {
   use(enumFromString(unknown()));
   use(enhancedEnumGetter(unknown()));
   use(enhancedEnumField(unknown()));
+  use(enumFieldWithSet(unknown(), unknown()));
   use(enhancedEnumMethod(unknown()));
   use(enumCompareTo(unknown(), unknown()));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
