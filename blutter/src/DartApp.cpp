@@ -80,15 +80,8 @@ DartClass* DartApp::GetClass(intptr_t cid) const
 
 DartFnBase* DartApp::GetFunction(uint64_t addr)
 {
-	auto fn = functions.find(addr);
-	if (fn != functions.end()) {
-		return fn->second;
-	}
-
-	auto stub = stubs.find(addr);
-	if (stub != stubs.end()) {
-		return stub->second;
-	}
+	if (auto* known = FunctionStartingAt(addr))
+		return known;
 	// another possible is duplicated stubs in one big stub
 	for (auto& [ep_addr, stub] : stubs) {
 		if (stub->Address() < addr && addr < stub->AddressEnd()) {
