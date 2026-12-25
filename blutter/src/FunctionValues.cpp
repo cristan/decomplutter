@@ -415,7 +415,7 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 	const auto readWithInitializer = std::ranges::find_if(loaded->users, [&](SsaValue* user) { return FindLateFieldRead(code, user).has_value(); });
 	SsaValue* value = readWithInitializer != loaded->users.end() ? *readWithInitializer : loaded;
 	const auto read = FindLateFieldRead(code, value);
-	if (!read || order.KeepsOrderWhereUsed(*read, value))
+	if (!read || (order.IsJoinedOrUsedAfter(read->end, value) && order.KeepsOrderWhereUsed(*read, value)))
 		return std::nullopt;
 	auto text = lateFieldText(*read, consumed);
 	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).Name()) }) : std::nullopt;

@@ -42,6 +42,7 @@ public:
 	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
 	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.
 	bool KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const;
+	bool IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const;
 
 private:
 	const FunctionInstructions& code;

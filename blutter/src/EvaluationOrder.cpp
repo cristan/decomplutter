@@ -195,6 +195,10 @@ bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, LoadFieldInstr*
 	return std::ranges::any_of(readAddr ? std::vector{ *readAddr } : UseAddrs(value), [&](uint64_t addr) { return MayChangeBefore(addr, load); });
 }
 
+bool EvaluationOrder::IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const {
+	return std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0 || std::ranges::any_of(UseAddrs(value), [&](uint64_t use) { return use >= addr; });
+}
+
 bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const {
 	const auto wouldChangeOrderAt = [&](uint64_t use) {
 		const auto* operation = operations.WrittenAt(use);

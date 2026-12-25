@@ -217,6 +217,13 @@ class Session {
 @neverInline
 Map<String, Object> lateFieldWithInitializer() => Session().toMap();
 
+@neverInline
+String lateFieldWithUnusedValue() {
+  final session = Session();
+  session.token;
+  return session.status;
+}
+
 class Connection {
   late String host;
 
@@ -326,6 +333,7 @@ void exerciseClasses() {
   use(child.localFunctionNamedLikeInheritedMethod());
   use(child.value);
   use(lateFieldWithInitializer());
+  use(lateFieldWithUnusedValue());
   use(lateFieldWithoutInitializer(unknown()));
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
