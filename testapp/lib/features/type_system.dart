@@ -287,6 +287,15 @@ String asCast(Object value) => value as String;
 Square asCastOfClass(Shape shape) => shape as Square;
 
 @neverInline
+Object squareOrSide(bool isSquare, double side) => isSquare ? Square(side) : side;
+
+@neverInline
+double perimeter(Square square) => square.side * 4;
+
+@neverInline
+double perimeterAfterCast(bool isSquare, double side) => perimeter(squareOrSide(isSquare, side) as Square);
+
+@neverInline
 bool isHttpError(Object? error) => error is HttpException;
 
 @neverInline
@@ -340,6 +349,9 @@ void exerciseTypeSystem() {
   use(isCheckOfListOfInt(unknown()));
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
+  use(squareOrSide(unknown(), unknown()));
+  use(perimeter(unknown()));
+  use(perimeterAfterCast(unknown(), unknown()));
   use(isHttpError(unknown()));
   use(isCheckOfException(unknown()));
   use(isCheckOfNullableException(unknown()));

@@ -117,10 +117,25 @@ StoreFieldInstr* FunctionInstructions::StoreInBoxedDouble(const SsaValue* value)
 	return store != storeInBoxedDouble.end() ? store->second : nullptr;
 }
 
+bool FunctionInstructions::IsBoxedDouble(const SsaValue* value) const {
+	const auto* constant = LoadedConstant(value);
+	return StoreInBoxedDouble(value) != nullptr || (constant != nullptr && constant->RawTypeId() == dart::kDoubleCid);
+}
+
 bool FunctionInstructions::IsBoxedDoubleAt(uint64_t addr, A64::Register reg) const {
 	const SsaValue* value = ValueReadAt(addr, reg);
-	const auto* constant = ConstantReadAt(addr, reg);
-	return (value != nullptr && StoreInBoxedDouble(value) != nullptr) || (constant != nullptr && constant->RawTypeId() == dart::kDoubleCid);
+	return value != nullptr && IsBoxedDouble(value);
+}
+
+bool FunctionInstructions::ReadsClassOf(const SsaValue* object) const {
+	return std::ranges::any_of(il_insns, [&](const auto& il) {
+		switch (il->Kind()) {
+		case ILInstr::LoadClassId: return ValueReadAt(il->Start(), static_cast<const LoadClassIdInstr*>(il.get())->objReg) == object;
+		case ILInstr::TestType: return ValueReadAt(il->Start(), TestTypeInstr::instanceReg) == object;
+		case ILInstr::InstanceOf: return ValueReadAt(il->Start(), InstanceOfInstr::instanceReg) == object;
+		default: return false;
+		}
+	});
 }
 
 // The function allocates a boxed double inline, and the one store to it sets its number before anything else reads it.
@@ -158,17 +173,20 @@ const VarValue* FunctionInstructions::LoadedConstant(const SsaValue* value) cons
 	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
 }
 
-std::set<SsaValue*> FunctionInstructions::ReturnedValues() const {
-	std::set<SsaValue*> returned;
-	std::vector<SsaValue*> pending;
-	std::ranges::transform(reaching.returnOf | std::views::values, std::back_inserter(pending), finalReplacement);
+std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> pending) {
+	std::set<SsaValue*> possible;
 	while (!pending.empty()) {
-		SsaValue* value = pending.back();
+		SsaValue* value = finalReplacement(pending.back());
 		pending.pop_back();
-		if (returned.insert(value).second && value->kind == SsaValue::Phi)
-			std::ranges::transform(value->operands, std::back_inserter(pending), finalReplacement);
+		if (possible.insert(value).second && value->kind == SsaValue::Phi)
+			std::ranges::copy(value->operands, std::back_inserter(pending));
 	}
-	return returned;
+	return possible;
+}
+
+std::set<SsaValue*> FunctionInstructions::ReturnedValues() const {
+	const auto returned = reaching.returnOf | std::views::values;
+	return PossibleValuesOf({ returned.begin(), returned.end() });
 }
 
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {

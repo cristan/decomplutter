@@ -89,6 +89,8 @@ public:
 	AnalyzedFnData* GetAnalyzedData() { return analyzedData.get(); }
 	ArgumentsInRegisters& ArgumentsFromCallers() { return *argumentsFromCallers; }
 	ReturnedIntEvidence& EvidenceOfReturnedInt() { return evidenceOfReturnedInt; }
+	bool MayReturnBoxedDouble() const { return mayReturnBoxedDouble; }
+	void SetMayReturnBoxedDouble() { mayReturnBoxedDouble = true; }
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
@@ -125,6 +127,7 @@ private:
 	std::unique_ptr<AnalyzedFnData> analyzedData;
 	std::shared_ptr<ArgumentsInRegisters> argumentsFromCallers = std::make_shared<ArgumentsInRegisters>();
 	ReturnedIntEvidence evidenceOfReturnedInt;
+	bool mayReturnBoxedDouble = false;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
 
 	friend class DartApp;

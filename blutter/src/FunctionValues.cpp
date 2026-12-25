@@ -1220,13 +1220,12 @@ bool FunctionValues::unboxesDouble(const LoadFieldInstr& load) {
 	const auto* typeCheck = operations.TypeCheckOf(object);
 	if (code.IsCheckedToBeNumber(object, load.Start()) || (typeCheck != nullptr && typeCheck->IsForDouble() && code.AlwaysRunsBefore(typeCheck->StatementAddr(), load.Start())))
 		return true;
-	std::set<SsaValue*> visited;
-	return isKnownDouble(object, visited);
+	// This reads a number without checking the class, so the object is a double here when it is one in any call.
+	return !code.ReadsClassOf(object) && std::ranges::any_of(PossibleValuesOf({ object }), [&](SsaValue* possible) { return isDoubleInSomeCall(possible); });
 }
 
-bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visited) {
-	object = finalReplacement(object);
-	if (code.StoreInBoxedDouble(object) != nullptr || createdOrLiteralType(object) == "double")
+bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
+	if (code.IsBoxedDouble(object))
 		return true;
 	if (auto* load = code.FieldLoadOf(object))
 		if (const auto captured = contexts.VariableAt(load))
@@ -1237,11 +1236,6 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 	}
 	if (const auto argNumber = RenderReturnValue(code, params, isRecovered, object).argNumber)
 		return declaredParameterType(*argNumber).IsDoubleType() || params.doubleArgs.contains(*argNumber);
-	if (object->kind == SsaValue::Phi) {
-		visited.insert(object);
-		auto others = object->operands | std::views::filter([&](SsaValue* operand) { return createdOrLiteralType(finalReplacement(operand)) != "Null" && !visited.contains(finalReplacement(operand)); });
-		return !others.empty() && std::ranges::all_of(others, [&](SsaValue* operand) { return isKnownDouble(operand, visited); });
-	}
 	const auto isDoubleInSource = [](const std::string& type) { return type == "double" || type == "double?"; };
 	if (const auto* field = sourceFieldOf(object))
 		return isDoubleInSource(field->type);
@@ -1260,7 +1254,7 @@ bool FunctionValues::isKnownDouble(SsaValue* object, std::set<SsaValue*>& visite
 		return load != nullptr && load->mayBeSmi;
 	}
 	const auto* callee = calledFunction(definition);
-	return callee != nullptr && !callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble);
+	return callee != nullptr && (callee->MayReturnBoxedDouble() || (!callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble)));
 }
 
 // Returns the int that the double was converted from, or else the double. A body mixed with assembly shows every conversion.

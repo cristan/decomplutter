@@ -57,6 +57,9 @@ struct InitializedObject {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// Returns the values and, for each that depends on the path, what it can be on each path.
+std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> values);
+
 // The instructions of a function, what can run between them, and the values and constants they read from registers and the stack.
 class FunctionInstructions {
 public:
@@ -90,14 +93,17 @@ public:
 	// Objects of other classes can have an unboxed double where a boxed double has its value.
 	static bool MayUnboxDouble(const LoadFieldInstr& load);
 	StoreFieldInstr* StoreInBoxedDouble(const SsaValue* value) const;
+	// Returns whether the value is an object that the function makes for a double, or a constant double.
+	bool IsBoxedDouble(const SsaValue* value) const;
 	bool IsBoxedDoubleAt(uint64_t addr, A64::Register reg) const;
+	bool ReadsClassOf(const SsaValue* object) const;
 
 	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.
 	SsaValue* ValueReadAt(uint64_t addr, A64::Register reg) const;
 	// Throws when no call that can run is at the address.
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	const VarValue* LoadedConstant(const SsaValue* value) const;
-	// Returns the values that the function returns, together with what each can be on the paths to its return.
+	// For a value that depends on the path, includes what it can be on each path.
 	std::set<SsaValue*> ReturnedValues() const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;

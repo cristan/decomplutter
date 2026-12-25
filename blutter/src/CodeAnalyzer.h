@@ -188,7 +188,7 @@ struct FnParams {
 	std::map<int, std::string> replacementNameOfArg;
 	// The classes of Flutter that the parameters' types are, by N of argN.
 	std::map<int, const DartClass*> classOfArg;
-	// The parameters that are doubles in the member of Flutter that the function overrides, by N of argN.
+	// The parameters that are doubles in the member of Flutter that the function overrides, or in some call, by N of argN.
 	std::set<int> doubleArgs;
 	// Whether the app shows the place of the doubles among the other parameters.
 	// If not, they come last or have no number.

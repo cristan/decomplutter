@@ -418,6 +418,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	findTypesOfUnboxedFields(context);
 	findStaticFieldsWithDoubles(context);
 	findWhetherReturnedIntsAreUnboxed(context);
+	findWhereDoublesArePassed(context);
 #endif
 
 	const auto paramCountOfSelector = dispatchParameterCounts();

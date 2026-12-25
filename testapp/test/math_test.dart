@@ -116,6 +116,10 @@ void main() {
     expect(() => castToDouble('LocalSend'), throwsA(isA<TypeError>()));
   });
 
+  test('replaces a negative decimal by the default', () {
+    expect([defaultForNegativeDouble(-0.1), defaultForNegativeDouble(0.1)], [0.25, 0.1]);
+  });
+
   test('rounds to the nearest whole number, and halves away from zero', () {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });

@@ -128,6 +128,15 @@ int numToIntOrZero(Object a) => a is num ? a.toInt() : 0;
 double doubleOrZero(Object a) => a is double ? a : 0.0;
 
 @neverInline
+double? doubleUnlessNegative(double a) => a < 0.0 ? null : a;
+
+@neverInline
+double doubleWithDefault(double? a) => a ?? 0.25;
+
+@neverInline
+double defaultForNegativeDouble(double a) => doubleWithDefault(doubleUnlessNegative(a));
+
+@neverInline
 int doubleToInt(double a) => a.toInt();
 
 @neverInline
@@ -243,6 +252,9 @@ void exerciseMath() {
   use(numToIntOrZero(unknown<double>()));
   use(numToIntOrZero(unknown<String>()));
   use(doubleOrZero(unknown()));
+  use(doubleUnlessNegative(unknown()));
+  use(doubleWithDefault(unknown()));
+  use(defaultForNegativeDouble(unknown()));
   use(doubleToInt(unknown()));
   use(doubleRound(unknown()));
   use(doubleFloor(unknown()));

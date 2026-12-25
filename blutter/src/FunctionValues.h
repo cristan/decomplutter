@@ -214,8 +214,7 @@ private:
 	std::optional<Expression> doubleExpression(SsaValue* value, Consumed& consumed);
 	bool isPartOfDoubleExpression(ILInstr* il) const;
 	bool unboxesDouble(const LoadFieldInstr& load);
-	// Returns whether the code shows that the object is a double or null.
-	bool isKnownDouble(SsaValue* object, std::set<SsaValue*>& visited);
+	bool isDoubleInSomeCall(SsaValue* object);
 	std::optional<Expression> numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed);
 	std::optional<Expression> mathCall(const CallMathFunctionInstr& call, Consumed& consumed);

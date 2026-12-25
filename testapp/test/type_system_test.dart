@@ -52,6 +52,10 @@ void main() {
     expect(constantWithZeroDouble(true, 0.5), 'Side: 0.5');
   });
 
+  test('gives the perimeter of a square', () {
+    expect(perimeterAfterCast(true, 0.5), 2.0);
+  });
+
   test('tells a text from a list', () {
     expect(isCheck('LocalSend'), true);
     expect(isCheck(['LocalSend']), false);

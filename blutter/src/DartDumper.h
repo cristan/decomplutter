@@ -72,6 +72,7 @@ private:
 	void findStaticFieldsWithDoubles(const DecompilationContext& context);
 	std::set<DartFunction*> findFunctionsReturningEvenInts(const DecompilationContext& context);
 	void findWhetherReturnedIntsAreUnboxed(DecompilationContext& context);
+	void findWhereDoublesArePassed(const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
