@@ -125,6 +125,15 @@ bool isEnumClass(const DartClass& dartCls)
 std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed);
 
+// Dart has no literal for `void` or for a nullable type such as `int?`.
+// `dynamic` and `Null` have one, but they are nullable too.
+std::optional<std::string> typeLiteral(const DartType& type, const ClassNameWriter& writeClassName, Consumed& consumed)
+{
+	if (type.IsNullable() || type.Class().Id() == dart::kVoidCid)
+		return std::nullopt;
+	return type.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } });
+}
+
 std::optional<std::string> symbolLiteral(const dart::Instance& symbol, uintptr_t heapBase)
 {
 	const auto name = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(symbol.ptr()) + dart::Instance::NextFieldOffset());
@@ -204,6 +213,8 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 	const auto elementText = [&](const dart::Object& element) { return constantText(element, app, fieldsConstructorOfClassId, writeClassName, consumed); };
 	if (auto collection = ConstantCollection(value, *app.TypeDb(), DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } }, elementText))
 		return collection;
+	if (value.IsType())
+		return typeLiteral(*app.TypeDb()->FindOrAdd(dart::Type::Cast(value).ptr()), writeClassName, consumed);
 	if (!value.IsInstance() || value.GetClassId() < dart::kNumPredefinedCids)
 		return DartLiteral(value);
 	auto* dartCls = app.GetClass(value.GetClassId());
@@ -337,6 +348,11 @@ bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed)
 {
+	if (constant.RawTypeId() == dart::kTypeCid) {
+		const auto type = typeLiteral(static_cast<const VarType&>(constant).type, writeClassName, consumed);
+		// Dart reads the `<` of `List<int> as T` as a comparison.
+		return type ? std::optional(Expression{ *type, type->ends_with('>') ? kAssignmentPrecedence : kPrefixPrecedence }) : std::nullopt;
+	}
 	const auto* instance = constant.RawTypeId() == dart::kInstanceCid ? &static_cast<const VarInstance&>(constant) : nullptr;
 	const auto object = constant.RawTypeId() == VarValue::Collection ? static_cast<const VarCollection&>(constant).collection : instance != nullptr ? instance->instance : dart::Instance::null();
 	if (object == dart::Instance::null())

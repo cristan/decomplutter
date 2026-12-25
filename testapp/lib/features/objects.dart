@@ -16,6 +16,9 @@ dynamic dynamicIndex(dynamic value) => value[0];
 Type runtimeType(Object value) => value.runtimeType;
 
 @neverInline
+bool runtimeTypeComparison(Object value) => value.runtimeType == List<String>;
+
+@neverInline
 String objectToString(Object value) => value.toString();
 
 @neverInline
@@ -48,6 +51,7 @@ void exerciseObjects() {
   use(dynamicMethodCall(unknown()));
   use(dynamicIndex(unknown()));
   use(runtimeType(unknown()));
+  use(runtimeTypeComparison(unknown()));
   use(objectToString(unknown()));
   use(callAfterCallInBranch(unknown(), unknown()));
   use(symbolComparison(unknown()));

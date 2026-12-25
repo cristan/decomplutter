@@ -44,7 +44,7 @@ std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::ve
 #endif
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);
-// Returns the Dart of an enum value or a constant object, list, map or set, such as `const EdgeInsets.all(8.0)`.
+// Returns the Dart of an enum value, a type or a constant object, list, map or set, such as `const EdgeInsets.all(8.0)`.
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed);
 std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes);

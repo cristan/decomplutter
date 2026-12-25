@@ -19,6 +19,12 @@ void main() {
     expect(dynamicIndex(['ar', 'en']), 'ar');
   });
 
+  test('tells a list of texts from a text and from a list of numbers', () {
+    expect(runtimeTypeComparison(['LocalSend']), true);
+    expect(runtimeTypeComparison('LocalSend'), false);
+    expect(runtimeTypeComparison([443]), false);
+  });
+
   test('tells the name alias from another name', () {
     expect(symbolComparison(#alias), true);
     expect(symbolComparison(#port), false);
