@@ -51,6 +51,8 @@ public:
 	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
 	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
 	std::optional<Expression> StackObject(ILInstr* call, int slot, Consumed& consumed);
+	// Dart code doesn't mention these stores: a closure has access to the type arguments of the function around it.
+	bool StoresOwnTypeArgumentsInClosure(const StoreFieldInstr* store, Consumed& consumed) const;
 
 private:
 	struct DescribedArguments {
@@ -87,10 +89,10 @@ private:
 	// Returns nothing for an even number other than 0 when it isn't known whether it is the int itself or a Smi, twice the int.
 	std::optional<Expression> argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed);
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
-	bool isOwnTypeArguments(const SsaValue* value) const;
-	// Returns the calling function's own type arguments, such as `<T>`, or nothing for other values.
-	std::optional<std::string> ownTypeArguments(const SsaValue* value, int count) const;
-	// Returns type arguments that contain the calling function's type parameters, such as `<List<T>>`, or nothing for other values.
+	bool isOwnTypeArguments(const SsaValue* value, Consumed& consumed) const;
+	// Returns the type arguments that the calling function has or shares, such as `<T>`, or nothing for other values.
+	std::optional<std::string> ownTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
+	// Returns type arguments that contain type parameters that the calling function has or shares, such as `<List<T>>`, or nothing for other values.
 	std::optional<std::string> instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
 	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames = {}) const;
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;

@@ -126,6 +126,8 @@ struct OwnTypeArguments {
 	A64::Register reg;
 	int32_t localOffset; // from FP, or 0 when they aren't in the frame
 	std::vector<std::string> parameterNames;
+	// The offset in the closure object of the type arguments of the function around it, if the closure has no type parameters itself.
+	std::optional<int32_t> offsetInClosure;
 };
 
 struct FnParams {
@@ -225,6 +227,8 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 
 // Returns the registers with an argument that the function is known to read or pass on.
 std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn);
+// The offset in the closure object of the type arguments of the function around the closure.
+int32_t OuterTypeArgumentsOffset(const dart::Function& closure);
 bool ReadsArgumentsDescriptor(DartFunction& fn);
 
 // Returns the registers that may hold an argument when the function starts.

@@ -108,6 +108,9 @@ T Function(T) genericClosure<T>() => (T value) => value;
 T Function(T?) genericClosureCapturingParameter<T>(T fallback) => (T? value) => value ?? fallback;
 
 @neverInline
+dynamic Function() closurePassingOnTypeArgument<T>(Function function) => () => function<T>();
+
+@neverInline
 int Function(int, int) staticTearOff() => _add;
 
 int _add(int a, int b) => a + b;
@@ -145,6 +148,7 @@ void exerciseClosures() {
   use(asyncClosure());
   use(genericClosure());
   use(genericClosureCapturingParameter<String>(unknown()));
+  use(closurePassingOnTypeArgument<int>(unknown()));
   use(staticTearOff());
   use(genericFunctionTearOff());
   use(instanceTearOff());

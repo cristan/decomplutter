@@ -761,6 +761,14 @@ static bool mayHaveTypeArgumentsOfOuterFunction(const DartFunction& dartFn)
 	return signature.IsNull() || signature.NumParentTypeArguments() != 0;
 }
 
+static std::optional<OwnTypeArguments> typeArgumentsOfOuterFunction(const DartFunction& dartFn, const std::unordered_map<const DartFunction*, ArgumentCounts>& argumentCountsOfFunction)
+{
+	const auto* outer = dartFn.ParentFunction();
+	if (!mayHaveTypeArgumentsOfOuterFunction(dartFn) || signatureOf(dartFn).IsNull() || signatureOf(dartFn).IsGeneric() || outer == nullptr || mayHaveTypeArgumentsOfOuterFunction(*outer))
+		return std::nullopt;
+	return OwnTypeArguments{ A64::Register{}, 0, typeParameterNames(*outer, argumentCountsOfFunction.at(outer)), OuterTypeArgumentsOffset(dart::Function::Handle(dartFn.Ptr())) };
+}
+
 void DartDumper::addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
 {
 	auto* data = dartFn.GetAnalyzedData();
@@ -769,6 +777,8 @@ void DartDumper::addParametersFromCallers(DartFunction& dartFn, const Decompilat
 	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };
+	if (auto typeArguments = typeArgumentsOfOuterFunction(dartFn, context.argumentCountsOfFunction))
+		data->params.typeArguments = std::move(typeArguments);
 	if (dartFn.ArgumentsFromCallers().typeArgumentCount && !data->params.typeArguments)
 		data->params.typeArguments = OwnTypeArguments{ data->params[0].paramReg, 0, typeParameterNames(dartFn, context.argumentCountsOfFunction.at(&dartFn)) };
 }

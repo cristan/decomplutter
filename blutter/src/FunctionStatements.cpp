@@ -265,6 +265,7 @@ void FunctionStatements::writeStores() {
 		}
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
+			: fieldStore != nullptr && arguments.StoresOwnTypeArgumentsInClosure(fieldStore, storeConsumed) ? DartText()
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)

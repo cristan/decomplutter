@@ -295,6 +295,15 @@ std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn)
 	return registers;
 }
 
+int32_t OuterTypeArgumentsOffset(const dart::Function& closure)
+{
+#ifdef BLUTTER_DART_SINGLE_SNAPSHOT
+	return (int32_t)dart::Closure::element_offset(dart::UntaggedClosure::FunctionTypeArgumentsIndex(dart::Closure::HasDelayedTypeArgumentsField(closure), dart::Closure::HasInstantiatorTypeArgumentsField(closure)));
+#else
+	return (int32_t)dart::Closure::function_type_arguments_offset();
+#endif
+}
+
 bool ReadsArgumentsDescriptor(DartFunction& fn)
 {
 	return usesRegisterOfCaller(fn, A64::Register::R4);

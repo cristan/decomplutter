@@ -17,6 +17,16 @@ void main() {
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);
   });
 
+  test('gives the chosen theme, and the dark one when none is chosen', () {
+    final themeOrDark = hiddenFromCompiler(genericClosureCapturingParameter<String>('dark'));
+    expect(themeOrDark('light'), 'light');
+    expect(themeOrDark(null), 'dark');
+  });
+
+  test('makes a function for whole numbers when asked for one', () {
+    expect(closurePassingOnTypeArgument<int>(genericClosure)(), isA<int Function(int)>());
+  });
+
   test('a method that is passed on without calling it still looks up settings', () {
     final valueOf = hiddenFromCompiler(instanceTearOff());
     expect(valueOf('theme'), 'dark');
