@@ -62,6 +62,7 @@ private:
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
 	static void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context);
+	static void nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context);
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);

@@ -385,6 +385,7 @@ void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions
 				addRegisterParameters(*dartFn);
 				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
 				addParametersFromCallers(*dartFn, context);
+				nameParametersFromLast(*dartFn, context);
 				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
 					if (il->Kind() == ILInstr::GdtCall)
 						context.argumentsOfDispatchCall.try_emplace(il->Start());

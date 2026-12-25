@@ -152,14 +152,14 @@ struct FnParams {
 		return mayHaveName && !params[index].name.empty() && params[index].name != "_" ? std::optional(params[index].name) : std::nullopt;
 	}
 	std::string NameOfArg(int number) const {
-		const auto checked = checkedNameOfArg.find(number);
-		return checked != checkedNameOfArg.end() ? checked->second : "arg" + std::to_string(number);
+		const auto checked = replacementNameOfArg.find(number);
+		return checked != replacementNameOfArg.end() ? checked->second : "arg" + std::to_string(number);
 	}
 	std::set<std::string> KnownNames() const {
 		std::set<std::string> names;
 		for (const auto& param : params)
 			names.insert(param.name);
-		for (const auto& [number, name] : checkedNameOfArg)
+		for (const auto& [number, name] : replacementNameOfArg)
 			names.insert(name);
 		return names;
 	}
@@ -180,8 +180,8 @@ struct FnParams {
 	std::optional<std::string> implicitParamName;
 	std::optional<OwnTypeArguments> typeArguments;
 	bool isNamedParam{ false };
-	// The names that replace argN because a type check gives them, by N.
-	std::map<int, std::string> checkedNameOfArg;
+	// The names that replace argN, by N.
+	std::map<int, std::string> replacementNameOfArg;
 	// The classes of Flutter that the parameters' types are, by N of argN.
 	std::map<int, const DartClass*> classOfArg;
 	// The parameters that are doubles in the member of Flutter that the function overrides, by N of argN.
