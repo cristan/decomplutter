@@ -23,7 +23,6 @@ void DartDispatchTable::RegisterMethod(const dart::Function& method)
 // The dispatch table holds a method at its selector's offset from the id of each class that runs it:
 // its own class and the subclasses that don't override it.
 // A method's offset is taken when exactly one offset puts every entry holding the method at its class or a subclass.
-// Code without a Function object is left out, as the class made up for it would match any entry.
 void DartDispatchTable::Load(const dart::DispatchTable& table)
 {
 	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
@@ -32,30 +31,15 @@ void DartDispatchTable::Load(const dart::DispatchTable& table)
 		dispatchIndexesOfCode[entries[i] - app.base()].push_back(i - dart::DispatchTable::kOriginElement);
 	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
 	for (intptr_t i = 0; i < table.length(); i++)
-		if (auto* fn = app.FunctionStartingAt(entries[i] - app.base()); fn != nullptr && !fn->IsStub() && fn->AsFunction()->Ptr() != dart::Function::null())
+		if (auto* fn = app.FunctionStartingAt(entries[i] - app.base()); fn != nullptr && !fn->IsStub())
 			indexesOf[fn->AsFunction()].push_back(i - dart::DispatchTable::kOriginElement);
 
 	for (const auto* dartCls : classes)
-		if (dartCls != nullptr && dartCls->Parent() != nullptr)
-			directSubclassIds[dartCls->Parent()->Id()].push_back(dartCls->Id());
-	std::unordered_map<uint32_t, std::unordered_set<int64_t>> classAndSubclassIdsOf;
-	const auto classAndSubclassIds = [&](uint32_t cid) -> const std::unordered_set<int64_t>& {
-		if (const auto ids = classAndSubclassIdsOf.find(cid); ids != classAndSubclassIdsOf.end())
-			return ids->second;
-		std::unordered_set<int64_t> ids;
-		std::vector<uint32_t> pending{ cid };
-		while (!pending.empty()) {
-			const auto id = pending.back();
-			pending.pop_back();
-			ids.insert(id);
-			if (const auto subclasses = directSubclassIds.find(id); subclasses != directSubclassIds.end())
-				pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
-		}
-		return classAndSubclassIdsOf.emplace(cid, std::move(ids)).first->second;
-	};
+		for (const auto* ancestor = dartCls; ancestor != nullptr; ancestor = ancestor->Parent())
+			classAndSubclassIds[ancestor->Id()].insert(dartCls->Id());
 
 	for (const auto& [dartFn, indexes] : indexesOf) {
-		const auto& cids = classAndSubclassIds(dartFn->Class().Id());
+		const auto& cids = classAndSubclassIds[dartFn->Class().Id()];
 		const auto first = std::ranges::min(indexes);
 		std::vector<int64_t> offsets;
 		for (const auto cid : cids) {
@@ -163,10 +147,7 @@ std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& met
 		return offsets;
 	const int64_t lowestOffset = -dart::DispatchTable::kOriginElement - (int64_t)classes.size();
 	std::vector<bool> isChecked(dispatchEntries.size() + classes.size());
-	std::vector<uint32_t> pending{ (uint32_t)method.Owner().untag()->id() };
-	while (!pending.empty()) {
-		const auto cid = pending.back();
-		pending.pop_back();
+	for (const int64_t cid : classAndSubclassIds.at(method.Owner().untag()->id()))
 		if (!classes[cid]->IsAbstract())
 			for (const int64_t index : indexes->second) {
 				const int64_t offset = index - cid;
@@ -176,9 +157,6 @@ std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& met
 				if (selectorFitsOffset(method, offset))
 					offsets.push_back(offset);
 			}
-		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
-			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
-	}
 	return offsets;
 }
 
@@ -187,12 +165,7 @@ std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& met
 bool DartDispatchTable::selectorFitsOffset(const dart::Function& method, int64_t offset) const
 {
 	const std::string name = method.UserVisibleNameCString();
-	std::vector<uint32_t> pending{ (uint32_t)method.Owner().untag()->id() };
-	while (!pending.empty()) {
-		const auto cid = pending.back();
-		pending.pop_back();
-		if (const auto subclasses = directSubclassIds.find(cid); subclasses != directSubclassIds.end())
-			pending.insert(pending.end(), subclasses->second.begin(), subclasses->second.end());
+	for (const int64_t cid : classAndSubclassIds.at(method.Owner().untag()->id())) {
 		if (classes[cid]->IsAbstract())
 			continue;
 		const auto addr = dispatchEntryAddress(offset, cid);

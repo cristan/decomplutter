@@ -65,7 +65,7 @@ private:
 	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methodsOfMember;
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
-	std::unordered_map<uint32_t, std::vector<uint32_t>> directSubclassIds;
+	std::unordered_map<uint32_t, std::set<int64_t>> classAndSubclassIds;
 	struct FittingOffsets {
 		std::unordered_map<const dart::UntaggedFunction*, std::vector<int64_t>> offsetsOfMethod;
 		std::map<int64_t, size_t> methodCountAtOffset;
