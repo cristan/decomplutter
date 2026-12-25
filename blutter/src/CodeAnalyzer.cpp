@@ -171,8 +171,22 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 		registers.erase(registers.begin());
 	if (registers.empty() || !registers.back().IsDecimal())
 		return registers;
-	const bool takesOnlyDoubles = registers.front().IsDecimal() && fn.ArgumentsFromCallers().MinInCpuRegisters() <= (params.implicitParamName ? 1 : 0);
-	return takesOnlyDoubles ? std::optional(registers) : std::nullopt;
+	if (registers.front().IsDecimal())
+		return registers;
+	// The last double or last other argument may be a leftover value when the function doesn't read it.
+	const auto& registersMaybeRead = fn.ArgumentsFromCallers().registersMaybeRead;
+	const auto firstDecimal = std::ranges::find_if(registers, &A64::Register::IsDecimal);
+	if (!registersMaybeRead.contains((int)*std::prev(firstDecimal)) || !registersMaybeRead.contains((int)registers.back()))
+		return std::nullopt;
+	const int implicitCount = params.implicitParamName ? 1 : 0;
+	std::vector<A64::Register> inOrder(registers.size());
+	for (const auto& param : params.params) {
+		if (!param.position || *param.position + implicitCount < 0 || *param.position >= (int)inOrder.size())
+			return std::nullopt;
+		if (*param.position >= 0)
+			inOrder[*param.position] = param.paramReg;
+	}
+	return std::ranges::all_of(inOrder, &A64::Register::IsSet) ? std::optional(inOrder) : std::nullopt;
 }
 
 static bool takesArgumentIn(DartFunction& fn, A64::Register reg)

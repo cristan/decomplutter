@@ -181,6 +181,9 @@ struct FnParams {
 	std::map<int, const DartClass*> classOfArg;
 	// The parameters that are doubles in the member of Flutter that the function overrides, by N of argN.
 	std::set<int> doubleArgs;
+	// Whether the app shows the place of the doubles among the other parameters.
+	// If not, they come last or have no number.
+	bool isOrderOfDoublesKnown{ true };
 	std::vector<FnParamInfo> params;
 };
 
@@ -202,7 +205,7 @@ std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
 
 // Returns the register of each explicit parameter: arg0, arg1 and so on.
 // Returns nothing when the registers aren't known, when a parameter it is known to read comes on the stack,
-// or when only some are doubles.
+// or when some are doubles and their place or the last argument is uncertain.
 std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunction& fn);
 
 // Returns the registers in which a function whose argument registers are known may take more arguments than those:

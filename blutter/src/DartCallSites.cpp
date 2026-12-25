@@ -135,25 +135,31 @@ const std::array<ArgumentRegisterOrder, 2>& argumentRegisterOrders()
 
 static void addRegisterParameters(DartFunction& dartFn)
 {
-	const auto registers = ExplicitParameterRegisters(dartFn);
-	if (!registers || std::ranges::any_of(*registers, &A64::Register::IsDecimal))
+	auto& params = dartFn.GetAnalyzedData()->params;
+	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
 		return;
 	const auto& arguments = dartFn.ArgumentsFromCallers();
-	auto& params = dartFn.GetAnalyzedData()->params;
+	const bool takesDoubles = arguments.maxInFpuRegisters != 0 && (!arguments.writtenFpuRegisterIndexes.empty() || std::ranges::any_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal(); }));
 	const int numImplicit = params.implicitParamName ? 1 : 0;
 	auto next = params.params.begin();
-	for (int index = 0; next != params.params.end() || (index < arguments.maxInCpuRegisters && arguments.writtenCpuRegisterIndexes.contains(index)); ++index) {
-		FnParamInfo param{ A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }, A64::Register{}, 0 };
-		if (next != params.params.end() && next->paramReg == param.paramReg) {
-			++next;
-			continue;
+	const auto addParameters = [&](const ArgumentRegisterOrder& order) {
+		const auto isInOrder = [&](const FnParamInfo& param) { return std::ranges::find(order.registers, param.paramReg) != order.registers.end(); };
+		for (int index = 0; (next != params.params.end() && isInOrder(*next)) || (index < arguments.*order.maxArguments && (arguments.*order.indexesWithArgument).contains(index)); ++index) {
+			FnParamInfo param{ order.registers[index], A64::Register{}, 0 };
+			if (next != params.params.end() && next->paramReg == param.paramReg) {
+				++next;
+				continue;
+			}
+			if (!takesDoubles)
+				param.position = index - numImplicit;
+			if (index < numImplicit && !param.paramReg.IsDecimal())
+				param.name = *params.implicitParamName;
+			next = params.params.insert(next, std::move(param)) + 1;
+			++params.numFixedParam;
 		}
-		param.position = index - numImplicit;
-		if (index < numImplicit)
-			param.name = *params.implicitParamName;
-		next = params.params.insert(next, std::move(param)) + 1;
-		++params.numFixedParam;
-	}
+	};
+	for (const auto& order : argumentRegisterOrders())
+		addParameters(order);
 }
 
 static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)

@@ -225,11 +225,13 @@ DartCode inheritedParameters(const InheritedSignature& inherited, DartFunction& 
 	return params;
 }
 
-std::string commentOnOtherParameters(DartFunction& dartFn)
+std::string commentOnParameters(DartFunction& dartFn, bool mayHaveMoreParameters)
 {
 	const auto* analyzed = dartFn.GetAnalyzedData();
-	const bool isOrderKnown = analyzed == nullptr || std::ranges::none_of(analyzed->params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal() && !param.position; });
-	return isOrderKnown ? " /* other parameters unknown */" : " /* order and other parameters unknown */";
+	const bool isOrderKnown = analyzed == nullptr || analyzed->params.isOrderOfDoublesKnown;
+	if (isOrderKnown)
+		return mayHaveMoreParameters ? " /* other parameters unknown */" : "";
+	return mayHaveMoreParameters ? " /* order and other parameters unknown */" : " /* order unknown */";
 }
 
 // Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
@@ -240,7 +242,7 @@ std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, 
 		paramCount = std::max(paramCount, *namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
 		return "/* unknown parameters */";
-	return std::format("[{}]{}", dynamicParameters(paramCount, dartFn), mayHaveMoreParameters ? commentOnOtherParameters(dartFn) : "");
+	return std::format("[{}]{}", dynamicParameters(paramCount, dartFn), commentOnParameters(dartFn, mayHaveMoreParameters));
 }
 
 std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const std::set<int>& namedArgNumbers, const std::vector<DartCode>& defaultValueSuffixes)
@@ -266,7 +268,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const s
 	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
 		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
-	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : commentOnOtherParameters(dartFn)), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : commentOnParameters(dartFn, true)), { optional });
 }
 
 }  // namespace

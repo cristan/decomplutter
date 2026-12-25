@@ -341,7 +341,8 @@ static std::vector<std::optional<bool>> areDoubles(const InheritedSignature& inh
 }
 
 // Doubles come in other registers than the other parameters, each kind in the order of the declaration.
-static void numberByRegister(FnParams& params, const std::vector<std::optional<bool>>& parametersAreDoubles)
+// Returns whether it numbered the parameters.
+static bool numberByRegister(FnParams& params, const std::vector<std::optional<bool>>& parametersAreDoubles)
 {
 	const auto& cpuRegisters = dart::DartCallingConvention::kCpuRegistersForArgs;
 	std::vector<int> numbersOfDoubles, numbersOfOthers;
@@ -349,7 +350,7 @@ static void numberByRegister(FnParams& params, const std::vector<std::optional<b
 		numbersOfOthers.push_back(-1);
 	for (int number = 0; number < (int)parametersAreDoubles.size(); ++number) {
 		if (!parametersAreDoubles[number])
-			return;
+			return false;
 		(*parametersAreDoubles[number] ? numbersOfDoubles : numbersOfOthers).push_back(number);
 	}
 	std::vector<int> positions;
@@ -359,11 +360,12 @@ static void numberByRegister(FnParams& params, const std::vector<std::optional<b
 		const auto index = isDouble ? param.paramReg - A64::Register::V0
 			: std::ranges::find_if(cpuRegisters, [&](dart::Register reg) { return A64::Register{ reg } == param.paramReg; }) - std::begin(cpuRegisters);
 		if (index >= std::ssize(numbers))
-			return;
+			return false;
 		positions.push_back(numbers[index]);
 	}
 	for (size_t i = 0; i < positions.size(); ++i)
 		params[(int)i].position = positions[i];
+	return true;
 }
 
 void DartDumper::numberParametersOfFunctionsWithDoubles(bool isObfuscated)
@@ -375,11 +377,19 @@ void DartDumper::numberParametersOfFunctionsWithDoubles(bool isObfuscated)
 		if (std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal(); }))
 			continue;
 		if (const auto& signature = signatureOf(*dartFn); !signature.IsNull())
-			numberByRegister(params, areDoubles(signature));
+			params.isOrderOfDoublesKnown = numberByRegister(params, areDoubles(signature));
 		else if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
-			numberByRegister(params, areDoubles(*inherited));
-		else if (const auto registers = ExplicitParameterRegisters(*dartFn))
-			numberByRegister(params, std::vector<std::optional<bool>>(registers->size(), true));
+			params.isOrderOfDoublesKnown = numberByRegister(params, areDoubles(*inherited));
+		else if (std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); })) {
+			std::vector<std::optional<bool>> parametersAreDoubles;
+			for (const auto& param : params.params | std::views::drop(params.implicitParamName ? 1 : 0))
+				parametersAreDoubles.push_back(param.paramReg.IsDecimal());
+			numberByRegister(params, parametersAreDoubles);
+			params.isOrderOfDoublesKnown = std::ranges::adjacent_find(parametersAreDoubles, std::not_equal_to{}) == parametersAreDoubles.end();
+		}
+		else {
+			params.isOrderOfDoublesKnown = false;
+		}
 	}
 }
 

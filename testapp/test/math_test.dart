@@ -16,6 +16,7 @@ void main() {
   test('calculates with decimals', () {
     expect(doubleAddition(0.1, 0.2), 0.30000000000000004);
     expect(doubleWithConstants(-0.1), -0.4);
+    expect(intPlusDouble(443, -0.1), 442.9);
   });
 
   test('gives infinity for a division by zero, unless both are zero', () {
