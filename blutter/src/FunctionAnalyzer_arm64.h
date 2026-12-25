@@ -75,12 +75,7 @@ public:
 	void nameRequiredNamedParameters();
 	void handleArgumentsDescriptorTypeArguments(AsmIterator& insn);
 	void handleParameterRegisters(AsmIterator& insn);
-	struct TmpParamReg {
-		A64::Register reg;
-		int localOffset;
-		A64::Register dstReg;
-	};
-	void addRegisterParameters(std::vector<TmpParamReg>& paramRegs);
+	void addRegisterParameters(std::vector<FnParamInfo> params);
 	void addParametersReadAtEntry();
 	std::vector<A64::Register> parameterRegistersReadAtEntry();
 

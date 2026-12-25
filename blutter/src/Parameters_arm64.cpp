@@ -881,18 +881,15 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
 }
 
-// parameter registers are same as arm64 call convention exception R0 and R4 are reserved
-static const A64::Register allowedParameterRegisters[] = {
-	A64::Register::R1, A64::Register::R2, A64::Register::R3,
-	A64::Register::R5, A64::Register::R6, A64::Register::R7,
-	A64::Register::V0, A64::Register::V1, A64::Register::V2, A64::Register::V3,
-	A64::Register::V4, A64::Register::V5, A64::Register::V6, A64::Register::V7,
-};
-
-static bool isAllowedParameterRegister(A64::Register reg)
+static const std::vector<A64::Register>& possibleArgumentRegisters()
 {
-	const auto eptr = std::end(allowedParameterRegisters);
-	return std::find(std::begin(allowedParameterRegisters), eptr, reg) != eptr;
+	static const auto registers = ArgumentsInRegisters{}.PossibleRegisters();
+	return registers;
+}
+
+static bool isArgumentRegister(A64::Register reg)
+{
+	return std::ranges::find(possibleArgumentRegisters(), reg) != possibleArgumentRegisters().end();
 }
 
 class RegisterAliases {
@@ -941,7 +938,7 @@ std::vector<A64::Register> FunctionAnalyzer::parameterRegistersReadAtEntry()
 		}
 		if (instr.id == ARM64_INS_BLR || instr.id == ARM64_INS_BR || instr.id == ARM64_INS_RET || (instr.id == ARM64_INS_B && instr.cc == ARM64_CC_INVALID))
 			return read;
-		for (const auto reg : allowedParameterRegisters)
+		for (const auto reg : possibleArgumentRegisters())
 			if (instr.reads[reg])
 				recordRead(reg);
 		const bool isFramePush = instr.reads[A64::Register::FP] && instr.reads[A64::Register::LR];
@@ -956,14 +953,10 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	// since Dart 3.4, some function call might use register for passing parameters
 	// a function moves or stores some of these parameter registers in its prologue, and reads the others in the register they arrive in
 
-	std::vector<TmpParamReg> paramRegs;
-	const auto getParamReg = [&](A64::Register reg) -> TmpParamReg& {
-		for (auto& param : paramRegs) {
-			if (param.reg == reg)
-				return param;
-		}
-		paramRegs.push_back(TmpParamReg{ .reg = reg });
-		return paramRegs.back();
+	std::vector<FnParamInfo> params;
+	const auto paramIn = [&](A64::Register reg) -> FnParamInfo& {
+		const auto param = std::ranges::find(params, reg, &FnParamInfo::paramReg);
+		return param != params.end() ? *param : params.emplace_back(reg, A64::Register{}, 0);
 	};
 
 	RegisterAliases aliases;
@@ -973,12 +966,12 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
 			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
-			if (!isAllowedParameterRegister(resolvedSrcReg))
+			if (!isArgumentRegister(resolvedSrcReg))
 				break;
 
-			auto& param = getParamReg(resolvedSrcReg);
-			if (!param.dstReg.IsSet())
-				param.dstReg = dstReg;
+			auto& param = paramIn(resolvedSrcReg);
+			if (!param.valReg.IsSet())
+				param.valReg = dstReg;
 			// TODO: multiple dstReg
 			else if (srcReg != resolvedSrcReg)
 				break;
@@ -987,11 +980,11 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 		}
 		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP) {
 			const auto resolvedSrcReg = aliases.OriginalOf(insn.ops(0).reg);
-			if (!isAllowedParameterRegister(resolvedSrcReg))
+			if (!isArgumentRegister(resolvedSrcReg))
 				break;
 
 			const int offset = insn.ops(1).mem.disp;
-			auto& param = getParamReg(resolvedSrcReg);
+			auto& param = paramIn(resolvedSrcReg);
 			INSN_ASSERT(param.localOffset == 0);
 			param.localOffset = offset;
 			++insn;
@@ -1001,10 +994,9 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 	}
 
 	for (const auto reg : parameterRegistersReadAtEntry())
-		if (std::ranges::none_of(paramRegs, [&](const TmpParamReg& param) { return param.reg == reg; }))
-			paramRegs.push_back(TmpParamReg{ .reg = reg });
+		paramIn(reg);
 
-	addRegisterParameters(paramRegs);
+	addRegisterParameters(std::move(params));
 }
 
 // Adds the register parameters of a function whose prologue has no stack allocation and so no parameter handling,
@@ -1013,57 +1005,47 @@ void FunctionAnalyzer::addParametersReadAtEntry()
 {
 	fnInfo->InitVars();
 	fnInfo->InitState();
-	std::vector<TmpParamReg> paramRegs;
+	std::vector<FnParamInfo> params;
 	for (const auto reg : parameterRegistersReadAtEntry())
-		paramRegs.push_back(TmpParamReg{ .reg = reg });
-	addRegisterParameters(paramRegs);
+		params.emplace_back(reg, A64::Register{}, 0);
+	addRegisterParameters(std::move(params));
 	fnInfo->DestroyState();
 	fnInfo->DestroyVars();
 }
 
-void FunctionAnalyzer::addRegisterParameters(std::vector<TmpParamReg>& paramRegs)
+void FunctionAnalyzer::addRegisterParameters(std::vector<FnParamInfo> params)
 {
-	if (!paramRegs.empty()) {
-		// sort paramRegs first
-		std::ranges::sort(paramRegs, {}, &TmpParamReg::reg);
+	if (params.empty())
+		return;
+	std::ranges::sort(params, {}, &FnParamInfo::paramReg);
 
-		// Dart passes parameters in the order of kCpuRegistersForArgs,
-		// starting with the implicit ones, such as an instance method's receiver or a factory's type arguments.
-		// Floating-point parameters come in other registers, so with one of those the order is lost.
-		const bool hasFpuParam = std::ranges::any_of(paramRegs, [](const TmpParamReg& param) { return param.reg.IsDecimal(); });
-		const bool hasFunctionObject = dartFn->Ptr() != dart::Function::null();
-		const auto& func = dart::Function::Handle(dartFn->Ptr());
-		const auto& argumentRegisters = dart::DartCallingConvention::kCpuRegistersForArgs;
-		const auto numImplicit = hasFunctionObject ? (int)func.NumImplicitParameters() : 0;
+	// The registers give the order of the arguments, implicit ones first.
+	// A floating-point argument comes in another register, which hides its place among them.
+	const bool hasFpuParam = params.back().paramReg.IsDecimal();
+	const int implicitCount = fnInfo->params.implicitParamName ? 1 : 0;
+	for (auto& param : params) {
+		auto val = fnInfo->Vars()->ValParam(fnInfo->params.NumParam());
+		if (param.localOffset != 0)
+			fnInfo->State()->SetLocal(param.localOffset, val);
+		fnInfo->State()->SetRegister(param.valReg.IsSet() ? param.valReg : param.paramReg, val);
+		if (!hasFpuParam)
+			param.position = (int)(std::ranges::find(possibleArgumentRegisters(), param.paramReg) - possibleArgumentRegisters().begin()) - implicitCount;
+		fnInfo->params.addFixedParam(std::move(param));
+	}
 
-		for (auto& tmpParam : paramRegs) {
-			// TODO: parameter argument MUST be used in order
-			const auto argIdx = fnInfo->params.numFixedParam;
-			auto val = fnInfo->Vars()->ValParam(argIdx);
-			// if src register is moved, just set value to dst register
-			if (tmpParam.localOffset != 0)
-				fnInfo->State()->SetLocal(tmpParam.localOffset, val);
-			fnInfo->State()->SetRegister(tmpParam.dstReg.IsSet() ? tmpParam.dstReg : tmpParam.reg, val);
-			// TODO: useless to set localOffset here
-			FnParamInfo param{ tmpParam.reg, tmpParam.dstReg, tmpParam.localOffset };
-			if (!hasFpuParam) {
-				const auto it = std::ranges::find_if(argumentRegisters, [&](dart::Register reg) { return A64::Register{ reg } == tmpParam.reg; });
-				param.position = (int)(it - std::begin(argumentRegisters)) - numImplicit;
-			}
-			fnInfo->params.addFixedParam(std::move(param));
-		}
-
-		if (!dartFn->IsStatic() && paramRegs[0].reg == A64::Register::R1) {
-			// class method. first parameter is "this"
-			fnInfo->params[0].name = "this";
-			fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
-		}
-		else if (dartFn->IsExtensionInstanceGetter() && paramRegs[0].reg == A64::Register::R1) {
-			fnInfo->params[0].name = "this";
-		}
-		else if (hasFunctionObject && func.IsFactory() && numImplicit != 0 && paramRegs[0].reg == A64::Register::R1) {
-			fnInfo->params[0].name = "typeArguments";
-		}
+	auto& first = fnInfo->params[0];
+	if (first.paramReg != possibleArgumentRegisters().front())
+		return;
+	if (!dartFn->IsStatic()) {
+		// class method. first parameter is "this"
+		first.name = "this";
+		first.type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
+	}
+	else if (dartFn->IsExtensionInstanceGetter()) {
+		first.name = "this";
+	}
+	else if (fnInfo->params.implicitParamName == "typeArguments") {
+		first.name = "typeArguments";
 	}
 }
 
