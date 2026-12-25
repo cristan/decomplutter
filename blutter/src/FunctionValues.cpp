@@ -933,8 +933,15 @@ const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
 	if (const auto* field = sourceFieldOf(value))
 		return field->cls;
 	const auto* callee = calledFunction(code.DefinitionOf(value));
-	const auto* method = callee != nullptr ? callee->Class().SourceMethod(callee->Name()) : nullptr;
-	return method != nullptr ? method->returnedClass : nullptr;
+	if (callee == nullptr)
+		return nullptr;
+	const auto returnedClassOf = [](const DartFunction* fn) {
+		const auto* method = fn->Class().SourceMethod(fn->Name());
+		return method != nullptr ? method->returnedClass : nullptr;
+	};
+	const auto* returnedClass = returnedClassOf(callee);
+	const auto returnsSameClass = [&](const DartFunction* fn) { return returnedClassOf(fn) == returnedClass; };
+	return std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsSameClass) ? returnedClass : nullptr;
 }
 
 const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
