@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/loops.dart';
+import 'package:testapp/features/support.dart';
 
 void main() {
   test('adds up the numbers from 1 up to a limit', () {
@@ -34,5 +35,10 @@ void main() {
   test('keeps a list without negative numbers as it is', () {
     expect(listChangedDuringForIn([]), []);
     expect(listChangedDuringForIn([443, 53317]), [443, 53317]);
+  });
+
+  test('counts down to one, with the total at each step', () {
+    setUnknownValues([2]);
+    expect(forLoopFromCallResult(), ['2 of 2', '1 of 2']);
   });
 }

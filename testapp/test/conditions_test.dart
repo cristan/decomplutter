@@ -59,4 +59,9 @@ void main() {
     expect(switchOnInt(7), 'Weekend');
     expect(switchOnInt(8), 'Midweek');
   });
+
+  test('only adds a name that is new', () {
+    expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(true)), 'true: Pictures, Documents');
+    expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(false)), 'false: Pictures');
+  });
 }

@@ -741,7 +741,7 @@ bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 		const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
 		if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 			return false;
-		assignment.text = assigned->text;
+		assignment.value = *assigned;
 		if (number)
 			assignment.consumed.instructions.insert(operand->defAddr);
 		assignedTypes.push_back(!isKnownInt(operand) ? createdOrLiteralType(operand) : staticTypeOfInt(operand, { value }) == "num" ? std::nullopt : std::optional<std::string>("int"));

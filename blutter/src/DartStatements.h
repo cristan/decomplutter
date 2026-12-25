@@ -8,6 +8,8 @@
 struct DartStatement {
 	enum Kind {
 		Simple,
+		Declare,  // the variable, with text as its type
+		Assign,   // the value to the variable, after text when that declares the variable
 		Return,   // text, which leaves the function
 		If,       // body when condition holds, and elseBody otherwise
 		Labeled,  // body, which a Break to the same block leaves
@@ -17,6 +19,8 @@ struct DartStatement {
 		Continue,
 	} kind;
 	DartText text;
+	std::string variable = {};
+	Expression value = {};
 	std::optional<Condition> condition;
 	// The block of the code after the Labeled statement, or the loop's header.
 	int block = -1;

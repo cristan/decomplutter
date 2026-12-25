@@ -40,13 +40,13 @@ struct CheckedReadStatement {
 // A variable for a value that depends on the path by which the code reached its block.
 struct JoinVariable {
 	struct Assignment {
-		DartText text;
+		Expression value;
 		Consumed consumed;
 	};
 	std::string name;
 	// The type it is declared with, such as `MarkdownStyleSheet` or `dynamic`.
 	std::string type;
-	// The text is empty after a block that keeps the variable as it is.
+	// The value has no text after a block that keeps the variable as it is.
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 

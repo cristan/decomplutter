@@ -39,7 +39,7 @@ bool areSame(const DartText& text, const DartText& other) {
 
 bool areSame(const std::vector<DartStatement>& statements, const std::vector<DartStatement>& others) {
 	return std::ranges::equal(statements, others, [](const DartStatement& statement, const DartStatement& other) {
-		return statement.kind == other.kind && areSame(statement.text, other.text) && statement.block == other.block
+		return statement.kind == other.kind && areSame(statement.text, other.text) && statement.variable == other.variable && areSame(statement.value.text, other.value.text) && statement.block == other.block
 			&& areSame(statement.condition ? statement.condition->text : DartText(), other.condition ? other.condition->text : DartText())
 			&& areSame(statement.body, other.body) && areSame(statement.elseBody, other.elseBody);
 	});
@@ -83,6 +83,8 @@ bool canReachEnd(const std::vector<DartStatement>& statements) {
 	const auto& last = statements.back();
 	switch (last.kind) {
 	case DartStatement::Simple:
+	case DartStatement::Declare:
+	case DartStatement::Assign:
 	case DartStatement::Labeled:
 		return true;
 	case DartStatement::If:
@@ -114,6 +116,12 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 		case DartStatement::Simple:
 		case DartStatement::Return:
 			texts.push_back(statement.text);
+			break;
+		case DartStatement::Declare:
+			texts.push_back(statement.text + " " + statement.variable + ";");
+			break;
+		case DartStatement::Assign:
+			texts.push_back((statement.text == DartText() ? "" : statement.text + " ") + statement.variable + " = " + statement.value.text + ";");
 			break;
 		case DartStatement::If: {
 			if (statement.body.empty()) {

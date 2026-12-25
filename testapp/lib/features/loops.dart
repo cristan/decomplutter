@@ -155,6 +155,16 @@ int loopOverMap(Map<String, int> counts) {
   return total;
 }
 
+@neverInline
+List<String> forLoopFromCallResult() {
+  final steps = <String>[];
+  final total = unknown<int>();
+  for (var left = total; left > 0; left--) {
+    steps.add('$left of $total');
+  }
+  return steps;
+}
+
 @entryPoint
 void exerciseLoops() {
   use(forLoop(unknown()));
@@ -172,4 +182,5 @@ void exerciseLoops() {
   use(listChangedDuringForIn(unknown()));
   use(forEachWithClosure(unknown()));
   use(loopOverMap(unknown()));
+  use(forLoopFromCallResult());
 }

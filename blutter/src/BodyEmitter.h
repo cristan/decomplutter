@@ -90,6 +90,7 @@ private:
 	bool skipsAssembly(int block) const;
 	bool endsWithCallFor(SsaValue* value, const std::vector<DartStatement>& statements) const;
 	std::optional<DartText> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, std::set<uint64_t>& instructionAddrs);
+	void moveCallAtEndIntoAssignment(int from, int to, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& assignments);
 	void moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out);
 	bool isJoin(int block) const;
 	bool isWrittenAfterOpenLoop(int block) const;

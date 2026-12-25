@@ -151,6 +151,12 @@ String switchWithGuard(int a, int b) {
   }
 }
 
+@neverInline
+String conditionalExpressionWithCall(List<String> names, bool isNew) {
+  final hasMore = isNew ? addName(names, 'Documents') : names.isEmpty;
+  return '$hasMore: ${names.join(', ')}';
+}
+
 @entryPoint
 void exerciseConditions() {
   use(logicalAnd(unknown(), unknown()));
@@ -172,4 +178,5 @@ void exerciseConditions() {
   use(switchExpression(unknown()));
   use(switchExpressionWithRanges(unknown()));
   use(switchWithGuard(unknown(), unknown()));
+  use(conditionalExpressionWithCall(unknown(), unknown()));
 }
