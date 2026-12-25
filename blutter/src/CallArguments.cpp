@@ -263,8 +263,14 @@ std::optional<CallArguments::DescribedArguments> CallArguments::writableDescribe
 }
 
 std::optional<Expression> CallArguments::describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed) {
-	if (index >= described.count - described.stackCount)
-		return stackArgument(call, described.count - 1 - index, consumed);
+	const int countInRegisters = described.count - described.stackCount;
+	if (index >= countInRegisters) {
+		// Optional parameters take objects.
+		// An argument on the stack is optional when other arguments come in registers without filling them.
+		const bool isOptional = !described.names[index].empty() || (countInRegisters > 0 && countInRegisters < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs));
+		const int slot = described.count - 1 - index;
+		return isOptional ? StackObject(call, slot, consumed) : stackArgument(call, slot, consumed);
+	}
 	SsaValue* value = code.ArgumentIn(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] });
 	return value != nullptr ? argumentValue(value, consumed) : std::nullopt;
 }
