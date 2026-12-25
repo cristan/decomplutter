@@ -9,6 +9,10 @@ void main() {
     expect(ifNullWithParameter(hiddenFromCompiler('dark'), hiddenFromCompiler('light')), 'dark');
   });
 
+  test('gives a number only when one is present', () {
+    expect([nullableReturn(hiddenFromCompiler(true)), nullableReturn(hiddenFromCompiler(false))], [1, null]);
+  });
+
   test('starts a new list only when there is none', () {
     expect(nullAwareAssignment(null), [1]);
     expect(nullAwareAssignment([443]), [443, 1]);

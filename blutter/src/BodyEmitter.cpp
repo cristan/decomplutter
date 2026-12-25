@@ -53,6 +53,11 @@ void BodyEmitter::computeReturns() {
 			consumed.merge(objectConsumed);
 			continue;
 		}
+		if (const auto number = values.ReturnedInt(returnValue->second)) {
+			computedReturnOfBlock.emplace(block, ComputedReturn{ std::to_string(*number), EmitterOutcome::Literal, { returnValue->second->defAddr } });
+			consumed.instructions.insert(returnValue->second->defAddr);
+			continue;
+		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
 		const bool isRecordOrRecordField = returnValue->second->kind == SsaValue::Record || returnValue->second->kind == SsaValue::RecordField;
 		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))

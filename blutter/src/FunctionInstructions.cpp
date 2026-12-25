@@ -122,6 +122,19 @@ const VarValue* FunctionInstructions::LoadedConstant(const SsaValue* value) cons
 	return load != nullptr && (int)load->GetRegisterLoad().reg == value->var.reg ? load->GetRegisterLoad().value : nullptr;
 }
 
+std::set<SsaValue*> FunctionInstructions::ReturnedValues() const {
+	std::set<SsaValue*> returned;
+	std::vector<SsaValue*> pending;
+	std::ranges::transform(reaching.returnOf | std::views::values, std::back_inserter(pending), finalReplacement);
+	while (!pending.empty()) {
+		SsaValue* value = pending.back();
+		pending.pop_back();
+		if (returned.insert(value).second && value->kind == SsaValue::Phi)
+			std::ranges::transform(value->operands, std::back_inserter(pending), finalReplacement);
+	}
+	return returned;
+}
+
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {
 	ILInstr* definition = DefinitionOf(object);
 	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;

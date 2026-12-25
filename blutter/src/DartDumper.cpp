@@ -205,6 +205,80 @@ void DartDumper::findWhetherEvenNumbersAreSmis(const DecompilationContext& conte
 	}
 }
 
+static bool isLoadedAsObject(const FunctionInstructions& code, const SsaValue* value)
+{
+	const auto* constant = code.LoadedConstant(value);
+	const ILInstr* definition = code.DefinitionOf(value);
+	return (constant != nullptr && !Immediate(constant)) || (definition != nullptr && (definition->Kind() == ILInstr::BoxInt64
+		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize)));
+}
+
+// Records how functions return constant ints, and returns those that return an even one other than 0.
+std::set<DartFunction*> DartDumper::findFunctionsReturningEvenInts(const DecompilationContext& context)
+{
+	std::set<DartFunction*> withEvenNumber;
+	const auto loadsReturnedImmediate = [](const auto& il) {
+		const auto load = il->GetRegisterLoad();
+		return load.reg == A64::Register{ A64::Register::R0 } && Immediate(load.value).value_or(0) != 0;
+	};
+	for (auto* dartFn : app.AllFunctions()) {
+		if (dartFn->GetAnalyzedData() == nullptr || std::ranges::none_of(dartFn->GetAnalyzedData()->il_insns, loadsReturnedImmediate))
+			continue;
+		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
+		const auto& code = analysis.code;
+		auto& evidence = dartFn->EvidenceOfReturnedInt();
+		// Closures and field initializers always return objects.
+		evidence.hasObject = isNonImplicitClosure(*dartFn) || dart::Function::Handle(dartFn->Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
+		for (SsaValue* value : code.ReturnedValues()) {
+			const int64_t number = Immediate(code.LoadedConstant(value)).value_or(0);
+			const bool isOdd = number % 2 != 0;
+			if (number != 0 && !isOdd)
+				withEvenNumber.insert(dartFn);
+			evidence.hasUnboxedInt |= isOdd || HoldsUnboxedInt(code, value);
+			evidence.hasObject |= isLoadedAsObject(code, value) || HoldsObject(code, value);
+		}
+	}
+	return withEvenNumber;
+}
+
+void DartDumper::findWhetherReturnedIntsAreUnboxed(DecompilationContext& context)
+{
+	const auto withEvenNumber = findFunctionsReturningEvenInts(context);
+	std::unordered_map<int64_t, std::vector<DartFunction*>> functionsAtOffset;
+	const auto functionsCalledBy = [&](ILInstr* il) -> std::vector<DartFunction*> {
+		if (il->Kind() == ILInstr::Call) {
+			auto* callee = static_cast<CallInstr*>(il)->GetFunction();
+			return callee != nullptr && !callee->IsStub() && withEvenNumber.contains(callee->AsFunction()) ? std::vector{ callee->AsFunction() } : std::vector<DartFunction*>{};
+		}
+		if (il->Kind() != ILInstr::GdtCall)
+			return {};
+		const auto offset = static_cast<GdtCallInstr*>(il)->Offset();
+		const auto [known, isNew] = functionsAtOffset.try_emplace(offset);
+		if (const auto& targets = app.DispatchTargetsAt(offset); isNew && !targets.hasUnknownMethod)
+			for (const auto& methods : targets.methods | std::views::values)
+				for (const auto method : methods)
+					if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub() && withEvenNumber.contains(fn->AsFunction()))
+						known->second.push_back(fn->AsFunction());
+		return known->second;
+	};
+	for (auto* caller : app.AllFunctions()) {
+		if (caller->GetAnalyzedData() == nullptr || std::ranges::all_of(caller->GetAnalyzedData()->il_insns, [&](const auto& il) { return functionsCalledBy(il.get()).empty(); }))
+			continue;
+		const FunctionAnalysis analysis(*caller->GetAnalyzedData(), context);
+		const auto& code = analysis.code;
+		for (const auto& il : code.All()) {
+			const auto called = code.IsReachable(il->Start()) ? functionsCalledBy(il.get()) : std::vector<DartFunction*>{};
+			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.dispatchedMembers.Of(static_cast<GdtCallInstr*>(il.get()), code, context.argumentsOfDispatchCall).size() != 1))
+				continue;
+			SsaValue* result = code.ResultOfCallAt(il->Start());
+			for (auto* fn : called) {
+				fn->EvidenceOfReturnedInt().hasUnboxedInt |= HoldsUnboxedInt(code, result);
+				fn->EvidenceOfReturnedInt().hasObject |= HoldsObject(code, result);
+			}
+		}
+	}
+}
+
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
 static const DartClass* classOfReceiver(const DartFunction& dartFn)
 {
@@ -558,7 +632,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, isGenerativeConstructor, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, typesOfClassIds,
+			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, dartFn->EvidenceOfReturnedInt().IsUnboxed(), isGenerativeConstructor, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, typesOfClassIds,
 				staticFieldAt, stackArgumentCount, writeConstant, context.closureNamesOfFunction[dartFn], contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;

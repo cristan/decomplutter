@@ -69,10 +69,10 @@ bool mayMakeSmi(ILInstr* il) {
 
 }  // namespace
 
-FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
+FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
 	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
-	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
+	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), returnsUnboxedInt(returnsUnboxedInt), returnedValues(code.ReturnedValues()), thisClass(thisClass),
 	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
@@ -660,7 +660,7 @@ bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 		JoinVariable::Assignment& assignment = variable.assignmentAfterBlock[preds[i]];
 		if (operand == value)
 			continue;
-		const auto number = UnboxedConstant(value, operand);
+		const auto number = AssignedInt(value, operand);
 		const auto assigned = number ? literal(std::to_string(*number)) : ObjectValue(operand, assignment.consumed);
 		if (!assigned || !canBeReadAtEndOf(preds[i], assignment.consumed))
 			return false;
@@ -673,9 +673,16 @@ bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 	return true;
 }
 
-std::optional<int64_t> FunctionValues::UnboxedConstant(SsaValue* joinedValue, const SsaValue* assigned) const {
+std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const {
+	const auto number = Immediate(LoadedConstant(value));
+	if (!number || number == 0)
+		return number;
+	return returnsUnboxedInt ? std::optional(*returnsUnboxedInt ? *number : *number >> dart::kSmiTagSize) : std::nullopt;
+}
+
+std::optional<int64_t> FunctionValues::AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const {
 	const auto number = Immediate(LoadedConstant(assigned));
-	return number && HoldsUnboxedInt(code, joinedValue) ? number : std::nullopt;
+	return !number || HoldsUnboxedInt(code, joinedValue) ? number : returnedValues.contains(joinedValue) ? ReturnedInt(assigned) : std::nullopt;
 }
 
 bool FunctionValues::AssignLoopVariable(SsaValue* value) {

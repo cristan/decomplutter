@@ -10,6 +10,10 @@ void main() {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });
 
+  test('finds the first number above ten, or -1 when there is none', () {
+    expect([listFirstWhere([1, 443, 53317]), listFirstWhere([1])], [443, -1]);
+  });
+
   test('tells whether a list has a negative number', () {
     expect(listAny([0, 53317]), false);
     expect(listAny([443, -1]), true);

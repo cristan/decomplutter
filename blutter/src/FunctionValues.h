@@ -64,7 +64,7 @@ struct NamedResult {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
+	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
 		const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
@@ -82,8 +82,10 @@ public:
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
-	// Returns the unboxed int that a path sets a joined value to, or null when it isn't a constant or may be an object.
-	std::optional<int64_t> UnboxedConstant(SsaValue* joinedValue, const SsaValue* assigned) const;
+	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
+	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;
+	// Returns the int that a path sets a joined value to, or null when that isn't known.
+	std::optional<int64_t> AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const;
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
@@ -136,6 +138,8 @@ private:
 	FnParams& params;
 	const dart::FunctionType& signature;
 	bool isRecovered;
+	std::optional<bool> returnsUnboxedInt;
+	std::set<SsaValue*> returnedValues;
 	const DartClass* thisClass;
 	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;

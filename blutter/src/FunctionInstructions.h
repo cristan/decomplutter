@@ -92,6 +92,8 @@ public:
 	// Throws when no call that can run is at the address.
 	SsaValue* ResultOfCallAt(uint64_t addr) const;
 	const VarValue* LoadedConstant(const SsaValue* value) const;
+	// Returns the values that the function returns, together with what each can be on the paths to its return.
+	std::set<SsaValue*> ReturnedValues() const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
 	// Returns the int that the store puts in the field or list when the code loads it as an immediate.

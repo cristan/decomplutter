@@ -21,6 +21,11 @@ void main() {
     expect(ifElseChain(53317), 'positive');
   });
 
+  test('counts the bytes in a unit', () {
+    expect(switchOnString(hiddenFromCompiler('KB')) == 1000, true);
+    expect(switchOnString(hiddenFromCompiler('MB')) == 1000000, true);
+  });
+
   test('describes a day of the week', () {
     expect(switchOnInt(1), 'Monday');
     expect(switchOnInt(2), 'Tuesday');
