@@ -47,6 +47,15 @@ std::string commonType(const std::vector<std::optional<std::string>>& types) {
 	return *nonNullTypes.begin() + (hasNull ? "?" : "");
 }
 
+int64_t listElementSize(intptr_t classId) {
+	return dart::IsTypedDataClassId(classId) ? dart::TypedDataBase::ElementSizeInBytes(classId) : dart::kCompressedWordSize;
+}
+
+// The bits of 0.0 are those of the int 0.
+bool storesZeroDouble(intptr_t listClassId, A64::Register valReg) {
+	return valReg == A64::Register::ZR && (listClassId == dart::kTypedDataFloat32ArrayCid || listClassId == dart::kTypedDataFloat64ArrayCid);
+}
+
 // A Smi is loaded as twice its value.
 bool mayBeSmi(const VarValue* value) {
 	const int64_t loaded = Immediate(value).value_or(0);
@@ -295,6 +304,17 @@ std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
 }
 
+std::optional<DartText> FunctionValues::CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	const auto* list = code.ValueReadAt(store->Start(), store->arrReg);
+	const auto cid = list != nullptr ? code.ClassIdOfCreatedList(list) : dart::kIllegalCid;
+	if (cid == dart::kIllegalCid || store->arrayOp.arrType == ArrayOp::Unknown || store->arrayOp.size != listElementSize(cid))
+		return std::nullopt;
+	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
+	const auto constantInt = code.ConstantIntStoredBy(*store);
+	const auto value = storesZeroDouble(cid, store->valReg) ? std::optional<DartText>("0.0") : constantInt ? std::to_string(*constantInt) : storedValue(store->Start(), store->valReg, consumed);
+	return element && value ? std::optional(element->text + " = " + *value) : std::nullopt;
+}
+
 std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consumed& consumed) {
 	const bool isNullChecked = nullChecks.IsChecked(value);
 	const bool isCheckedWhereRead = isNullChecked && nullChecks.IsCheckedWhereRead(value);
@@ -317,7 +337,7 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 	if (object != nullptr && store->size == 4 && code.ConstantIntStoredBy(*store) && mayBeTypedData(object))
 		return std::nullopt;
 	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
-	const auto value = field ? storedValue(*store, consumed) : std::nullopt;
+	const auto value = field ? storesZeroDouble(code.ClassIdOfCreatedList(object), store->valReg) ? "0.0" : storedValue(*store, consumed) : std::nullopt;
 	return value ? std::optional(*field + " = " + *value) : std::nullopt;
 }
 
@@ -801,7 +821,7 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 	const bool isTypedData = dart::IsTypedDataClassId(cid);
 	if (cid != dart::kArrayCid && !isTypedData)
 		return std::nullopt;
-	const int64_t elementSize = isTypedData ? dart::TypedDataBase::ElementSizeInBytes(cid) : dart::kCompressedWordSize;
+	const int64_t elementSize = listElementSize(cid);
 	const int64_t elementsOffset = isTypedData ? dart::UntaggedTypedData::payload_offset() : dart::Array::data_offset();
 	return offset >= elementsOffset && size == elementSize ? std::optional((offset - elementsOffset) / elementSize) : std::nullopt;
 }

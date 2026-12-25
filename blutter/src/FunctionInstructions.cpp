@@ -128,14 +128,30 @@ intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) cons
 }
 
 std::optional<int64_t> FunctionInstructions::ConstantIntStoredBy(const StoreFieldInstr& store) const {
+	return constantIntStoredAt(store.Start(), store.objReg, store.valReg, store.size);
+}
+
+std::optional<int64_t> FunctionInstructions::ConstantIntStoredBy(const StoreArrayElementInstr& store) const {
+	return constantIntStoredAt(store.Start(), store.arrReg, store.valReg, store.arrayOp.size);
+}
+
+std::optional<int64_t> FunctionInstructions::ConstantIntStoredInTypedData(uint64_t storeAddr, A64::Register valReg, uint32_t size, intptr_t classId) const {
+	const auto* value = ValueReadAt(storeAddr, valReg);
+	const auto number = Immediate(value != nullptr ? LoadedConstant(value) : ConstantReadAt(storeAddr, valReg));
+	// The compiler can store the byte 255 as -1, which a Uint8ClampedList would turn into 0.
+	return number && size == 1 && classId != dart::kTypedDataInt8ArrayCid ? (uint8_t)*number : number;
+}
+
+std::optional<int64_t> FunctionInstructions::constantIntStoredAt(uint64_t storeAddr, A64::Register objReg, A64::Register valReg, uint32_t size) const {
+	const auto* object = ValueReadAt(storeAddr, objReg);
+	if (const auto classId = object != nullptr ? ClassIdOfCreatedList(object) : dart::kIllegalCid; dart::IsTypedDataClassId(classId))
+		return ConstantIntStoredInTypedData(storeAddr, valReg, size, classId);
 	// Without compressed pointers, a field takes 8 bytes whichever way it holds the int.
 	if (dart::kCompressedWordSize == sizeof(int64_t))
 		return std::nullopt;
-	const auto* value = ValueReadAt(store.Start(), store.valReg);
-	const auto immediate = Immediate(value != nullptr ? LoadedConstant(value) : ConstantReadAt(store.Start(), store.valReg));
-	const auto* object = ValueReadAt(store.Start(), store.objReg);
-	const bool isInTypedData = object != nullptr && dart::IsTypedDataClassId(ClassIdOfCreatedList(object));
-	return immediate && store.size == dart::kCompressedWordSize && !isInTypedData ? *immediate >> dart::kSmiTagSize : immediate;
+	const auto* value = ValueReadAt(storeAddr, valReg);
+	const auto immediate = Immediate(value != nullptr ? LoadedConstant(value) : ConstantReadAt(storeAddr, valReg));
+	return immediate && size == dart::kCompressedWordSize ? *immediate >> dart::kSmiTagSize : immediate;
 }
 
 const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {

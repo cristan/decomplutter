@@ -196,6 +196,33 @@ Float64List typedListOfZeros(int length) => Float64List(length);
 List<String?> listOfNulls() => List.filled(2, null);
 
 @neverInline
+Uint8List typedListIndexAssignment(int first) {
+  final bytes = Uint8List(4);
+  bytes[0] = first;
+  bytes[1] = 80;
+  bytes[2] = 78;
+  bytes[3] = 71;
+  return bytes;
+}
+
+@neverInline
+List<int?> listFilledIndexAssignment(int port) {
+  final ports = List<int?>.filled(3, null);
+  ports[0] = 443;
+  ports[1] = 8080;
+  ports[2] = port;
+  return ports;
+}
+
+@neverInline
+List<Float32List> typedListOfFloats() {
+  final weights = Float32List(2);
+  weights[0] = -0.0625;
+  weights[1] = 0.5625;
+  return [weights];
+}
+
+@neverInline
 int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 
 @neverInline
@@ -255,6 +282,9 @@ void exerciseCollections() {
   use(typedList(unknown()));
   use(typedListOfZeros(unknown()));
   use(listOfNulls());
+  use(typedListIndexAssignment(unknown()));
+  use(listFilledIndexAssignment(unknown()));
+  use(typedListOfFloats());
   use(typedListRead(unknown()));
   use(byteDataRead(unknown()));
 }

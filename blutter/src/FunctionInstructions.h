@@ -94,8 +94,11 @@ public:
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
-	// Returns the int that the store puts in the field when the code loads it as an immediate.
+	// Returns the int that the store puts in the field or list when the code loads it as an immediate.
 	std::optional<int64_t> ConstantIntStoredBy(const StoreFieldInstr& store) const;
+	std::optional<int64_t> ConstantIntStoredBy(const StoreArrayElementInstr& store) const;
+	// The class is kIllegalCid when it isn't known.
+	std::optional<int64_t> ConstantIntStoredInTypedData(uint64_t storeAddr, A64::Register valReg, uint32_t size, intptr_t classId) const;
 	// Returns `tornOffCode` of the closure that the instruction creates, or null.
 	const DartFunction* MethodTornOffBy(ILInstr* il) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
@@ -175,6 +178,7 @@ private:
 	std::unordered_map<const SsaValue*, StoreFieldInstr*> storeInBoxedDouble;
 
 	void findBoxedDoubles();
+	std::optional<int64_t> constantIntStoredAt(uint64_t storeAddr, A64::Register objReg, A64::Register valReg, uint32_t size) const;
 
 	const std::vector<bool>& blocksAfter(int start) const;
 	const std::vector<bool>& blocksBefore(int end, int stopBlock) const;

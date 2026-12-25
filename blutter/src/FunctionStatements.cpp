@@ -254,6 +254,7 @@ void FunctionStatements::writeStores() {
 			continue;
 		Consumed storeConsumed;
 		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
+		auto* elementStore = il->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(il.get()) : nullptr;
 		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
 		const bool isObjectShown = object != nullptr && asmWriter.Shows(object->defAddr);
 		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore)
@@ -271,11 +272,12 @@ void FunctionStatements::writeStores() {
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
+			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
-				: il->Kind() == ILInstr::StoreArrayElement ? values.ArrayStore(static_cast<StoreArrayElementInstr*>(il.get()), storeConsumed)
+				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)
 				: std::nullopt;
 		if (!store)
 			continue;

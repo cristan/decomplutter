@@ -44,6 +44,20 @@ void main() {
     expect(listOfNulls(), [null, null]);
   });
 
+  test('starts a PNG file with its signature', () {
+    expect(typedListIndexAssignment(137), [137, 80, 78, 71]);
+  });
+
+  test('lists the web ports, then the port of LocalSend', () {
+    expect(listFilledIndexAssignment(53317), [443, 8080, 53317]);
+  });
+
+  test('gives the weights of two neighboring pixels', () {
+    expect(typedListOfFloats(), [
+      [-0.0625, 0.5625],
+    ]);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });

@@ -92,6 +92,7 @@ public:
 
 	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
 	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
+	std::optional<DartText> CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed);
 	// Returns a comment for a store that leaves a late field unset, empty when the field's declaration already says that it is late.
 	std::optional<DartText> UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed);
 	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed);
