@@ -429,7 +429,7 @@ std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolIn
 		applyMovks(tmpReg);
 		dstReg = tmpReg;
 	}
-	else if (insn.id() == ARM64_INS_EOR && insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == insn.ops(2).reg) {
+	else if (insn.id() == ARM64_INS_EOR && insn.ops(0).reg == insn.ops(1).reg && insn.ops(0).reg == insn.ops(2).reg && insn.ops(2).shift.type == ARM64_SFT_INVALID) {
 		dstReg = insn.ops(0).reg;
 		++insn;
 		if (dstReg.IsDecimal()) {
