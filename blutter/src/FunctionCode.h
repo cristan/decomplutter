@@ -10,6 +10,8 @@ struct FunctionCode {
 	std::string asmComments;
 	// The classes that asmComments names by their typedef.
 	std::set<const DartClass*> classesAliasedInComments;
+	// The functions that the code calls by their address because no function of dart/ can be the called one.
+	std::set<uint64_t> addrsOfFunctionsWithoutName;
 	std::optional<DartCode> declaration;
 	std::optional<DecompiledBody> decompiledBody;
 	bool callsInitAsync = false;

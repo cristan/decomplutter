@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartDumper.h"
 #include "ClassFields.h"
+#include "CodeAnalyzer.h"
 #include "DartApp.h"
 #include "DartClassHeader.h"
 #include "DartClosures.h"
@@ -12,6 +13,7 @@
 #include "FunctionCode.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
+#include "il.h"
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -367,6 +369,35 @@ void DartDumper::declareVariablesWithoutFieldObject(const std::set<const DartFie
 		}
 }
 
+#ifndef NO_CODE_ANALYSIS
+void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
+{
+	CodeAnalyzer analyzer(app);
+	std::map<uint64_t, DartFunction*> addedFunctionAt;
+	for (size_t i = 0; i < functions.size(); ++i) {
+		auto& code = codeOfFunction.at(functions[i]);
+		for (const auto addr : code.addrsOfFunctionsWithoutName) {
+			auto*& dartFn = addedFunctionAt[addr];
+			if (dartFn == nullptr) {
+				dartFn = &app.AddFunctionWithoutName(addr);
+				analyzer.Analyze(*dartFn);
+				addRegisterParameters(*dartFn);
+				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
+				addParametersFromCallers(*dartFn, context);
+				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
+					if (il->Kind() == ILInstr::GdtCall)
+						context.argumentsOfDispatchCall.try_emplace(il->Start());
+				functions.push_back(dartFn);
+				codeOfFunction.emplace(dartFn, functionCode(dartFn, context, declarationOf));
+			}
+			if (code.decompiledBody)
+				code.decompiledBody->namedFunctions.insert(dartFn);
+		}
+	}
+}
+#endif
+
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
 	std::unordered_set<std::string> takenPaths;
@@ -416,7 +447,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
 #ifndef NO_CODE_ANALYSIS
-	const auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
+	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
+	writeFunctionsWithoutName(functions, codeOfFunction, context, declarationOf);
 #else
 	std::unordered_map<const DartFunction*, FunctionCode> codeOfFunction;
 	for (auto* dartFn : functions)
@@ -453,6 +485,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		takenPaths.insert(toLower(out_file));
 
 		std::vector<DartClassSource> dartClasses;
+		if (dartLib->ptr == nullptr)
+			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
 		if (dartLib->isInternal)
 			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Classes of {} that the obfuscator seems to have renamed, without their functions.", dartLib->url) } } });
 		for (auto dartCls : classesOfFile) {

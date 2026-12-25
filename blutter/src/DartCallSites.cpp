@@ -133,7 +133,7 @@ const std::array<ArgumentRegisterOrder, 2>& argumentRegisterOrders()
 
 }  // namespace
 
-static void addRegisterParameters(DartFunction& dartFn)
+void DartDumper::addRegisterParameters(DartFunction& dartFn)
 {
 	auto& params = dartFn.GetAnalyzedData()->params;
 	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))

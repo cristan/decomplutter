@@ -54,8 +54,8 @@ int main(int argc, char** argv)
 
 		DartDumper dumper{ app };
 		std::cout << "Generating Dart files\n";
-		dumper.DumpCode(outDir / "dart");
 		dumper.Dump4Ida(outDir / "ida_script");
+		dumper.DumpCode(outDir / "dart");
 
 		app.ExitScope();
 	}

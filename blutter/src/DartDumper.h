@@ -25,7 +25,7 @@ class FunctionInstructions;
 class DartDumper
 {
 public:
-	DartDumper(const DartApp& app) : app(app) {};
+	DartDumper(DartApp& app) : app(app) {};
 
 	void Dump4Ida(std::filesystem::path outDir);
 
@@ -40,6 +40,7 @@ private:
 	std::string getPoolObjectDescription(intptr_t offset);
 	UnboxedRecordReturns unboxedRecordReturns();
 	std::unordered_map<uint64_t, ArgumentsInRegisters> findRegisterParametersFromCalls();
+	static void addRegisterParameters(DartFunction& dartFn);
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();
@@ -55,9 +56,12 @@ private:
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+	void writeFunctionsWithoutName(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
+	static void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context);
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
 	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);
@@ -77,7 +81,7 @@ private:
 
 	const std::string& getQuoteString(dart::Object& obj);
 
-	const DartApp& app;
+	DartApp& app;
 	// map for object ptr to unescape string with quote
 	std::unordered_map<intptr_t, std::string> quoteStringCache;
 };

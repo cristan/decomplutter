@@ -63,6 +63,8 @@ public:
 	// One that the app kept no Field object of is a top-level variable of the recovered library, named after its offset.
 	// Returns null when such a field starts out unset, as one whose initializer isn't a constant does, or with a value that DartLiteral can't write.
 	DartField* StaticFieldAt(uint32_t offset) const;
+	// Adds a function without a name to the recovered library, even when the app knows others with the same code.
+	DartFunction& AddFunctionWithoutName(uint64_t addr);
 
 	dart::ObjectPool& GetObjectPool() const { return *ppool; }
 	DartTypeDb* TypeDb() const { return typeDb.get(); }

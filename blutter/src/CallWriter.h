@@ -59,6 +59,7 @@ private:
 	CallArguments& arguments;
 
 	bool receiverMayRun(CallInstr* call, DartFunction& fn);
+	bool mayRunFunctionInDartFolder(CallInstr* call);
 	// Can return a function that `this` can't run,
 	// when the app has lost the name of the one that is called.
 	DartFunction* calledFunction(CallInstr* call);

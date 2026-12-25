@@ -641,6 +641,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
+			result.addrsOfFunctionsWithoutName = statements.ConsumedByStatements().addrsOfFunctionsWithoutName;
 		}
 		if (result.decompiledBody)
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
@@ -648,7 +649,11 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		if (!analysis.cfg.IsIrreducible() && !isFinished) {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
-			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, clues.namedArgNumbers, result.classesAliasedInComments)) {
+			Consumed consumedByComments;
+			if (const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments)) {
+				clues.namedArgNumbers.merge(consumedByComments.argNumbers);
+				result.classesAliasedInComments = consumedByComments.aliasedClasses;
+				result.addrsOfFunctionsWithoutName.merge(consumedByComments.addrsOfFunctionsWithoutName);
 				if (dartFn->IsClosure())
 					for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
 						result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
@@ -671,6 +676,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			auto statements = functionStatements(operations, noAssembly, true);
 			comments = statements.AssemblyComments();
 			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
+			result.addrsOfFunctionsWithoutName.merge(statements.ConsumedByStatements().addrsOfFunctionsWithoutName);
 		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);
 	}
@@ -724,16 +730,21 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	return context;
 }
 
+void DartDumper::addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
+{
+	auto* data = dartFn.GetAnalyzedData();
+	if (const auto paramCount = stackParams(&dartFn, context).offsetOfParam.size())
+		setPositionsFromStackSlots(data->params, (int)paramCount);
+	if (data->typeArgumentReg.IsSet() && !dartFn.IsClosure())
+		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
+			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };
+}
+
 void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 {
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
-			if (const auto paramCount = stackParams(dartFn, context).offsetOfParam.size())
-				setPositionsFromStackSlots(dartFn->GetAnalyzedData()->params, (int)paramCount);
-	for (auto* dartFn : app.AllFunctions())
-		if (auto* data = dartFn->GetAnalyzedData(); data != nullptr && data->typeArgumentReg.IsSet() && !dartFn->IsClosure())
-			if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
-				data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(*dartFn, counts->second) };
+			addParametersFromCallers(*dartFn, context);
 	numberParametersOfFunctionsWithDoubles(context.isObfuscated);
 	nameCheckedParameters(context);
 	nameInheritedParameters(context.isObfuscated);

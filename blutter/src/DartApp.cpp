@@ -1228,6 +1228,14 @@ DartField* DartApp::StaticFieldAt(uint32_t offset) const
 	return field != staticFields.end() ? field->second : nullptr;
 }
 
+DartFunction& DartApp::AddFunctionWithoutName(uint64_t addr)
+{
+	const auto& functionAtAddress = *FunctionStartingAt(addr)->AsFunction();
+	auto& dartFn = *recoveredLibrary().topClass->AddFunction(addr, functionAtAddress.Size());
+	dartFn.argumentsFromCallers = functionAtAddress.argumentsFromCallers;
+	return dartFn;
+}
+
 DartLibrary& DartApp::recoveredLibrary()
 {
 	if (recoveredLib == nullptr) {

@@ -6,6 +6,7 @@
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "DartClass.h"
+#include "DartClosures.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
@@ -74,6 +75,14 @@ DartFunction* CallWriter::calledFunction(CallInstr* call) {
 	return std::ranges::find(possible, target) != possible.end() ? target : possible.front();
 }
 
+bool CallWriter::mayRunFunctionInDartFolder(CallInstr* call) {
+	auto* target = call->GetFunction()->AsFunction();
+	const auto& callable = target->CallableFunctionsWithItsCode();
+	if (callable.empty())
+		return target->Ptr() == dart::Function::null() || (isNonImplicitClosure(*target) && target->GetAnalyzedData() != nullptr);
+	return std::ranges::any_of(callable, [&](DartFunction* fn) { return !fn->Class().IsInternal() && receiverMayRun(call, *fn); });
+}
+
 std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call, Consumed& consumed) {
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return std::nullopt;
@@ -97,6 +106,8 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	}
 	const auto name = std::format("fn_{:#x}", target->Address());
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
+	if (!target->OnlyReturnsNull() && !mayRunFunctionInDartFolder(call))
+		consumed.addrsOfFunctionsWithoutName.insert(target->Address());
 	return DirectCallText{ DartCall{ name + sharedCodeComment(*target) + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
 }
 
