@@ -1,0 +1,21 @@
+import 'package:test/test.dart';
+import 'package:testapp/features/collections.dart';
+
+void main() {
+  test('keeps only the numbers above zero', () {
+    expect(listWhere([-1, 0, 1]), [1]);
+  });
+
+  test('puts the chosen theme in the settings', () {
+    expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
+  });
+
+  test('tells whether a list has a negative number', () {
+    expect(listAny([0, 53317]), false);
+    expect(listAny([443, -1]), true);
+  });
+
+  test('sorts names from short to long', () {
+    expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
+  });
+}

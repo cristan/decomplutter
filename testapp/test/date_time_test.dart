@@ -1,0 +1,8 @@
+import 'package:test/test.dart';
+import 'package:testapp/features/date_time.dart';
+
+void main() {
+  test('writes a date as text', () {
+    expect(isoString(DateTime.parse('2026-12-04 15:16:04 -0800')), '2026-12-04T23:16:04.000Z');
+  });
+}

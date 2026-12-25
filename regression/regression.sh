@@ -1,7 +1,8 @@
 #!/bin/bash
 # Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
 # with those of its working tree (after), for the apps below that the apps folder has.
-# For the test app, it also lists the features whose status in dart/ changed, and those that behave differently from their source.
+# For the test app, it also lists the features whose status in dart/ changed, and those that behave differently from their source,
+# and runs its unit tests on the decompiled code, before and after.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
 # It keeps the output of HEAD and of the working tree until their source changes or the app's APK is rebuilt.
 # Committing exactly what it last ran on makes that "after" the next "before".
@@ -111,8 +112,16 @@ if [ -f "$appsDir/testapp/testapp.apk" ]; then
 		echo "FAIL blutter --no-analysis on testapp, see $workDir/no-analysis.log" &
 fi
 
+# Aves's Flutter has a Dart version that blutter is already built for.
+for side in $sides; do
+	echo "== unit tests $side"
+	PATH=$appsDir/aves/source/.flutter/bin:$PATH python3 "$(dirname "$0")/run-unit-tests.py" \
+		"$checkout/testapp" "$workDir/$side-checkout" "$workDir/unit-tests-$side" 2> "$workDir/unit-tests-$side.log" ||
+		echo "FAIL unit tests $side, see $workDir/unit-tests-$side.log and the code in $workDir/unit-tests-$side/lib"
+done > "$workDir/comparison/unit-tests.summary" &
+
 names=()
 for apk in ${presentAppLines[*]}; do names+=("$(basename "$apk" .apk)"); done
 for name in "${names[@]}"; do compare "$name" > "$workDir/comparison/$name.summary" & done
 wait
-for name in "${names[@]}"; do cat "$workDir/comparison/$name.summary"; done
+for name in "${names[@]}" unit-tests; do cat "$workDir/comparison/$name.summary"; done

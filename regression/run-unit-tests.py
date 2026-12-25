@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+# usage: run-unit-tests.py <testapp dir> <decomplutter checkout> <work dir>
+# Runs the test app's unit tests on its source and on its decompiled code, with the flutter and dart on the PATH.
+# It decompiles the tests too: the compiler drops some parameters and their names,
+# so the original tests can't call the decompiled code.
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+from runnable_dart import errors, line_indexes_of_unknown_arguments, make_incomplete, write_runnable_copy
+
+COMMENT_LINE = re.compile(r'^\s*//.*', re.M)
+TEST_OR_EXPECT = re.compile(r'\b(?:test|expect)\(')
+EXPECT_THAT_ALWAYS_PASSES = re.compile(r'\bexpect\((?:(?:true|false|null|-?[\d.]+|"[^"$]*"), |const |(.+), \1[,)]).*')
+CPU_SECONDS = 60
+
+test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
+
+
+def run(*command):
+    subprocess.run(command, cwd=work, check=True, stdout=sys.stderr)
+
+
+def copy_source():
+    work.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(work / 'lib', ignore_errors=True)
+    shutil.copytree(test_app / 'lib', work / 'lib')
+    shutil.copytree(test_app / 'test', work / 'lib/test')
+    for name in ('pubspec.yaml', 'pubspec.lock'):
+        shutil.copy(test_app / name, work)
+
+
+def count_tests_and_expects(dart):
+    return len(TEST_OR_EXPECT.findall(COMMENT_LINE.sub('', dart)))
+
+
+def compile_app_with_tests():
+    tests = sorted(path.stem for path in (test_app / 'test').glob('*_test.dart'))
+    imports = ''.join(f"import 'test/{test}.dart' as {test};\n" for test in tests)
+    mains = ', '.join(f'{test}.main' for test in tests)
+    # Without the app's own calls, the compiler would build the arguments of the tests into the features.
+    (work / 'lib/main_with_tests.dart').write_text(
+        f"import 'features/support.dart';\nimport 'main.dart' as app;\n{imports}void main() {{\n  app.main();\n  use([{mains}]);\n}}\n")
+    run('flutter', 'assemble', '--output=compiled', '-dTargetPlatform=android-arm64', '-dBuildMode=release',
+        '-dTargetFile=lib/main_with_tests.dart', 'android_aot_bundle_release_android-arm64')
+
+
+def decompile():
+    flutter = json.loads(subprocess.check_output(['flutter', '--version', '--machine']))
+    shutil.rmtree(work / 'decompiled', ignore_errors=True)
+    run(sys.executable, decomplutter / 'blutter.py', '--dart-version', f'{flutter["dartSdkVersion"]}_android_arm64',
+        'compiled/arm64-v8a/app.so', 'decompiled')
+
+
+def make_runnable():
+    decompiled_app, runnable = work / 'decompiled/dart/testapp', work / 'lib'
+    shutil.rmtree(runnable)
+    for folder in ('features', 'test'):
+        (runnable / folder).mkdir(parents=True)
+    (runnable / 'incomplete.dart').write_text("Never incomplete() => throw 'not all of this function is Dart';\n")
+    for source in (test_app / 'lib/features').glob('*.dart'):
+        if 'package:flutter' not in source.read_text():
+            write_runnable_copy(decompiled_app / 'features' / source.name, runnable / 'features', '../incomplete.dart')
+    shutil.copy(test_app / 'lib/features/support.dart', runnable / 'features')
+    for source in (test_app / 'test').glob('*.dart'):
+        if source.stem.endswith('_test'):
+            decompiled = (decompiled_app / 'test' / source.name).read_text()
+            (runnable / 'test' / source.name).write_text(re.sub(r"^import '\.\./\.\./", "import 'package:", decompiled, flags=re.M))
+        else:
+            shutil.copy(source, runnable / 'test')
+    for _ in range(10):
+        feature_errors = {path: line_indexes for path, line_indexes in errors(runnable).items() if path.parent.name == 'features'}
+        if not feature_errors:
+            break
+        for path, line_indexes in feature_errors.items():
+            make_incomplete(path, line_indexes)
+
+
+def flaws_in_decompiled_tests():
+    for source in sorted((test_app / 'test').glob('*_test.dart')):
+        decompiled = (work / 'lib/test' / source.name).read_text()
+        if line_indexes_of_unknown_arguments(decompiled):
+            yield f'{source.name} has lost the arguments of a call'
+        if count_tests_and_expects(decompiled) != count_tests_and_expects(source.read_text()):
+            yield f'{source.name} has lost or gained calls to test or expect'
+        for call in EXPECT_THAT_ALWAYS_PASSES.finditer(decompiled):
+            yield f'{source.name} has a check that always passes (if the compiler worked out the result, use hiddenFromCompiler): {call[0]}'
+
+
+copy_source()
+run('flutter', 'pub', 'get')
+run('dart', 'test', 'lib/test')
+compile_app_with_tests()
+decompile()
+make_runnable()
+# dart test can't stop a loop that never ends.
+result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test lib/test'], cwd=work)
+flaws = list(flaws_in_decompiled_tests())
+if result.returncode < 0:
+    flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
+for flaw in flaws:
+    print(flaw)
+sys.exit(result.returncode or bool(flaws))

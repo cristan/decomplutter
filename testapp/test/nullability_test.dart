@@ -1,0 +1,16 @@
+import 'package:test/test.dart';
+import 'package:testapp/features/nullability.dart';
+
+import 'hidden_from_compiler.dart';
+
+void main() {
+  test('uses the fallback only when there is no value', () {
+    expect(ifNullWithParameter(hiddenFromCompiler(null), hiddenFromCompiler('light')), 'light');
+    expect(ifNullWithParameter(hiddenFromCompiler('dark'), hiddenFromCompiler('light')), 'dark');
+  });
+
+  test('starts a new list only when there is none', () {
+    expect(nullAwareAssignment(null), [1]);
+    expect(nullAwareAssignment([443]), [443, 1]);
+  });
+}

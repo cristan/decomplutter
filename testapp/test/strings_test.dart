@@ -1,0 +1,21 @@
+import 'package:test/test.dart' hide startsWith;
+import 'package:testapp/features/strings.dart';
+
+void main() {
+  test('puts a value inside a text', () {
+    expect(interpolateString('LocalSend'), 'Hello, LocalSend!');
+  });
+
+  test('replaces every space', () {
+    expect(replaceAll('Save media to gallery'), 'Save_media_to_gallery');
+  });
+
+  test('puts commas between texts', () {
+    expect(joinList(['Documents', 'Office Lens']), 'Documents, Office Lens');
+  });
+
+  test('tells whether a text starts with http', () {
+    expect(startsWith('https://localsend.org'), true);
+    expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
+  });
+}

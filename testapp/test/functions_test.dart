@@ -1,0 +1,22 @@
+import 'package:test/test.dart';
+import 'package:testapp/features/functions.dart';
+
+void main() {
+  test('joins the name and version, without the platform', () {
+    expect(unusedNamed(first: 'LocalSend', second: '1.18.1', unused: 'android'), 'LocalSend-1.18.1');
+  });
+
+  test('writes "files" after the number', () {
+    expect(functionCallWithNamedArgument((count, {other}) => '$count $other', 443), '443 files');
+  });
+
+  test('says "Good day" only when it has to be formal', () {
+    expect(callWithOptionalPositional('LocalSend', false), 'Hello, LocalSend');
+    expect(callWithOptionalPositional('LocalSend', true), 'Good day, LocalSend');
+  });
+
+  test('calls someone without a name anonymous', () {
+    expect(arrowFunction(''), 'anonymous');
+    expect(arrowFunction('LocalSend'), 'LocalSend');
+  });
+}
