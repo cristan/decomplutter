@@ -383,7 +383,7 @@ private:
 			if (const auto* load = lengthLoadOf(value))
 				return code.ValueReadAt(load->Start(), load->objReg) == list.object && isUnchangedBetween(list, load->Start(), readAddr);
 			const auto* constant = code.LoadedConstant(list.object);
-			const auto constantLength = constant != nullptr && constant->RawTypeId() == VarValue::DartConstant ? static_cast<const VarConstant*>(constant)->listLength : std::nullopt;
+			const auto constantLength = constant != nullptr && constant->RawTypeId() == VarValue::Collection ? static_cast<const VarCollection*>(constant)->ListLength() : std::nullopt;
 			return constantLength && Immediate(code.LoadedConstant(value)) == constantLength;
 		};
 		return length != nullptr && isLengthAt(length, addr);

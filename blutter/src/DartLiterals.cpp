@@ -2,6 +2,7 @@
 #include "DartLiterals.h"
 #include "CodeAnalyzer.h"
 #include "DartClass.h"
+#include "DartTypes.h"
 #include "FunctionInstructions.h"
 #include "Util.h"
 #include "il.h"
@@ -113,6 +114,52 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 	return literal;
 }
 
+std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {
+	std::vector<dart::ObjectPtr> keys, values;
+	auto typeArguments = dart::TypeArguments::null();
+	switch (collection.GetClassId()) {
+	case dart::kImmutableArrayCid: {
+		const auto& array = dart::Array::Cast(collection);
+		typeArguments = array.GetTypeArguments();
+		for (intptr_t i = 0; i < array.Length(); i++)
+			values.push_back(array.At(i));
+		break;
+	}
+	case dart::kConstMapCid: {
+		const auto& map = dart::Map::Cast(collection);
+		typeArguments = map.GetTypeArguments();
+		for (dart::Map::Iterator iterator(map); iterator.MoveNext(); ) {
+			keys.push_back(iterator.CurrentKey());
+			values.push_back(iterator.CurrentValue());
+		}
+		break;
+	}
+	case dart::kConstSetCid: {
+		const auto& set = dart::Set::Cast(collection);
+		typeArguments = set.GetTypeArguments();
+		for (dart::Set::Iterator iterator(set); iterator.MoveNext(); )
+			values.push_back(iterator.CurrentKey());
+		break;
+	}
+	}
+	if (typeArguments == dart::TypeArguments::null())
+		return std::nullopt;
+	const auto* types = typeDb.FindOrAdd(typeArguments);
+	const auto typesText = types->ToDartSyntax(DartTypeScope{});
+	if (!typesText)
+		return std::nullopt;
+	std::string elements;
+	for (size_t i = 0; i < values.size(); i++) {
+		const auto key = keys.empty() ? "" : elementText(dart::Object::Handle(keys[i]));
+		const auto value = elementText(dart::Object::Handle(values[i]));
+		if (!key || !value)
+			return std::nullopt;
+		elements += (i == 0 ? "" : ", ") + *key + (keys.empty() ? "" : ": ") + *value;
+	}
+	const bool isList = collection.GetClassId() == dart::kImmutableArrayCid;
+	return DartCode{ *typesText + (isList ? "[" : "{") + elements + (isList ? "]" : "}"), types->NamedClasses() };
+}
+
 ReturnValueRender RenderConstant(VarValue* value) {
 	if (!value || !value->HasValue())
 		return { "", false, ReturnValueKind::Unwritable };
@@ -135,10 +182,6 @@ ReturnValueRender RenderConstant(VarValue* value) {
 			&& Util::IsDartIdentifier(instance->enumValueName);
 		return isDartEnumValue ? ReturnValueRender{ value->ToString(), true, ReturnValueKind::Literal, { instance->cls }, true }
 			: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
-	}
-	case VarValue::DartConstant: {
-		auto* constant = static_cast<VarConstant*>(value);
-		return { constant->text, true, ReturnValueKind::Literal, constant->namedClasses };
 	}
 	case dart::kStringCid: {
 		auto* str = static_cast<VarString*>(value);

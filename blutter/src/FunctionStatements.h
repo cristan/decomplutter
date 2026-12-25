@@ -26,7 +26,7 @@ public:
 		const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
-		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const std::function<ReturnValueRender(const VarValue&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
 
 	const DartNames& Names() const { return names; }

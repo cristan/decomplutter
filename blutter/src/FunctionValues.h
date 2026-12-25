@@ -65,7 +65,7 @@ struct NamedResult {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-		const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+		const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarValue&)>& constantObject,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
@@ -138,7 +138,7 @@ private:
 	const DartClass* thisClass;
 	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
-	const std::function<ReturnValueRender(const VarInstance&)>& constantObject;
+	const std::function<ReturnValueRender(const VarValue&)>& constantObject;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
 	FunctionContexts& contexts;
 	const DartNames& names;

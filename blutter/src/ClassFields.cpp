@@ -121,23 +121,21 @@ bool isEnumClass(const DartClass& dartCls)
 	return dartCls.Ptr() != dart::Class::null() && dart::Class::Handle(dartCls.Ptr()).is_enum_class();
 }
 
-std::optional<std::string> constantFieldValue(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses);
 
-std::optional<DartCode> symbolLiteral(const dart::Instance& symbol, const DartApp& app)
+std::optional<std::string> symbolLiteral(const dart::Instance& symbol, uintptr_t heapBase)
 {
 	const auto name = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(symbol.ptr()) + dart::Instance::NextFieldOffset());
-	const std::string text = dart::String::Handle(static_cast<dart::StringPtr>(name->Decompress(app.heap_base()))).ToCString();
-	return Util::IsDartIdentifier(text) ? std::optional(DartCode{ "#" + text }) : std::nullopt;
+	const std::string text = dart::String::Handle(static_cast<dart::StringPtr>(name->Decompress(heapBase))).ToCString();
+	return Util::IsDartIdentifier(text) ? std::optional("#" + text) : std::nullopt;
 }
 
-// Returns a symbol such as `#alias`, or a constructor call.
+// Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
-std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool isInsideConstant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	auto* dartCls = app.GetClass(obj.GetClassId());
-	if (dartCls->Name() == "Symbol" && dartCls->Library().url == "dart:_internal")
-		return symbolLiteral(obj, app);
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
 	const bool isOfApp = !dartCls->Library().isInternal;
 	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
@@ -168,7 +166,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 		}
 		const auto slot = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
 		const auto& fieldValue = dart::Object::Handle(slot->IsHeapObject() ? slot->Decompress(app.heap_base()) : slot->DecompressSmi());
-		return constantFieldValue(fieldValue, app, fieldsConstructorOfClassId, creation.namedClasses);
+		return constantText(fieldValue, app, fieldsConstructorOfClassId, creation.namedClasses);
 	};
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
@@ -179,7 +177,7 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 				return std::nullopt;
 			addArgument(name, *value);
 		}
-		creation.text = std::format("{}{}{}{}{}({})", isInsideConstant ? "" : "const ", dartCls->Name(), typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
+		creation.text = std::format("{}{}{}{}({})", dartCls->Name(), typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
 		return creation;
 	}
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {
@@ -196,15 +194,20 @@ std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool i
 			return std::nullopt;
 		addArgument(*name, *value);
 	}
-	creation.text = std::format("{}{}({})", isInsideConstant ? "" : "const ", constructor->second.WithTypeArguments(dartCls->Name(), typesText), arguments);
+	creation.text = std::format("{}({})", constructor->second.WithTypeArguments(dartCls->Name(), typesText), arguments);
 	return creation;
 }
 
-std::optional<std::string> constantFieldValue(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses)
 {
 	if (value.IsDouble())
 		return renderDartDouble(dart::Double::Cast(value).value());
+	const auto elementText = [&](const dart::Object& element) { return constantText(element, app, fieldsConstructorOfClassId, namedClasses); };
+	if (auto collection = ConstantCollection(value, *app.TypeDb(), elementText)) {
+		namedClasses.merge(collection->namedClasses);
+		return collection->text;
+	}
 	if (!value.IsInstance() || value.GetClassId() < dart::kNumPredefinedCids)
 		return DartLiteral(value);
 	auto* dartCls = app.GetClass(value.GetClassId());
@@ -216,7 +219,9 @@ std::optional<std::string> constantFieldValue(const dart::Object& value, const D
 		namedClasses.insert(dartCls);
 		return dartCls->Name() + "." + name.ToCString();
 	}
-	auto creation = constantObjectCreation(dart::Instance::Cast(value), true, app, fieldsConstructorOfClassId);
+	if (dartCls->Name() == "Symbol" && dartCls->Library().url == "dart:_internal")
+		return symbolLiteral(dart::Instance::Cast(value), app.heap_base());
+	auto creation = constantObjectCreation(dart::Instance::Cast(value), app, fieldsConstructorOfClassId);
 	if (!creation)
 		return std::nullopt;
 	namedClasses.merge(creation->namedClasses);
@@ -337,12 +342,16 @@ bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 	return fieldsConstructorName(dartCls) == dartCls.Name();
 }
 
-ReturnValueRender constantObjectRender(const VarInstance& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+ReturnValueRender ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
-	const auto creation = constant.instance != dart::Instance::null() && constant.enumValueName.empty()
-		? constantObjectCreation(dart::Instance::Handle(constant.instance), false, app, fieldsConstructorOfClassId) : std::nullopt;
-	return creation ? ReturnValueRender{ creation->text, true, ReturnValueKind::Literal, creation->namedClasses }
-		: ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
+	const auto* instance = constant.RawTypeId() == dart::kInstanceCid ? &static_cast<const VarInstance&>(constant) : nullptr;
+	const auto* collection = constant.RawTypeId() == VarValue::Collection ? &static_cast<const VarCollection&>(constant) : nullptr;
+	const auto object = collection != nullptr ? collection->collection : instance != nullptr && instance->enumValueName.empty() ? instance->instance : dart::Instance::null();
+	if (object == dart::Instance::null())
+		return { "", false, ReturnValueKind::Unwritable };
+	std::set<const DartClass*> namedClasses;
+	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, namedClasses);
+	return text ? ReturnValueRender{ (text->starts_with('#') ? "" : "const ") + *text, true, ReturnValueKind::Literal, namedClasses } : ReturnValueRender{ "", false, ReturnValueKind::Unwritable };
 }
 
 // Returns the declarations of a class's fields, and of its FieldsConstructor when it needs one, such as `AnyhowException({this.field_8});`.

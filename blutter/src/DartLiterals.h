@@ -1,4 +1,6 @@
 #pragma once
+#include "DartCode.h"
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -20,6 +22,10 @@ std::string renderDartDouble(double val);
 // Returns the Dart literal of null, an int, a bool or a String,
 // or nothing for other values, for a String with a NUL and for one that encodeDartString can't write.
 std::optional<std::string> DartLiteral(const dart::Object& value);
+
+// Returns a const list, map or set without `const`,
+// or nothing for arguments descriptors, other objects, and when a type or element can't be written.
+std::optional<DartCode> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const std::function<std::optional<std::string>(const dart::Object&)>& elementText);
 
 enum class ReturnValueKind {
 	Literal,        // int, bool or null literal, an enum value, or a const list, map or set

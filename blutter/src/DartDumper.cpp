@@ -498,7 +498,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			return &dartCls.Library() == libraryOfPrivateNames || isNameableOutsideItsLibrary(dartCls, context.isObfuscated)
 				|| (isPrivateClassOfSdkOrFlutter && hasSourceName(dartCls, context.isObfuscated));
 		};
-		const std::function<ReturnValueRender(const VarInstance&)> constantObject = [&](const VarInstance& constant) { return constantObjectRender(constant, app, context.fieldsConstructorOfClassId); };
+		const std::function<ReturnValueRender(const VarValue&)> constantObject = [&](const VarValue& constant) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, constantObject);
 		const auto& captures = capturesOf(dartFn, context);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);

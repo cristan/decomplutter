@@ -61,7 +61,7 @@ bool mayMakeSmi(ILInstr* il) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, const DartClass* thisClass,
-	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarInstance&)>& constantObject,
+	const std::function<std::vector<const DartClass*>(int64_t firstId, int64_t lastId)>& typesOfClassIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const std::function<ReturnValueRender(const VarValue&)>& constantObject,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), thisClass(thisClass),
 	typesOfClassIds(typesOfClassIds), staticFieldAt(staticFieldAt), constantObject(constantObject), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
@@ -502,9 +502,7 @@ std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* consta
 }
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
-	if (constant == nullptr || constant->RawTypeId() != dart::kInstanceCid)
-		return std::nullopt;
-	return expressionOf(constantObject(*static_cast<const VarInstance*>(constant)), consumed);
+	return constant != nullptr ? expressionOf(constantObject(*constant), consumed) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) {

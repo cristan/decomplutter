@@ -128,6 +128,9 @@ Map<String, Object?> nestedMapWithCall({Object? newMap}) => {
 Map<String, int> emptyMap() => {};
 
 @neverInline
+List<Duration> constListOfObjects() => const [Duration(seconds: 1), Duration(minutes: 5)];
+
+@neverInline
 Map<String, int> constMap() => const {'one': 1, 'two': 2};
 
 @neverInline
@@ -227,6 +230,7 @@ void exerciseCollections() {
   use(nestedMap(unknown(), unknown()));
   use(nestedMapWithCall(newMap: unknown()));
   use(emptyMap());
+  use(constListOfObjects());
   use(constMap());
   use(mapLookup(unknown(), unknown()));
   use(mapAssignment(unknown(), unknown()));

@@ -338,7 +338,7 @@ std::string nameWithClass(const DartFunction& fn)
 }
 
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,
-	const std::function<ReturnValueRender(const VarInstance&)>& constantObject)
+	const std::function<ReturnValueRender(const VarValue&)>& constantObject)
 {
 	std::vector<DartCode> suffixes;
 	for (const auto& param : params.params) {
@@ -346,8 +346,8 @@ std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::
 		if (!param.val)
 			continue;
 		auto render = RenderConstant(param.val.get());
-		if (!render.grounded && param.val->RawTypeId() == dart::kInstanceCid)
-			render = constantObject(static_cast<const VarInstance&>(*param.val));
+		if (!render.grounded)
+			render = constantObject(*param.val);
 		if (render.grounded && std::ranges::all_of(render.namedClasses, [&](const DartClass* dartCls) { return isNameable(*dartCls); }))
 			suffix = DartCode{ " = " + render.text, render.namedClasses };
 		else

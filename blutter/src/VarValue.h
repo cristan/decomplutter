@@ -46,7 +46,7 @@ struct VarValue {
 		// it will a number of passing named parameter. no use after loading all named parameters but some function stores it into stack without use.
 		// so, we need it to suppress an error about use without define.
 		CurrNumNameParam,
-		DartConstant,
+		Collection,
 	};
 
 	VarValue(ValueType typeId, bool hasValue = false) : typeId(typeId), hasValue(hasValue) {}
@@ -177,16 +177,18 @@ struct VarUnlinkedCall : public VarValue {
 	DartStub& stub;
 };
 
-// A constant from the object pool that Dart can write: a const list, map or set, like `const <String, String>{"Accept": "*/*"}`.
-struct VarConstant : public VarValue {
-	explicit VarConstant(std::string text, std::set<const DartClass*> namedClasses, std::optional<int64_t> listLength)
-		: VarValue(DartConstant, true), text(std::move(text)), namedClasses(std::move(namedClasses)), listLength(listLength) {}
-	virtual std::string ToString() const { return text; }
+// A const list, map or set, like `const <String, String>{"Accept": "*/*"}`.
+struct VarCollection : public VarValue {
+	VarCollection(dart::InstancePtr collection, std::string commentText) : VarValue(Collection, true), collection(collection), commentText(std::move(commentText)) {}
+	virtual std::string ToString() const { return commentText; }
+	std::optional<int64_t> ListLength() const {
+		const auto& object = dart::Object::Handle(collection);
+		return object.IsArray() ? std::optional(dart::Array::Cast(object).Length()) : std::nullopt;
+	}
 
-	std::string text;
-	// The classes text names, such as those of its type arguments and enum values.
-	std::set<const DartClass*> namedClasses;
-	std::optional<int64_t> listLength;
+	dart::InstancePtr collection;
+	// Not always Dart, such as `const <int, Color>{50: Color{field_8: 1.0, ...}}`.
+	std::string commentText;
 };
 
 // object instance

@@ -32,106 +32,12 @@ static std::string enumValueName(DartApp& app, const dart::Object& obj, const Da
 	return strings.size() == 1 ? strings[0] : std::string();
 }
 
-// Returns the type arguments of a const collection in Dart's syntax, such as `<String, String>`, and adds the classes they name,
-// or nothing when a list has none, as an arguments descriptor in the object pool doesn't, or when one has no Dart syntax.
-static std::optional<std::string> dartTypeArguments(DartApp& app, dart::TypeArgumentsPtr typeArgsPtr, std::set<const DartClass*>& namedClasses)
-{
-	const auto* typeArgs = app.TypeDb()->FindOrAdd(typeArgsPtr);
-	if (typeArgs->Length() == 0)
-		return std::nullopt;
-	namedClasses.merge(typeArgs->NamedClasses());
-	return typeArgs->ToDartSyntax(DartTypeScope{});
-}
-
 static std::string constantCommentText(DartApp& app, const dart::Object& obj);
 
-// Returns obj in Dart's syntax when it is a string, number, bool, null or enum value that Dart can write,
-// or a const list, map or set of such values or collections whose type arguments Dart can write too,
-// like `const <String, String>{"Accept": "*/*"}`, and adds the classes it names to namedClasses.
-// An element of a const collection leaves out const, as it is const already. Returns nothing otherwise.
-// forComment lets a collection hold elements Dart can't write, as constantCommentText writes them,
-// like LocalSend's `const <int, Color>{50: Color{field_8: 1.0, ...}, ...}`, which then isn't Dart.
-static std::optional<std::string> dartConstant(DartApp& app, const dart::Object& obj, bool isElement, bool forComment, std::set<const DartClass*>& namedClasses)
+static std::optional<std::string> collectionCommentText(DartApp& app, const dart::Object& obj)
 {
-	const std::string constKeyword = isElement ? "" : "const ";
-	const auto elementText = [&](dart::ObjectPtr ptr) -> std::optional<std::string> {
-		const auto& elementObject = dart::Object::Handle(ptr);
-		return forComment ? constantCommentText(app, elementObject) : dartConstant(app, elementObject, true, false, namedClasses);
-	};
-	switch (obj.GetClassId()) {
-	case dart::kSmiCid:
-		return std::to_string(dart::Smi::Cast(obj).Value());
-	case dart::kMintCid:
-		return std::to_string(MintValue(dart::Mint::Cast(obj)));
-	case dart::kDoubleCid:
-		return renderDartDouble(dart::Double::Cast(obj).value());
-	case dart::kBoolCid:
-		return dart::Bool::Cast(obj).value() ? "true" : "false";
-	case dart::kNullCid:
-		return "null";
-	case dart::kOneByteStringCid:
-	case dart::kTwoByteStringCid: {
-		const auto& str = dart::String::Cast(obj);
-		for (intptr_t i = 0; i < str.Length(); ++i)
-			if (str.CharAt(i) == 0)
-				return std::nullopt;
-		std::string text;
-		return encodeDartString(str.ToCString(), text) ? std::optional<std::string>(text) : std::nullopt;
-	}
-	case dart::kImmutableArrayCid: {
-		const auto& arr = dart::Array::Cast(obj);
-		auto text = dartTypeArguments(app, arr.GetTypeArguments(), namedClasses);
-		if (!text)
-			return std::nullopt;
-		*text = constKeyword + *text + "[";
-		for (intptr_t i = 0; i < arr.Length(); i++) {
-			const auto item = elementText(arr.At(i));
-			if (!item)
-				return std::nullopt;
-			*text += (i == 0 ? "" : ", ") + *item;
-		}
-		return *text + "]";
-	}
-	case dart::kConstMapCid: {
-		const auto& map = dart::Map::Cast(obj);
-		auto text = dartTypeArguments(app, map.GetTypeArguments(), namedClasses);
-		if (!text)
-			return std::nullopt;
-		*text = constKeyword + *text + "{";
-		dart::Map::Iterator iter(map);
-		for (bool first = true; iter.MoveNext(); first = false) {
-			const auto key = elementText(iter.CurrentKey());
-			const auto value = elementText(iter.CurrentValue());
-			if (!key || !value)
-				return std::nullopt;
-			*text += (first ? "" : ", ") + *key + ": " + *value;
-		}
-		return *text + "}";
-	}
-	case dart::kConstSetCid: {
-		const auto& set = dart::Set::Cast(obj);
-		auto text = dartTypeArguments(app, set.GetTypeArguments(), namedClasses);
-		if (!text)
-			return std::nullopt;
-		*text = constKeyword + *text + "{";
-		dart::Set::Iterator iter(set);
-		for (bool first = true; iter.MoveNext(); first = false) {
-			const auto item = elementText(iter.CurrentKey());
-			if (!item)
-				return std::nullopt;
-			*text += (first ? "" : ", ") + *item;
-		}
-		return *text + "}";
-	}
-	}
-	if (!obj.IsInstance() || obj.GetClassId() < dart::kNumPredefinedCids)
-		return std::nullopt;
-	auto* cls = app.GetClass(obj.GetClassId());
-	const auto name = enumValueName(app, obj, *cls);
-	if (name.empty() || !Util::IsDartIdentifier(cls->Name()) || !Util::IsDartIdentifier(name))
-		return std::nullopt;
-	namedClasses.insert(cls);
-	return cls->Name() + "." + name;
+	const auto collection = ConstantCollection(obj, *app.TypeDb(), [&](const dart::Object& element) { return std::optional(constantCommentText(app, element)); });
+	return collection ? std::optional(collection->text) : std::nullopt;
 }
 
 // Returns a constant object as its type and the values of its fields, like LocalSend's `EdgeInsets{field_8: 10.0, field_10: 20.0, field_18: 10.0, field_20: 20.0}`.
@@ -169,16 +75,20 @@ static std::string constantObjectText(DartApp& app, const dart::Instance& obj, c
 	return app.TypeDb()->FindOrAdd(const_cast<DartClass&>(cls), obj)->ToString() + "{" + fieldsText + "}";
 }
 
-// Returns a constant as a comment shows it: as dartConstant writes it for a comment when it can,
-// a constant object as constantObjectText writes it, and anything else as the VM shows it.
+// Returns a constant as a comment shows it, such as `Duration{field_8: 1000000}` for an object.
 static std::string constantCommentText(DartApp& app, const dart::Object& obj)
 {
-	std::set<const DartClass*> namedClasses;
-	if (const auto text = dartConstant(app, obj, true, true, namedClasses))
-		return *text;
-	if (obj.IsInstance() && obj.GetClassId() >= dart::kNumPredefinedCids)
-		return constantObjectText(app, dart::Instance::Cast(obj), *app.GetClass(obj.GetClassId()));
-	return obj.ToCString();
+	if (const auto collection = collectionCommentText(app, obj))
+		return *collection;
+	if (obj.IsDouble())
+		return renderDartDouble(dart::Double::Cast(obj).value());
+	if (const auto literal = DartLiteral(obj))
+		return *literal;
+	if (!obj.IsInstance() || obj.GetClassId() < dart::kNumPredefinedCids)
+		return obj.ToCString();
+	const auto& cls = *app.GetClass(obj.GetClassId());
+	const auto name = enumValueName(app, obj, cls);
+	return Util::IsDartIdentifier(cls.Name()) && Util::IsDartIdentifier(name) ? cls.Name() + "." + name : constantObjectText(app, dart::Instance::Cast(obj), cls);
 }
 
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstReg)
@@ -249,11 +159,8 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, A64::Register dstR
 		case dart::kImmutableArrayCid:
 		case dart::kConstMapCid:
 		case dart::kConstSetCid: {
-			std::set<const DartClass*> namedClasses;
-			if (const auto text = dartConstant(app, obj, false, false, namedClasses))
-				return new VarConstant(*text, std::move(namedClasses), obj.IsArray() ? std::optional(dart::Array::Cast(obj).Length()) : std::nullopt);
-			if (const auto comment = dartConstant(app, obj, false, true, namedClasses))
-				return new VarExpression(*comment);
+			if (const auto commentText = collectionCommentText(app, obj))
+				return new VarCollection(dart::Instance::Cast(obj).ptr(), "const " + *commentText);
 			if (obj.GetClassId() == dart::kArrayCid || obj.GetClassId() == dart::kImmutableArrayCid)
 				return new VarArray(dart::Array::Cast(obj).ptr());
 			return new VarExpression(std::format("{}", obj.ToCString()));

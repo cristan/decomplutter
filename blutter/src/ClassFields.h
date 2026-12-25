@@ -10,7 +10,7 @@
 class DartApp;
 class DartLibrary;
 struct ReturnValueRender;
-struct VarInstance;
+struct VarValue;
 
 // What the FieldsConstructors and fields of the classes of dart/ are written from.
 struct ClassesWithFields {
@@ -44,5 +44,6 @@ std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::ve
 #endif
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);
-ReturnValueRender constantObjectRender(const VarInstance& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+// Returns the Dart of a constant object, list, map or set, such as `const EdgeInsets.all(8.0)`.
+ReturnValueRender ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes);
