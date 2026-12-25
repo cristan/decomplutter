@@ -164,7 +164,8 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 		case dart::kArrayCid:
 		case dart::kImmutableArrayCid:
 		case dart::kConstMapCid:
-		case dart::kConstSetCid: {
+		case dart::kConstSetCid:
+		case dart::kRecordCid: {
 			if (const auto commentText = collectionCommentText(app, obj))
 				return new VarCollection(dart::Instance::Cast(obj).ptr(), "const " + *commentText);
 			if (obj.GetClassId() == dart::kArrayCid || obj.GetClassId() == dart::kImmutableArrayCid)
@@ -181,11 +182,6 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 			const auto typeArguments = closure.delayed_type_arguments();
 			const size_t typeArgumentCount = typeArguments == dart::Object::empty_type_arguments().ptr() ? 0 : function.NumTypeParameters();
 			return new VarClosure(codeOfTearOff(app, function), typeArgumentCount, typeArgumentsValue(app, typeArguments), obj.ToCString());
-		}
-		case dart::kRecordCid: {
-			// temporary expression for Record object (need full object for analysis)
-			//const auto& rec = dart::Record::Cast(obj);
-			return new VarExpression(std::format("{}", obj.ToCString()));
 		}
 		case dart::kTypeParametersCid:
 			throw std::runtime_error("Type parameter in Object Pool");

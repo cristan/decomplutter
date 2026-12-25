@@ -22,8 +22,8 @@ std::string renderDartDouble(double val);
 // or nothing for other values, for a String with a NUL and for one that encodeDartString can't write.
 std::optional<std::string> DartLiteral(const dart::Object& value);
 
-// Returns a const list, map or set without `const`,
-// or nothing for arguments descriptors, other objects, and when a type or element can't be written.
+// Returns a const list, map, set or record without `const`,
+// or nothing for arguments descriptors, other objects or unwritable types and elements.
 std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText);
 
 enum class ReturnValueKind {

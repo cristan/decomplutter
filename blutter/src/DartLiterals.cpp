@@ -46,6 +46,21 @@ bool isValidUtf8(const std::string& bytes) {
 	return true;
 }
 
+std::optional<std::string> constantRecord(const dart::Record& record, const std::function<std::optional<std::string>(const dart::Object&)>& fieldText) {
+	const auto& names = dart::Array::Handle(record.GetFieldNames(dart::Thread::Current()));
+	const intptr_t fieldCount = record.num_fields();
+	const intptr_t positionalCount = fieldCount - names.Length();
+	std::string fields;
+	for (intptr_t i = 0; i < fieldCount; i++) {
+		const auto value = fieldText(dart::Object::Handle(record.FieldAt(i)));
+		if (!value)
+			return std::nullopt;
+		const auto name = i < positionalCount ? "" : std::string(dart::Object::Handle(names.At(i - positionalCount)).ToCString()) + ": ";
+		fields += (i == 0 ? "" : ", ") + name + *value;
+	}
+	return "(" + fields + (fieldCount == 1 ? ",)" : ")");
+}
+
 }  // namespace
 
 ReturnValueRender RenderParam(FnParams& params, bool isRecovered, int index) {
@@ -115,6 +130,8 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 }
 
 std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {
+	if (collection.IsRecord())
+		return constantRecord(dart::Record::Cast(collection), elementText);
 	std::vector<dart::ObjectPtr> keys, values;
 	auto typeArguments = dart::TypeArguments::null();
 	switch (collection.GetClassId()) {

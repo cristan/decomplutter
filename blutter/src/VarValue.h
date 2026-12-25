@@ -174,7 +174,7 @@ struct VarUnlinkedCall : public VarValue {
 	DartStub& stub;
 };
 
-// A const list, map or set, like `const <String, String>{"Accept": "*/*"}`.
+// A const list, map, set or record, like `const <String, String>{"Accept": "*/*"}`.
 struct VarCollection : public VarValue {
 	VarCollection(dart::InstancePtr collection, std::string commentText) : VarValue(Collection, true), collection(collection), commentText(std::move(commentText)) {}
 	virtual std::string ToString() const { return commentText; }

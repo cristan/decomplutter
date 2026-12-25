@@ -25,6 +25,13 @@ String namedRecordField(({String name, int age}) person) => '${person.name} is $
 (String, int, bool) recordOfThree(String a, int b, bool c) => (a, b, c);
 
 @neverInline
+Record mayFlingLTRB(bool isAllowed) => isAllowed ? const (true, true, true, true) : const (false, false, false, false);
+
+@neverInline
+List<({String group, int port})> multicastAddresses(List<({String group, int port})>? addresses) =>
+    addresses ?? const [(group: '224.0.0.167', port: 53317)];
+
+@neverInline
 int destructuring(List<int> numbers) {
   final (first, last) = positionalRecord(numbers);
   return first + last;
@@ -84,6 +91,8 @@ void exerciseRecordsAndPatterns() {
   use(recordField(unknown()));
   use(namedRecordField(unknown()));
   use(recordOfThree(unknown(), unknown(), unknown()));
+  use(mayFlingLTRB(unknown()));
+  use(multicastAddresses(unknown()));
   use(destructuring(unknown()));
   use(destructuringNamed(unknown(), unknown()));
   use(ifCaseMap(unknown()));
