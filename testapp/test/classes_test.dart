@@ -8,6 +8,10 @@ void main() {
     expect(superCall('Aves'), 'An animal called Aves, a good dog');
   });
 
+  test('gives half of a whole number, with its decimals', () {
+    expect([smallIntToDouble(Dog('Aves', goodBoy: true)), smallIntToDouble(Dog('Aves', goodBoy: false))], [4.5, 2.5]);
+  });
+
   test('tells two points at the same place from two at different places', () {
     expect(hashCodesOfTwoObjects(Point(443, 53317), Point(443, 53317)), true);
     expect(hashCodesOfTwoObjects(Point(443, 53317), Point(53317, 443)), false);

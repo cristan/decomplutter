@@ -126,6 +126,9 @@ class Animal {
 
   @neverInline
   String describe() => 'An animal called $name';
+
+  @neverInline
+  num get rating => 0.5;
 }
 
 class Dog extends Animal {
@@ -136,10 +139,17 @@ class Dog extends Animal {
   @override
   @neverInline
   String describe() => '${super.describe()}, a ${goodBoy ? 'good' : 'naughty'} dog';
+
+  @override
+  @neverInline
+  num get rating => goodBoy ? 9 : 5;
 }
 
 @neverInline
 String superCall(String name) => Dog(name).describe();
+
+@neverInline
+double smallIntToDouble(Dog dog) => dog.rating / 2;
 
 @neverInline
 Animal superParameters(String name, bool goodBoy) => Dog(name, goodBoy: goodBoy);
@@ -434,6 +444,9 @@ void exerciseClasses() {
   use(createWithZeroDouble());
   use(indexOperators(unknown(), unknown()));
   use(superCall(unknown()));
+  use(smallIntToDouble(Dog(unknown(), goodBoy: unknown())));
+  use(Animal(unknown()));
+  use(unknown<Animal>().rating);
   use(superParameters(unknown(), unknown()));
   use(instanceMethodReadingTopLevel(unknown()));
   use(fieldStores());

@@ -76,6 +76,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processBranchIfSmiInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadClassIdInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processBoxInt64Instr,
+	(AsmMatcherFn) &FunctionAnalyzer::processSmiToDoubleInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadInt32FromBoxOrSmiInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadTaggedClassIdMayBeSmiInstr,
 	&FunctionAnalyzer::processLoadFieldTableInstr,
@@ -297,6 +298,23 @@ std::unique_ptr<DoubleToIntInstr> FunctionAnalyzer::processDoubleToIntInstr(AsmI
 	INSN_ASSERT(insn.id() == ARM64_INS_LSL && insn.ops(0).reg == dstReg && insn.ops(1).reg == dstReg && insn.ops(2).imm == dart::kSmiTagSize);
 	++insn;
 	return std::make_unique<DoubleToIntInstr>(insn.Wrap(marker.Take()), method->second, A64::Register{ dstReg }, A64::Register{ srcReg });
+}
+
+std::unique_ptr<Int64ToDoubleInstr> FunctionAnalyzer::processSmiToDoubleInstr(AsmIterator& insn)
+{
+	// From SmiToDoubleInstr::EmitNativeCode()
+	// sbfx x16, x0, #1, #0x1f
+	// scvtf d0, w16
+	if (insn.id() != ARM64_INS_SBFX || insn.ops(0).reg != CSREG_DART_TMP || insn.ops(2).imm != dart::kSmiTagSize)
+		return nullptr;
+	InsnMarker marker(insn);
+	const A64::Register srcReg{ insn.ops(1).reg };
+	++insn;
+	if (insn.id() != ARM64_INS_SCVTF || A64::Register{ insn.ops(1).reg } != A64::TMP_REG)
+		return nullptr;
+	const A64::Register dstReg{ insn.ops(0).reg };
+	++insn;
+	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(marker.Take()), dstReg, srcReg);
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
