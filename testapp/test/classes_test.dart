@@ -54,4 +54,10 @@ void main() {
     final car = subclassOfClassWithFactory(7);
     expect([car.seats, car.wheels], [7, 4]);
   });
+
+  test('a theme without a sentence gets its name instead', () {
+    final light = objectWithDefaultInField('light', null);
+    expect([light.name, light.sentence], ['light', 'light']);
+    expect(objectWithDefaultInField('light', 'The theme is light').sentence, 'The theme is light');
+  });
 }

@@ -228,6 +228,23 @@ const VarValue* FunctionInstructions::FactoryTypeArguments(const ILInstr* call) 
 	return slot ? StackArgumentConstant(call, *slot) : nullptr;
 }
 
+bool FunctionInstructions::isReadDirectlyOrThroughPhis(const SsaValue* value) const {
+	std::vector<const SsaValue*> holders{ value };
+	for (size_t i = 0; i < holders.size(); ++i)
+		for (const SsaValue* joined : holders[i]->users)
+			if (std::ranges::find(holders, joined) == holders.end())
+				holders.push_back(joined);
+	const auto readsHolder = [&](const auto& read) { return std::ranges::find(holders, read.second) != holders.end(); };
+	return std::ranges::any_of(reaching.useOf, readsHolder) || std::ranges::any_of(reaching.registerAtCall, readsHolder) || std::ranges::any_of(reaching.returnOf, readsHolder);
+}
+
+bool FunctionInstructions::alwaysRunTogether(int earlierBlock, int laterBlock) const {
+	int block = earlierBlock;
+	while (block != laterBlock && block != -1)
+		block = cfg.Ipdom()[block];
+	return block == laterBlock && cfg.Dominates(earlierBlock, laterBlock) && loops.InnermostAround(earlierBlock) == loops.InnermostAround(laterBlock);
+}
+
 std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation) const {
 	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
 	std::set<std::pair<uint64_t, int>> storeTargets;
@@ -237,8 +254,6 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
 		if (ValueReadAt(il->Start(), objReg) != initialized.object)
 			continue;
-		if (BlockOf(il->Start()) != BlockOf(allocation->Start()))
-			return std::nullopt;
 		storeTargets.insert({ il->Start(), (int)objReg });
 		initialized.instructionAddrs.insert(il->Start());
 		if (il->Kind() == ILInstr::StoreField) {
@@ -247,10 +262,19 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 		}
 	}
 	const uint64_t lastStoreAddr = *initialized.instructionAddrs.rbegin();
+	const int lastBlock = BlockOf(lastStoreAddr);
+	if (!std::ranges::all_of(initialized.instructionAddrs, [&](uint64_t addr) { return alwaysRunTogether(BlockOf(addr), lastBlock); }))
+		return std::nullopt;
 	const auto usesObjectBeforeLastStore = [&](const auto& use) {
 		return use.second == initialized.object && !storeTargets.contains(use.first) && !AlwaysRunsBefore(lastStoreAddr, use.first.first);
 	};
 	if (std::ranges::any_of(reaching.useOf, usesObjectBeforeLastStore) || std::ranges::any_of(reaching.registerAtCall, usesObjectBeforeLastStore))
+		return std::nullopt;
+	const int firstBlock = BlockOf(allocation->Start());
+	const auto mayHoldUnfinishedObject = [&](const SsaValue* joined) {
+		return joined->block != firstBlock && cfg.Dominates(firstBlock, joined->block) && !AlwaysRunsBefore(lastStoreAddr, blocks[joined->block].startAddr);
+	};
+	if (std::ranges::any_of(initialized.object->users, [&](const SsaValue* joined) { return mayHoldUnfinishedObject(joined) && isReadDirectlyOrThroughPhis(joined); }))
 		return std::nullopt;
 	return initialized;
 }

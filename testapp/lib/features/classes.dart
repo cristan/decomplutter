@@ -175,6 +175,11 @@ String fieldStores() {
 }
 
 @neverInline
+ThemeDescription objectWithDefaultInField(String name, String? sentence) => ThemeDescription()
+  ..name = name
+  ..sentence = sentence ?? name;
+
+@neverInline
 String? replacedName(ThemeDescription description, bool isReplaced) {
   String? name = description.name;
   if (isReplaced) {
@@ -432,6 +437,7 @@ void exerciseClasses() {
   use(superParameters(unknown(), unknown()));
   use(instanceMethodReadingTopLevel(unknown()));
   use(fieldStores());
+  use(objectWithDefaultInField(unknown(), unknown()));
   use(replacedName(unknown(), unknown()));
   use(replacedNameOrNone(unknown(), unknown()));
   final child = ChildClass()..overriddenMethod();

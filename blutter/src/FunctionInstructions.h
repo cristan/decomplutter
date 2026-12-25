@@ -48,7 +48,7 @@ struct NullCheck {
 	std::set<uint64_t> instructionAddrs;
 };
 
-// An object that a function allocates and whose fields it sets in the same block, before it uses the object for anything else.
+// An object that a function allocates and whose fields it sets, before it uses the object for anything else.
 struct InitializedObject {
 	SsaValue* object;
 	// By the offsets of the fields.
@@ -115,7 +115,7 @@ public:
 	// Dart before 3.13 passes them as the first argument.
 	const VarValue* FactoryTypeArguments(const ILInstr* call) const;
 
-	// Returns the object that the call allocates, or nothing when the function sets a field of it in another block or after another use.
+	// Returns the object that the call allocates, unless the function may skip or repeat a field store, or uses the object before the last one.
 	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
@@ -199,6 +199,8 @@ private:
 	const std::vector<bool>& blocksBefore(int end, int stopBlock) const;
 	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
+	bool isReadDirectlyOrThroughPhis(const SsaValue* value) const;
+	bool alwaysRunTogether(int earlierBlock, int laterBlock) const;
 	bool canOnlyBeReadBy(const ILInstr* call, A64::Register reg, const ILInstr* writer) const;
 	ILInstr* flagsSetterReadBy(const ILInstr* il) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
