@@ -27,6 +27,8 @@ set(SRCS
     DartClosures.h
     DartCode.cpp
     DartCode.h
+    DartDispatchTable.cpp
+    DartDispatchTable.h
     DartDumper.cpp
     DartDumper.h
     DartEmitter.cpp

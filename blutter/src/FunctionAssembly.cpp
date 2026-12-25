@@ -2,6 +2,7 @@
 #include "FunctionAssembly.h"
 #include "CapturedThis.h"
 #include "CodeAnalyzer.h"
+#include "DartDispatchTable.h"
 #include "DartFunction.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"

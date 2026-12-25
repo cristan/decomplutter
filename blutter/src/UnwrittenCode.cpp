@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "UnwrittenCode.h"
+#include "DartDispatchTable.h"
 #include "DartFunction.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"

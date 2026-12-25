@@ -130,16 +130,3 @@ private:
 	friend class DartApp;
 	friend class DartClass;
 };
-
-struct DispatchedMember {
-	std::string name;
-	bool isGetterOrTearOff = false;
-
-	auto operator<=>(const DispatchedMember&) const = default;
-};
-
-struct DispatchTargets {
-	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methods;
-	// Whether an entry runs code of which the app kept no Function object.
-	bool hasUnknownMethod = false;
-};

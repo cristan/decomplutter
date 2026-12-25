@@ -441,7 +441,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const bool onlyExistsAsTearOff = dartFn.IsClosure() && !isClosure && dartFn.ParentFunction() == nullptr
 			&& std::ranges::none_of(dartFn.Class().Functions(),
 				[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn.Name(); });
-		const auto selector = app.SelectorOffset(dartFn);
+		const auto selector = app.DispatchTable().SelectorOffset(dartFn);
 		return dartSignature(dartFn, onlyExistsAsTearOff, clues, selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0,
 			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};

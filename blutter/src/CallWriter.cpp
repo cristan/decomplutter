@@ -7,6 +7,7 @@
 #include "FunctionValues.h"
 #include "DartClass.h"
 #include "DartClosures.h"
+#include "DartDispatchTable.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"

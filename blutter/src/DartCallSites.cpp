@@ -271,7 +271,7 @@ ArgumentCountNarrower::ArgumentCountNarrower(const DartApp& app, std::unordered_
 					(arguments.*order.indexesWithArgument).insert(index);
 	}
 	for (auto& [offset, called] : dispatchedCodeAtOffset) {
-		for (auto* entry : app.DispatchEntriesAt(offset)) {
+		for (auto* entry : app.DispatchTable().DispatchEntriesAt(offset)) {
 			if (entry == nullptr || entry->IsStub())
 				called.hasUnknownCode = true;
 			else
@@ -463,7 +463,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
 			if (callee == nullptr) {
 				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
-				const auto& members = app.DispatchedMembersAt(dispatchOffset);
+				const auto& members = app.DispatchTable().DispatchedMembersAt(dispatchOffset);
 				const auto isReadByMember = [&](A64::Register reg) {
 					return std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
 						auto* fn = app.FunctionOf(dart::Function::Handle(method));
@@ -526,12 +526,12 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			&& (!isAnalyzed || fn->AsFunction()->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
 	};
 	const auto areCertain = [&](const Leftovers& leftovers) {
-		const auto& members = app.DispatchedMembersAt(leftovers.dispatchOffset);
+		const auto& members = app.DispatchTable().DispatchedMembersAt(leftovers.dispatchOffset);
 		return !members.empty() && std::ranges::none_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
 	};
 	const auto shareCountsAtOffsets = [&] {
 		for (const auto& [offset, calls] : callsAtOffset)
-			if (!DartApp::UnrelatedMethodsOftenShare(offset) || app.DispatchedMembersAt(offset).size() == 1)
+			if (!DartDispatchTable::UnrelatedMethodsOftenShare(offset) || app.DispatchTable().DispatchedMembersAt(offset).size() == 1)
 				shareArgumentCounts(calls);
 	};
 	shareCountsAtOffsets();
@@ -592,12 +592,12 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 	}
 	std::unordered_map<int64_t, std::set<std::string>> namesOfSelector;
 	for (const auto* dartFn : std::views::values(app.functions))
-		if (const auto selector = app.SelectorOffset(*dartFn))
+		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn))
 			namesOfSelector[*selector].insert(dartFn->Name());
 	std::unordered_map<const DartFunction*, ArgumentCounts> countsOfFunction;
 	for (auto* dartFn : std::views::values(app.functions)) {
 		auto [onStack, typeArguments] = countsOfCallee[dartFn];
-		if (const auto selector = app.SelectorOffset(*dartFn)) {
+		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
 			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
 			// Selectors of unrelated classes can have the same offset.
@@ -618,7 +618,7 @@ std::map<std::pair<int64_t, std::string>, int> DartDumper::dispatchParameterCoun
 {
 	std::map<std::pair<int64_t, std::string>, int> counts;
 	for (auto* dartFn : std::views::values(app.functions))
-		if (const auto selector = app.SelectorOffset(*dartFn)) {
+		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			auto& count = counts[{ *selector, dartFn->Name() }];
 			count = std::max(count, explicitParameters(*dartFn).count);
 		}

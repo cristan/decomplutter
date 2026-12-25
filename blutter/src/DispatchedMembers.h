@@ -1,6 +1,6 @@
 #pragma once
 #include "CodeAnalyzer.h"
-#include "DartFunction.h"
+#include "DartDispatchTable.h"
 #include <cstdint>
 #include <map>
 #include <optional>
