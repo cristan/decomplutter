@@ -866,6 +866,12 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			if (!argumentsOnStack)
 				argumentsOnStack = 1;
 		}
+	for (auto* dartFn : app.AllFunctions()) {
+		if (dartFn->GetAnalyzedData() == nullptr || context.argumentCountsOfFunction[dartFn].onStack || stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns) == 0)
+			continue;
+		if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
+			context.argumentCountsOfFunction[dartFn].onStack = 1 + (int)inherited->parameters.size();
+	}
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)

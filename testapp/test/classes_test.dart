@@ -1,5 +1,6 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/classes.dart';
+import 'package:testapp/features/objects.dart';
 
 import 'hidden_from_compiler.dart';
 
@@ -19,6 +20,11 @@ void main() {
 
   test('reading the token signs in, even when nothing uses it', () {
     expect(lateFieldWithUnusedValue(), 'signed in');
+  });
+
+  test('gives addresses with the same IP the same number only when their ports match', () {
+    expect(objectHashCode(HttpAddress('0.0.0.0', 53317)) == objectHashCode(HttpsAddress('0.0.0.0', 53317)), true);
+    expect(objectHashCode(HttpAddress('0.0.0.0', 53317)) == objectHashCode(HttpAddress('0.0.0.0', 443)), false);
   });
 
   test('gives the old name of a theme only when the theme gets another name', () {

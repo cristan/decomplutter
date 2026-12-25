@@ -1,4 +1,5 @@
 import 'fields.dart';
+import 'objects.dart';
 import 'support.dart';
 import 'type_system.dart';
 
@@ -79,6 +80,27 @@ bool hashCodesOfTwoObjects(Point a, Point b) => a.hashCode == b.hashCode;
 
 @neverInline
 String toStringOverride(Point point) => point.toString();
+
+abstract class DeviceAddress {
+  final String ip;
+  final int port;
+
+  DeviceAddress(this.ip, this.port);
+
+  @override
+  bool operator ==(Object other) => other is DeviceAddress && other.ip == ip && other.port == port;
+
+  @override
+  int get hashCode => Object.hash(ip, port);
+}
+
+class HttpAddress extends DeviceAddress {
+  HttpAddress(super.ip, super.port);
+}
+
+class HttpsAddress extends DeviceAddress {
+  HttpsAddress(super.ip, super.port);
+}
 
 class Temperature {
   double _celsius = 0;
@@ -443,6 +465,8 @@ void exerciseClasses() {
   use(hashCodeOverride(unknown()));
   use(hashCodesOfTwoObjects(unknown(), unknown()));
   use(toStringOverride(unknown()));
+  use(objectHashCode(HttpAddress(unknown(), unknown())));
+  use(objectHashCode(HttpsAddress(unknown(), unknown())));
   use(instanceSetter(unknown()));
   use(createWithZeroDouble());
   use(indexOperators(unknown(), unknown()));
