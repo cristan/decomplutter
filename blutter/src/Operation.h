@@ -11,6 +11,7 @@
 #include <vector>
 
 class CallInstr;
+class DartAbstractType;
 class FunctionInstructions;
 class ILInstr;
 class LoadFieldInstr;
@@ -54,13 +55,36 @@ private:
 	std::string suggestedName;
 };
 
+// A type that the code checks a value against.
+class CheckedType {
+public:
+	static std::optional<CheckedType> At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, const DartClass* thisClass, FunctionContexts& contexts);
+
+	std::optional<DartText> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
+	std::vector<SsaValue*> ReadValues(SsaValue* checkedValue) const;
+	const DartAbstractType& Type() const { return type; }
+	const LoadFieldInstr* TypeArgumentsLoad() const { return typeArgumentsLoad; }
+	SsaValue* TypeArgumentsOwner() const { return typeArgumentsOwner; }
+
+private:
+	CheckedType(const DartAbstractType& type, const DartClass* classOfTypeParameters, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
+		: type(type), classOfTypeParameters(classOfTypeParameters), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
+
+	const DartAbstractType& type;
+	const DartClass* classOfTypeParameters;
+	// The load of the type arguments and the object that has them, when a comment must name that object.
+	// Otherwise null.
+	const LoadFieldInstr* typeArgumentsLoad;
+	SsaValue* typeArgumentsOwner;
+};
+
 // A type check of an `as`, or one that Dart does itself for a covariant parameter or a `dynamic` value.
 class TypeCheck : public Operation {
 public:
-	TypeCheck(const TestTypeInstr* test, SsaValue* value, const DartClass* classOfTypeParameters, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner);
+	TypeCheck(const TestTypeInstr* test, SsaValue* value, const CheckedType& type, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr);
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override;
-	std::vector<SsaValue*> ReadValues() const override { return typeArgumentsOwner != nullptr ? std::vector{ value, typeArgumentsOwner } : std::vector{ value }; }
+	std::vector<SsaValue*> ReadValues() const override { return type.ReadValues(value); }
 
 	const TestTypeInstr* Test() const { return test; }
 	SsaValue* Value() const { return value; }
@@ -73,11 +97,7 @@ public:
 private:
 	const TestTypeInstr* test;
 	SsaValue* value;
-	const DartClass* classOfTypeParameters;
-	// Where the type arguments come from: their load and the object that has them.
-	// Null when the type needs no such object.
-	const LoadFieldInstr* typeArgumentsLoad;
-	SsaValue* typeArgumentsOwner;
+	CheckedType type;
 };
 
 // The operations found in a function.
