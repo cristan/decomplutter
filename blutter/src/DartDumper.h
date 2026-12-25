@@ -41,6 +41,7 @@ private:
 	UnboxedRecordReturns unboxedRecordReturns();
 	std::unordered_map<uint64_t, ArgumentsInRegisters> findRegisterParametersFromCalls();
 	static void addRegisterParameters(DartFunction& dartFn);
+	static void findTypeArgumentsParameter(DartFunction& dartFn);
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
 	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();

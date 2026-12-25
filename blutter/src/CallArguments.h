@@ -28,7 +28,7 @@ public:
 	};
 
 	struct PassedArguments {
-		std::string typeArguments;
+		DartText typeArguments;
 		std::vector<Expression> arguments;
 	};
 
@@ -89,5 +89,8 @@ private:
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
 	// Returns the calling function's own type arguments, such as `<T>`, when the call passes those on, or nothing.
 	std::optional<std::string> ownTypeArguments(const ILInstr* call, int slot, int count) const;
+	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed) const;
 	std::string typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
+	// Such as `<String>`, or `/* <list.field_8> */` when they aren't constant.
+	DartText typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed);
 };

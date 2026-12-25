@@ -12,8 +12,8 @@
 
 namespace {
 
-int implicitArgumentCount(const DartFunction& fn) {
-	return fn.Ptr() == dart::Function::null() ? 0 : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
+int implicitArgumentCount(DartFunction& fn) {
+	return fn.Ptr() == dart::Function::null() ? (fn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0) : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
 }
 
 std::optional<Expression> withName(const std::string& name, std::optional<Expression> argument) {
@@ -22,7 +22,7 @@ std::optional<Expression> withName(const std::string& name, std::optional<Expres
 	return argument;
 }
 
-std::optional<CallArguments::PassedArguments> withTypeArguments(std::string typeArguments, const std::vector<std::optional<Expression>>& arguments) {
+std::optional<CallArguments::PassedArguments> withTypeArguments(DartText typeArguments, const std::vector<std::optional<Expression>>& arguments) {
 	CallArguments::PassedArguments passed{ std::move(typeArguments) };
 	for (const auto& argument : arguments) {
 		if (!argument)
@@ -370,23 +370,35 @@ std::optional<std::string> CallArguments::ownTypeArguments(const ILInstr* call, 
 	return text + ">";
 }
 
+std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed) const {
+	Consumed typesConsumed;
+	auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, count, names.WriterOfClassNames(), typesConsumed) : std::nullopt;
+	if (!text || !names.AreNameable(typesConsumed.namedClasses))
+		return std::nullopt;
+	consumed.merge(typesConsumed);
+	return text;
+}
+
 std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
 	if (described.typeArgumentCount == 0)
 		return "";
 	if (const auto own = ownTypeArguments(call, described.stackCount, described.typeArgumentCount))
 		return *own;
-	const auto* typeArguments = code.StackArgumentConstant(call, described.stackCount);
-	Consumed typesConsumed;
-	const auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, described.typeArgumentCount, names.WriterOfClassNames(), typesConsumed) : std::nullopt;
-	if (!text || !names.AreNameable(typesConsumed.namedClasses))
-		return std::string(UnknownTypeArguments);
-	consumed.merge(typesConsumed);
-	return *text;
+	return constantTypeArguments(code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed).value_or(std::string(UnknownTypeArguments));
+}
+
+DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) {
+	const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[0] };
+	if (const auto constant = constantTypeArguments(code.ConstantReadAt(call->Start(), reg), count, consumed))
+		return *constant;
+	SsaValue* value = code.ArgumentIn(call, reg);
+	const auto object = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
+	return object ? "/* <" + object->text + "> */" : DartText(std::string(UnknownTypeArguments));
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
-	std::string typesText;
+	DartText typesText;
 	std::vector<std::optional<Expression>> arguments;
 	const int implicitCount = implicitArgumentCount(fn);
 	if (const auto count = argumentCountIfAllOnStack(fn, call)) {
@@ -407,6 +419,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	else {
 		return std::nullopt;
 	}
+	if (const auto typeArgumentCount = fn.ArgumentsFromCallers().typeArgumentCount)
+		typesText = typeArgumentsInFirstRegister(call, *typeArgumentCount, argumentsConsumed);
 	auto passed = withTypeArguments(std::move(typesText), arguments);
 	if (passed)
 		consumed.merge(argumentsConsumed);

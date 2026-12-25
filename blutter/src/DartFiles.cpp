@@ -383,6 +383,7 @@ void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions
 				dartFn = &app.AddFunctionWithoutName(addr);
 				analyzer.Analyze(*dartFn);
 				addRegisterParameters(*dartFn);
+				findTypeArgumentsParameter(*dartFn);
 				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
 				addParametersFromCallers(*dartFn, context);
 				nameParametersFromLast(*dartFn, context);

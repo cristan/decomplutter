@@ -163,6 +163,23 @@ void DartDumper::addRegisterParameters(DartFunction& dartFn)
 		addParameters(order);
 }
 
+void DartDumper::findTypeArgumentsParameter(DartFunction& dartFn)
+{
+	auto& params = dartFn.GetAnalyzedData()->params;
+	auto& typeArgumentCount = dartFn.ArgumentsFromCallers().typeArgumentCount;
+	if (params.empty() || params[0].paramReg != A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] })
+		typeArgumentCount.reset();
+	if (!typeArgumentCount)
+		return;
+	std::vector<int> numbers;
+	for (int i = 0; i < params.NumParam(); ++i)
+		numbers.push_back(*params.ArgNumber(i));
+	params.implicitParamName = "typeArguments";
+	for (int i = 0; i < params.NumParam(); ++i)
+		params[i].position = numbers[i] - 1;
+	params[0].name = *params.implicitParamName;
+}
+
 static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)
 {
 	std::set<std::pair<int, int>> rangesWithoutDoubles;
@@ -457,10 +474,14 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 					}
 			}
 			else {
-				for (const auto argumentRegister : dart::DartCallingConvention::kCpuRegistersForArgs) {
-					const A64::Register reg{ argumentRegister };
+				for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++index) {
+					const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] };
 					const auto* constant = code.ConstantReadAt(il->Start(), reg);
 					const auto number = Immediate(constant);
+					if (index == 0 && callee->AsFunction()->Ptr() == dart::Function::null() && constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
+						const int count = (int)static_cast<const VarTypeArgument*>(constant)->typeArgs.Length();
+						passed.typeArgumentCount = std::min(passed.typeArgumentCount.value_or(count), count);
+					}
 					if (constant != nullptr && number != 0)
 						(!number ? passed.withObject : *number % 2 == 0 ? passed.withEvenNumber : passed.withUnboxedInt).insert((int)reg);
 				}
@@ -487,8 +508,10 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	while (narrower.RemoveUnreadArguments())
 		removeArgumentsCallersLack();
 	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->GetAnalyzedData() != nullptr)
+		if (dartFn->GetAnalyzedData() != nullptr) {
 			addRegisterParameters(*dartFn);
+			findTypeArgumentsParameter(*dartFn);
+		}
 	const auto mayTakeArgument = [&](dart::FunctionPtr method, int index) {
 		const auto highestCount = HighestArgumentCount(method, app);
 		auto* fn = app.FunctionOf(dart::Function::Handle(method));
@@ -566,7 +589,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 		if (const auto selector = app.SelectorOffset(*dartFn))
 			namesOfSelector[*selector].insert(dartFn->Name());
 	std::unordered_map<const DartFunction*, ArgumentCounts> countsOfFunction;
-	for (const auto* dartFn : std::views::values(app.functions)) {
+	for (auto* dartFn : std::views::values(app.functions)) {
 		auto [onStack, typeArguments] = countsOfCallee[dartFn];
 		if (const auto selector = app.SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
@@ -575,7 +598,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			if (namesOfSelector[*selector].size() == 1)
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, typeArguments };
+		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)) };
 	}
 	return countsOfFunction;
 }

@@ -104,6 +104,9 @@ struct ArgumentsInRegisters {
 	std::set<int> withEvenNumber;
 	std::set<int> withUnboxedInt;
 	std::set<int> withObject;
+	// For functions without a name: the length of the shortest constant list that a call passes,
+	// as the compiler can pass more than needed.
+	std::optional<int> typeArgumentCount;
 
 	// The registers with a possible argument that the function may read or pass on to code that may read it.
 	std::set<int> registersMaybeRead;
