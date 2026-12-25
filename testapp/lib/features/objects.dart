@@ -30,6 +30,9 @@ bool callAfterCallInBranch(Object value, bool isUsed) {
 bool hasEmptyText(Object value) => value.toString().isEmpty;
 
 @neverInline
+bool symbolComparison(Symbol field) => field == #alias;
+
+@neverInline
 int objectHashCode(Object value) => value.hashCode;
 
 @entryPoint
@@ -41,5 +44,6 @@ void exerciseObjects() {
   use(runtimeType(unknown()));
   use(objectToString(unknown()));
   use(callAfterCallInBranch(unknown(), unknown()));
+  use(symbolComparison(unknown()));
   use(objectHashCode(unknown()));
 }

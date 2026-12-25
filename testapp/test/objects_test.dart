@@ -12,4 +12,9 @@ void main() {
   test('writes a number as text', () {
     expect(objectToString(443), '443');
   });
+
+  test('tells the name alias from another name', () {
+    expect(symbolComparison(#alias), true);
+    expect(symbolComparison(#port), false);
+  });
 }

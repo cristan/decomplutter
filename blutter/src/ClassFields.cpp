@@ -124,11 +124,20 @@ bool isEnumClass(const DartClass& dartCls)
 std::optional<std::string> constantFieldValue(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	std::set<const DartClass*>& namedClasses);
 
-// Returns a constant object as a call of its class's FieldsConstructor, such as `const EdgeInsets(field_8: 8.0, field_10: 16.0, field_18: 8.0, field_20: 16.0)`.
-// The declared const FieldsConstructor of a class of the app takes only the class's own fields that are known only from constant objects.
+std::optional<DartCode> symbolLiteral(const dart::Instance& symbol, const DartApp& app)
+{
+	const auto name = reinterpret_cast<dart::CompressedObjectPtr*>(dart::UntaggedObject::ToAddr(symbol.ptr()) + dart::Instance::NextFieldOffset());
+	const std::string text = dart::String::Handle(static_cast<dart::StringPtr>(name->Decompress(app.heap_base()))).ToCString();
+	return Util::IsDartIdentifier(text) ? std::optional(DartCode{ "#" + text }) : std::nullopt;
+}
+
+// Returns a symbol such as `#alias`, or a constructor call.
+// A const FieldsConstructor of an app class only takes own fields known only from constants.
 std::optional<DartCode> constantObjectCreation(const dart::Instance& obj, bool isInsideConstant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	auto* dartCls = app.GetClass(obj.GetClassId());
+	if (dartCls->Name() == "Symbol" && dartCls->Library().url == "dart:_internal")
+		return symbolLiteral(obj, app);
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
 	const bool isOfApp = !dartCls->Library().isInternal;
 	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
