@@ -1429,16 +1429,16 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		++insn;
 	}
 
+	if (argsDescReg != ARM64_REG_INVALID) {
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
-	// PrologueBuilder::BuildClosureContextHandling()
-	// TODO: Dart 3.13 replaced Closure's fixed context_offset with a variable-length
-	// elements[] region, so this fixed-offset analysis no longer applies. Disabled for now.
-	handleClosureContext(insn, firstParamReg);
+		// PrologueBuilder::BuildClosureContextHandling()
+		// TODO: Dart 3.13 replaced Closure's fixed context_offset with a variable-length
+		// elements[] region, so this fixed-offset analysis no longer applies. Disabled for now.
+		handleClosureContext(insn, firstParamReg);
 #endif
-
-	// TypeArgument from Arguments Descriptor might be used
-	if (argsDescReg != ARM64_REG_INVALID)
+		// TypeArgument from Arguments Descriptor might be used
 		handleArgumentsDescriptorTypeArguments(insn);
+	}
 
 	if (endPrologueAddr != 0 && insn.address() < endPrologueAddr)
 		handleVariableInitialization(insn);
