@@ -213,6 +213,7 @@ public:
 	//~DartTypeDb();
 
 	DartType* Get(uint32_t cid);
+	DartType* GetNullable(uint32_t cid);
 
 	DartType* FindOrAdd(dart::TypePtr typePtr);
 	DartRecordType* FindOrAdd(dart::RecordTypePtr recordTypePtr);

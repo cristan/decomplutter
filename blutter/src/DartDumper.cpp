@@ -628,7 +628,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		auto contexts = contextsOf(code, dartFn, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		clues.namedArgNumbers = contexts.CapturedArgNumbers();
-		const std::function<ClassesInIdRange(int64_t, int64_t)> classesWithIds = [&](int64_t firstId, int64_t lastId) { return app.ClassesWithIds(firstId, lastId); };
+		const std::function<ClassesInIdRanges(const ClassIdRange&)> classesWithIds = [&](const ClassIdRange& range) { return app.ClassesWithIds({ range }); };
 		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
 		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTargetsAt(offset); };
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };

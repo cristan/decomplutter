@@ -58,6 +58,8 @@ public:
 
 	void asm2il();
 	void joinInstanceOfTestsWithCache();
+	void joinInstanceOfTestsWithClassIdRanges();
+	const DartAbstractType* typeOfClassIds(const std::vector<ClassIdRange>& ranges, bool isNullable) const;
 
 	// returns an instruction after the prologue
 	void handlePrologue(AsmIterator& insItr, uint64_t endPrologueAddr);

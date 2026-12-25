@@ -59,7 +59,7 @@ struct NamedResult {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
-		const std::function<ClassesInIdRange(int64_t firstId, int64_t lastId)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
+		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
@@ -138,7 +138,7 @@ private:
 	std::optional<bool> returnsUnboxedInt;
 	std::set<SsaValue*> returnedValues;
 	const DartClass* thisClass;
-	const std::function<ClassesInIdRange(int64_t firstId, int64_t lastId)>& classesWithIds;
+	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const ConstantWriter& writeConstant;
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;

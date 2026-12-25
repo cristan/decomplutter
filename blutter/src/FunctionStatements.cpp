@@ -19,7 +19,7 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, bool isGenerativeConstructor, const DartClass* thisClass,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
-	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRange(int64_t firstId, int64_t lastId)>& classesWithIds,
+	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
 	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)

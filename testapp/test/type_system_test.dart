@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -20,6 +21,20 @@ void main() {
     expect(isCheckOfNullableException(const HttpException('404')), true);
     expect(isCheckOfNullableException(StateError('No element')), false);
     expect(isCheckOfNullableException(null), true);
+  });
+
+  test('tells an error from an exception', () {
+    expect(isCheckOfError(StateError('No element')), true);
+    expect(isCheckOfError(AsyncError('No element', StackTrace.current)), true);
+    expect(isCheckOfError(const HttpException('404')), false);
+    expect(isCheckOfError(null), false);
+  });
+
+  test('counts null as a nullable error, but not an exception', () {
+    expect(isCheckOfNullableError(StateError('No element')), true);
+    expect(isCheckOfNullableError(AsyncError('No element', StackTrace.current)), true);
+    expect(isCheckOfNullableError(const HttpException('404')), false);
+    expect(isCheckOfNullableError(null), true);
   });
 
   test('reports success or failure with its message', () {

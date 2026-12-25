@@ -566,3 +566,10 @@ DartType* DartTypeDb::Get(uint32_t cid)
 	ASSERT(dartCls->NumTypeParameters() == 0);
 	return dartCls->DeclarationType();
 }
+
+DartType* DartTypeDb::GetNullable(uint32_t cid)
+{
+	auto& types = typesByCid[cid];
+	const auto known = std::ranges::find_if(types, [](const DartType* type) { return type->IsNullable() && type->args->Length() == 0; });
+	return known != types.end() ? *known : types.emplace_back(new DartType{ true, *classes[cid], &DartTypeArguments::Null });
+}

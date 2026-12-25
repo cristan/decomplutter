@@ -514,11 +514,14 @@ void DartApp::countClassesOfTypes()
 				++concreteClassCountOfType[type];
 }
 
-ClassesInIdRange DartApp::ClassesWithIds(int64_t firstId, int64_t lastId) const
+ClassesInIdRanges DartApp::ClassesWithIds(const std::vector<ClassIdRange>& ranges) const
 {
-	if (firstId < 0 || firstId > lastId || lastId >= (int64_t)classes.size())
-		return {};
-	std::vector<const DartClass*> tested(classes.begin() + firstId, classes.begin() + lastId + 1);
+	std::vector<const DartClass*> tested;
+	for (const auto& [firstId, lastId] : ranges) {
+		if (firstId < 0 || firstId > lastId || lastId >= (int64_t)classes.size())
+			return {};
+		tested.insert(tested.end(), classes.begin() + firstId, classes.begin() + lastId + 1);
+	}
 	std::erase_if(tested, [](const DartClass* dartCls) { return !isConcrete(dartCls); });
 	if (tested.empty())
 		return {};

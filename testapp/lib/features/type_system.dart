@@ -295,6 +295,12 @@ bool isCheckOfException(Object? error) => error is Exception;
 @neverInline
 bool isCheckOfNullableException(Object? error) => error is Exception?;
 
+@neverInline
+bool isCheckOfError(Object? error) => error is Error;
+
+@neverInline
+bool isCheckOfNullableError(Object? error) => error is Error?;
+
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
 List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box('')];
@@ -337,4 +343,6 @@ void exerciseTypeSystem() {
   use(isHttpError(unknown()));
   use(isCheckOfException(unknown()));
   use(isCheckOfNullableException(unknown()));
+  use(isCheckOfError(unknown()));
+  use(isCheckOfNullableError(unknown()));
 }

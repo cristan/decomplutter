@@ -448,6 +448,78 @@ void FunctionAnalyzer::joinInstanceOfTestsWithCache()
 	}
 }
 
+const DartAbstractType* FunctionAnalyzer::typeOfClassIds(const std::vector<ClassIdRange>& ranges, bool isNullable) const
+{
+	const auto types = app.ClassesWithIds(ranges).types;
+	const auto type = std::ranges::find_if(types, [&](const DartClass* cls) {
+		return cls->NumTypeParameters() == 0 && (!cls->Name().starts_with('_') || &cls->Library() == &dartFn->Class().Library());
+	});
+	if (type == types.end())
+		return nullptr;
+	return isNullable ? app.TypeDb()->GetNullable((*type)->Id()) : app.TypeDb()->Get((*type)->Id());
+}
+
+// From FlowGraphCompiler::GenerateInstanceOf(), for a class whose subtypes have class ids in at most four ranges
+// 0x11232ac: cmp  x0, NULL
+// 0x11232b0: b.eq  #0x11232f0
+// 0x11232b4: tbz  w0, #0, #0x11232f0
+// 0x11232b8: ldur  x3, [x0, #-1]
+// 0x11232bc: ubfx  x3, x3, #0xc, #0x14
+// 0x11232c0: sub  x3, x3, #0x203
+// 0x11232c4: cmp  x3, #1
+// 0x11232c8: b.ls  #0x11232f8
+// 0x11232cc: cmp  x3, #0xbc  (relative to 0x203)
+// 0x11232d0: b.eq  #0x11232f8
+// ...  (other class ids)
+// 0x11232f0: add  x0, NULL, #0x30  (is_not_instance: false)
+// 0x11232f4: b  #0x11232fc
+// 0x11232f8: add  x0, NULL, #0x20  (is_instance: true)
+void FunctionAnalyzer::joinInstanceOfTestsWithClassIdRanges()
+{
+	auto& il_insns = fnInfo->il_insns;
+	const auto loadsResult = [](const ILInstr* il, bool result) {
+		const auto load = il->GetRegisterLoad();
+		return load.reg == InstanceOfInstr::instanceReg && load.value != nullptr && load.value->RawTypeId() == dart::kBoolCid && static_cast<VarBoolean*>(load.value)->val == result;
+	};
+	for (size_t smiTestIndex = 2; smiTestIndex + 1 < il_insns.size(); ++smiTestIndex) {
+		const auto* nullTest = il_insns[smiTestIndex - 2].get();
+		if (il_insns[smiTestIndex]->Kind() != ILInstr::BranchIfSmi || il_insns[smiTestIndex + 1]->Kind() != ILInstr::LoadClassId
+			|| nullTest->Kind() != ILInstr::Compare || static_cast<const CompareInstr*>(nullTest)->lhs.reg != InstanceOfInstr::instanceReg)
+			continue;
+		std::vector<ClassIdRange> ranges;
+		int64_t subtracted = 0;
+		int64_t loaded = 0;
+		int64_t compared = 0;
+		const auto valueOf = [&](const CompareInstr::Operand& operand) { return operand.kind == CompareInstr::Operand::Imm ? operand.imm : loaded; };
+		size_t index = smiTestIndex + 2;
+		for (; index < il_insns.size(); ++index) {
+			const auto* il = il_insns[index].get();
+			if (const auto value = Immediate(il->GetRegisterLoad().value))
+				loaded = *value;
+			else if (il->Kind() == ILInstr::BinaryOp) {
+				const auto* op = static_cast<const BinaryOpInstr*>(il);
+				subtracted += op->op == BinaryOpInstr::Op::Sub ? valueOf(op->rhs) : -valueOf(op->rhs);
+			}
+			else if (il->Kind() == ILInstr::Compare)
+				compared = valueOf(static_cast<const CompareInstr*>(il)->rhs);
+			else if (il->Kind() == ILInstr::ConditionalBranch)
+				ranges.push_back({ static_cast<const ConditionalBranchInstr*>(il)->cc == ARM64_CC_LS ? subtracted : subtracted + compared, subtracted + compared });
+			else
+				break;
+		}
+		if (index + 2 >= il_insns.size() || !loadsResult(il_insns[index].get(), false) || !loadsResult(il_insns[index + 2].get(), true))
+			continue;
+		const bool isNullable = static_cast<const ConditionalBranchInstr*>(il_insns[smiTestIndex - 1].get())->trueTarget == il_insns[index + 2]->Start();
+		const auto* type = typeOfClassIds(ranges, isNullable);
+		if (type == nullptr)
+			continue;
+		const auto first = il_insns.begin() + (smiTestIndex - 2);
+		const auto last = il_insns.begin() + (index + 2);
+		*first = std::make_unique<InstanceOfInstr>(AddrRange((*first)->Start(), (*last)->End()), *type);
+		il_insns.erase(std::next(first), std::next(last));
+	}
+}
+
 std::unique_ptr<BranchIfSmiInstr> FunctionAnalyzer::processBranchIfSmiInstr(AsmIterator& insn)
 {
 	if (insn.id() == ARM64_INS_TBZ && insn.ops(1).imm == dart::kSmiTag && dart::kCompressedWordSize == GetCsRegSize(insn.ops(0).reg)) {
@@ -891,6 +963,7 @@ void FunctionAnalyzer::asm2il()
 		}
 	} while (!insn.IsEnd());
 	joinInstanceOfTestsWithCache();
+	joinInstanceOfTestsWithClassIdRanges();
 }
 
 void CodeAnalyzer::asm2il(DartFunction* dartFn, AsmInstructions& asm_insns)

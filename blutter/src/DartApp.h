@@ -57,7 +57,7 @@ public:
 	// Returns the code that concrete classes run at this dispatch table offset, null for unknown code.
 	// Entries that only throw a null error are skipped.
 	std::set<DartFnBase*> DispatchEntriesAt(int64_t offset) const;
-	ClassesInIdRange ClassesWithIds(int64_t firstId, int64_t lastId) const;
+	ClassesInIdRanges ClassesWithIds(const std::vector<ClassIdRange>& ranges) const;
 	static bool UnrelatedMethodsOftenShare(int64_t dispatchOffset);
 	// Returns the methods at the offset by name,
 	// or none when a call with the offset likely reaches one that lost its name.
