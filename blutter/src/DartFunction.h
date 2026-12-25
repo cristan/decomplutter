@@ -53,6 +53,8 @@ public:
 
 	DartClass& Class() const { return cls; }
 	dart::FunctionPtr Ptr() const { return ptr; }
+	// The app has no Code object for some functions without a `try`: then it is null, or the SDK's UnknownDartCode.
+	dart::CodePtr Code() const { return codePtr; }
 	//uint64_t Address() { return ep_addr; }
 	//uint32_t Size() { return code_size; }
 	FunctionKind Kind() const { return kind; }
@@ -104,6 +106,7 @@ private:
 	DartClass& cls;
 	DartFunction* parent; // this value is nullptr for function. parent function/closure for a closure
 	dart::FunctionPtr ptr;
+	dart::CodePtr codePtr = dart::Code::null();
 	FunctionKind kind;
 	bool is_closure;
 	bool is_ffi; // if a function is FFI, no use of is_static, is_const, is_abstract

@@ -125,6 +125,8 @@ set(SRCS
     Ssa.h
     StackParameters_arm64.cpp
     StringInterpolation.cpp
+    TryBlocks.cpp
+    TryBlocks.h
     TypeCheck.cpp
     UnwrittenCode.cpp
     UnwrittenCode.h

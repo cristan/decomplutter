@@ -459,8 +459,8 @@ private:
 				ILInstr* firstInstruction = code.InstructionsIn(value->block).front().get();
 				if ((list.dataLoad != nullptr && mayResizeGrowableList(firstInstruction)) || !isUnchangedBetween(list, firstInstruction->Start(), readAddr))
 					return false;
-				const auto preds = code.Cfg().ReachablePreds(value->block);
-				return !visited.insert(value).second || std::ranges::all_of(std::views::iota(size_t{ 0 }, preds.size()), [&](size_t i) { return isLengthAt(value->operands[i], code.Cfg().BlockEnd(preds[i]) - 1); });
+				const auto ends = code.Cfg().EndsOfPathsInto(value->block);
+				return !visited.insert(value).second || std::ranges::all_of(std::views::iota(size_t{ 0 }, ends.size()), [&](size_t i) { return isLengthAt(value->operands[i], ends[i]); });
 			}
 			if (const auto* load = lengthLoadOf(value, list.LengthOffset()))
 				return code.ValueReadAt(load->Start(), load->objReg) == list.object && isUnchangedBetween(list, load->Start(), readAddr);

@@ -258,14 +258,14 @@ std::vector<ILInstr*> FunctionInstructions::InExecutionOrder() const {
 		positionOf[block] = position++;
 	std::map<int, int> unvisitedPreds;
 	for (const int block : cfg.PostOrder())
-		for (const int pred : cfg.ReachablePreds(block))
+		for (const int pred : cfg.ReachablePredsAndThrowingBlocks(block))
 			unvisitedPreds[block] += positionOf[pred] < positionOf[block];
 	std::vector<ILInstr*> instructions;
 	for (std::set<int> ready{ 0 }; !ready.empty(); ) {
 		const int block = ready.extract(ready.begin()).value();
 		for (const auto& il : InstructionsIn(block))
 			instructions.push_back(il.get());
-		for (const int succ : blocks[block].succs)
+		for (const int succ : blocks[block].SuccsAndCatchBlocks())
 			if (positionOf[block] < positionOf[succ] && --unvisitedPreds[succ] == 0)
 				ready.insert(succ);
 	}
@@ -302,7 +302,7 @@ std::set<ILInstr*> FunctionInstructions::LastWritersBefore(uint64_t addr, const 
 		const auto writer = std::ranges::find_if(instructions, [&](const auto& il) { return MayReturnValue(il.get()) || writes(il.get()); });
 		if (writer != instructions.end())
 			writers.insert(writer->get());
-		else if (block == 0)
+		else if (block == 0 || cfg.IsCatchBlock(block))
 			writers.insert(nullptr);
 		else
 			for (const int pred : cfg.ReachablePreds(block))
@@ -322,7 +322,7 @@ const std::vector<bool>& FunctionInstructions::blocksAfter(int start) const {
 	for (std::vector<int> pending{ start }; !pending.empty(); ) {
 		const int block = pending.back();
 		pending.pop_back();
-		for (int next : blocks[block].succs)
+		for (int next : blocks[block].SuccsAndCatchBlocks())
 			if (!reached[next]) {
 				reached[next] = true;
 				pending.push_back(next);
@@ -343,7 +343,7 @@ const std::vector<bool>& FunctionInstructions::blocksBefore(int end, int stopBlo
 	for (std::vector<int> pending{ end }; !pending.empty(); ) {
 		const int block = pending.back();
 		pending.pop_back();
-		for (int previous : blocks[block].preds)
+		for (int previous : blocks[block].PredsAndThrowingBlocks())
 			if (!reached[previous]) {
 				reached[previous] = true;
 				if (!canRepeatStopBlock || previous != stopBlock)
@@ -359,7 +359,7 @@ bool FunctionInstructions::canRepeatWithout(int block, int other) const {
 	for (std::vector<int> pending{ block }; !pending.empty() && !reached[block]; ) {
 		const int current = pending.back();
 		pending.pop_back();
-		for (int next : blocks[current].succs)
+		for (int next : blocks[current].SuccsAndCatchBlocks())
 			if (next != other && !reached[next]) {
 				reached[next] = true;
 				pending.push_back(next);
@@ -381,6 +381,15 @@ bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, con
 			return (block != fromBlock || il->Start() > from) && (block != toBlock || toBlockRepeats || il->Start() < to) && predicate(il.get());
 		});
 	});
+}
+
+bool FunctionInstructions::AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const {
+	const int block = BlockOf(addr);
+	const int laterBlock = BlockOf(laterAddr);
+	if (block == laterBlock)
+		return addr < laterAddr;
+	return IsReachable(laterAddr) && cfg.Dominates(block, laterBlock)
+		&& std::ranges::none_of(cfg.ReachableCallsInTry(), [&](const ReachableCallInTry& call) { return call.block == block && call.addr < addr && blocksBefore(laterBlock, block)[call.catchBlock]; });
 }
 
 bool FunctionInstructions::HasStackArguments(const ILInstr* call) const {
@@ -533,13 +542,21 @@ bool FunctionInstructions::IsLeftoverOfCopiedArgument(const ILInstr* call, A64::
 bool FunctionInstructions::IsWrittenOnlyFor(const ILInstr* call, A64::Register reg) const {
 	const bool isDispatchCall = call->Kind() == ILInstr::GdtCall;
 	bool isBeforeClassIdLoad = false;
-	const size_t blockStart = firstIndexOfBlock[BlockOf(call->Start())];
+	const int block = BlockOf(call->Start());
+	const size_t blockStart = firstIndexOfBlock[block];
+	// A catch block also moves an exception or stack trace that it doesn't read, so such a move doesn't show that the call takes it.
+	const auto movesCaughtObject = [&](size_t index) {
+		const auto* move = InstructionOfKindAt<MoveRegInstr>(machineInstrs[index].addr, ILInstr::MoveReg);
+		return cfg.IsCatchBlock(block) && move != nullptr && std::ranges::none_of(std::views::iota(blockStart, index), [&](size_t earlier) {
+			return machineInstrs[earlier].writes[move->srcReg] || machineInstrs[earlier].id == ARM64_INS_BL || machineInstrs[earlier].id == ARM64_INS_BLR;
+		});
+	};
 	for (size_t index = indexOf(call->Start()); index > blockStart; ) {
 		const auto& instr = machineInstrs[--index];
 		const auto* il = InstructionAt(instr.addr);
 		isBeforeClassIdLoad |= isDispatchCall && il != nullptr && (il->Kind() == ILInstr::LoadClassId || il->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi);
 		if (instr.writes[reg])
-			return (isBeforeClassIdLoad ? onlyWritesValuesThatAreRead(il) : isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG])) || HoldsValueMadeFor(call, reg);
+			return (!movesCaughtObject(index) && (isBeforeClassIdLoad ? onlyWritesValuesThatAreRead(il) : isDispatchCall || (!instr.reads[A64::Register{ CSREG_DART_FP }] && !instr.reads[A64::SP_REG]))) || HoldsValueMadeFor(call, reg);
 		if (instr.reads[reg] || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
 			return false;
 	}
@@ -643,6 +660,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			return heldAtEntry;
 		if (!visited.insert(block).second)
 			return false;
+		isClobberedOnSomePath |= cfg.IsCatchBlock(block);
 		bool mayHoldAfterAnyPred = false;
 		for (const int pred : blocks[block].preds)
 			if (cfg.Idom()[pred] != -1)

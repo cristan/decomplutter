@@ -10,6 +10,7 @@
 #include <ranges>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -94,8 +95,13 @@ private:
 	std::map<Var, std::vector<SsaValue*>> currentDef;
 	std::vector<bool> sealed;
 	std::vector<int> filledPreds;
-	std::vector<int> reachablePredCount;
 	std::vector<std::vector<int>> reachablePreds;
+	std::vector<std::vector<ReachableCallInTry>> callsCaughtBy;
+	std::map<std::pair<int, Var>, SsaValue*> valueAtStartOfBlock;
+	std::map<std::tuple<int, Var, std::string>, SsaValue*> constantsSetByRuntime; // keyed by the catch block, the slot and the constant's text
+	std::map<Var, SsaValue*> slotsWrittenInBlock;
+	// What the block with the call wrote to stack slots before it, keyed by the call's address.
+	std::map<uint64_t, std::map<Var, SsaValue*>> slotsWrittenBeforeCall;
 	std::vector<std::vector<std::pair<Var, SsaValue*>>> incompletePhis;
 	std::vector<std::vector<SsaValue*>> phisByBlock;
 	std::vector<std::vector<ILInstr*>> bucket;
@@ -173,31 +179,69 @@ private:
 		return readVariableRecursive(var, block);
 	}
 	SsaValue* readVariableRecursive(const Var& var, int block) {
+		SsaValue* value = readAtStartOfBlock(var, block);
+		writeVariable(var, block, value);
+		return value;
+	}
+	SsaValue* readAtStartOfBlock(const Var& var, int block) {
+		if (const auto known = valueAtStartOfBlock.find({ block, var }); known != valueAtStartOfBlock.end())
+			return resolve(known->second);
+		const size_t pathCount = reachablePreds[block].size() + callsCaughtBy[block].size();
 		SsaValue* value;
 		if (!sealed[block]) {
 			value = newPhi(var, block);
 			incompletePhis[block].push_back({ var, value });
 		}
-		else if (reachablePreds[block].empty()) {
+		else if (pathCount == 0) {
 			value = newLiveIn(var, block);   // a value live on entry, not a fabricated phi
 		}
-		else if (reachablePreds[block].size() == 1) {
-			value = readVariable(var, reachablePreds[block][0]);
+		else if (pathCount == 1) {
+			value = reachablePreds[block].empty() ? readWhenThrown(var, callsCaughtBy[block].front()) : readVariable(var, reachablePreds[block][0]);
 		}
 		else {
 			value = newPhi(var, block);
-			writeVariable(var, block, value);   // break cycles before recursing into predecessors
+			valueAtStartOfBlock[{ block, var }] = value;   // break cycles before recursing into predecessors
 			value = addPhiOperands(var, value);
 		}
-		writeVariable(var, block, value);
+		valueAtStartOfBlock[{ block, var }] = value;
 		return value;
 	}
+	// Returns the value that the stack slot has when the catch block starts after the call threw.
+	SsaValue* readWhenThrown(const Var& slot, const ReachableCallInTry& caught) {
+		const auto input = std::ranges::find(caught.call->inputs, slot.offset, &CatchBlockInput::offset);
+		if (input == caught.call->inputs.end())
+			return readSlotAtCall(slot, caught);
+		if (input->constant == nullptr && !input->boxesNumber)
+			return readSlotAtCall(SlotVar(input->sourceOffset), caught);
+		if (input->constant != nullptr) {
+			SsaValue*& constant = constantsSetByRuntime[{ caught.catchBlock, slot, input->constant->ToString() }];
+			if (constant == nullptr) {
+				constant = alloc(SsaValue::SetByRuntime, slot, caught.catchBlock, caught.addr);
+				constant->name = input->constant->ToString();
+			}
+			return constant;
+		}
+		SsaValue* value = alloc(SsaValue::SetByRuntime, slot, caught.catchBlock, caught.addr);
+		value->operands = { readSlotAtCall(SlotVar(input->sourceOffset), caught) };
+		return value;
+	}
+	SsaValue* readSlotAtCall(const Var& slot, const ReachableCallInTry& caught) {
+		// Below the function's own stack slots are the registers that the called stub saved.
+		if (slot.offset < -(int)const_cast<DartFnBase*>(dartFn)->AsFunction()->GetAnalyzedData()->stackSize)
+			return newClobbered(slot, caught.block, caught.addr);
+		const auto& written = slotsWrittenBeforeCall.at(caught.addr);
+		const auto value = written.find(slot);
+		return value != written.end() ? resolve(value->second) : readAtStartOfBlock(slot, caught.block);
+	}
 	SsaValue* addPhiOperands(const Var& var, SsaValue* phi) {
-		for (int pred : reachablePreds[phi->block]) {
-			SsaValue* operand = readVariable(var, pred);
+		const auto addOperand = [&](SsaValue* operand) {
 			phi->operands.push_back(operand);
 			operand->users.push_back(phi);
-		}
+		};
+		for (int pred : reachablePreds[phi->block])
+			addOperand(readVariable(var, pred));
+		for (const auto& caught : callsCaughtBy[phi->block])
+			addOperand(readWhenThrown(var, caught));
 		return tryRemoveTrivialPhi(phi);
 	}
 	SsaValue* tryRemoveTrivialPhi(SsaValue* phi) {
@@ -227,9 +271,11 @@ private:
 		return same;
 	}
 	void sealBlock(int block) {
-		const auto pending = incompletePhis[block];
-		for (const auto& entry : pending)
-			addPhiOperands(entry.first, entry.second);
+		// Reading an operand can add another incomplete phi to this block, for the slot that the runtime copies from.
+		for (size_t i = 0; i < incompletePhis[block].size(); ++i) {
+			const auto [var, phi] = incompletePhis[block][i];
+			addPhiOperands(var, phi);
+		}
 		sealed[block] = true;
 	}
 
@@ -450,6 +496,11 @@ private:
 		writeVariable(RegVar(reg), block, newClobbered(RegVar(reg), block, addr));
 	}
 
+	void writeSlot(const Var& slot, int block, SsaValue* value) {
+		writeVariable(slot, block, value);
+		slotsWrittenInBlock[slot] = value;
+	}
+
 	int blockContaining(uint64_t addr) {
 		const auto it = std::upper_bound(blockStart.begin(), blockStart.end(), addr);
 		if (it == blockStart.begin())
@@ -460,20 +511,24 @@ private:
 	void seedParams() {
 		const int lastStackParamIndex = stackParamOffsets.empty() ? -1 : stackParamOffsets.rbegin()->first;
 		std::vector<SsaValue*> valueOfParam;
+		const auto seed = [&](const Var& var, SsaValue* value) {
+			writeVariable(var, 0, value);
+			valueAtStartOfBlock[{ 0, var }] = value;
+		};
 		for (int i = 0; i < std::max(params.NumParam(), lastStackParamIndex + 1); ++i)
 			valueOfParam.push_back(newParam(i));
 		for (const auto& [index, offset] : stackParamOffsets)
-			writeVariable(SlotVar(offset), 0, valueOfParam[index]);
+			seed(SlotVar(offset), valueOfParam[index]);
 		for (int i = 0; i < params.NumParam(); ++i)
 			if (params[i].paramReg.IsSet() && isSsaReg((int)params[i].paramReg))
-				writeVariable(RegVar((int)params[i].paramReg), 0, valueOfParam[i]);
+				seed(RegVar((int)params[i].paramReg), valueOfParam[i]);
 		for (int i = 0; i < params.NumParam(); ++i) {
 			const auto& param = params[i];
 			SsaValue* value = valueOfParam[i];
 			if (param.valReg.IsSet() && isSsaReg((int)param.valReg))
-				writeVariable(RegVar((int)param.valReg), 0, value);
+				seed(RegVar((int)param.valReg), value);
 			if (param.localOffset != 0)
-				writeVariable(SlotVar(param.localOffset), 0, value);
+				seed(SlotVar(param.localOffset), value);
 		}
 	}
 
@@ -489,11 +544,11 @@ private:
 
 	void storeSlot(int reg, int fpOffset, int block, uint64_t addr) {
 		if (!isSsaReg(reg)) {
-			writeVariable(SlotVar(fpOffset), block, newDef(SlotVar(fpOffset), block, addr));
+			writeSlot(SlotVar(fpOffset), block, newDef(SlotVar(fpOffset), block, addr));
 			return;
 		}
 		SsaValue* value = readRegister(reg, block);
-		writeVariable(SlotVar(fpOffset), block, value);
+		writeSlot(SlotVar(fpOffset), block, value);
 		recordUse(addr, slotName(fpOffset), value);
 	}
 
@@ -876,13 +931,45 @@ private:
 		pushedBytes -= bytesOf(regs);
 	}
 
+	// Of the registers, the runtime sets only those with the exception and the stack trace.
+	void startCatchBlock(int block) {
+		const uint64_t addr = (*blocks)[block].startAddr;
+		for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg)
+			if (isSsaReg(reg))
+				clobberRegister(reg, block, addr);
+		for (const auto& [reg, name] : { std::pair{ dart::kExceptionObjectReg, "exception" }, std::pair{ dart::kStackTraceObjectReg, "stackTrace" } }) {
+			SsaValue* value = alloc(SsaValue::SetByRuntime, RegVar((int)A64::Register{ reg }), block, addr);
+			value->name = std::format("{}@{:#x}", name, addr);
+			writeVariable(value->var, block, value);
+		}
+	}
+
+	// Returns operands as `v@0x43efe4 when any call in 0x43eff0..0x43f010 throws`, for calls in a row that lead to the same value.
+	std::string operandsByThrowingCall(const SsaValue* phi) {
+		std::string names;
+		const auto& calls = callsCaughtBy[phi->block];
+		const auto valueAt = [&](size_t i) { return SsaName(resolve(phi->operands[reachablePreds[phi->block].size() + i]), params, isRecovered); };
+		for (size_t first = 0, next; first < calls.size(); first = next) {
+			for (next = first + 1; next < calls.size() && valueAt(next) == valueAt(first); ++next) {}
+			const auto addrs = next - first == 1 ? std::format("{:#x}", calls[first].call->addr) : std::format("any call in {:#x}..{:#x}", calls[first].call->addr, calls[next - 1].call->addr);
+			names += std::format("{}{} when {} throws", first == 0 ? "" : ", ", valueAt(first), addrs);
+		}
+		return names;
+	}
+
 	void fillBlock(int block) {
 		pushedValues.clear();
 		pushedBytes = 0;
 		stackArgumentsOfNextCall.clear();
 		registerArgumentCountOfNextCall.reset();
 		valueInUntrackedRegister.clear();
+		slotsWrittenInBlock.clear();
+		if (cfg.IsCatchBlock(block))
+			startCatchBlock(block);
+		auto caught = std::ranges::lower_bound(cfg.ReachableCallsInTry(), (*blocks)[block].startAddr, {}, &ReachableCallInTry::addr);
 		for (ILInstr* il : bucket[block]) {
+			for (; caught != cfg.ReachableCallsInTry().end() && caught->addr < il->End(); ++caught)
+				slotsWrittenBeforeCall[caught->addr] = slotsWrittenInBlock;
 			std::erase_if(valueInUntrackedRegister, [&](const auto& entry) { return mayChangeRegister(il, entry.first); });
 			applyInstr(il, block);
 		}
@@ -898,8 +985,6 @@ private:
 		}
 
 		for (int block = 0; block < numBlocks; ++block) {
-			if ((*idom)[block] == -1 || reachablePredCount[block] < 2)
-				continue;
 			std::vector<SsaValue*> survivors;
 			for (SsaValue* phi : phisByBlock[block]) {
 				if (phi->replacedBy)
@@ -917,8 +1002,8 @@ private:
 				[](SsaValue* a, SsaValue* b) { return a->var < b->var; });
 			std::string header;
 			for (SsaValue* phi : survivors) {
-				std::string operands;
-				for (size_t i = 0; i < phi->operands.size(); ++i)
+				std::string operands = operandsByThrowingCall(phi);
+				for (size_t i = 0; i < reachablePreds[block].size(); ++i)
 					operands += (i ? ", " : "") + SsaName(resolve(phi->operands[i]), params, isRecovered);
 				header += std::format("    // {} = phi({})\n", SsaName(phi, params, isRecovered), operands);
 			}
@@ -940,8 +1025,8 @@ SsaAnnotations SsaBuilder::Build() {
 
 	sealed.assign(numBlocks, false);
 	filledPreds.assign(numBlocks, 0);
-	reachablePredCount.assign(numBlocks, 0);
 	reachablePreds.assign(numBlocks, {});
+	callsCaughtBy.assign(numBlocks, {});
 	incompletePhis.assign(numBlocks, {});
 	phisByBlock.assign(numBlocks, {});
 	bucket.assign(numBlocks, {});
@@ -951,11 +1036,8 @@ SsaAnnotations SsaBuilder::Build() {
 	for (int block = 0; block < numBlocks; ++block) {
 		if ((*idom)[block] == -1)
 			continue;
-		for (int pred : (*blocks)[block].preds)
-			if ((*idom)[pred] != -1) {
-				reachablePreds[block].push_back(pred);
-				++reachablePredCount[block];
-			}
+		reachablePreds[block] = cfg.ReachablePreds(block);
+		callsCaughtBy[block] = cfg.CallsCaughtBy(block);
 	}
 
 	for (const auto& il : il_insns)
@@ -984,14 +1066,14 @@ SsaAnnotations SsaBuilder::Build() {
 		const int block = *it;
 		if ((*idom)[block] == -1)
 			continue;
-		if (!sealed[block] && reachablePredCount[block] == 0)
+		if (!sealed[block] && cfg.ReachablePredsAndThrowingBlocks(block).empty())
 			sealBlock(block);
 		fillBlock(block);
-		for (int succ : (*blocks)[block].succs) {
+		for (int succ : (*blocks)[block].SuccsAndCatchBlocks()) {
 			if ((*idom)[succ] == -1)
 				continue;
 			++filledPreds[succ];
-			if (!sealed[succ] && filledPreds[succ] == reachablePredCount[succ])
+			if (!sealed[succ] && filledPreds[succ] == (int)cfg.ReachablePredsAndThrowingBlocks(succ).size())
 				sealBlock(succ);
 		}
 	}
@@ -1058,6 +1140,8 @@ std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecove
 	case SsaValue::Def:
 	case SsaValue::Record:
 		return std::format("v@{:#x}", value->defAddr);
+	case SsaValue::SetByRuntime:
+		return value->operands.empty() ? value->name : "boxed(" + SsaName(finalReplacement(value->operands[0]), params, isRecovered) + ")";
 	case SsaValue::RecordField:
 		return SsaName(value->operands[0], params, isRecovered) + "." + value->operands[0]->fieldNames[value->var.reg];
 	}

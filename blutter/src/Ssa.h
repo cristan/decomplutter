@@ -28,14 +28,16 @@ bool isSsaReg(int reg);
 
 struct SsaValue {
 	// Record is the unboxed record that a function returns, and RecordField the r0 or r1 of a call that returns one.
-	enum Kind { Def, Phi, Clobbered, Param, LiveIn, Record, RecordField } kind;
+	// SetByRuntime is an exception, stack trace, constant or boxed number that the runtime passes to a catch block.
+	enum Kind { Def, Phi, Clobbered, Param, LiveIn, Record, RecordField, SetByRuntime } kind;
 	Var var;
 	int block = 0;
 	uint64_t defAddr = 0;      // defining instruction, or join-block leader for a phi
 	int paramIndex = -1;
-	// phi: one per reachable predecessor; Record: its fields; RecordField: the result of the call
+	// phi: one per path into its block; Record: its fields; RecordField: the result of the call; SetByRuntime: the number to box
 	std::vector<SsaValue*> operands;
 	std::vector<std::string> fieldNames;   // of a Record or a call's result, such as `$1` or `name`
+	std::string name;                  // of a SetByRuntime without operand, such as `exception@0x43efe4`
 	std::vector<SsaValue*> users;      // phis that reference this value as an operand
 	SsaValue* replacedBy = nullptr;    // set when a trivial phi is removed
 };

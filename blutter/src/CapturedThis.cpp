@@ -321,10 +321,7 @@ bool FunctionContexts::isFinal(SsaValue* allocation, int32_t offset, const std::
 	const int storeBlock = code.BlockOf(storeAddr);
 	if (code.AllLoops().InnermostAround(storeBlock) != code.AllLoops().InnermostAround(code.BlockOf(allocation->defAddr)))
 		return false;
-	const auto isAfterStore = [&](uint64_t addr) {
-		const int block = code.BlockOf(addr);
-		return block == storeBlock ? addr > storeAddr : code.Cfg().Idom()[block] != -1 && code.Cfg().Dominates(storeBlock, block);
-	};
+	const auto isAfterStore = [&](uint64_t addr) { return code.AlwaysRunsBefore(storeAddr, addr); };
 	return std::ranges::all_of(code.All(), [&](const auto& il) {
 		if (il->Kind() == ILInstr::LoadField) {
 			auto* load = static_cast<LoadFieldInstr*>(il.get());

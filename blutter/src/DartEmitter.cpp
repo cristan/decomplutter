@@ -127,6 +127,10 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 			stats.outcomes.push_back(EmitterOutcome::RejectUnreachableCode);
 			return std::nullopt;
 		}
+	if (cfg.HasCatchBlock()) {
+		stats.outcomes.push_back(EmitterOutcome::RejectCatchBlock);
+		return std::nullopt;
+	}
 	auto& unwrittenKinds = stats.unwrittenKinds;
 	// The SSA has no values for a loop that starts with the function's first instruction.
 	if (cfg.IsLoopHeader(0))

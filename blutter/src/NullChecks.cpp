@@ -67,11 +67,7 @@ std::vector<uint64_t> NullChecks::addrsWhereDartReadsOutsideChecks(SsaValue* val
 
 bool NullChecks::isReadOnlyAfterChecks(SsaValue* value) const {
 	return std::ranges::all_of(addrsWhereDartReadsOutsideChecks(value), [&](uint64_t addr) {
-		const int block = code.BlockOf(addr);
-		return std::ranges::any_of(checksOf.at(value), [&](const NullCheck& check) {
-			const int checkBlock = code.BlockOf(check.compareAddr);
-			return checkBlock == block ? check.compareAddr < addr : code.Cfg().Dominates(checkBlock, block);
-		});
+		return std::ranges::any_of(checksOf.at(value), [&](const NullCheck& check) { return code.AlwaysRunsBefore(check.compareAddr, addr); });
 	});
 }
 

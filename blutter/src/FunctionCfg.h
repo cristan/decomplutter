@@ -7,6 +7,7 @@
 #include <vector>
 
 class AnalyzedFnData;
+struct CallInTry;
 
 enum class BranchCond {
 	Eq, Ne,
@@ -35,7 +36,23 @@ struct CfgBlock {
 	uint64_t startAddr;
 	std::vector<int> succs;
 	std::vector<int> preds;
+	// The catch blocks that the runtime can jump to while the block runs.
+	std::vector<int> catchBlocks;
+	// The blocks that the runtime can jump from when the block is a catch block.
+	std::vector<int> throwingBlocks;
 	std::optional<BranchCondition> branch;
+
+	std::vector<int> SuccsAndCatchBlocks() const;
+	std::vector<int> PredsAndThrowingBlocks() const;
+};
+
+// A call from which the runtime can jump to a catch block.
+struct ReachableCallInTry {
+	// The address of the call, or of the instruction that jumps to the slow path with the call.
+	uint64_t addr;
+	int block;
+	int catchBlock;
+	const CallInTry* call;
 };
 
 // Basic blocks and dominator tree of one analyzed function, built from its
@@ -44,6 +61,7 @@ struct CfgBlock {
 // such as the one that skips a store's write barrier.
 // Neither does the branch of a stack-overflow check or an inline allocation to its slow path at the function's end:
 // that slow path, which jumps back, drops out as unreachable.
+// succs and preds leave out the jumps of the runtime to catch blocks, but dominators, postorder and loops count them.
 class FunctionCfg {
 public:
 	static FunctionCfg Build(AnalyzedFnData& fnData);
@@ -59,6 +77,14 @@ public:
 
 	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to.
 	bool IsSlowPath(int block) const { return slowPaths.contains(block); }
+
+	bool HasCatchBlock() const { return !reachableCallsInTry.empty(); }
+	bool IsCatchBlock(int block) const { return !blocks[block].throwingBlocks.empty(); }
+	// Ordered by address.
+	const std::vector<ReachableCallInTry>& ReachableCallsInTry() const { return reachableCallsInTry; }
+	std::vector<ReachableCallInTry> CallsCaughtBy(int catchBlock) const;
+	// Returns the address where each operand of the block's phis gets its value: the end of a block before it, or a call that throws.
+	std::vector<uint64_t> EndsOfPathsInto(int block) const;
 
 	bool EndsInThrowingStubCall(int block) const { return throwingStubCallBlocks.contains(block); }
 
@@ -79,6 +105,7 @@ public:
 	// Returns the block that holds the address, or -1 when the address is before the first block.
 	int BlockOf(uint64_t addr) const;
 	std::vector<int> ReachablePreds(int block) const;
+	std::vector<int> ReachablePredsAndThrowingBlocks(int block) const;
 	uint64_t BlockEnd(int block) const;
 
 	bool IsLoopHeader(int block) const; // block has a back edge into it
@@ -96,6 +123,7 @@ private:
 	std::vector<int> postorder;
 	bool isIrreducible = false;
 	std::unordered_set<int> slowPaths;
+	std::vector<ReachableCallInTry> reachableCallsInTry;
 	std::unordered_set<int> throwingStubCallBlocks;
 	std::unordered_set<uint64_t> skippableAddrs;
 };

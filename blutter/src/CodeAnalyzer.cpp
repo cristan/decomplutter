@@ -66,6 +66,8 @@ void CodeAnalyzer::Analyze(DartFunction& dartFn)
 		machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
 	dartFn.SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, dartFn, convertAsm(asm_insns), std::move(machineInstrs)));
 
+	dartFn.GetAnalyzedData()->callsInTry = CallsInTry(dartFn, app);
+
 	asm2il(&dartFn, asm_insns);
 }
 

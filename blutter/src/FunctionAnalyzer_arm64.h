@@ -176,6 +176,7 @@ private:
 	uint64_t firstJumpBackTarget{ 0 }; // 0 when no instruction jumps back
 };
 
+std::unique_ptr<VarValue> ObjectInPool(DartApp& app, intptr_t index);
 bool isThreadLoad(const AsmIterator& insn, std::string_view threadField);
 bool decompressesPointer(const AsmIterator& insn);
 void handleDecompressPointer(AsmIterator& insn, arm64_reg reg);

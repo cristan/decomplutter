@@ -65,6 +65,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	// Code.EntryPoint() in obfuscated app might be pointed at start of snapshot (wrong)
 	const auto ep = func.entry_point() - lib_base;
 	const auto& code = dart::Code::Handle(zone, func.CurrentCode());
+	codePtr = code.ptr();
 	payload_addr = code.PayloadStart();
 	if (payload_addr > 0)
 		payload_addr -= lib_base;
@@ -104,15 +105,11 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 			//std::cout << std::format("[?] closure {} ({:#x}) has null parent\n", name, ep_addr);
 		}
 	}
-
-	// TODO:
-	// more info: https://mrale.ph/dartvm/compiler/exceptions.html
-	//auto& catchData = dart::TypedData::Handle(zone, code.catch_entry_moves_maps());
 }
 
 // kind should be raw code
 DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
-	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), kind(NORMAL),
+	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), codePtr(code.ptr()), kind(NORMAL),
 	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
 {
 	payload_addr = code.PayloadStart();

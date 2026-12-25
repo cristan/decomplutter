@@ -129,9 +129,10 @@ public:
 	bool IsReachable(uint64_t addr) const { return BlockOf(addr) >= 0 && cfg.Idom()[BlockOf(addr)] != -1; }
 	bool MayReturnValue(ILInstr* il) const;
 	bool ReadsFlags(const ILInstr* il) const;
-	// A call of a Dart or runtime function counts as a writer, and null stands for the function's caller.
+	// Calls of Dart and runtime functions count as writers. Null stands for the function's caller, or the runtime before a catch block.
 	std::set<ILInstr*> LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const;
 	bool WritesRegister(ILInstr* il, A64::Register reg) const;
+	bool AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const;
 
 	// Returns whether an instruction for which the predicate holds can run after the one at `from` last ran and before the one at `to` does.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;

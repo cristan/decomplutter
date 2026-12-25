@@ -246,6 +246,11 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 	}
 }
 
+std::unique_ptr<VarValue> ObjectInPool(DartApp& app, intptr_t index)
+{
+	return std::unique_ptr<VarValue>(getPoolObject(app, dart::ObjectPool::OffsetFromIndex(index), ARM64_REG_X0));
+}
+
 FunctionAnalyzer::ObjectPoolInstr FunctionAnalyzer::getObjectPoolInstruction(AsmIterator& insn)
 {
 	int64_t offset = 0;

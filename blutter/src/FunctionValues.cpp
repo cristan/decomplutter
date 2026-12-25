@@ -674,7 +674,7 @@ std::optional<Expression> FunctionValues::recordLiteral(const SsaValue& record, 
 
 // Returns the variable for a value that depends on the path the code took, when what every path sets it to can be written as Dart.
 std::optional<Expression> FunctionValues::joinedValue(SsaValue* value, Consumed& consumed) {
-	if (value->kind != SsaValue::Phi || describesUnwritableValues)
+	if (value->kind != SsaValue::Phi || describesUnwritableValues || cfg.IsCatchBlock(value->block))
 		return std::nullopt;
 	if (!joinVariables.contains(value)) {
 		JoinVariable variable;

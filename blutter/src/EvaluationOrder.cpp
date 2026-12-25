@@ -89,10 +89,10 @@ std::vector<uint64_t> EvaluationOrder::EndsOfPathsJoining(const SsaValue* value)
 	std::vector<uint64_t> addrs;
 	for (const auto* user : value->users)
 		if (user->kind == SsaValue::Phi && user->replacedBy == nullptr) {
-			const auto preds = code.Cfg().ReachablePreds(user->block);
-			for (size_t i = 0; i < preds.size(); ++i)
+			const auto ends = code.Cfg().EndsOfPathsInto(user->block);
+			for (size_t i = 0; i < ends.size(); ++i)
 				if (finalReplacement(user->operands[i]) == value)
-					addrs.push_back(code.Cfg().BlockEnd(preds[i]) - 1);
+					addrs.push_back(ends[i]);
 		}
 	return addrs;
 }

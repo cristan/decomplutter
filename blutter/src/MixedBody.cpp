@@ -297,7 +297,7 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const Operations& operations,
 	const std::function<std::string(ILInstr*)>& textOf, const std::function<FunctionStatements(const Operations&, const ShownAssembly&)>& statementsShowing, Consumed& consumed) {
 	const auto& cfg = code.Cfg();
-	if (cfg.HasLoop())
+	if (cfg.HasLoop() || cfg.HasCatchBlock())
 		return std::nullopt;
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block))

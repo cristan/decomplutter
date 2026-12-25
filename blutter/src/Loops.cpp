@@ -15,7 +15,7 @@ Loops::Loops(const FunctionCfg& cfg) : cfg(cfg) {
 				const int block = pending.back();
 				pending.pop_back();
 				if (blocks.insert(block).second)
-					std::ranges::copy(cfg.ReachablePreds(block), std::back_inserter(pending));
+					std::ranges::copy(cfg.ReachablePredsAndThrowingBlocks(block), std::back_inserter(pending));
 			}
 		}
 }

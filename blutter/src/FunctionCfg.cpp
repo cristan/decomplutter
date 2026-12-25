@@ -170,6 +170,11 @@ struct DominatorTree {
 	std::vector<int> immediateDominators;
 };
 
+std::vector<int> joined(std::vector<int> blocks, const std::vector<int>& others) {
+	blocks.insert(blocks.end(), others.begin(), others.end());
+	return blocks;
+}
+
 // Keith D. Cooper, Timothy J. Harvey and Ken Kennedy, "A Simple, Fast Dominance Algorithm" (2001).
 DominatorTree dominatorTree(const std::vector<CfgBlock>& nodes, int root) {
 	DominatorTree tree{ {}, std::vector<int>(nodes.size(), -1) };
@@ -180,8 +185,9 @@ DominatorTree dominatorTree(const std::vector<CfgBlock>& nodes, int root) {
 	seen[root] = true;
 	while (!stack.empty()) {
 		const int node = stack.back().first;
-		if (stack.back().second < nodes[node].succs.size()) {
-			const int succ = nodes[node].succs[stack.back().second++];
+		const auto succs = nodes[node].SuccsAndCatchBlocks();
+		if (stack.back().second < succs.size()) {
+			const int succ = succs[stack.back().second++];
 			if (!seen[succ]) {
 				seen[succ] = true;
 				stack.push_back({ succ, 0 });
@@ -210,7 +216,7 @@ DominatorTree dominatorTree(const std::vector<CfgBlock>& nodes, int root) {
 			if (node == root)
 				continue;
 			int newIdom = -1;
-			for (int pred : nodes[node].preds)
+			for (int pred : nodes[node].PredsAndThrowingBlocks())
 				if (idom[pred] != -1)
 					newIdom = newIdom == -1 ? pred : intersect(pred, newIdom);
 			if (newIdom != -1 && idom[node] != newIdom) {
@@ -223,6 +229,14 @@ DominatorTree dominatorTree(const std::vector<CfgBlock>& nodes, int root) {
 }
 
 } // namespace
+
+std::vector<int> CfgBlock::SuccsAndCatchBlocks() const {
+	return joined(succs, catchBlocks);
+}
+
+std::vector<int> CfgBlock::PredsAndThrowingBlocks() const {
+	return joined(preds, throwingBlocks);
+}
 
 FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	FunctionCfg cfg;
@@ -240,7 +254,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		instrIdxOfAddr[instrs[i].addr] = i;
 
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
-	std::vector<uint64_t> slowPathAddrs;
+	std::map<uint64_t, uint64_t> jumpToSlowPathAt;
 	for (const auto& il : fnData.il_insns) {
 		const auto range = il->Range();
 		const auto landsWithinOrRightAfter = [&](uint64_t target) { return target >= range.start && target <= range.end; };
@@ -256,7 +270,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			}
 			else if (branchesOutToSlowPath) {
 				addrsOfBranchesWithoutEdge.insert(instrs[i].addr);
-				slowPathAddrs.push_back(instrs[i].branchTarget);
+				jumpToSlowPathAt[instrs[i].branchTarget] = il->Start();
 			}
 		}
 	}
@@ -267,7 +281,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::ThrowingStubCall : classify(instrs[i]);
 
 	std::vector<uint64_t> leaders{ firstAddr };
-	leaders.insert(leaders.end(), slowPathAddrs.begin(), slowPathAddrs.end());
+	std::ranges::copy(jumpToSlowPathAt | std::views::keys, std::back_inserter(leaders));
+	std::ranges::copy(fnData.callsInTry | std::views::transform(&CallInTry::catchAddr), std::back_inserter(leaders));
 	for (size_t i = 0; i < n; ++i) {
 		if (term[i] == TermKind::None)
 			continue;
@@ -284,7 +299,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		cfg.blocks.push_back(CfgBlock{ leaders[i], {}, {} });
 		blockOfAddr[leaders[i]] = i;
 	}
-	for (const auto addr : slowPathAddrs)
+	for (const auto addr : jumpToSlowPathAt | std::views::keys)
 		cfg.slowPaths.insert(blockOfAddr.at(addr));
 
 	for (int i = 0; i < (int)cfg.blocks.size(); ++i) {
@@ -327,8 +342,22 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		for (int succ : cfg.blocks[i].succs)
 			cfg.blocks[succ].preds.push_back(i);
 
+	for (const auto& call : fnData.callsInTry) {
+		const auto jumpToSlowPath = jumpToSlowPathAt.find(cfg.blocks[cfg.BlockOf(call.addr)].startAddr);
+		const uint64_t addr = jumpToSlowPath != jumpToSlowPathAt.end() ? jumpToSlowPath->second : call.addr;
+		const ReachableCallInTry caught{ addr, cfg.BlockOf(addr), blockOfAddr.at(call.catchAddr), &call };
+		cfg.reachableCallsInTry.push_back(caught);
+		auto& catchBlocks = cfg.blocks[caught.block].catchBlocks;
+		if (std::ranges::count(catchBlocks, caught.catchBlock) == 0) {
+			catchBlocks.push_back(caught.catchBlock);
+			cfg.blocks[caught.catchBlock].throwingBlocks.push_back(caught.block);
+		}
+	}
+	std::ranges::sort(cfg.reachableCallsInTry, {}, &ReachableCallInTry::addr);
+
 	auto tree = dominatorTree(cfg.blocks, 0);
 	cfg.idom = std::move(tree.immediateDominators);
+	std::erase_if(cfg.reachableCallsInTry, [&](const ReachableCallInTry& call) { return cfg.idom[call.block] == -1; });
 	cfg.postorder = std::move(tree.postorder);
 	cfg.isIrreducible = cfg.hasIrreducibleCycle();
 
@@ -393,6 +422,27 @@ std::vector<int> FunctionCfg::ReachablePreds(int block) const {
 	return preds;
 }
 
+std::vector<int> FunctionCfg::ReachablePredsAndThrowingBlocks(int block) const {
+	auto preds = blocks[block].PredsAndThrowingBlocks();
+	std::erase_if(preds, [&](int pred) { return idom[pred] == -1; });
+	return preds;
+}
+
+std::vector<ReachableCallInTry> FunctionCfg::CallsCaughtBy(int catchBlock) const {
+	std::vector<ReachableCallInTry> calls;
+	std::ranges::copy_if(reachableCallsInTry, std::back_inserter(calls), [&](const ReachableCallInTry& call) { return call.catchBlock == catchBlock; });
+	return calls;
+}
+
+std::vector<uint64_t> FunctionCfg::EndsOfPathsInto(int block) const {
+	std::vector<uint64_t> addrs;
+	for (const int pred : ReachablePreds(block))
+		addrs.push_back(BlockEnd(pred) - 1);
+	for (const auto& call : CallsCaughtBy(block))
+		addrs.push_back(call.addr);
+	return addrs;
+}
+
 uint64_t FunctionCfg::BlockEnd(int block) const {
 	return block + 1 < (int)blocks.size() ? blocks[block + 1].startAddr : end;
 }
@@ -453,7 +503,7 @@ bool FunctionCfg::hasIrreducibleCycle() const {
 	for (int i = 0; i < (int)postorder.size(); ++i)
 		positionInPostorder[postorder[i]] = i;
 	return std::ranges::any_of(postorder, [&](int block) {
-		return std::ranges::any_of(blocks[block].succs, [&](int succ) {
+		return std::ranges::any_of(blocks[block].SuccsAndCatchBlocks(), [&](int succ) {
 			return positionInPostorder[succ] >= positionInPostorder[block] && !Dominates(succ, block);
 		});
 	});
