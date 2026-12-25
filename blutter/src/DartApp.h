@@ -68,6 +68,7 @@ private:
 	void loadStubs(dart::ObjectStore* store);
 	DartClass& findOrAddClassOf(const dart::Function& func);
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
+	const DartStub* stubMostLike(const dart::Code& code) const;
 	void findFunctionInHeap();
 	void loadFieldsFromHeap();
 	void addStaticFieldsWithoutFieldObject();

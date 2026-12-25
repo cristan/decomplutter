@@ -508,6 +508,47 @@ static bool canBeCalledDirectly(const dart::Function& func)
 	}
 }
 
+const DartStub* DartApp::stubMostLike(const dart::Code& code) const
+{
+	const auto entry_point = code.EntryPoint();
+	auto stub_size = code.Size();
+	DartStub* candidateStub = nullptr;
+	std::vector<DartStub*> candidateStubs;
+	for (auto const& [stubEp, stub] : stubs) {
+		if (stub->kind < DartStub::SharedStub && stub->Size() == (int64_t)stub_size) {
+			if (memcmp((void*)stub->MemAddress(), (void*)entry_point, stub_size) == 0) {
+				// exact match
+				candidateStub = stub;
+				break;
+			}
+			candidateStubs.push_back(stub);
+		}
+	}
+	if (candidateStub == nullptr) {
+		RELEASE_ASSERT(!candidateStubs.empty());
+		if (candidateStubs.size() == 1) {
+			candidateStub = candidateStubs[0];
+		}
+		else {
+			uint32_t maxMatch = 0;
+			for (auto stub : candidateStubs) {
+				auto tmpCode = (uint8_t*)stub->MemAddress();
+				uint32_t cnt = 0;
+				for (size_t i = 0; i < stub_size; i++) {
+					if (((uint8_t*)entry_point)[i] == tmpCode[i])
+						cnt++;
+				}
+				if (cnt > maxMatch) {
+					candidateStub = stub;
+					maxMatch = cnt;
+				}
+			}
+		}
+	}
+	ASSERT(candidateStub);
+	return candidateStub;
+}
+
 void DartApp::findFunctionInHeap()
 {
 	std::vector<dart::CodePtr> codePtrs;
@@ -530,43 +571,9 @@ void DartApp::findFunctionInHeap()
 			ASSERT(code.IsStubCode());
 			if (!stubs.contains(ep_offset)) {
 				//std::cout << std::format("unknown stub at: {:#x}, {}, size: {}\n", ep_offset, code.ToCString(), code.Size());
-				auto stub_size = code.Size();
-				DartStub* candidateStub = nullptr;
-				std::vector<DartStub*> candidateStubs;
-				for (auto const& [stubEp, stub] : stubs) {
-					if (stub->kind < DartStub::SharedStub && stub->Size() == (int64_t)stub_size) {
-						if (memcmp((void*)stub->MemAddress(), (void*)entry_point, stub_size) == 0) {
-							// exact match
-							candidateStub = stub;
-							break;
-						}
-						candidateStubs.push_back(stub);
-					}
-				}
-				if (candidateStub == nullptr) {
-					RELEASE_ASSERT(!candidateStubs.empty());
-					if (candidateStubs.size() == 1) {
-						candidateStub = candidateStubs[0];
-					}
-					else {
-						uint32_t maxMatch = 0;
-						for (auto stub : candidateStubs) {
-							auto tmpCode = (uint8_t*)stub->MemAddress();
-							uint32_t cnt = 0;
-							for (size_t i = 0; i < stub_size; i++) {
-								if (((uint8_t*)entry_point)[i] == tmpCode[i])
-									cnt++;
-							}
-							if (cnt > maxMatch) {
-								candidateStub = stub;
-								maxMatch = cnt;
-							}
-						}
-					}
-				}
+				const auto* candidateStub = stubMostLike(code);
 				//std::cout << std::format("unknown stub at: {:#x}, map to {}\n", ep_offset, candidateStub->Name());
-				ASSERT(candidateStub);
-				stubs[ep_offset] = new DartStub(code_ptr, candidateStub->kind, ep_offset, stub_size, candidateStub->Name());
+				stubs[ep_offset] = new DartStub(code_ptr, candidateStub->kind, ep_offset, code.Size(), candidateStub->Name());
 			}
 			continue;
 		}
