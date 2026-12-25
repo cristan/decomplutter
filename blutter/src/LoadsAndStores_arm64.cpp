@@ -56,19 +56,32 @@ std::unique_ptr<RestoreRegisterInstr> FunctionAnalyzer::processLoadSavedRegister
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processFrameSlotInstr(AsmIterator& insn)
 {
+	InsnMarker marker(insn);
+	// 0x2732f0: mov  x17, #-0x128
+	// 0x2732f4: str  x2, [fp, x17]
+	auto offsetReg = ARM64_REG_INVALID;
+	int offset = 0;
+	if (insn.ops(0).reg == CSREG_DART_TMP2) {
+		if (const auto load = processLoadValueNoObjectPoolInstr(insn)) {
+			const auto immediate = Immediate(load->val.Value());
+			if (!immediate)
+				return nullptr;
+			offsetReg = CSREG_DART_TMP2;
+			offset = (int)*immediate;
+		}
+	}
 	const bool isLoad = insn.id() == ARM64_INS_LDR || insn.id() == ARM64_INS_LDUR;
 	if (!isLoad && insn.id() != ARM64_INS_STR && insn.id() != ARM64_INS_STUR)
 		return nullptr;
 	const auto& mem = insn.ops(1).mem;
-	if (mem.base != CSREG_DART_FP || mem.index != ARM64_REG_INVALID)
+	if (mem.base != CSREG_DART_FP || mem.index != offsetReg)
 		return nullptr;
 	const auto reg = A64::Register{ insn.ops(0).reg };
-	const int fpOffset = mem.disp;
-	const auto ins0_addr = insn.address();
+	const int fpOffset = offset + mem.disp;
 	++insn;
 	if (isLoad)
-		return std::make_unique<LoadFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
-	return std::make_unique<StoreFrameSlotInstr>(insn.Wrap(ins0_addr), reg, fpOffset);
+		return std::make_unique<LoadFrameSlotInstr>(insn.Wrap(marker.Take()), reg, fpOffset);
+	return std::make_unique<StoreFrameSlotInstr>(insn.Wrap(marker.Take()), reg, fpOffset);
 }
 
 std::unique_ptr<MoveArgumentInstr> FunctionAnalyzer::processMoveArgumentInstr(AsmIterator& insn)

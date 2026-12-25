@@ -37,6 +37,24 @@ String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = cons
 @neverInline
 Function tearOffWithNamedDefaults() => namedDefaults;
 
+// Long enough for stack slots more than 0x100 below the frame pointer, which Dart reaches through a register.
+@neverInline
+String manyNamedParameters({
+  String hydrogen = 'H', String helium = 'He', String lithium = 'Li', String beryllium = 'Be', String boron = 'B',
+  String carbon = 'C', String nitrogen = 'N', String oxygen = 'O', String fluorine = 'F', String neon = 'Ne',
+  String sodium = 'Na', String magnesium = 'Mg', String aluminium = 'Al', String silicon = 'Si', String phosphorus = 'P',
+  String sulfur = 'S', String chlorine = 'Cl', String argon = 'Ar', String potassium = 'K', String calcium = 'Ca',
+  String scandium = 'Sc', String titanium = 'Ti', String vanadium = 'V', String chromium = 'Cr', String manganese = 'Mn',
+  String iron = 'Fe', String cobalt = 'Co', String nickel = 'Ni', String copper = 'Cu', String zinc = 'Zn',
+  String gallium = 'Ga', String germanium = 'Ge', String arsenic = 'As', String selenium = 'Se', String bromine = 'Br',
+  String krypton = 'Kr',
+}) =>
+    [
+      hydrogen, helium, lithium, beryllium, boron, carbon, nitrogen, oxygen, fluorine, neon, sodium, magnesium, aluminium,
+      silicon, phosphorus, sulfur, chlorine, argon, potassium, calcium, scandium, titanium, vanadium, chromium, manganese, iron,
+      cobalt, nickel, copper, zinc, gallium, germanium, arsenic, selenium, bromine, krypton,
+    ].join(' ');
+
 @neverInline
 bool isUnchanged(Object? alias) => alias == unchanged;
 
@@ -167,6 +185,7 @@ void exerciseFunctions() {
   use(tearOffWithPositionalDefaults());
   use(namedDefaults());
   use(tearOffWithNamedDefaults());
+  use(manyNamedParameters);
   use(isUnchanged(unknown()));
   use(callOfTornOffFunction(unknown()));
   use(tearOffOfCalledFunction());

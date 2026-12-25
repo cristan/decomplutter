@@ -20,6 +20,11 @@ void main() {
     expect(callWithNamedParameters('LocalSend', 'Utrecht', false), 'LocalSend, 30, null');
   });
 
+  test('lists the first 36 chemical symbols, with the given one for nitrogen', () {
+    expect(manyNamedParameters(nitrogen: 'Az'),
+        'H He Li Be B C Az O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr');
+  });
+
   test('writes "files" after the number', () {
     expect(functionCallWithNamedArgument((count, {other}) => '$count $other', 443), '443 files');
   });
