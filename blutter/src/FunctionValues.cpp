@@ -870,7 +870,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	const bool isLength = code.ReadsLength(*load);
-	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && ((load->isKnownSmi && !isLength) || isRecordParameter(object))))
+	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && isRecordParameter(object)))
 		return std::nullopt;
 	std::optional<DartText> field;
 	if (!isLength)
