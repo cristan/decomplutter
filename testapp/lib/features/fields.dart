@@ -18,6 +18,8 @@ String topLevelFinalWithCallInInitializer() => defaultThemeSentence;
 @neverInline
 int topLevelVariableIncrement() => ++counter;
 
+const builtFlavor = Flavor.production;
+
 class AppConfig {
   static Flavor? flavor;
   static late Map<String, dynamic> config;
@@ -37,6 +39,12 @@ class AppConfig {
     flavor = Flavor.production;
     config = {'theme': theme, 'language': 'en'};
   }
+
+  @neverInline
+  bool isProduction() => builtFlavor == Flavor.production;
+
+  @neverInline
+  String callOfMethodThatOnlyReturnsTrue(String app) => isProduction() ? app : '$app (test)';
 }
 
 @neverInline
@@ -169,6 +177,7 @@ void exerciseFields() {
   use(staticGetter());
   use(staticFieldRead());
   use(staticFinalSingleton());
+  use(staticFinalSingleton().callOfMethodThatOnlyReturnsTrue(unknown()));
   use(staticFieldIncrement());
   use(staticFieldPostIncrement());
   setTimeDilation(unknown());

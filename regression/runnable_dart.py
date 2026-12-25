@@ -5,6 +5,7 @@ import subprocess
 
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
 UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
+IGNORED_ARGUMENTS = re.compile(r'/\* ignores its arguments and returns \w+ \*/\([^()]*\)')
 IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:|\w+\.dart|\.\./recovered\.dart).*\n", re.M)
 
 
@@ -46,7 +47,7 @@ def errors(package):
 
 
 def line_indexes_of_unknown_arguments(dart):
-    return [index for index, line in enumerate(dart.split('\n')) if UNKNOWN_ARGUMENTS.search(line.split('//')[0])]
+    return [index for index, line in enumerate(dart.split('\n')) if UNKNOWN_ARGUMENTS.search(IGNORED_ARGUMENTS.sub('', line.split('//')[0]))]
 
 
 def write_runnable_copy(decompiled_file, folder, library_defining_incomplete):

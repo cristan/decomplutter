@@ -20,6 +20,10 @@ void main() {
     expect(staticFieldRead(), Flavor.production);
   });
 
+  test('the app keeps its own name in production', () {
+    expect(staticFinalSingleton().callOfMethodThatOnlyReturnsTrue('LocalSend'), 'LocalSend');
+  });
+
   test('counts launches', () {
     final launchesBefore = staticFieldPostIncrement();
     expect(staticFieldPostIncrement() - launchesBefore, 1);
