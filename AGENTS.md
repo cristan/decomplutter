@@ -7,6 +7,7 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
 - When a fix belongs in an earlier commit that isn't pushed yet, fold it in.
   The right commit is the one whose purpose the fix completes, not only the one whose code caused the problem.
 - Never rewrite pushed commits.
+- Never change or commit the README, AGENTS.md or a skill without the user's explicit permission.
 
 # Output
 
