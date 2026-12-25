@@ -155,6 +155,9 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 	if (fn.Name() != "__unknown_function__") {
 		const auto& func = dart::Function::Handle(fn.Ptr());
 		if (func.IsFactory()) {
+			if (IsCallTo(call, "[dart:core] _Double::_Double.fromInteger"))
+				if (auto converted = arguments.StackObject(call, 0, consumed))
+					return DartCall{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()" };
 			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
 			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
 			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, code.FactoryTypeArguments(call), consumed);

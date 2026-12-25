@@ -49,6 +49,7 @@ public:
 	std::optional<Expression> ExtensionGetterReceiver(CallInstr* call, Consumed& consumed);
 	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
 	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
+	std::optional<Expression> StackObject(ILInstr* call, int slot, Consumed& consumed);
 	// Returns null when the call doesn't pass one.
 	dart::ArrayPtr ArgumentsDescriptor(const ILInstr* call) const;
 
@@ -75,7 +76,6 @@ private:
 	std::optional<int> explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
-	std::optional<Expression> stackObject(ILInstr* call, int slot, Consumed& consumed);
 	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);

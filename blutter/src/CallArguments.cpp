@@ -71,7 +71,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	}
 	else if (const auto receiverSlot = code.SlotOfFirstStackArgument(call); !described && receiverSlot && valueInStackSlot(call, *receiverSlot) == receiver) {
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
-			arguments.push_back(stackObject(call, slot, argumentsConsumed));
+			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
 	else if (!described && registers && !code.HasStackArguments(call)) {
 		arguments = argumentsInRegisters(call, *registers | std::views::drop(1), argumentsConsumed);
@@ -117,7 +117,7 @@ bool CallArguments::PassesReceiverInRegister(const DartFunction& fn, const ILIns
 std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed) {
 	if (!PassesReceiverInRegister(fn, call)) {
 		const auto slot = code.SlotOfFirstStackArgument(call);
-		auto expression = slot ? stackObject(call, *slot, consumed) : std::nullopt;
+		auto expression = slot ? StackObject(call, *slot, consumed) : std::nullopt;
 		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, *slot) }) : std::nullopt;
 	}
 	const auto described = writableDescribedArguments(fn, call);
@@ -137,7 +137,7 @@ DartText CallArguments::ClosureArgumentPart(ClosureCallInstr* call, Consumed& co
 	const auto typesText = typeArgumentPart(call, described, argumentsConsumed);
 	std::vector<std::optional<Expression>> arguments;
 	for (int i = 1; i < described.count; ++i)
-		arguments.push_back(withName(described.names[i], stackObject(call, described.count - 1 - i, argumentsConsumed)));
+		arguments.push_back(withName(described.names[i], StackObject(call, described.count - 1 - i, argumentsConsumed)));
 	const auto passed = withTypeArguments(typesText, arguments);
 	if (passed)
 		consumed.merge(argumentsConsumed);
@@ -323,7 +323,7 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, Consumed
 	return immediate ? std::optional(literal(*immediate)) : std::nullopt;
 }
 
-std::optional<Expression> CallArguments::stackObject(ILInstr* call, int slot, Consumed& consumed) {
+std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Consumed& consumed) {
 	const auto store = code.Reaching().stackArgumentAtCall.find({ call->Start(), slot });
 	if (store == code.Reaching().stackArgumentAtCall.end())
 		return std::nullopt;
@@ -363,7 +363,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	const int implicitCount = implicitArgumentCount(fn);
 	if (passesOperandsOnStack(fn, call)) {
 		for (int slot = *code.SlotOfFirstStackArgument(call) - 1; slot >= 0; --slot)
-			arguments.push_back(stackObject(call, slot, argumentsConsumed));
+			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
 	else if (const auto described = writableDescribedArguments(fn, call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
