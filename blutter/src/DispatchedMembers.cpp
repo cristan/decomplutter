@@ -57,7 +57,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
 	MethodArguments arguments{
 		.mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed),
-		.needDescriptorWhenOnStack = kPassesArgumentsInRegisters && method.IsRegularFunction() && method.UserVisibleNameCString()[0] == '_' && !declaring.Library().url.starts_with("dart:"),
+		.isRegularMethodOutsideSdk = method.IsRegularFunction() && !declaring.Library().url.starts_with("dart:"),
 		.count = argumentCountFromKind(method),
 		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
 	};
@@ -83,8 +83,6 @@ bool mayTake(const MethodArguments& method, const PassedArgumentCounts& passed) 
 		return false;
 	if (method.areOnStack && *method.areOnStack != (passed.maxInCpuRegisters == 0))
 		return false;
-	if (method.needDescriptorWhenOnStack && !passed.haveDescriptor && passed.maxInCpuRegisters == 0)
-		return false;
 	return std::ranges::all_of(method.readRegisters, [&](A64::Register reg) {
 		const auto isPassed = [&](const auto& order, int firstRegister, int maxCount) {
 			return std::ranges::any_of(order | std::views::take(maxCount), [&](auto argumentReg) { return (int)reg == firstRegister + (int)argumentReg; });
@@ -97,6 +95,11 @@ bool mayTake(const MethodArguments& method, const PassedArgumentCounts& passed) 
 // Methods with one name at one offset mostly override each other,
 // so they most likely take the same arguments.
 bool anyMayTake(const std::vector<MethodArguments>& methods, const PassedArgumentCounts& passed) {
+	// Assumes that native code can't call these methods outside the SDK:
+	// if it could, they would take all their arguments on the stack.
+	const bool needDescriptorWhenOnStack = kPassesArgumentsInRegisters && std::ranges::all_of(methods, &MethodArguments::isRegularMethodOutsideSdk);
+	if (needDescriptorWhenOnStack && !passed.haveDescriptor && passed.maxInCpuRegisters == 0)
+		return false;
 	const auto takes = [&](const MethodArguments& method) { return mayTake(method, passed); };
 	return std::ranges::all_of(methods, takes) || std::ranges::any_of(methods, [&](const MethodArguments& method) {
 		return (method.haveNoOptionalOrTypeParameters || method.areOnStack || !method.readRegisters.empty()) && takes(method);

@@ -17,8 +17,7 @@ struct MethodArguments {
 	std::optional<bool> haveNoOptionalOrTypeParameters;
 	bool mayReadDescriptor;
 	std::optional<bool> areOnStack;
-	// Set for private methods outside the SDK. Wrong for one that native code can call.
-	bool needDescriptorWhenOnStack;
+	bool isRegularMethodOutsideSdk;
 	std::optional<int> count;
 	std::vector<A64::Register> readRegisters;
 	bool isKnownToReturnVoid;
