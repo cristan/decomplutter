@@ -187,10 +187,11 @@ int32_t DartClass::firstOwnFieldOffset() const
 
 bool DartClass::startsUnboxedField(int32_t offset) const
 {
-	auto fieldOffset = (int32_t)dart::Instance::NextFieldOffset();
-	while (fieldOffset < offset)
-		fieldOffset += unboxed_fields_bitmap.Get(fieldOffset / dart::kCompressedWordSize) ? (int32_t)sizeof(int64_t) : dart::kCompressedWordSize;
-	return fieldOffset == offset && unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize);
+	const intptr_t fieldWord = offset / dart::kCompressedWordSize;
+	intptr_t word = dart::Instance::NextFieldOffset() / dart::kCompressedWordSize;
+	while (word < fieldWord)
+		word += unboxed_fields_bitmap.Get(word) ? sizeof(int64_t) / dart::kCompressedWordSize : 1;
+	return word == fieldWord && unboxed_fields_bitmap.Get(word);
 }
 
 bool DartClass::HoldsDroppedField(int32_t offset) const

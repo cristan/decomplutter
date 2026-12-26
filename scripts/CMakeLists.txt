@@ -96,11 +96,15 @@ if (MSVC)
 	string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
 	# remove compiler RTTI option
 	string(REPLACE "/GR" "" CMAKE_CXX_FLAGS ${CMAKE_CXX_FLAGS})
-	# Dart 3.11+ uses __VA_OPT__ which needs the conforming preprocessor
 	# /utf-8 so MSVC reads the UTF-8 sources correctly on non-UTF-8 codepages (e.g. GBK)
 	set(cc_opts
-		/Oy /GR- /EHs-c- /Zc:preprocessor /utf-8
+		/Oy /GR- /EHs-c- /utf-8
 	)
+	# Dart's own build has this option in the versions that need it. Older ones don't compile with it.
+	file(STRINGS "${PROJECT_SOURCE_DIR}/runtime/BUILD.gn" preprocessor_option REGEX "/Zc:preprocessor")
+	if (preprocessor_option)
+		list(APPEND cc_opts /Zc:preprocessor)
+	endif()
 else()
 	set(cc_opts
 		-O3 -fno-ident -fdata-sections -ffunction-sections

@@ -1,117 +1,53 @@
 # Decomplutter
-A Flutter Mobile Application Reverse Engineering Tool which is a continuation of B(l)utter.
+[![Unit tests](https://github.com/cristan/decomplutter/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/cristan/decomplutter/actions/workflows/unit-tests.yml)
 
+Turns Flutter apps for Android (arm64) back into Dart. Obfuscated ones too: you lose names, not logic.
 
-### Better support for obfuscated apps
-
-On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a real life app: ~10× the functions, ~2× the libraries, ~50× the decompiled code, because it stops silently overwriting libraries and stops dropping release-build functions.
-
-### Dart output
-
-The original source:
+A function of LocalSend:
 ```dart
-extension IntFileSize on int {
-  /// Converts the integer representing bytes to a readable string
-  /// using decimal units (1 KB = 1000 B).
-  String get asReadableFileSize {
-    if (this < 1000) {
-      return '$this B';
-    } else if (this < 1000 * 1000) {
-      return '${(this / 1000).toStringAsFixed(1)} KB';
-    } else if (this < 1000 * 1000 * 1000) {
-      return '${(this / (1000 * 1000)).toStringAsFixed(1)} MB';
-    } else {
-      return '${(this / (1000 * 1000 * 1000)).toStringAsFixed(1)} GB';
-    }
+Future<Uint8List> convertBmpToPng(Uint8List bmp) async {
+  final pngImage =
+      await (Command()
+            ..decodeBmp(bmp)
+            ..encodePng())
+          .getBytesThread();
+
+  if (pngImage == null) {
+    throw Exception('Failed to convert BMP to PNG');
   }
+
+  return pngImage;
 }
 ```
 
-B(l)utter outputs only assembly. A part:
-```
-  static String IntFileSize.asReadableFileSize(int) {
-    // ** addr: 0x71e3c8, size: 0x254
-    // 0x71e3c8: EnterFrame
-    //     0x71e3c8: stp             fp, lr, [SP, #-0x10]!
-    //     0x71e3cc: mov             fp, SP
-    // 0x71e3d0: AllocStack(0x10)
-    //     0x71e3d0: sub             SP, SP, #0x10
-    // 0x71e3d4: SetupParameters(dynamic _ /* r1 => r2 */)
-    //     0x71e3d4: mov             x2, x1
-    // 0x71e3d8: CheckStackOverflow
-    //     0x71e3d8: ldr             x16, [THR, #0x48]  ; THR::stack_limit
-    //     0x71e3dc: cmp             SP, x16
-    //     0x71e3e0: b.ls            #0x71e5d8
-    // 0x71e3e4: cmp             x2, #0x3e8
-    // 0x71e3e8: b.ge            #0x71e43c
-    // 0x71e3ec: r0 = BoxInt64Instr(r2)
-    //     0x71e3ec: sbfiz           x0, x2, #1, #0x1f
-    //     0x71e3f0: cmp             x2, x0, asr #1
-    //     0x71e3f4: b.eq            #0x71e400
-    //     0x71e3f8: bl              #0xda8398  ; AllocateMintSharedWithoutFPURegsStub
-    //     0x71e3fc: stur            x2, [x0, #7]
-    // 0x71e400: r1 = Null
-    //     0x71e400: mov             x1, NULL
-    // 0x71e404: r2 = 4
-    //     0x71e404: mov             x2, #4
-    // 0x71e408: stur            x0, [fp, #-8]
-```
-
-Decomplutter decompiles this to actually working Dart:
+The same function, decompiled from its APK:
 ```dart
-extension IntFileSize on dynamic {
-
-  // 0x254 bytes at 0x71e3c8
-  String get asReadableFileSize {
-    if (this < 1000) {
-      return "${this} B";
-    }
-    if (this < 1000000) {
-      return "${(this / 1000.0).toStringAsFixed(1)} KB";
-    }
-    if (this < 1000000000) {
-      return "${(this / 1000000.0).toStringAsFixed(1)} MB";
-    }
-    return "${(this / 1000000000.0).toStringAsFixed(1)} GB";
+// 0x9c bytes at 0xbe34ac
+Future<Uint8List> convertBmpToPng([dynamic arg0]) async {
+  final newCommand = Command(field_14: true);
+  newCommand.decodeBmp(arg0);
+  newCommand.encodePng();
+  final getBytesThreadResult = await newCommand.getBytesThread();
+  if (getBytesThreadResult != null) {
+    return getBytesThreadResult;
   }
+  throw Exception("Failed to convert BMP to PNG");
 }
 ```
 
-### Dart that doesn't guess
+## Accurate, runnable Dart
+No pseudocode. We only write Dart when we're certain it's correct. A method that can't be fully decompiled yet throws an error. The comment above it shows the Dart we do have, with assembly for the rest, so you (or more likely your LLM) can still work out everything the app does.
 
-Dart is only written when we're certain it's correct. In a method that isn't completely Dart yet, the rest stays visible as assembly, together with what its registers hold:
+The proof: we compile a test app together with its unit tests, decompile all of it, run the decompiled tests on the decompiled code, and the tests pass 🤯 GitHub does this on every push.
 
-```dart
-// final trimResult = field_14.field_28.field_8.trim();
-// …
-// final r4_afe5f8 = asm("r4 = const [0, 0x2, 0, 0x2, null]  // [pp+0x240] List(5) [0, 0x2, 0, 0x2, Null]");
-// final r0_afe5fc = asm("r0 = GDT[cid_x0 + -0xffe]()  // calls one of `contains`, `get length`, `runFix`", r0: classId(trimResult), r1: trimResult, r2: ".", r4: r4_afe5f8);
-```
-
-An assembly instruction is only left out when a line of Dart says the same, when it only loads, copies, boxes or unboxes a value that the lines using it show, when it keeps a variable for a closure that uses that variable by name, or when it says nothing about the app, such as setting up the stack frame. An unfinished method for which that doesn't hold, or which has a loop, a `catch` or a jump table, keeps all of its assembly. Every method has its address above it, so you can follow a call such as `bl #0xdcf3b0` to the method it calls. That's all it takes for you (or more likely your LLM), to work out everything the app does from the output alone.
-
-What you need to know to read that assembly:
-- A register that a line reads but doesn't list, or lists as `d1: d1`, was set by an earlier line of assembly, was left by a call or still holds what the method was called with. A call lists every register that may hold an argument, so also some that don't.
-- `sp0`, `sp8` and so on are arguments on the stack. `callerR5`, `callerD0` and `callerSp8` are what the method was called with. `returnedD0` is what the last call left in `d0`.
-- `if (!asm("b.ne"))` runs its code when the branch isn't taken, which depends on the comparison before it.
-- `classId(trimResult)` is the number of the object's class. A `GDT` call uses it to pick the class's own version of a method.
-- `whereResult.join() /* Iterable.join */` runs that class's version of the method, even when the object's class has its own.
-- `unboxed(count)` is an int itself, and `boxed(count)` the object that holds it. `unboxed(this.field_8)` can also be the address of raw data, such as the bytes of a list.
-- A double is written the same whether the place holds the number itself, such as a `d` register, or the object around it, such as an `r` register.
-- What the method was called with, such as `arg0`, can be an int itself or an object.
-- For a small int in an object's place, a register holds twice its value. A number in an `asm` line, such as `r1: 4`, is what the register itself holds, so it can stand for `2`.
-
-The compiler can drop an enum value that the app never has, even when a `switch` still handles it. A dropped value that came before a kept one is named after its index, such as `_value2`. An enum without kept values only shows `_value0`. Other dropped values aren't shown, so code can handle an index that no value has.
-
-Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or later are supported.
+Found Dart that's wrong? That's a bug, please open an issue.
 
 <!-- MarkdownTOC -->
 
-- [Environment Setup](#environment-setup)
-	- [Debian Unstable \(gcc 13\)](#debian-unstable-gcc-13)
+- [Setup](#setup)
+	- [macOS 13+](#macos-13)
+	- [Debian 13+ and Ubuntu 24.04+](#debian-13-and-ubuntu-2404)
 	- [Windows](#windows)
-	- [macOS Sequoia](#macos-sequoia)
-	- [macOS Ventura and Sonoma \(clang 16\)](#macos-ventura-and-sonoma-clang-16)
 - [Usage](#usage)
 - [Update](#update)
 - [Output files](#output-files)
@@ -124,47 +60,29 @@ Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or late
 <!-- /MarkdownTOC -->
 
 
-## Environment Setup
-This application uses C++20 Formatting library. It requires very recent C++ compiler such as g++>=13, Clang>=16 or MSVC 17.
+## Setup
 
-I recommend using Linux OS (only tested on Deiban sid/trixie) because it is easy to setup.
-
-### Debian Unstable (gcc 13)
-**_NOTE:_**
-Use ONLY Debian/Ubuntu version that provides gcc>=13 from its own main repository.
-Using ported gcc to old Debian/Ubuntu version does not work.
-
-- Install build tools and depenencies
+### macOS 13+
 ```
-apt install python3-pyelftools python3-requests git cmake ninja-build \
-    build-essential pkg-config libicu-dev libcapstone-dev
+brew install cmake ninja icu4c
+pip3 install pyelftools requests
+```
+On macOS 13, also run `brew install llvm@16`.
+
+### Debian 13+ and Ubuntu 24.04+
+```
+sudo apt install git cmake ninja-build build-essential libicu-dev python3-pyelftools python3-requests
 ```
 
 ### Windows
-- Install git and python 3
-- Install latest Visual Studio with "Desktop development with C++" and "C++ CMake tools"
-- Run init script to install required libraries (libcapstone and libicu4c):
 ```
+winget install Git.Git Python.Python.3.13
+winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+Always run decomplutter in the "x64 Native Tools Command Prompt" from the start menu. The first time, run these there, in decomplutter's folder:
+```
+pip install pyelftools requests
 python scripts\init_env_win.py
-```
-- Install python elf tools `pip install pyelftools`
-- Start "x64 Native Tools Command Prompt"
-- On Windows, keep MSYS/Git `usr\bin` **after** MSVC tools on PATH (or remove it) so CMake uses MSVC `link.exe` instead of MSYS `ld.exe` when building dartvm
-
-### macOS Sequoia
-- Install XCode
-- Install required tools
-```
-brew install cmake ninja pkg-config icu4c capstone
-pip3 install pyelftools requests
-```
-
-### macOS Ventura and Sonoma (clang 16)
-- Install XCode
-- Install clang 16 and required tools
-```
-brew install llvm@16 cmake ninja pkg-config icu4c capstone
-pip3 install pyelftools requests
 ```
 
 ## Usage

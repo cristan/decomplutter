@@ -1,5 +1,7 @@
 """Finds the public factory constructors of the Dart SDK that are the same as a private constructor, because they only pass it their own parameters,
 such as `RegExp(...)`, which returns `_RegExp(...)`, so that blutter can write the public constructor where the compiler inlined it."""
+from __future__ import annotations
+
 import json
 import os
 import re

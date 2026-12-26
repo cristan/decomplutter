@@ -19,6 +19,7 @@ Then do the rest yourself:
 - Read the diff before you commit.
 - In parallel with the commit, set this session's title to `/go: ` and the run's biggest results so far in a few words. Don't look anything up for it.
 - After a round's last commit, pull with rebase and push everything on `main` except that round and the one before it.
+- Before the next round, check the GitHub Actions results of the last push that has finished. If something failed, fix that first.
 - Look for new or changed pull requests and issues with `gh pr list --json number,headRefOid` and `gh issue list --json number,updatedAt`.
 - Clean up what the round left behind (test output, temporary folders, processes that still run).
 

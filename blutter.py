@@ -132,7 +132,7 @@ def cmake_blutter(input: BlutterInput):
     my_env = None
     if platform.system() == 'Darwin':
         mac_ver = int(platform.mac_ver()[0].split('.', 1)[0])
-        if mac_ver < 15:
+        if mac_ver < 14:
             llvm_path = subprocess.run(['brew', '--prefix', 'llvm@16'], capture_output=True, check=True).stdout.decode().strip()
             clang_file = os.path.join(llvm_path, 'bin', 'clang')
             my_env = {**os.environ, 'CC': clang_file, 'CXX': clang_file+'++'}
@@ -166,8 +166,8 @@ def newest_mtime(directory: str):
 def build_and_run(input: BlutterInput):
     major, minor = input.dart_info.version.split('.')[:2]
     if (int(major), int(minor)) < (3, 1):
-        sys.exit(f'Dart {input.dart_info.version} is too old: only apps built with Dart 3.1 (Flutter 3.13) or later are supported.\n'
-                 'For an older app, try the original Blutter: https://github.com/worawit/blutter')
+        sys.exit(f'This app was built with Dart {input.dart_info.version}, but only Dart 3.1 and later are supported.\n'
+                 "Please open an issue with the app's name if you want support for it.")
 
     blutter_dir = os.path.join(SCRIPT_DIR, 'blutter')
     if os.path.isfile(input.blutter_file) and not input.rebuild_blutter \

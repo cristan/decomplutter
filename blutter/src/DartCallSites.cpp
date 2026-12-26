@@ -466,12 +466,14 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
 				const auto& members = app.DispatchTable().MembersAt(dispatchOffset);
 				const auto isReadByMember = [&](A64::Register reg) {
-					return std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
-						auto* fn = app.FunctionOf(dart::Function::Handle(method));
-						if (fn == nullptr || fn->IsStub() || fn->AsFunction()->GetAnalyzedData() == nullptr)
-							return false;
-						const auto readRegisters = ArgumentRegistersReadBy(*fn->AsFunction());
-						return std::ranges::find(readRegisters, reg) != readRegisters.end();
+					return std::ranges::any_of(members | std::views::values, [&](const auto& methods) {
+						return std::ranges::any_of(methods, [&](dart::FunctionPtr method) {
+							auto* fn = app.FunctionOf(dart::Function::Handle(method));
+							if (fn == nullptr || fn->IsStub() || fn->AsFunction()->GetAnalyzedData() == nullptr)
+								return false;
+							const auto readRegisters = ArgumentRegistersReadBy(*fn->AsFunction());
+							return std::ranges::find(readRegisters, reg) != readRegisters.end();
+						});
 					});
 				};
 				for (int index = passed.MinInCpuRegisters(); index < passed.maxInCpuRegisters; ++index)
@@ -534,7 +536,9 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	};
 	const auto areCertain = [&](const Leftovers& leftovers) {
 		const auto& members = app.DispatchTable().MembersAt(leftovers.dispatchOffset);
-		return !members.empty() && std::ranges::none_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
+		return !members.empty() && std::ranges::none_of(members | std::views::values, [&](const auto& methods) {
+			return std::ranges::any_of(methods, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
+		});
 	};
 	const auto shareCountsAtOffsets = [&] {
 		for (const auto& [offset, calls] : callsAtOffset)

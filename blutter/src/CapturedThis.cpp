@@ -275,7 +275,9 @@ bool FunctionContexts::StoresParentOrThis(StoreFieldInstr* store) {
 }
 
 bool FunctionContexts::IsDeclaration(const StoreFieldInstr* store) const {
-	return std::ranges::any_of(newVariables | std::views::values | std::views::join | std::views::values, [&](const NewVariable& variable) { return variable.declaration == store; });
+	return std::ranges::any_of(newVariables | std::views::values, [&](const auto& variables) {
+		return std::ranges::any_of(variables | std::views::values, [&](const NewVariable& variable) { return variable.declaration == store; });
+	});
 }
 
 std::vector<std::string> FunctionContexts::UndeclaredVariables(SsaValue* allocation) const {
@@ -289,17 +291,19 @@ std::vector<std::string> FunctionContexts::UndeclaredVariables(SsaValue* allocat
 
 std::set<std::string> FunctionContexts::VariablesOfNewContexts() const {
 	std::set<std::string> names;
-	for (const auto& variable : newVariables | std::views::values | std::views::join | std::views::values)
-		if (!variable.isParameter)
-			names.insert(variable.name);
+	for (const auto& variables : std::views::values(newVariables))
+		for (const auto& variable : std::views::values(variables))
+			if (!variable.isParameter)
+				names.insert(variable.name);
 	return names;
 }
 
 std::set<int> FunctionContexts::CapturedArgNumbers() const {
 	std::set<int> argNumbers;
-	for (const auto& variable : newVariables | std::views::values | std::views::join | std::views::values)
-		if (variable.argNumber)
-			argNumbers.insert(*variable.argNumber);
+	for (const auto& variables : std::views::values(newVariables))
+		for (const auto& variable : std::views::values(variables))
+			if (variable.argNumber)
+				argNumbers.insert(*variable.argNumber);
 	return argNumbers;
 }
 
