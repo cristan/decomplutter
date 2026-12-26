@@ -236,6 +236,31 @@ void voidFunction(List<String> log, String message) {
   log.add(message);
 }
 
+final uniqueNames = <String>{};
+
+@neverInline
+void voidArrowFunction(String name) => uniqueNames.add(name);
+
+@neverInline
+Set<String> tearOffOfVoidArrowFunction(List<String> names) {
+  names.forEach(voidArrowFunction);
+  return uniqueNames;
+}
+
+var secondsWaited = 0.0;
+
+@neverInline
+double addToSecondsWaited(double seconds) => secondsWaited += seconds;
+
+@neverInline
+void voidArrowFunctionWithDouble(double seconds) => addToSecondsWaited(seconds);
+
+@neverInline
+double tearOffOfVoidArrowFunctionWithDouble(List<double> delays) {
+  delays.forEach(voidArrowFunctionWithDouble);
+  return secondsWaited;
+}
+
 @neverInline
 List<int> cascade(int a, int b) => <int>[]
   ..add(a)
@@ -287,6 +312,8 @@ void exerciseFunctions() {
   use(arrowFunction(unknown()));
   printMessage(unknown());
   voidFunction(unknown(), unknown());
+  use(tearOffOfVoidArrowFunction(unknown()));
+  use(tearOffOfVoidArrowFunctionWithDouble(unknown()));
   use(cascade(unknown(), unknown()));
   use(comesBefore(unknown(), unknown()));
   use(intPassedAsObject(unknown(), unknown()));

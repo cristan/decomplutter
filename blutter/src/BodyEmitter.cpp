@@ -593,6 +593,11 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 	returned.instructionAddrs.insert(retAddr->second);
+	if (code.Function().IsKnownToReturnNothing()) {
+		returned.text = ReturnWithoutValue;
+		out.push_back(std::move(returned));
+		return;
+	}
 	if (asmWriter.Shows(retAddr->second)) {
 		Consumed returnConsumed;
 		const auto text = asmWriter.Write(code.InstructionAt(retAddr->second), returnConsumed);
@@ -600,11 +605,6 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 			appendReturn({ *text, kPrimaryPrecedence });
 		else
 			allReturnsWritten = false;
-		return;
-	}
-	if (code.Function().IsGenerativeConstructor()) {
-		returned.text = ReturnWithoutValue;
-		out.push_back(std::move(returned));
 		return;
 	}
 	SsaValue* returnValue = reaching.returnOf.at(retAddr->second);

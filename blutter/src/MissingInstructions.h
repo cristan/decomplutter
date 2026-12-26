@@ -59,6 +59,7 @@ private:
 	void eraseShownByReaders();
 	std::vector<RegisterReads> registerReadsFromBlocks() const;
 	RegisterReads readsAfter(int block, const std::vector<RegisterReads>& readsFromBlock) const;
+	bool isUnusedReturnValue(ILInstr* il, const RegisterReads& laterReads) const;
 	bool isShown(ILInstr* il, const RegisterReads& laterReads) const;
 	static bool onlySetsStackPointer(const MachineInstr& instr);
 	bool isHarmless(ILInstr* il) const;

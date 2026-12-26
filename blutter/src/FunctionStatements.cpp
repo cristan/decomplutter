@@ -192,6 +192,11 @@ void FunctionStatements::writeCalls() {
 					addCall(il->Start(), DartCall{ tearOff->text }, callConsumed, fromFirstLetter(method->Name()));
 				continue;
 			}
+			if (code.Function().IsKnownToReturnNothing() && order.TimesRead(closure) == 0) {
+				if (const auto unread = values.ObjectValue(closure, callConsumed))
+					addCall(il->Start(), DartCall{ unread->text }, callConsumed, "closure");
+				continue;
+			}
 			if (const auto created = values.ObjectValue(closure, callConsumed); created && !callConsumed.capturingClosures.empty()) {
 				const auto createdClosure = *callConsumed.capturingClosures.begin();
 				if (values.NeedsVariable(closure, *const_cast<DartFnBase*>(createdClosure.closure)->AsFunction())) {
@@ -300,8 +305,11 @@ void FunctionStatements::writeStores() {
 		auto* elementStore = il->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(il.get()) : nullptr;
 		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
 		const bool isObjectShown = object != nullptr && asmWriter.Shows(object->defAddr);
-		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore)
+		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore) {
+			if (code.IsUnreadBoxedDouble(object))
+				consumed.instructions.insert({ object->defAddr, fieldStore->Start() });
 			continue;
+		}
 		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !isObjectShown;
 		if (const auto unsetFieldComment = fieldStore != nullptr && !storesInContext ? values.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
 			storeConsumed.instructions.insert(il->Start());

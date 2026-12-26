@@ -148,7 +148,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const bool isWritten = unwrittenKinds.empty() && emitter.WroteAllReturns() && emitter.WroteAllTries();
 	if (!isWritten) {
 		for (const auto& [retAddr, returnValue] : reaching.returnOf)
-			if (!code.Function().IsGenerativeConstructor() && !emitter.ComputesReturnOf(code.BlockOf(retAddr))) {
+			if (!emitter.ComputesReturnOf(code.BlockOf(retAddr))) {
 				const auto& kinds = unwrittenCode.KindsOf(returnValue);
 				unwrittenKinds.insert(kinds.begin(), kinds.end());
 			}

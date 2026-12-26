@@ -264,6 +264,15 @@ const DartClass* DartFunction::DeclaredClassOfResult() const
 	return std::ranges::all_of(callableFunctionsWithItsCode, returnsSameClass) ? classOfReturnType : nullptr;
 }
 
+bool DartFunction::IsKnownToReturnNothing() const
+{
+	const auto returnsNothing = [](const DartFunction* fn) {
+		const auto& signature = signatureOf(*fn);
+		return fn->IsGenerativeConstructor() || fn->kind == SETTER || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
+	};
+	return returnsNothing(this) && std::ranges::all_of(callableFunctionsWithItsCode, returnsNothing);
+}
+
 dart::FunctionPtr functionWithType(const dart::Function& func) {
 	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
 }

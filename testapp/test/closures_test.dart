@@ -58,6 +58,14 @@ void main() {
     expect(theme.name, 'light');
   });
 
+  test('passes on the new name of a theme, unless nobody asked for it', () {
+    final theme = ThemeDescription();
+    closureCallingOptionalCallback(closureSettingField(theme))('light');
+    expect(theme.name, 'light');
+    closureCallingOptionalCallback(null)('dark');
+    expect(theme.name, 'light');
+  });
+
   test('makes a function for whole numbers when asked for one', () {
     expect(closurePassingOnTypeArgument<int>(genericClosure)(), isA<int Function(int)>());
   });

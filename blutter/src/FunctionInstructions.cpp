@@ -135,6 +135,13 @@ StoreFieldInstr* FunctionInstructions::StoreInBoxedDouble(const SsaValue* value)
 	return store != storeInBoxedDouble.end() ? store->second : nullptr;
 }
 
+bool FunctionInstructions::IsUnreadBoxedDouble(const SsaValue* value) const {
+	const auto* store = StoreInBoxedDouble(value);
+	const auto isRead = [&](const auto& read) { return read.second == value && read.first.first != store->Start(); };
+	return Function().IsKnownToReturnNothing() && store != nullptr && value->users.empty()
+		&& std::ranges::none_of(reaching.useOf, isRead) && std::ranges::none_of(reaching.registerAtCall, isRead);
+}
+
 bool FunctionInstructions::IsBoxedDouble(const SsaValue* value) const {
 	const auto* constant = LoadedConstant(value);
 	return StoreInBoxedDouble(value) != nullptr || (constant != nullptr && constant->RawTypeId() == dart::kDoubleCid);

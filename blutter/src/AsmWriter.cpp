@@ -96,7 +96,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		const A64::Register reg = A64::Register::Value(store.second);
 		inputs.push_back({ std::format("sp{}", callAndSlot.second * dart::kWordSize), reg, store.first, code.ValueReadAt(store.first, reg) });
 	}
-	if (il->Kind() == ILInstr::Return) {
+	if (il->Kind() == ILInstr::Return && !code.Function().IsKnownToReturnNothing()) {
 		SsaValue* returned = reaching.returnOf.at(il->Start());
 		const bool isKnown = returned->kind != SsaValue::Clobbered && returned->kind != SsaValue::LiveIn;
 		for (const auto reg : isKnown ? std::vector<int>{ returned->var.reg } : std::vector<int>{ A64::Register::R0, A64::Register::V0 })

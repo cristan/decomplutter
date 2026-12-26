@@ -83,4 +83,12 @@ void main() {
     expect(arrowFunction(''), 'anonymous');
     expect(arrowFunction('LocalSend'), 'LocalSend');
   });
+
+  test('keeps each name once', () {
+    expect(tearOffOfVoidArrowFunction(['LocalSend', 'LocalSend']), {'LocalSend'});
+  });
+
+  test('adds up the delays', () {
+    expect(tearOffOfVoidArrowFunctionWithDouble([0.5, 0.75]), 1.25);
+  });
 }

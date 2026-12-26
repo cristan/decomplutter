@@ -1131,7 +1131,7 @@ SsaAnnotations SsaBuilder::Build() {
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
 	std::map<uint64_t, ReturnKind> kindOfReturnAt;
 	for (const auto& il : il_insns) {
-		const int block = il->Kind() == ILInstr::Return ? blockContaining(il->Start()) : -1;
+		const int block = il->Kind() == ILInstr::Return && !analyzed.dartFn.IsKnownToReturnNothing() ? blockContaining(il->Start()) : -1;
 		if (block >= 0 && (*idom)[block] != -1)
 			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(&analyzed.dartFn) ? ReturnKind::InR0 : kindOfReturn(block, il->Start());
 	}
