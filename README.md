@@ -42,8 +42,6 @@ The proof: we compile a test app together with its unit tests, decompile all of 
 
 Found Dart that's wrong? That's a bug, please open an issue.
 
-Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or later are supported.
-
 <!-- MarkdownTOC -->
 
 - [Environment Setup](#environment-setup)
