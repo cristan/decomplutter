@@ -21,6 +21,8 @@ struct ArgumentCounts {
 };
 
 struct SignatureClues {
+	// Empty when the function isn't a closure, or when the function around it can't use its name.
+	std::string closureName;
 	std::optional<DartCode> inferredType;
 	ArgumentCounts argumentCountsFromCallers;
 	std::set<int> namedArgNumbers;

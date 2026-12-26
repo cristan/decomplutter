@@ -4,6 +4,9 @@ const entryPoint = pragma('vm:entry-point', 'call');
 /// Keeps a function a function of its own, also where it's called.
 const neverInline = pragma('vm:never-inline');
 
+/// Makes the code of a function part of the functions that call it.
+const preferInline = pragma('vm:prefer-inline');
+
 final _values = <Object?>[];
 final _used = <Object?>[];
 

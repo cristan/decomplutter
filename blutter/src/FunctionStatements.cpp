@@ -22,7 +22,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParam
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
+	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
 	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
 	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, returnsUnboxedInt, thisClass, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
 	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, isGenerativeConstructor, dispatchedMembersOf, names, order, values, arguments),
@@ -192,11 +192,11 @@ void FunctionStatements::writeCalls() {
 				continue;
 			}
 			if (const auto created = values.ObjectValue(closure, callConsumed); created && !callConsumed.capturingClosures.empty()) {
-				auto* fn = const_cast<DartFnBase*>(*callConsumed.capturingClosures.begin())->AsFunction();
-				if (values.NeedsVariable(closure, *fn)) {
+				const auto createdClosure = *callConsumed.capturingClosures.begin();
+				if (values.NeedsVariable(closure, *const_cast<DartFnBase*>(createdClosure.closure)->AsFunction())) {
 					callAt.emplace(il->Start(), DartCall{ created->text });
 					consumed.capturingClosures.merge(callConsumed.capturingClosures);
-					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(fn));
+					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(createdClosure));
 				}
 			}
 			continue;

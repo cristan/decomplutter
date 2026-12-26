@@ -170,6 +170,7 @@ Never incomplete() {
 SOURCE_PRAGMAS = '''
 const entryPoint = pragma('vm:entry-point', 'call');
 const neverInline = pragma('vm:never-inline');
+const preferInline = pragma('vm:prefer-inline');
 '''
 
 

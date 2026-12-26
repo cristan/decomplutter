@@ -254,6 +254,25 @@ const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {
 	return function != nullptr ? static_cast<const VarFunctionObject*>(function)->tornOffCode : nullptr;
 }
 
+bool FunctionInstructions::CapturesContext(ILInstr* closureAllocation) const {
+	const auto* context = ConstantReadAt(closureAllocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
+	return context == nullptr || context->RawTypeId() != dart::kNullCid;
+}
+
+std::optional<CreatedClosure> FunctionInstructions::ClosureCreatedBy(ILInstr* il) const {
+	const auto createdBy = [&](ILInstr* allocation) {
+		const auto* function = allocatesClosure(allocation) ? ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
+		return function != nullptr ? static_cast<const VarFunctionObject*>(function)->fn : nullptr;
+	};
+	const auto* closure = createdBy(il);
+	if (closure == nullptr)
+		return std::nullopt;
+	if (!CapturesContext(il))
+		return CreatedClosure{ closure, 0 };
+	const auto createsItEarlier = [&](const auto& other) { return other->Start() < il->Start() && createdBy(other.get()) == closure && CapturesContext(other.get()); };
+	return CreatedClosure{ closure, (int)std::ranges::count_if(All(), createsItEarlier) };
+}
+
 SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
 	if (SsaValue* value = ValueReadAt(call->Start(), reg))
 		return value;

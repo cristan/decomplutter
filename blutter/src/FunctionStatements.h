@@ -35,7 +35,7 @@ public:
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
-		const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
+		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
 
 	const DartNames& Names() const { return names; }
 	FunctionValues& Values() { return values; }
@@ -68,7 +68,7 @@ private:
 	const FunctionInstructions& code;
 	FnParams& params;
 	bool isRecovered;
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure;
+	const std::map<CreatedClosure, std::string>& nameOfClosure;
 	FunctionContexts& contexts;
 	const Operations& operations;
 	bool describesUnwritableValues;

@@ -110,35 +110,27 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 	return names;
 }
 
-// Returns the Dart source of dartFn with the source of its closures inside it, and theirs inside them,
-// leaving out a closure that dartFn is itself written inside.
-// An anonymous or capturing closure that the Dart of dartFn uses once is written where it is used, as a function expression.
+// Returns the Dart source with the source of its closures inside it, and theirs inside them.
+// An anonymous or capturing closure that the function's Dart uses once is written where it is used, as a function expression.
 // A field initializer whose closures are all written that way, and that only returns a value, is written as the declaration of its field with that value.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
-DartCode sourceWithClosures(DartFunction* dartFn, const DartLibrary& surroundingLibrary, const std::unordered_map<DartFunction*, DartFunctionSource>& sources,
-	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure,
-	std::vector<DartFunction*> enclosing)
+DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary)
 {
-	const auto& source = sources.at(dartFn);
-	const auto& library = dartFn->Class().Library();
+	const auto& library = source.dartFn->Class().Library();
 	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables, source.usesMathLibrary };
-	std::unordered_map<const DartFnBase*, std::string> dartOfClosure;
+	auto dartOfClosure = source.nameOfClosure;
 	std::string closuresText;
-	enclosing.push_back(dartFn);
-	if (const auto it = closures.find(dartFn); it != closures.end()) {
-		dartOfClosure = namesOfClosures(it->second, numberedNameOfClosure);
-		for (auto closure : it->second)
-			if (sources.contains(closure) && std::ranges::find(enclosing, closure) == enclosing.end()) {
-				const auto closureSource = sourceWithClosures(closure, library, sources, closures, numberedNameOfClosure, enclosing);
-				if ((isAnonymous(*closure) || source.capturingClosures.contains(closure)) && source.body.UseCount(closure) == 1)
-					dartOfClosure[closure] = functionExpression(closureName(*closure, numberedNameOfClosure), closureSource.text);
-				else
-					closuresText += Util::IndentedByTwo(closureSource.text);
-				result.AddReferencesOf(closureSource);
-			}
+	for (const auto& closure : source.closures) {
+		const CreatedClosure createdClosure{ closure.dartFn, closure.creationNumber };
+		const auto closureSource = sourceWithClosures(closure, library);
+		if ((isAnonymous(*closure.dartFn) || source.capturingClosures.contains(createdClosure)) && source.body.UseCount(createdClosure) == 1)
+			dartOfClosure[createdClosure] = functionExpression(source.nameOfClosure.at(createdClosure), closureSource.text);
+		else
+			closuresText += Util::IndentedByTwo(closureSource.text);
+		result.AddReferencesOf(closureSource);
 	}
-	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + dartFn->Class().DeclaringClass().Library().url)
+	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + source.dartFn->Class().DeclaringClass().Library().url)
 		+ (source.declarationWithValue && closuresText.empty() ? source.declarationWithValue->WithClosures(dartOfClosure) : source.head + closuresText + source.body.WithClosures(dartOfClosure));
 	return result;
 }

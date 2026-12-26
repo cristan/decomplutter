@@ -56,14 +56,14 @@ std::optional<DartText> DartText::AfterDartOf(const SsaValue* value) const
 	return rest;
 }
 
-int DartText::UseCount(const DartFnBase* closure) const
+int DartText::UseCount(const CreatedClosure& closure) const
 {
 	return (int)std::ranges::count(pieces, Piece{ closure });
 }
 
 bool DartText::UsesClosures() const
 {
-	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<const DartFnBase*>(piece); });
+	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<CreatedClosure>(piece); });
 }
 
 DartText DartText::IndentedByTwo() const
@@ -82,14 +82,14 @@ DartText DartText::IndentedByTwo() const
 			indented += indentedText;
 		}
 		else {
-			indented += (atLineStart ? "  " : "") + DartText(std::get<const DartFnBase*>(piece));
+			indented += (atLineStart ? "  " : "") + DartText(std::get<CreatedClosure>(piece));
 			atLineStart = false;
 		}
 	}
 	return atLineStart ? indented : indented + "\n";
 }
 
-std::string DartText::WithClosures(const std::unordered_map<const DartFnBase*, std::string>& dartOfClosure) const
+std::string DartText::WithClosures(const std::map<CreatedClosure, std::string>& dartOfClosure) const
 {
 	std::string result;
 	for (const auto& piece : pieces) {
@@ -99,7 +99,7 @@ std::string DartText::WithClosures(const std::unordered_map<const DartFnBase*, s
 		}
 		const auto lineStart = result.rfind('\n') + 1;
 		const std::string indentation(std::min(result.find_first_not_of(' ', lineStart), result.size()) - lineStart, ' ');
-		const auto& closure = dartOfClosure.at(std::get<const DartFnBase*>(piece));
+		const auto& closure = dartOfClosure.at(std::get<CreatedClosure>(piece));
 		for (size_t i = 0; i < closure.size(); ++i) {
 			result += closure[i];
 			if (closure[i] == '\n' && closure[i + 1] != '\n')

@@ -1,8 +1,10 @@
 #pragma once
 #include "DartText.h"
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 class DartClass;
 class DartField;
@@ -25,16 +27,20 @@ struct DartCode {
 
 // A function's Dart source without indentation, split where the source of the closures written inside it goes.
 struct DartFunctionSource {
+	DartFunction* dartFn;
+	int creationNumber;
 	std::string head;
 	DartText body;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	bool usesMathLibrary = false;
-	std::set<const DartFnBase*> capturingClosures;
+	std::set<CreatedClosure> capturingClosures;
 	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
 	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.
 	std::optional<DartText> declarationWithValue;
+	std::vector<DartFunctionSource> closures;
+	std::map<CreatedClosure, std::string> nameOfClosure;
 };
 
 std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);

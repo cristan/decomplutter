@@ -89,7 +89,7 @@ struct DecompiledBody {
 	std::set<FieldValueClass> fieldValueClasses;
 	std::set<const DartClass*> aliasedClasses;
 	// The closures that have to be written where they are used, as they use variables that are declared before that.
-	std::set<const DartFnBase*> capturingClosures;
+	std::set<CreatedClosure> capturingClosures;
 	// For a generative constructor whose code is all written as Dart.
 	std::optional<FieldsOfConstructor> fieldsOfConstructor;
 };

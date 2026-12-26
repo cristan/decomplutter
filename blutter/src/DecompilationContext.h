@@ -14,6 +14,8 @@
 // What decompiling a function reads about the whole app, and what it works out that other functions need too.
 struct DecompilationContext {
 	bool isObfuscated;
+	// The closures that dart/ writes inside each function.
+	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures;
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
 	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;
@@ -21,9 +23,6 @@ struct DecompilationContext {
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
-	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders;
-	std::unordered_map<const DartFunction*, Captures> capturesOfClosure;
-	std::unordered_map<const DartFunction*, std::unordered_multimap<const DartFnBase*, Captures>> capturesOfCreatedClosures;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;
 };

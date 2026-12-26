@@ -104,7 +104,7 @@ struct Consumed {
 	std::set<FieldValueClass> fieldValueClasses;
 	// The private classes of other libraries that the expressions name by their typedef.
 	std::set<const DartClass*> aliasedClasses;
-	std::set<const DartFnBase*> capturingClosures;
+	std::set<CreatedClosure> capturingClosures;
 	std::set<DartFunction*> namedFunctions;
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	bool usesMathLibrary = false;

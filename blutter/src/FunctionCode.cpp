@@ -1,10 +1,12 @@
 #include "pch.h"
 #include "FunctionCode.h"
+#include "DartFunction.h"
 #include <tuple>
 #include <variant>
 
 // Lists every member of a struct: leaving one out doesn't compile.
 #define MEMBERS_OF(Struct, ...) static auto membersOf(Struct& value) { auto& [__VA_ARGS__] = value; return std::tie(__VA_ARGS__); }
+MEMBERS_OF(CreatedClosure, closure, creationNumber)
 MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary)
 MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
@@ -14,7 +16,15 @@ MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
 MEMBERS_OF(FieldParameter, argNumber, offset, text)
 MEMBERS_OF(FieldsOfConstructor, parameters, fixedValues, assignedOffsets)
 MEMBERS_OF(FixedFieldValue, offset, text, dependsOnOrder, statementIndexes)
-MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, stats)
+MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, stats, closures)
+
+std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
+	std::map<CreatedClosure, std::string> nameOfClosure;
+	for (const auto& closure : closures)
+		if (!closure.name.empty())
+			nameOfClosure.emplace(CreatedClosure{ closure.dartFn, closure.creationNumber }, closure.name);
+	return nameOfClosure;
+}
 
 // The pointers are to objects that have a MadeInFirstProcess.
 template <typename Value>
@@ -49,11 +59,11 @@ void FunctionCodeBytes::readOrWrite(Value& value) {
 		value.resize(size);
 		readOrWriteBytes(value.data(), size);
 	}
-	else if constexpr (std::is_same_v<Value, std::variant<std::string, const DartFnBase*>>) {
+	else if constexpr (std::is_same_v<Value, std::variant<std::string, CreatedClosure>>) {
 		bool isText = std::holds_alternative<std::string>(value);
 		readOrWrite(isText);
 		if (isReading && !isText)
-			value.template emplace<const DartFnBase*>();
+			value.template emplace<CreatedClosure>();
 		std::visit([&](auto& piece) { readOrWrite(piece); }, value);
 	}
 	else if constexpr (requires { value.has_value(); }) {

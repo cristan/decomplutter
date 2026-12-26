@@ -77,10 +77,12 @@ std::string asmComments(const std::string& asmBody)
 	return comments;
 }
 
-DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunction& dartFn,
-	const std::optional<DecompiledBody>& decompiledBody, const std::string& asmBody, bool callsInitAsync, const std::set<std::string>& newVariables)
+// decompiledBody is that of the code, or a version of it with fewer statements.
+DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optional<DecompiledBody>& decompiledBody)
 {
-	const auto commentedAsm = asmComments(asmBody);
+	const auto& dartFn = *code.dartFn;
+	const auto& signature = *code.declaration;
+	const auto commentedAsm = asmComments(code.asmComments);
 	DartText statements;
 	if (decompiledBody)
 		for (const auto& statement : decompiledBody->statements)
@@ -94,7 +96,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
 	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
-	const auto marker = func.IsNull() ? (callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
+	const auto marker = func.IsNull() ? (code.callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
 	auto namedClasses = signature.namedClasses;
 	if (decompiledBody) {
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
@@ -107,14 +109,18 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
 	std::string declarations;
 	if (!decompiledBody)
-		for (const auto& name : newVariables)
+		for (const auto& name : code.newVariables)
 			declarations += std::format("  dynamic {};\n", name);
-	return { std::format("{}{}{}{}\n{}", sizeAndAddress, signature.text, marker, opening, declarations),
+	std::vector<DartFunctionSource> closures;
+	for (const auto& closure : code.closures)
+		if (closure.declaration)
+			closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
+	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}\n{}", sizeAndAddress, signature.text, marker, opening, declarations),
 		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),
 		decompiledBody && decompiledBody->usesMathLibrary,
-		decompiledBody ? decompiledBody->capturingClosures : std::set<const DartFnBase*>(), std::move(declarationWithValue) };
+		decompiledBody ? decompiledBody->capturingClosures : std::set<CreatedClosure>(), std::move(declarationWithValue), std::move(closures), code.NameOfClosure() };
 }
 
 // Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
@@ -313,7 +319,7 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 				if (!valueOfField.empty())
 					for (auto* constructor : constructors) {
 						const auto& code = codeOfFunction.at(constructor);
-						dartSources.insert_or_assign(constructor, dartFunctionSource(*code.declaration, *constructor, withoutFieldValues(*code.decompiledBody, valueOfField), code.asmComments, code.callsInitAsync, code.newVariables));
+						dartSources.insert_or_assign(constructor, dartFunctionSource(code, withoutFieldValues(*code.decompiledBody, valueOfField)));
 					}
 				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes),
 					std::back_inserter(dartClass.declarations));
@@ -417,8 +423,7 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 {
 	CodeAnalyzer analyzer(app);
 	std::map<uint64_t, DartFunction*> addedFunctionAt;
-	for (size_t i = 0; i < functions.size(); ++i) {
-		auto& code = codeOfFunction.at(functions[i]);
+	const std::function<void(FunctionCode&)> writeFunctionsCalledBy = [&](FunctionCode& code) {
 		for (const auto addr : code.addrsOfFunctionsToAdd) {
 			auto*& dartFn = addedFunctionAt[addr];
 			if (dartFn == nullptr) {
@@ -434,20 +439,22 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 						context.argumentsOfDispatchCall.try_emplace(il->Start());
 				interpretLeftShiftsByOne(*dartFn, context);
 				functions.push_back(dartFn);
-				codeOfFunction.emplace(dartFn, functionCode(dartFn, context, declarationOf));
+				codeOfFunction.emplace(dartFn, functionCode({ .dartFn = dartFn }, context, declarationOf, {}, {}));
 			}
 			if (code.decompiledBody)
 				code.decompiledBody->namedFunctions.insert(dartFn);
 		}
-	}
+		std::ranges::for_each(code.closures, writeFunctionsCalledBy);
+	};
+	for (size_t i = 0; i < functions.size(); ++i)
+		writeFunctionsCalledBy(codeOfFunction.at(functions[i]));
 }
 #endif
 
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
 	std::unordered_set<std::string> takenPaths;
-	auto loaders = closureLoaders();
-	const auto closures = closuresByParent(loaders);
+	const auto closures = closuresByParent(closureLoaders());
 	const auto numberedNameOfClosure = numberedClosureNames(closures);
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
 	std::vector<DartFile> dartFiles;
@@ -457,7 +464,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const bool isObfuscated = app.IsObfuscated();
 
 #ifndef NO_CODE_ANALYSIS
-	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure, std::move(loaders));
+	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(context);
 	findWhetherEvenNumbersAreSmis(context);
 	findTypesOfUnboxedFields(context);
@@ -487,6 +494,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			std::ranges::copy_if(dartCls->Functions(), std::back_inserter(functions), [&](const DartFunction* dartFn) { return isWrittenInDartFolder(*dartFn, isObfuscated); });
 
 	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [&](DartFunction* dartFn) { return !isWrittenInDartFolder(*dartFn, isObfuscated) && dartFn->GetAnalyzedData() != nullptr; });
+	std::unordered_set<const DartFunction*> functionsInsideOthers;
+	for (const auto& closuresInside : std::views::values(closures))
+		functionsInsideOthers.insert(closuresInside.begin(), closuresInside.end());
+	std::erase_if(functions, [&](const DartFunction* dartFn) { return functionsInsideOthers.contains(dartFn); });
 
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
@@ -497,23 +508,35 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn.Name(); });
 		const auto selector = app.DispatchTable().SelectorOffset(dartFn);
 		return dartSignature(dartFn, onlyExistsAsTearOff, clues, selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0,
-			closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
+			!clues.closureName.empty() ? clues.closureName : closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
 #ifndef NO_CODE_ANALYSIS
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
 #else
+	const std::function<FunctionCode(DartFunction*, std::vector<DartFunction*>)> codeWithoutAnalysis = [&](DartFunction* dartFn, std::vector<DartFunction*> enclosing) {
+		FunctionCode code{ .dartFn = dartFn, .declaration = declarationOf(*dartFn, {}) };
+		enclosing.push_back(dartFn);
+		if (const auto closuresInside = closures.find(dartFn); closuresInside != closures.end())
+			for (auto* closure : closuresInside->second)
+				if (std::ranges::find(enclosing, closure) == enclosing.end())
+					code.closures.push_back(codeWithoutAnalysis(closure, enclosing));
+		return code;
+	};
 	std::unordered_map<const DartFunction*, FunctionCode> codeOfFunction;
 	for (auto* dartFn : functions)
-		codeOfFunction.emplace(dartFn, FunctionCode{ .declaration = declarationOf(*dartFn, {}) });
+		codeOfFunction.emplace(dartFn, codeWithoutAnalysis(dartFn, {}));
 #endif
 
 	const auto addAliasedClassesOf = [&](const DartCode& code, const DartLibrary& library) {
 		std::ranges::copy_if(code.namedClasses, std::inserter(aliasedClasses, aliasedClasses.end()),
 			[&](const DartClass* named) { return &named->Library() != &library && named->NameInOtherLibraries() != named->Name(); });
 	};
-	for (auto* dartFn : functions) {
-		const auto& code = codeOfFunction.at(dartFn);
+	std::unordered_map<const DartFunction*, const FunctionCode*> firstCopyOfFunction;
+	std::vector<const FunctionCode*> firstCopies;
+	const std::function<void(const FunctionCode&)> addSource = [&](const FunctionCode& code) {
+		if (firstCopyOfFunction.emplace(code.dartFn, &code).second)
+			firstCopies.push_back(&code);
 		const bool isWrittenAsDart = code.declaration && code.decompiledBody;
 		for (const auto& call : code.fieldsConstructorCalls)
 			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
@@ -521,15 +544,18 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
 		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
 		if (code.declaration) {
-			addAliasedClassesOf(*code.declaration, dartFn->Class().Library());
-			dartSources.emplace(dartFn, dartFunctionSource(*code.declaration, *dartFn, code.decompiledBody, code.asmComments, code.callsInitAsync, code.newVariables));
+			addAliasedClassesOf(*code.declaration, code.dartFn->Class().Library());
+			dartSources.try_emplace(code.dartFn, dartFunctionSource(code, code.decompiledBody));
 			if (code.decompiledBody) {
 				addFieldUses(*code.decompiledBody, classes);
 				aliasedClasses.insert(code.decompiledBody->aliasedClasses.begin(), code.decompiledBody->aliasedClasses.end());
 				declareVariablesWithoutFieldObject(code.decompiledBody->namedTopLevelVariables);
 			}
 		}
-	}
+		std::ranges::for_each(code.closures, addSource);
+	};
+	for (auto* dartFn : functions)
+		addSource(codeOfFunction.at(dartFn));
 
 	for (auto dartLib : app.libs) {
 		std::vector<DartClass*> classesOfFile;
@@ -586,17 +612,17 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (auto& dartClass : dartFile.classes)
 			std::erase_if(dartClass.functionsWithoutDart, [&](DartFunction* dartFn) { return writtenFunctions.contains(wrappedFunction(*dartFn)); });
 
-	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) { return sourceWithClosures(dartFn, surroundingLibrary, dartSources, closures, numberedNameOfClosure); };
+	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) { return sourceWithClosures(dartSources.at(dartFn), surroundingLibrary); };
 	const auto commentsAndClosuresOf = [&](DartFunction* dartFn) {
-		DartCode comments{ commentedFunction(*dartFn, codeOfFunction.at(dartFn).asmComments) };
+		const auto& code = *firstCopyOfFunction.at(dartFn);
+		DartCode comments{ commentedFunction(*dartFn, code.asmComments) };
 		// A closure goes inside the Dart of the function that creates it, so the closures of a function without Dart go after it.
-		if (const auto it = closures.find(dartFn); it != closures.end())
-			for (auto* closure : it->second)
-				if (dartSources.contains(closure)) {
-					const auto closureSource = sourceOf(closure, dartFn->Class().Library());
-					comments.text += closureSource.text;
-					comments.AddReferencesOf(closureSource);
-				}
+		for (const auto& closure : code.closures)
+			if (closure.declaration) {
+				const auto closureSource = sourceWithClosures(dartFunctionSource(closure, closure.decompiledBody), dartFn->Class().Library());
+				comments.text += closureSource.text;
+				comments.AddReferencesOf(closureSource);
+			}
 		return comments;
 	};
 	std::set<std::string> importedUris;
@@ -614,11 +640,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;
 	UnwrittenCodeCounts unwrittenCode;
-	for (const auto* dartFn : functions) {
-		const auto& stats = codeOfFunction.at(dartFn).stats;
-		for (const auto outcome : stats.outcomes)
+	for (const auto* code : firstCopies) {
+		for (const auto outcome : code->stats.outcomes)
 			++countOfOutcome[outcome];
-		countUnwrittenCode(stats.unwrittenKinds, dartFn->Address(), unwrittenCode);
+		countUnwrittenCode(code->stats.unwrittenKinds, code->dartFn->Address(), unwrittenCode);
 	}
 	printDecompilationStats(countOfOutcome, unwrittenCode);
 #endif

@@ -1,24 +1,34 @@
 #pragma once
+#include <compare>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
 class DartFnBase;
 struct SsaValue;
 
+// creationNumber counts the earlier places in the function's code that create the same closure, as each can capture other variables.
+// It's 0 for a closure that captures nothing.
+struct CreatedClosure {
+	const DartFnBase* closure;
+	int creationNumber;
+
+	auto operator<=>(const CreatedClosure&) const = default;
+};
+
 // Dart code with references to the closures it uses.
 class DartText {
 public:
-	using Piece = std::variant<std::string, const DartFnBase*>;
+	using Piece = std::variant<std::string, CreatedClosure>;
 
 	DartText() = default;
 	DartText(std::string text);
 	DartText(const char* text) : DartText(std::string(text)) {}
-	DartText(const DartFnBase* closure) : pieces{ closure } {}
+	DartText(const CreatedClosure& closure) : pieces{ closure } {}
 
 	DartText& operator+=(const DartText& other);
 	friend DartText operator+(DartText text, const DartText& other) { return std::move(text += other); }
@@ -29,11 +39,11 @@ public:
 	void MarkAsDartOf(const SsaValue* value);
 	// Returns what follows the Dart of the value, such as `.length` in `arg0.length`, or nothing when the text doesn't start with it.
 	std::optional<DartText> AfterDartOf(const SsaValue* value) const;
-	int UseCount(const DartFnBase* closure) const;
+	int UseCount(const CreatedClosure& closure) const;
 	bool UsesClosures() const;
 	DartText IndentedByTwo() const;
 	// Returns the code with the Dart of each closure where it is used, its later lines indented like the line it is used on.
-	std::string WithClosures(const std::unordered_map<const DartFnBase*, std::string>& dartOfClosure) const;
+	std::string WithClosures(const std::map<CreatedClosure, std::string>& dartOfClosure) const;
 
 private:
 	std::vector<Piece> pieces;

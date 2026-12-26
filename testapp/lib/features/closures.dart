@@ -75,6 +75,18 @@ List<int Function()> closuresCapturingLoopVariable(int count) {
   return closures;
 }
 
+@preferInline
+bool Function(String) _isTheme(String theme) => (String name) => name == theme;
+
+@neverInline
+bool Function(String) closureCapturingInlinedParameter(String theme) => _isTheme(theme);
+
+@neverInline
+bool Function(String) closureCapturingInlinedText(String theme) => _isTheme('$theme mode');
+
+@neverInline
+List<bool Function(String)> closuresCapturingInlinedParameters(String theme, String otherTheme) => [_isTheme(theme), _isTheme(otherTheme)];
+
 class Counter {
   int count = 0;
 
@@ -145,6 +157,9 @@ void exerciseClosures() {
   use(capturedTextReadBeforeChange(unknown()));
   use(capturedTextInterpolatedBeforeChange(unknown()));
   use(closuresCapturingLoopVariable(unknown()));
+  use(closureCapturingInlinedParameter(unknown()));
+  use(closureCapturingInlinedText(unknown()));
+  use(closuresCapturingInlinedParameters(unknown(), unknown()));
   use(closureCapturingThis());
   use(localFunctionTornOffTwice());
   use(capturingLocalFunctionTornOffTwice());

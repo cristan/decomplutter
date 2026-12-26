@@ -1,4 +1,5 @@
 #pragma once
+#include "DartText.h"
 #include "FunctionCfg.h"
 #include "Loops.h"
 #include "Ssa.h"
@@ -119,6 +120,9 @@ public:
 	std::optional<int64_t> ConstantIntStoredInTypedData(uint64_t storeAddr, A64::Register valReg, uint32_t size, intptr_t classId) const;
 	// Returns `tornOffCode` of the closure that the instruction creates, or null.
 	const DartFunction* MethodTornOffBy(ILInstr* il) const;
+	bool CapturesContext(ILInstr* closureAllocation) const;
+	// Returns nothing when the instruction creates no closure or when the closure isn't known.
+	std::optional<CreatedClosure> ClosureCreatedBy(ILInstr* il) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.

@@ -67,7 +67,7 @@ bool mayBeSmi(const VarValue* value) {
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
+	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), returnsUnboxedInt(returnsUnboxedInt), returnedValues(code.ReturnedValues()), thisClass(thisClass),
 	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
@@ -880,26 +880,16 @@ std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, 
 		return std::nullopt;
 	if (const auto* method = code.MethodTornOffBy(allocation))
 		return tearOff(allocation, *method, consumed);
-	const auto* context = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
-	const auto* function = code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
-	const bool hasContext = context == nullptr || context->RawTypeId() != dart::kNullCid;
-	if (function == nullptr)
+	const auto closure = code.ClosureCreatedBy(allocation);
+	if (!closure || !nameOfClosure.contains(*closure))
 		return std::nullopt;
-	const auto* fn = static_cast<const VarFunctionObject*>(function)->fn;
-	if (!nameOfClosure.contains(fn))
-		return std::nullopt;
-	if (hasContext) {
-		const auto createsClosure = [&](const auto& il) {
-			const auto* created = allocatesClosure(il.get()) ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
-			return created != nullptr && static_cast<const VarFunctionObject*>(created)->fn == fn;
-		};
-		if (const_cast<DartFnBase*>(fn)->AsFunction()->GetAnalyzedData() == nullptr || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }))
-			|| std::ranges::count_if(il_insns, createsClosure) != 1)
+	if (code.CapturesContext(allocation)) {
+		if (const_cast<DartFnBase*>(closure->closure)->AsFunction()->GetAnalyzedData() == nullptr || !contexts.IsContext(code.ValueReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg })))
 			return std::nullopt;
-		consumed.capturingClosures.insert(fn);
+		consumed.capturingClosures.insert(*closure);
 	}
 	consumed.instructions.insert(allocation->Start());
-	return Expression{ fn, kPrimaryPrecedence };
+	return Expression{ *closure, kPrimaryPrecedence };
 }
 
 std::optional<std::string> FunctionValues::capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const {

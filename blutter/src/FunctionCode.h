@@ -1,11 +1,16 @@
 #pragma once
 #include "DartCode.h"
 #include "DartEmitter.h"
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
 
 struct FunctionCode {
+	DartFunction* dartFn = nullptr;
+	// For a closure: its number in CreatedClosure, and the name that the function around it can use, if any.
+	int creationNumber = 0;
+	std::string name;
 	// Empty when dart/ doesn't need the function's assembly.
 	std::string asmComments;
 	// The classes that asmComments names by their typedef.
@@ -21,6 +26,11 @@ struct FunctionCode {
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<const DartClass*> classesWithInlinedConstructor;
 	EmitterStats stats;
+	// The closures written inside the function, one for each CreatedClosure.
+	// If the function is written inside one of them, that one has a name but no code.
+	std::vector<FunctionCode> closures;
+
+	std::map<CreatedClosure, std::string> NameOfClosure() const;
 };
 
 // Turns FunctionCodes into bytes for another process, and back.

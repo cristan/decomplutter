@@ -18,6 +18,25 @@ void main() {
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);
   });
 
+  test('recognizes the theme it was asked to look for', () {
+    final isDark = neverConstant(closureCapturingInlinedParameter('dark'));
+    expect(isDark('dark'), true);
+    expect(isDark('light'), false);
+    final isDarkMode = neverConstant(closureCapturingInlinedText('dark'));
+    expect(isDarkMode('dark mode'), true);
+    expect(isDarkMode('dark'), false);
+  });
+
+  test('recognizes each of two themes it was asked to look for', () {
+    final themeChecks = closuresCapturingInlinedParameters('dark', 'light');
+    final isDark = neverConstant(themeChecks.first);
+    final isLight = neverConstant(themeChecks.last);
+    expect(isDark('dark'), true);
+    expect(isDark('light'), false);
+    expect(isLight('light'), true);
+    expect(isLight('dark'), false);
+  });
+
   test('gives the chosen theme, and the dark one when none is chosen', () {
     final themeOrDark = neverConstant(genericClosureCapturingParameter<String>('dark'));
     expect(themeOrDark('light'), 'light');

@@ -53,15 +53,14 @@ private:
 	void declareVariablesWithoutFieldObject(const std::set<const DartField*>& variables);
 #ifndef NO_CODE_ANALYSIS
 	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
-		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure, std::unordered_map<DartFunction*, std::set<DartFunction*>> loaders);
+		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 	std::string annotationOf(const AsmText& asmText);
-	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+	FunctionCode functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf,
+		const Captures& captures, std::vector<DartFunction*> enclosing);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
-	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
-	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);
 	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
 	static void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context);
 	static void nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context);
