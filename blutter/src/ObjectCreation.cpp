@@ -49,6 +49,8 @@ public:
 		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
 		if (publicFactory != nullptr && !publicFactory->addedArgument.empty())
 			arguments += (arguments == "" ? "" : ", ") + publicFactory->addedArgument;
+		if (const auto comment = sourceCall ? sourceCall->UnknownArgumentsComment() : ""; !comment.empty())
+			arguments += (arguments == "" ? "" : " ") + comment;
 		const auto constructorName = publicFactory != nullptr ? publicFactory->name : sourceCall ? sourceCall->constructorName : "";
 		const auto calledConstructor = sourceCall ? className + *typesText + (constructorName.empty() ? "" : "." + constructorName) : constructor.WithTypeArguments(className, *typesText);
 		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = &cls, .createdType = className + *typesText };
@@ -127,8 +129,6 @@ private:
 		if (!constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
 			return literal("0");
 		// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
-		if (const auto* field = constructor.cls->SourceField(offset))
-			return literal(field->type == "double" ? "0.0" : "0");
 		const auto type = constructor.cls->TypeOfUnboxedField(offset);
 		return type ? std::optional(literal(type == DartClass::UnboxedType::Double ? "0.0" : "0")) : std::nullopt;
 	}
@@ -138,8 +138,7 @@ std::optional<SourceConstructorCall> sourceCallOf(const FunctionInstructions& co
 	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
 	std::map<int32_t, FieldValue> valueOfField;
 	for (const auto& [offset, store] : storeOfField) {
-		const auto* field = cls.SourceField(offset);
-		const bool isUnboxedDouble = field != nullptr && field->type == "double" && cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize);
+		const bool isUnboxedDouble = cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize) && cls.TypeOfUnboxedField(offset) == DartClass::UnboxedType::Double;
 		const VarDouble zero(0);
 		const VarInteger smiZero(0, dart::kSmiCid);
 		const VarNull null;

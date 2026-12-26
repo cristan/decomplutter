@@ -156,8 +156,7 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 		for (const auto* owner = &dartCls; dartField == nullptr && owner != nullptr; owner = owner->Parent())
 			dartField = owner->InstanceField(offset);
 		const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset));
-		const auto* sourceField = dartCls.SourceField(offset);
-		const auto type = sourceField != nullptr ? sourceField->type : dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
+		const auto type = dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
 		if (type == "double")
 			return renderDartDouble(std::bit_cast<double>(bits));
 		return type == "int" || type == "num" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
@@ -195,6 +194,8 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 				return std::nullopt;
 			addArgument(name, *value);
 		}
+		if (const auto comment = sourceCall->UnknownArgumentsComment(); !comment.empty())
+			arguments += (arguments.empty() ? "" : " ") + comment;
 		return std::format("{}{}{}{}({})", className, typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
 	}
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {

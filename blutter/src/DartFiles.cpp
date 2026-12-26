@@ -474,6 +474,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);
 #endif
+	for (auto* dartCls : app.classes)
+		if (dartCls != nullptr)
+			dartCls->FindSourceFields();
 
 	const auto paramCountOfSelector = dispatchParameterCounts();
 

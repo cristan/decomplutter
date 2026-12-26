@@ -901,32 +901,37 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 			for (; interface != nullptr && !dartCls->IsSubclassOf(*interface); interface = interface->superCls)
 				interface->isImplementedByOthers = true;
 	}
+	const bool isObfuscated = IsObfuscated();
 	for (auto& [libraryAndName, sourceClass] : sourceClasses) {
-		const auto classOfObjects = [&](const std::string& type) -> const DartClass* {
+		const auto nameAndLibrary = [&](const std::string& type) {
 			const auto library = sourceClass.libraryOfType.find(type.substr(0, type.find_first_of("<?")));
-			return library != sourceClass.libraryOfType.end() && type.find(" Function(") == std::string::npos ? FindClass(library->second, library->first) : nullptr;
+			const bool isClass = library != sourceClass.libraryOfType.end() && !library->second.empty() && type.find(" Function(") == std::string::npos;
+			return isClass ? *library : std::pair<const std::string, std::string>{};
 		};
-		for (auto& field : sourceClass.fields)
-			field.cls = classOfObjects(field.type);
-		for (auto& method : std::views::values(sourceClass.methods))
-			method.returnedClass = classOfObjects(method.returnType);
+		for (auto& field : sourceClass.fields) {
+			const auto [name, library] = nameAndLibrary(field.type);
+			field.cls = FindClass(library, name);
+			field.isOfMissingClass = !name.empty() && !isObfuscated && classesNamed(library, name).empty();
+		}
+		for (auto& method : std::views::values(sourceClass.methods)) {
+			const auto [name, library] = nameAndLibrary(method.returnType);
+			method.returnedClass = FindClass(library, name);
+		}
 	}
+}
+
+std::vector<const DartClass*> DartApp::classesNamed(const std::string& libraryUrl, const std::string& name) const
+{
+	std::vector<const DartClass*> classesOfLibrary;
+	if (const auto found = classesWithName.find(name); found != classesWithName.end())
+		std::ranges::copy_if(found->second, std::back_inserter(classesOfLibrary), [&](const DartClass* dartCls) { return dartCls->Library().url == libraryUrl; });
+	return classesOfLibrary;
 }
 
 const DartClass* DartApp::FindClass(const std::string& libraryUrl, const std::string& name) const
 {
-	const auto found = classesWithName.find(name);
-	if (found == classesWithName.end())
-		return nullptr;
-	const DartClass* only = nullptr;
-	for (const auto* dartCls : found->second) {
-		if (dartCls->Library().url != libraryUrl)
-			continue;
-		if (only != nullptr)
-			return nullptr;
-		only = dartCls;
-	}
-	return only;
+	const auto found = classesNamed(libraryUrl, name);
+	return found.size() == 1 ? found.front() : nullptr;
 }
 
 void DartApp::PickClassNames()
@@ -1085,6 +1090,8 @@ void DartApp::walkObject(dart::Object& obj)
 		}
 		else {
 			auto p = reinterpret_cast<dart::CompressedObjectPtr*>(ptr + offset);
+			if (const auto* valueClass = classes[p->IsHeapObject() ? p->Decompress(heap_base()).GetClassId() : dart::kMintCid])
+				dartCls->AddClassOfFieldValue((int32_t)offset, *valueClass);
 			if (!p->IsHeapObject()) {
 				// SMI. assume Mint but the value is small
 				dartCls->AddField(offset, typeDb->Get(dart::kMintCid));

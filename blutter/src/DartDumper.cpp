@@ -376,6 +376,25 @@ static std::optional<UnboxedFieldAccess> unboxedFieldAccess(ILInstr* il)
 	}
 }
 
+// Returns kIllegalCid when the class isn't known. All strings get the class of one-byte strings, and all integers that of Mint.
+static intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value)
+{
+	if (const auto* constant = code.LoadedConstant(value))
+		switch (constant->RawTypeId()) {
+		case dart::kIntegerCid: return dart::kMintCid;
+		case dart::kStringCid: return dart::kOneByteStringCid;
+		case dart::kSentinelCid: return dart::kIllegalCid;
+		case dart::kInstanceCid: return static_cast<const VarInstance*>(constant)->cls->Id();
+		case VarValue::Collection: return dart::Instance::Handle(static_cast<const VarCollection*>(constant)->collection).GetClassId();
+		default: return std::max(constant->RawTypeId(), (int)dart::kIllegalCid);
+		}
+	if (value->kind == SsaValue::SetByRuntime && !value->var.slot && value->var.reg == dart::kStackTraceObjectReg)
+		return dart::kStackTraceCid;
+	ILInstr* definition = code.DefinitionOf(value);
+	const bool isClosure = definition != nullptr && code.ClosureCreatedBy(definition);
+	return isClosure ? dart::kClosureCid : code.ClassIdOfCreatedList(value);
+}
+
 void DartDumper::findWhatFieldsHold(const DecompilationContext& context)
 {
 	using Field = std::pair<DartClass*, int32_t>;
@@ -414,6 +433,8 @@ void DartDumper::findWhatFieldsHold(const DecompilationContext& context)
 				if (cls == nullptr)
 					continue;
 				const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
+				if (const auto* valueClass = app.GetClass(classIdOf(code, stored)))
+					cls->AddClassOfFieldValue(offset, *valueClass);
 				for (const SsaValue* possible : PossibleValuesOf({ stored })) {
 					if (const auto* created = classOfCreatedObject(possible))
 						cls->AddTypeStoredInField(offset, *created);

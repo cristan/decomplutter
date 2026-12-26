@@ -20,12 +20,16 @@ struct SourceClass {
 		std::string type;
 		// Whether every constructor sets it to something other than null.
 		bool alwaysHoldsObject;
+		// Whether its type is a function type, such as `VoidCallback?`.
+		bool holdsFunction;
 		// The getter that only returns the field, if any, such as `widget` for the field `_widget` of State.
 		std::string getter;
 		// Whether that getter returns the field with a null check, such as `T get widget => _widget!;`.
 		bool getterChecksNull;
 		// The app's class for the type, or null when it has none or the type isn't a class of Flutter or the Dart SDK.
 		const DartClass* cls = nullptr;
+		// Whether its type is a class that the app doesn't have. Always false in obfuscated apps, whose class names don't show it.
+		bool isOfMissingClass = false;
 	};
 	struct MethodParameter {
 		std::string name;
@@ -95,8 +99,12 @@ struct SourceConstructorCall {
 	};
 	std::string constructorName;
 	std::vector<Argument> arguments;
+	std::vector<std::string> unknownRequiredArguments;
 	// Whether the constructor gives every field its value.
 	bool isExact = true;
+
+	// Such as `/* unknown arguments: child */`, or empty.
+	std::string UnknownArgumentsComment() const;
 };
 
 // Has `field_c: value` for a field that no parameter is known to set.

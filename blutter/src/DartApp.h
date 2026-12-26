@@ -108,6 +108,7 @@ private:
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
+	std::vector<const DartClass*> classesNamed(const std::string& libraryUrl, const std::string& name) const;
 	std::unordered_map<std::string, std::string> restoredNames;
 
 	// the dart Bulit-in type class id

@@ -90,12 +90,26 @@ struct MatchedFields {
 	bool hasCalculatedArgument = false;
 	// The offsets of fields that aren't null and whose value the constructor doesn't explain.
 	std::vector<int32_t> unexplainedOffsets;
+	// The parameters that set fields without a known offset, such as those that the compiler dropped.
+	std::set<std::string> parametersOfFieldsWithoutOffset;
+	// The parameters whose argument may be written as `field_c: value`.
+	std::set<std::string> parametersInUnexplainedFields;
 	bool isExact = true;
 };
+
+// Whether a field that is never null has no known value, because a constructor that the app kept sets it.
+bool lacksValueOfFieldWithObject(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
+	const auto& offsets = cls.OffsetsOfSourceFields();
+	for (size_t i = 0; i < offsets.size(); ++i)
+		if (cls.Source()->fields[i].alwaysHoldsObject && offsets[i] && !valueOfField.contains(*offsets[i]))
+			return true;
+	return false;
+}
 
 // Returns nothing when the constructor doesn't fit the class or explains none of the values.
 std::optional<MatchedFields> matchFields(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
 	const FieldValue null{ kNull, nullptr };
+	const bool isFieldSetByKeptConstructor = std::ranges::any_of(withSuperclasses(cls), [&](const DartClass* layer) { return lacksValueOfFieldWithObject(*layer, valueOfField); });
 	MatchedFields matched;
 	std::vector<FieldFromBits> fieldsFromBits;
 	std::set<int32_t> explainedOffsets;
@@ -107,22 +121,31 @@ std::optional<MatchedFields> matchFields(const SourceClass::Constructor& constru
 		for (size_t i = 0; i < layer->Source()->fields.size(); ++i, ++index) {
 			if (index >= constructor.fieldValues.size())
 				return std::nullopt;
-			if (offsets.empty()) {
+			const auto& expected = constructor.fieldValues[index];
+			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
+			const auto found = offsets[i] ? valueOfField.find(*offsets[i]) : valueOfField.end();
+			if (!offsets[i] || (found == valueOfField.end() && isFieldSetByKeptConstructor)) {
+				if (!offsets[i] && isFromParameter) {
+					const auto parameter = expected.substr(kArgumentPrefix.size());
+					matched.parametersOfFieldsWithoutOffset.insert(parameter);
+					const auto mayBeArgument = [&](const auto& offsetAndValue) {
+						return offsetAndValue.second.constantText != kNull && layer->MayBeUnfoundSourceField(offsetAndValue.first, layer->Source()->fields[i]);
+					};
+					if (std::ranges::any_of(valueOfField, mayBeArgument))
+						matched.parametersInUnexplainedFields.insert(parameter);
+				}
 				matched.isExact = false;
 				continue;
 			}
-			const auto offset = offsets[i];
-			const auto found = valueOfField.find(offset);
+			const auto offset = *offsets[i];
 			const auto& value = found != valueOfField.end() ? found->second : null;
 			if (value.constantText == kNull && layer->Source()->fields[i].alwaysHoldsObject)
 				return std::nullopt;
-			const auto& expected = constructor.fieldValues[index];
 			if (expected.starts_with(kBitsPrefix)) {
 				fieldsFromBits.emplace_back(offset, value.constantText, expected);
 				explainedOffsets.insert(offset);
 				continue;
 			}
-			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
 			if (isFromParameter ? matched.argumentOfParameter.try_emplace(expected.substr(kArgumentPrefix.size()), KnownArgument{ offset, value }).first->second.value.Equals(value)
 				: !expected.empty() && expected == value.constantText)
 				explainedOffsets.insert(offset);
@@ -156,17 +179,21 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 		return std::nullopt;
 	ConstructorFit fit{ { .constructorName = constructor.name, .isExact = matched->isExact } };
 	std::vector<SourceConstructorCall::Argument> omittedPositional;
+	bool isPositionKnown = true;
 	for (const auto& parameter : constructor.parameters) {
 		const auto known = matched->argumentOfParameter.find(parameter.name);
 		if (known == matched->argumentOfParameter.end()) {
-			if (parameter.isRequired && !parameter.isNamed)
+			if (parameter.isRequired && !parameter.isNamed && !matched->parametersOfFieldsWithoutOffset.contains(parameter.name))
 				return std::nullopt;
+			if (parameter.isRequired && !matched->parametersInUnexplainedFields.contains(parameter.name))
+				fit.call.unknownRequiredArguments.push_back(parameter.name);
 			fit.call.isExact &= !parameter.isRequired;
+			isPositionKnown &= parameter.isNamed;
 			continue;
 		}
 		const auto& [offset, value, calculatedText] = known->second;
 		fit.parametersWithValue += value.constantText != kNull;
-		const SourceConstructorCall::Argument argument{ parameter.isNamed ? parameter.name : "", offset, calculatedText };
+		const SourceConstructorCall::Argument argument{ parameter.isNamed || !isPositionKnown ? parameter.name : "", offset, calculatedText };
 		if (!parameter.isRequired && !parameter.defaultValue.empty() && value.constantText == parameter.defaultValue) {
 			if (!parameter.isNamed)
 				omittedPositional.push_back(argument);
@@ -199,7 +226,7 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 		if (parts[0] == "class")
 			cls = &classes[{ parts[1], parts[2] }];
 		else if (parts[0] == "field")
-			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), parts[4], !parts[5].empty() });
+			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), !parts[4].empty(), parts[5], !parts[6].empty() });
 		else if (parts[0] == "method")
 			method = &(cls->methods[parts[1]] = { !parts[3].empty(), !parts[4].empty(), parts[2], std::stoi(parts[5]), std::stoi(parts[6]) });
 		else if (parts[0] == "argument")
@@ -237,8 +264,8 @@ std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, cons
 			continue;
 		if (cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
 			const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(address + offset));
-			const auto* field = cls.SourceField(offset);
-			valueOfField.emplace(offset, FieldValue{ field == nullptr ? "" : field->type == "double" ? constantText(std::bit_cast<double>(bits)) : std::to_string((int64_t)bits), nullptr });
+			const auto type = cls.TypeOfUnboxedField(offset);
+			valueOfField.emplace(offset, FieldValue{ !type ? "" : type == DartClass::UnboxedType::Double ? constantText(std::bit_cast<double>(bits)) : std::to_string((int64_t)bits), nullptr });
 			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
 			continue;
 		}
@@ -278,7 +305,7 @@ std::string sourceConstantText(const dart::Object& value, const std::unordered_m
 		return name.IsString() ? cls.Name() + "." + name.ToCString() : "";
 	}
 	const auto layers = withSuperclasses(cls);
-	if (std::ranges::any_of(layers, [](const DartClass* layer) { return layer->Source() == nullptr || layer->OffsetsOfSourceFields().size() != layer->Source()->fields.size(); }))
+	if (std::ranges::any_of(layers, [](const DartClass* layer) { return layer->Source() == nullptr || std::ranges::count(layer->OffsetsOfSourceFields(), std::optional<int32_t>{}) != 0; }))
 		return "";
 	std::vector<std::string> values;
 	for (const auto& fieldValue : std::views::values(fieldValuesOf(dart::Instance::Cast(value), cls, fieldsConstructorOfClassId)))
@@ -310,6 +337,10 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 	}
 	}
 	return "";
+}
+
+std::string SourceConstructorCall::UnknownArgumentsComment() const {
+	return unknownRequiredArguments.empty() ? "" : "/* unknown arguments: " + joined(unknownRequiredArguments) + " */";
 }
 
 std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant) {

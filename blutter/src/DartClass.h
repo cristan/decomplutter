@@ -100,8 +100,9 @@ public:
 	const std::set<int32_t>& NullValueOffsets() const { return nullValueOffsets; }
 	enum class UnboxedType { Int, Double };
 	void AddUnboxedFieldAccess(int32_t offset, UnboxedType type) { classDeclaringFieldAt(*this, offset).accessedTypesOfUnboxedField[offset].insert(type); }
-	// Returns nothing unless all known uses of the field agree on its type.
+	// The type in the source, or else the one that all known uses of the field agree on, if any.
 	std::optional<UnboxedType> TypeOfUnboxedField(int32_t offset) const;
+	void AddClassOfFieldValue(int32_t offset, const DartClass& valueClass) { classDeclaringFieldAt(*this, offset).classesOfFieldValues[offset].insert(&valueClass); }
 	void AddTypeStoredInField(int32_t offset, const DartClass& storedType) { classDeclaringFieldAt(*this, offset).typesStoredInFields[offset].insert(&storedType); }
 	// Returns the types of the values that functions are seen to store in the field. It can hold values of other types too.
 	std::set<const DartClass*> TypesStoredInField(int32_t offset) const;
@@ -118,8 +119,12 @@ public:
 	// The declaration in the source of Flutter or the Dart SDK, which is that of the mixin for a class such as `_ThemeData&Object&Diagnosticable`.
 	const SourceClass* Source() const { return sourceClass; }
 	void SetSourceClass(const SourceClass& sourceCls);
-	// Empty when the app has other fields than the source, as when the compiler dropped one.
-	const std::vector<int32_t>& OffsetsOfSourceFields() const { return offsetsOfSourceFields; }
+	// Finds the offsets of the fields in the source. Call it after adding everything that shows what the fields hold.
+	void FindSourceFields();
+	// The offset of each field in the source, or nothing when the compiler dropped it or its offset isn't certain.
+	const std::vector<std::optional<int32_t>>& OffsetsOfSourceFields() const { return offsetsOfSourceFields; }
+	// Whether the field at the offset isn't matched with one in the source, but may be the given one.
+	bool MayBeUnfoundSourceField(int32_t offset, const SourceClass::Field& field) const;
 	const SourceClass::Field* OwnSourceField(int32_t offset) const;
 	// Includes the fields of superclasses.
 	const SourceClass::Field* SourceField(int32_t offset) const;
@@ -163,6 +168,7 @@ private:
 	}
 	int32_t firstOwnFieldOffset() const;
 	bool startsUnboxedField(int32_t offset) const;
+	bool mayBeSourceField(int32_t offset, const SourceClass::Field& field) const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;
@@ -191,8 +197,9 @@ private:
 	std::set<int32_t> nullValueOffsets;
 	std::map<int32_t, std::set<UnboxedType>> accessedTypesOfUnboxedField;
 	std::map<int32_t, std::set<const DartClass*>> typesStoredInFields;
+	std::map<int32_t, std::set<const DartClass*>> classesOfFieldValues;
 	const SourceClass* sourceClass = nullptr;
-	std::vector<int32_t> offsetsOfSourceFields;
+	std::vector<std::optional<int32_t>> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;
 	// The classes that objects of the type can have, which is empty for types such as `dynamic`.
 	std::vector<const DartClass*> concreteSubtypes;

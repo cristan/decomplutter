@@ -123,7 +123,18 @@ class Library:
     declarations: dict[str, Declaration] = field(default_factory=dict)
     constants: dict[str, Field] = field(default_factory=dict)
     functions: list[Function] = field(default_factory=list)
+    # The names of typedefs of function types, such as `VoidCallback`.
+    function_types: set[str] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+
+
+def is_function_type(type_name: str) -> bool:
+    depth = 0
+    for part in re.findall(r'\w+|[<({[\]})>]', type_name):
+        if part == 'Function' and depth == 0:
+            return True
+        depth += (part in '<({[') - (part in ']})>')
+    return False
 
 
 def end_of_string(source: str, start: int, quote: str) -> int:
@@ -277,8 +288,8 @@ class Parser:
     def file(self) -> None:
         while self.token.kind != 'end':
             native_name = self.native_name()
-            if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(lambda: self.constant_declaration(self.library)) \
-                    and not self.try_parse(lambda: self.function(self.library, native_name)):
+            if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(self.function_type_definition) \
+                    and not self.try_parse(lambda: self.constant_declaration(self.library)) and not self.try_parse(lambda: self.function(self.library, native_name)):
                 self.skip_body()
 
     def directive(self) -> bool:
@@ -305,6 +316,18 @@ class Parser:
             self.parts.append(uri)
         elif keyword != 'library' and uri is not None:
             (self.library.imports if keyword == 'import' else self.library.exports).append(directive)
+        return True
+
+    def function_type_definition(self) -> bool:
+        self.expect('typedef')
+        name = self.name()
+        if self.is_next('<'):
+            self.type_arguments()
+        self.expect('=')
+        if not is_function_type(self.type()):
+            raise UnsupportedSyntax('type')
+        self.expect(';')
+        self.library.function_types.add(name)
         return True
 
     def class_declaration(self) -> bool:

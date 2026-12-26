@@ -168,6 +168,11 @@ const DartField* DartClass::InstanceField(int32_t offset) const
 
 std::optional<DartClass::UnboxedType> DartClass::TypeOfUnboxedField(int32_t offset) const
 {
+	const auto* sourceField = SourceField(offset);
+	if (sourceField != nullptr && (sourceField->type == "double" || sourceField->type == "double?"))
+		return UnboxedType::Double;
+	if (sourceField != nullptr && (sourceField->type == "int" || sourceField->type == "int?"))
+		return UnboxedType::Int;
 	const auto& types = classDeclaringFieldAt(*this, offset).accessedTypesOfUnboxedField;
 	const auto known = types.find(offset);
 	return known != types.end() && known->second.size() == 1 ? std::optional(*known->second.begin()) : std::nullopt;
@@ -212,19 +217,59 @@ std::vector<int32_t> DartClass::DroppedFieldOffsets() const
 void DartClass::SetSourceClass(const SourceClass& sourceCls)
 {
 	sourceClass = &sourceCls;
+	offsetsOfSourceFields.assign(sourceCls.fields.size(), std::nullopt);
+}
+
+bool DartClass::mayBeSourceField(int32_t offset, const SourceClass::Field& field) const
+{
+	const auto* known = InstanceField(offset);
+	if (known != nullptr && known->Ptr() != nullptr)
+		return known->Name() == field.name;
+	if (startsUnboxedField(offset)) {
+		static const std::set<std::string> typesOfNumbers{ "double", "int", "num", "Comparable", "Object" };
+		return !field.holdsFunction && !field.isOfMissingClass && (field.cls == nullptr || typesOfNumbers.contains(field.cls->Name()));
+	}
+	const auto mayBeObjectOf = [&](const DartClass* valueClass) {
+		if (valueClass->Id() == dart::kNullCid)
+			return !field.alwaysHoldsObject;
+		if (field.holdsFunction)
+			return valueClass->Id() == dart::kClosureCid;
+		const auto types = valueClass->TypesOfObjects();
+		return !field.isOfMissingClass && (field.cls == nullptr || std::ranges::find(types, field.cls) != types.end());
+	};
+	const auto mayHoldValueOfType = [&](const DartClass* type) { return type->concreteSubtypes.empty() || std::ranges::any_of(type->concreteSubtypes, mayBeObjectOf); };
+	const auto values = classesOfFieldValues.find(offset);
+	return (values == classesOfFieldValues.end() || std::ranges::all_of(values->second, mayBeObjectOf)) && std::ranges::all_of(TypesStoredInField(offset), mayHoldValueOfType);
+}
+
+void DartClass::FindSourceFields()
+{
+	if (sourceClass == nullptr)
+		return;
+	const auto& sourceFields = sourceClass->fields;
 	std::vector<int32_t> offsets;
 	for (int32_t offset = firstOwnFieldOffset(); offset < size; offset += dart::kCompressedWordSize)
 		if (offset != type_argument_offset && (!unboxed_fields_bitmap.Get(offset / dart::kCompressedWordSize) || startsUnboxedField(offset)))
 			offsets.push_back(offset);
-	if (offsets.size() != sourceCls.fields.size())
+	// The order stays the same, so a field is certain when the first and last source field that it can be are equal.
+	std::vector<size_t> firstPossibleFields;
+	for (size_t field = 0; field < sourceFields.size() && firstPossibleFields.size() < offsets.size(); ++field)
+		if (mayBeSourceField(offsets[firstPossibleFields.size()], sourceFields[field]))
+			firstPossibleFields.push_back(field);
+	if (firstPossibleFields.size() < offsets.size())
 		return;
-	for (size_t i = 0; i < offsets.size(); ++i) {
-		const auto& field = sourceCls.fields[i];
-		const auto* known = InstanceField(offsets[i]);
-		if ((startsUnboxedField(offsets[i]) && field.type != "double" && field.type != "int") || (known != nullptr && known->Ptr() != nullptr && known->Name() != field.name))
-			return;
+	for (size_t field = sourceFields.size(); !offsets.empty();) {
+		if (!mayBeSourceField(offsets.back(), sourceFields[--field]))
+			continue;
+		if (field == firstPossibleFields[offsets.size() - 1])
+			offsetsOfSourceFields[field] = offsets.back();
+		offsets.pop_back();
 	}
-	offsetsOfSourceFields = std::move(offsets);
+}
+
+bool DartClass::MayBeUnfoundSourceField(int32_t offset, const SourceClass::Field& field) const
+{
+	return offset >= firstOwnFieldOffset() && offset < size && std::ranges::find(offsetsOfSourceFields, offset) == offsetsOfSourceFields.end() && mayBeSourceField(offset, field);
 }
 
 const SourceClass::Field* DartClass::OwnSourceField(int32_t offset) const

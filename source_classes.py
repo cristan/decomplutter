@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import dart_declarations
 import sdk_factories
-from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser
+from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser, is_function_type
 from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
 from sdk_factories import vm_library_files
 
@@ -179,7 +179,7 @@ class DartSource:
 
     @staticmethod
     def declared_in(library: Library, name: str):
-        return library.declarations.get(name) or library.constants.get(name) or any(function.name == name for function in library.functions)
+        return library.declarations.get(name) or library.constants.get(name) or name in library.function_types or any(function.name == name for function in library.functions)
 
     def imported(self, library: Library, directives: list[Import], name: str, visited: set[str]):
         """Returns the declaration or constant that imports or exports of a library give a name, and its library."""
@@ -242,6 +242,11 @@ class DartSource:
         # Typedefs and type parameters can stand for nullable types.
         type_name = declared.type.split('<')[0]
         return not declared.is_late and self.class_named(declaration.library, type_name) is not None and not declared.type.endswith('?')
+
+    def holds_function(self, declaration: Declaration, declared: Field) -> bool:
+        prefix, _, name = declared.type.split('<')[0].removesuffix('?').rpartition('.')
+        _, library = self.resolve(declaration.library, name, prefix or None)
+        return is_function_type(declared.type) or (library is not None and name in library.function_types)
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
@@ -497,7 +502,8 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
             for declared in declaration.fields:
                 getter = getters.get(declared.name)
-                lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
+                lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '',
+                              'function' if source.holds_function(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
             lines += function_lines(declaration.functions)
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
