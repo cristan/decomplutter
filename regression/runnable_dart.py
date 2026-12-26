@@ -4,6 +4,7 @@ import re
 import subprocess
 
 STATEMENT_END = re.compile(r';(?: //.*)?$')
+BODY_START = re.compile(r'\{(?: //.*)?$')
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
 UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
 IGNORED_ARGUMENTS = re.compile(r'/\* ignores its arguments and returns \w+ \*/\([^()]*\)')
@@ -15,7 +16,7 @@ def functions(lines):
         start = FUNCTION_START.match(line)
         if start and not lines[index + 1].lstrip().startswith('//'):
             header = index + 1
-            end = start[1] + '}' if lines[header].endswith('{') else ''
+            end = start[1] + '}' if BODY_START.search(lines[header]) else ''
             last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else STATEMENT_END.search(lines[i]))), header)
             yield header, last
 
@@ -35,7 +36,7 @@ def make_incomplete(path, line_indexes):
             lines[index] = ''
             continue
         _, header, last = min(around)
-        is_body_replaceable = index != header and lines[header].endswith('{')
+        is_body_replaceable = index != header and BODY_START.search(lines[header])
         for i in range(header + 1 if is_body_replaceable else header, last if is_body_replaceable else last + 1):
             lines[i] = ''
         if is_body_replaceable:
