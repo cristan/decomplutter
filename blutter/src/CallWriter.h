@@ -62,7 +62,9 @@ private:
 
 	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
 	std::string movedArgumentsComment(CallInstr* call);
-	bool receiverMayRun(CallInstr* call, DartFunction& fn);
+	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
+	// Returns the receiver's class, or its declared type, when that is known and can't run the function. Returns null otherwise.
+	const DartClass* receiverClassWithoutMethod(CallInstr* call, DartFunction& fn);
 	bool mayRunFunctionInDartFolder(CallInstr* call);
 	// Can return a function that `this` can't run,
 	// when the app has lost the name of the one that is called.

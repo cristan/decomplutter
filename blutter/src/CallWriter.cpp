@@ -43,16 +43,18 @@ std::string sharedCodeComment(const DartFunction& target, const DartClass* class
 
 }  // namespace
 
-bool CallWriter::receiverMayRun(CallInstr* call, DartFunction& fn) {
+const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFunction& fn) {
 	if (fn.Ptr() == dart::Function::null() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
-		return true;
+		return nullptr;
 	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
 	if (receiver == nullptr)
-		return true;
+		return nullptr;
 	if (values.IsThis(receiver))
-		return thisClass->MayRun(fn);
-	const auto* cls = values.DeclaredClassOf(receiver);
-	return cls == nullptr || cls->ValuesOfTypeMayRun(fn);
+		return thisClass->MayRun(fn) ? nullptr : thisClass;
+	if (const auto* created = values.ClassOfCreatedObject(receiver))
+		return created->MayRun(fn) ? nullptr : created;
+	const auto* declared = values.DeclaredClassOf(receiver);
+	return declared == nullptr || declared->ValuesOfTypeMayRun(fn) ? nullptr : declared;
 }
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
@@ -101,16 +103,14 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			consumed = {};
 			dart = instanceCall(*fn, call, consumed);
 		}
-		const bool mayRun = receiverMayRun(call, *fn);
-		if (dart && !mayRun) {
-			SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
-			dart->text += " " + sharedCodeComment(*target, values.IsThis(receiver) ? thisClass : values.DeclaredClassOf(receiver));
-		}
+		const auto* classWithoutMethod = receiverClassWithoutMethod(call, *fn);
+		if (dart && classWithoutMethod != nullptr)
+			dart->text += " " + sharedCodeComment(*target, classWithoutMethod);
 		if (dart) {
 			dart->text += movedArgumentsComment(call);
 			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
 		}
-		if (mayRun)
+		if (classWithoutMethod == nullptr)
 			return std::nullopt;
 		consumed = {};
 	}

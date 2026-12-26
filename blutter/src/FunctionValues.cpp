@@ -1025,6 +1025,14 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 	return std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsSameClass) ? returnedClass : nullptr;
 }
 
+const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) const {
+	ILInstr* definition = code.DefinitionOf(value);
+	if (definition == nullptr || !allocatesObject(definition))
+		return nullptr;
+	const int64_t classId = static_cast<CallInstr*>(definition)->GetFunction()->ReturnType();
+	return classesWithIds({ classId, classId }).onlyClass;
+}
+
 const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
 	auto* load = code.FieldLoadOf(value);
 	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;

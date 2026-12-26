@@ -101,6 +101,8 @@ public:
 	bool IsThis(SsaValue* value);
 	// Returns null unless the value comes from a late field, or the source of Flutter or the Dart SDK gives its type.
 	const DartClass* DeclaredClassOf(SsaValue* value);
+	// Returns null unless the function being decompiled creates the object.
+	const DartClass* ClassOfCreatedObject(const SsaValue* value) const;
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 

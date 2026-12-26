@@ -353,6 +353,9 @@ class TrayIcon {
   bool isShown = false;
 
   @neverInline
+  TrayIcon();
+
+  @neverInline
   void show() {
     isShown = true;
   }
@@ -360,6 +363,9 @@ class TrayIcon {
 
 class AppWindow {
   bool isOpen = false;
+
+  @neverInline
+  AppWindow();
 
   @neverInline
   void open() {
@@ -377,6 +383,12 @@ void callsOfMethodsWithEqualCode(Desktop desktop) {
   desktop.trayIcon.show();
   desktop.window.open();
 }
+
+@neverInline
+TrayIcon createShownTrayIcon() => TrayIcon()..show();
+
+@neverInline
+AppWindow createOpenWindow() => AppWindow()..open();
 
 class PriceFormatter {
   final String currency;
@@ -578,6 +590,8 @@ void exerciseClasses() {
   // The app keeps the names of both methods because closures are made of them.
   use(desktop.trayIcon.show);
   use(desktop.window.open);
+  use(createShownTrayIcon());
+  use(createOpenWindow());
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));

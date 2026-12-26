@@ -66,6 +66,10 @@ void main() {
     expect([trayIcon.isShown, window.isOpen], [true, true]);
   });
 
+  test('creates a shown tray icon and an open window', () {
+    expect([createShownTrayIcon().isShown, createOpenWindow().isOpen], [true, true]);
+  });
+
   test('gives back the temperature in Fahrenheit that it was set to', () {
     expect(instanceSetter(212.0), 212.0);
   });
