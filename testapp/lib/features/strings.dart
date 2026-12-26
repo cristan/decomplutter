@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'support.dart';
 
@@ -129,6 +130,9 @@ String? regExpGroup(String text) => RegExp(r'(\w+)@(\w+)\.com').firstMatch(text)
 List<int> utf8Encode(String text) => utf8.encode(text);
 
 @neverInline
+List<int> decompressGzip(List<int> bytes) => ZLibDecoder(gzip: true).convert(bytes);
+
+@neverInline
 String base64Encoding(List<int> bytes) => base64Encode(bytes);
 
 @neverInline
@@ -179,5 +183,6 @@ void exerciseStrings() {
   use(encodeComponent(unknown()));
   use(regExpGroup(unknown()));
   use(utf8Encode(unknown()));
+  use(decompressGzip(unknown()));
   use(base64Encoding(unknown()));
 }

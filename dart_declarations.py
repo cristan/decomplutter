@@ -56,7 +56,7 @@ class Constructor:
     # The constructor of the same class that it redirects to, if any.
     redirect_name: str | None = None
     redirect_arguments: tuple[list, dict] | None = None
-    has_body: bool = False
+    is_external: bool = False
     native_name: str | None = None
     used_names: set[str] = field(default_factory=set)
 
@@ -499,7 +499,7 @@ class Parser:
         self.declares_constructor = True
         name = self.name() if self.take('.') else ''
         self.position_of_name.setdefault(name, self.at)
-        constructor = Constructor(name, is_const, self.parameters(), native_name=native_name)
+        constructor = Constructor(name, is_const, self.parameters(), is_external=is_external, native_name=native_name)
         body_start = self.at
         if is_factory:
             redirects = self.is_next('=')
@@ -512,15 +512,9 @@ class Parser:
                 self.initializer(constructor)
                 if not self.take(','):
                     break
-        if is_external:
-            constructor.has_body = True
         if not self.take(';'):
             end = self.token.closing
             self.expect('{')
-            while self.is_next('assert'):
-                self.skip_until(';')
-                self.at += 1
-            constructor.has_body = self.at != end
             self.at = end + 1
         constructor.used_names = self.names_since(body_start) | {parameter.name for parameter in constructor.parameters if parameter.target}
         declaration.constructors[constructor.name] = constructor

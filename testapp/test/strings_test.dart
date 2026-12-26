@@ -19,6 +19,10 @@ void main() {
     expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
   });
 
+  test('unpacks compressed data', () {
+    expect(decompressGzip([31, 139, 8, 0, 0, 0, 0, 0, 0, 3, 243, 201, 79, 78, 204, 9, 78, 205, 75, 1, 0, 142, 12, 85, 212, 9, 0, 0, 0]), utf8Encode('LocalSend'));
+  });
+
   test('gives the number of the first character, also of a Japanese one', () {
     expect(codeUnitAt('LocalSend') == 76, true);
     expect(codeUnitAt('日本') == 26085, true);

@@ -285,8 +285,8 @@ class DartSource:
         return None
 
     def construct(self, declaration: Declaration, constructor: Constructor, positional: list, named: dict) -> dict | None:
-        """Returns the values of the fields by their class and name, or nothing when the body of a constructor may set some."""
-        if constructor.has_body:
+        """Returns the values that the fields have before the body runs, by their class and name, or nothing when the source doesn't show them."""
+        if constructor.is_external:
             return None
         variables = {}
         above_positional, above_named = [], {}
