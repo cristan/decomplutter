@@ -127,6 +127,8 @@ std::optional<CallArguments::Receiver> CallArguments::InstanceReceiver(DartFunct
 		return expression ? std::optional(Receiver{ std::move(*expression), valueInStackSlot(call, *slot) }) : std::nullopt;
 	}
 	const auto described = writableDescribedArguments(fn, call);
+	if (described && std::ranges::none_of(described->names, &std::string::empty))
+		return std::nullopt;
 	// When a call to a function that wasn't analyzed stores arguments on the stack,
 	// only an arguments descriptor shows where the receiver is.
 	if (fn.GetAnalyzedData() == nullptr && !described && code.HasStackArguments(call))

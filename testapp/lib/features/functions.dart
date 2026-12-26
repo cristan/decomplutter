@@ -189,6 +189,13 @@ String callWithNamedParameterPassedOn(String path, String fingerprint, bool regi
 class VolumeMeter {
   @neverInline
   String withNamedParameter(String channel, double volume, {String? device}) => '$channel $volume $device';
+
+  @neverInline
+  String range({int quietest = -60, int loudest = 0}) => '$quietest to $loudest';
+
+  // Has the same machine code as range.
+  @neverInline
+  static String defaultRange({int quietest = -60, int loudest = 0}) => '$quietest to $loudest';
 }
 
 @neverInline
@@ -201,6 +208,13 @@ String callThroughInterface(Describer describer, String first, String second) =>
 @neverInline
 String callOfOverrideIgnoringNamedParameter(DescriberUsingLast describer, String first, String second, bool detailed) =>
     detailed ? describer.describeBriefly(first, second: second) : describer.describeBriefly(first);
+
+@neverInline
+String callsOfMergedStaticAndInstanceMethod(VolumeMeter meter, int quietest, int loudest) =>
+    [
+      VolumeMeter.defaultRange(), VolumeMeter.defaultRange(quietest: quietest, loudest: loudest),
+      meter.range(), meter.range(quietest: quietest, loudest: loudest),
+    ].join(', ');
 
 @neverInline
 String arrowFunction(String name) => name.isEmpty ? 'anonymous' : name;
@@ -261,6 +275,7 @@ void exerciseFunctions() {
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
   use(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), unknown(), unknown(), unknown()));
+  use(callsOfMergedStaticAndInstanceMethod(VolumeMeter(), unknown(), unknown()));
   use(arrowFunction(unknown()));
   printMessage(unknown());
   voidFunction(unknown(), unknown());
