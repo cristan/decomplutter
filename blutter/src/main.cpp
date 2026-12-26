@@ -38,8 +38,10 @@ int main(int argc, char** argv)
 		app.LoadInfo();
 		if (sdkFactories)
 			app.LoadSdkFactories(args::get(sdkFactories));
-		if (sourceClasses)
+		if (sourceClasses) {
 			app.LoadSourceClasses(args::get(sourceClasses));
+			app.LoadInlinedMembers(args::get(sourceClasses));
+		}
 		app.PickClassNames();
 		app.ExitScope();
 

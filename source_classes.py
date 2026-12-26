@@ -63,6 +63,19 @@ class Instance:
 
 
 @dataclass(frozen=True)
+class StaticMember:
+    library: str
+    class_name: str
+    name: str
+
+
+@dataclass(frozen=True)
+class Call:
+    function: StaticMember
+    argument: object
+
+
+@dataclass(frozen=True)
 class Scope:
     library: Library
     declaration: Declaration | None = None
@@ -343,6 +356,8 @@ class DartSource:
             return as_declared(self.evaluate(declared.value, Scope(library, declaration), declared.type), declared.type)
         if declaration is not None and name in declaration.enum_values:
             return EnumValue(declaration.name, name)
+        if declaration is not None and name in declaration.static_fields:
+            return StaticMember(library.uri, declaration.name, name)
         if any(function.name == name and not function.accessor and (declaration is None or function.is_static) for function in (declaration or library).functions):
             return TearOff(f'{declaration.name}.{name}' if declaration is not None else name)
         return UNKNOWN
@@ -387,6 +402,8 @@ class DartSource:
                 return self.operate(expression[1], left, right)
             if isinstance(left, Argument):
                 return Argument(left.parameter, right) if left.fallback is None else UNKNOWN
+            if isinstance(left, (StaticMember, Call)):
+                return UNKNOWN
             return right if left is None else left
         return UNKNOWN
 
@@ -406,6 +423,9 @@ class DartSource:
 
     def call(self, expression: tuple, scope: Scope, declared_type: str):
         _, callee, positional, named = expression
+        arguments = [self.evaluate(value, scope) for value in positional]
+        if function := self.static_function(callee, scope):
+            return Call(function, arguments[0]) if len(arguments) == 1 and not named and UNKNOWN not in arguments else UNKNOWN
         constructor_name = ''
         if callee[0] == 'shorthand':
             declaration, constructor_name = self.class_named(scope.library, declared_type), callee[1]
@@ -415,8 +435,17 @@ class DartSource:
                 declaration, constructor_name = self.evaluate(callee[1], scope), callee[2]
         if not isinstance(declaration, Declaration):
             return UNKNOWN
-        return self.instance(declaration, constructor_name,
-                             [self.evaluate(value, scope) for value in positional], {name: self.evaluate(value, scope) for name, value in named.items()})
+        return self.instance(declaration, constructor_name, arguments, {name: self.evaluate(value, scope) for name, value in named.items()})
+
+    def static_function(self, callee: tuple, scope: Scope) -> StaticMember | None:
+        if callee[0] == 'name' and scope.declaration is not None and any(function.name == callee[1] and function.is_static for function in scope.declaration.functions):
+            return StaticMember(scope.library.uri, scope.declaration.name, callee[1])
+        if callee[0] == 'name' and any(function.name == callee[1] for function in scope.library.functions):
+            return StaticMember(scope.library.uri, '', callee[1])
+        owner = self.evaluate(callee[1], scope) if callee[0] == 'member' else None
+        if isinstance(owner, Declaration) and any(function.name == callee[2] and function.is_static for function in owner.functions):
+            return StaticMember(owner.library.uri, owner.name, callee[2])
+        return None
 
     @staticmethod
     def operate(symbol: str, *operands):
@@ -494,6 +523,72 @@ def public_members(library: Library) -> dict[str, list[tuple[str, str, str, str,
     return {owner: [member for member in found if [name for name, *_ in found].count(member[0]) == 1] for owner, found in members.items()}
 
 
+def part_lines(source: DartSource, value, depth: int = 0, field_name: str = '') -> list[tuple] | None:
+    """Returns the lines for what the code of a value does, or nothing when that isn't known."""
+    if isinstance(value, Argument):
+        return [('part', str(depth), 'argument', value.parameter)] if value.fallback is None else None
+    if constant := text_of(value):
+        return [('part', str(depth), 'constant', constant)]
+    if isinstance(value, StaticMember):
+        return [('part', str(depth), 'static field', value.library, value.class_name, value.name)]
+    if isinstance(value, Call):
+        line, parts = ('part', str(depth), 'call', value.function.library, value.function.class_name, value.function.name), [value.argument]
+        field_names = ['']
+    elif isinstance(value, Instance):
+        line, parts = ('part', str(depth), 'object', value.declaration.library.uri, value.declaration.name, field_name), value.values
+        field_names = [declared.name if depth == 0 and declared.is_final and not declared.name.startswith('_') else '' for _, declared in source.fields(value.declaration)]
+    else:
+        return None
+    lines_of_parts = [part_lines(source, part, depth + 1, name) for part, name in zip(parts, field_names)]
+    return None if None in lines_of_parts else [line, *(line_of_part for lines in lines_of_parts for line_of_part in lines)]
+
+
+def created_objects(source: DartSource, library: Library):
+    """Yields each constructor and getter that only creates an object, with the static member that it checks to be null, such as `IOOverrides.current`."""
+    for declaration in library.declarations.values():
+        is_nameable = not declaration.name.startswith('_') and not library.uri.startswith('dart:_')
+        this = Parameter('this', declaration.name, None, False, True, None)
+        members = [('getter', function, [this]) for function in declaration.functions if function.accessor == 'get' and not function.is_static]
+        members += [('constructor', constructor, constructor.parameters) for constructor in [*declaration.factories, *declaration.constructors.values()] if is_nameable]
+        for kind, member, parameters in members:
+            if member.name.startswith('_'):
+                continue
+            arguments = {parameter.name: Argument(parameter.name) for parameter in parameters}
+            scope = Scope(library, declaration, arguments)
+            expression, null_member = member.returned_expression, None
+            if expression is not None and expression[0] == 'without override':
+                _, checked, expression = expression
+                null_member = source.static_function(checked, scope)
+                if null_member is None:
+                    continue
+            if expression is not None:
+                created = source.evaluate(expression, scope)
+            elif declaration.constructors.get(member.name) is member and not declaration.is_abstract:
+                created = source.instance(declaration, member.name, [arguments[parameter.name] for parameter in parameters if not parameter.is_named],
+                                          {parameter.name: arguments[parameter.name] for parameter in parameters if parameter.is_named})
+            else:
+                continue
+            if isinstance(created, Instance):
+                yield declaration, kind, member, parameters, created, null_member
+
+
+def inlined_member_lines(source: DartSource, library: Library) -> list[tuple]:
+    """Returns the lines for the constructors and getters that use private code to create an object, such as `File(path)`, which creates a `_File`."""
+    lines_of_parts = collections.defaultdict(dict)
+    for declaration, kind, member, parameters, created, null_member in created_objects(source, library):
+        parts = part_lines(source, created)
+        if parts is None or parts[0][2] != 'object' or not any(name.startswith(('_', 'dart:_')) for part in parts if part[2] in ('object', 'call', 'static field') for name in part[3:]):
+            continue
+        if not {parameter.name for parameter in parameters} <= {part[3] for part in parts if part[2] == 'argument'}:
+            continue
+        lines = [('inlined', kind, library.uri, declaration.name, member.name, *((null_member.library, null_member.class_name, null_member.name) if null_member else ('', '', '')))]
+        for parameter in parameters:
+            default = source.default_of(declaration, member, parameter) if kind == 'constructor' else None
+            lines.append(('inlined parameter', parameter.name, 'named' if parameter.is_named else 'positional', 'required' if parameter.is_required else '', text_of(default)))
+        lines_of_parts[tuple(parts)].setdefault((kind, member.name) if kind == 'getter' else (kind, declaration.name, member.name), []).extend((*lines, *parts))
+    return [line for lines_of_member in lines_of_parts.values() if len(lines_of_member) == 1 for lines in lines_of_member.values() for line in lines]
+
+
 def native_functions(library: Library) -> list[tuple[str, str, str, str, str]]:
     """Returns library, native name, class, name and named parameters of each native function and factory except setters, with an empty class for top-level functions and ambiguous native names."""
     functions = [('', function.name, function) for function in library.functions if function.accessor != 'set']
@@ -515,6 +610,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
         lines += [('class', library.uri, ''), *function_lines(library.functions)]
+        lines += inlined_member_lines(source, library)
         public_members_of_class = public_members(library)
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:

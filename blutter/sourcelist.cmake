@@ -102,6 +102,9 @@ set(SRCS
     FunctionValues.h
     InheritedSignature.cpp
     InheritedSignature.h
+    InlinedMemberCall.cpp
+    InlinedMembers.cpp
+    InlinedMembers.h
     IntCalculation.cpp
     IntCalculation.h
     InterfaceMembers.cpp

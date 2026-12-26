@@ -59,9 +59,10 @@ void BodyEmitter::computeReturns() {
 		}
 		const auto object = values.ObjectValue(returnValue->second, objectConsumed);
 		const bool isRecordOrRecordField = returnValue->second->kind == SsaValue::Record || returnValue->second->kind == SsaValue::RecordField;
-		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty()))
+		if (!object || (!isRecordOrRecordField && objectConsumed.instructions.empty() && objectConsumed.joinedValues.empty() && objectConsumed.results.empty()))
 			continue;
-		const bool isField = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
+		// No instruction reads a field of a created object, such as `completer.future`.
+		const bool isField = objectConsumed.instructions.empty() || std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) {
 			return code.InstructionAt(addr)->Kind() == ILInstr::LoadField || code.InstructionAt(addr)->Kind() == ILInstr::LoadStaticField;
 		});
 		const bool isClosure = std::ranges::any_of(objectConsumed.instructions, [&](uint64_t addr) { return allocatesClosure(code.InstructionAt(addr)); });

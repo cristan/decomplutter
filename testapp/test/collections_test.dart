@@ -51,6 +51,10 @@ void main() {
     expect(setLiteral('b'), {'b'});
   });
 
+  test('gives the sizes of folders without their names', () {
+    expect(mapValues('DCIM', 599), [599]);
+  });
+
   test('starts a list of numbers with zeros', () {
     expect(typedListOfZeros(3), [0.0, 0.0, 0.0]);
   });

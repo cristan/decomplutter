@@ -16,6 +16,8 @@ void Operations::Add(std::unique_ptr<Operation> operation) {
 	const std::shared_ptr<const Operation> added = std::move(operation);
 	for (const uint64_t addr : added->InstructionAddrs())
 		operationsOfInstruction.emplace(addr, added);
+	for (const auto& [value, fieldName] : added->FieldsOfResult())
+		operationCreatingObjectHolding.emplace(value, added);
 }
 
 Operations Operations::Without(const std::set<uint64_t>& instructionAddrs) const {
@@ -23,6 +25,7 @@ Operations Operations::Without(const std::set<uint64_t>& instructionAddrs) const
 	Operations others = *this;
 	std::erase_if(others.typeCheckOfValue, [&](const auto& entry) { return isPartOf(entry.second); });
 	std::erase_if(others.operationsOfInstruction, [&](const auto& entry) { return isPartOf(entry.second.get()); });
+	std::erase_if(others.operationCreatingObjectHolding, [&](const auto& entry) { return isPartOf(entry.second.get()); });
 	return others;
 }
 
@@ -54,6 +57,19 @@ const TypeCheck* Operations::TypeCheckOf(const SsaValue* value) const {
 	return check != typeCheckOfValue.end() ? check->second : nullptr;
 }
 
+const Operation* Operations::CreatingObjectHolding(const SsaValue* value) const {
+	const auto operation = operationCreatingObjectHolding.find(value);
+	return operation != operationCreatingObjectHolding.end() ? operation->second.get() : nullptr;
+}
+
+std::vector<const SsaValue*> Operations::ValuesHeldBy(const SsaValue* result) const {
+	std::vector<const SsaValue*> values;
+	for (const auto& [value, operation] : operationCreatingObjectHolding)
+		if (operation->Result() == result)
+			values.push_back(value);
+	return values;
+}
+
 std::vector<FieldsConstructorCall> Operations::FieldsConstructorCalls() const {
 	std::vector<FieldsConstructorCall> calls;
 	for (const auto& [addr, operation] : operationsOfInstruction)
@@ -81,7 +97,11 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(emptyMapOrSet));
 			}
 	for (const auto& il : reachable)
-		if (auto creation = !constructedAllocations.contains(il->Start()) ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
+			if (auto inlined = !constructedAllocations.contains(call->Start()) ? FindInlinedMemberCall(code, call, fieldsConstructorOfClassId, contexts) : nullptr)
+				operations.Add(std::move(inlined));
+	for (const auto& il : reachable)
+		if (auto creation = !constructedAllocations.contains(il->Start()) && operations.Containing(il->Start()) == nullptr ? FindObjectCreation(code, il.get(), fieldsConstructorOfClassId) : nullptr)
 			operations.Add(std::move(creation));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {

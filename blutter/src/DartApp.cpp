@@ -936,6 +936,41 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 	}
 }
 
+void DartApp::LoadInlinedMembers(const std::filesystem::path& path)
+{
+	const std::function<bool(InlinedMember::Part&)> findClasses = [&](InlinedMember::Part& part) {
+		if (part.kind != InlinedMember::Part::Argument && part.kind != InlinedMember::Part::Constant) {
+			const auto library = std::ranges::find(libs, part.member.libraryUrl, &DartLibrary::url);
+			part.cls = !part.member.className.empty() ? FindClass(part.member.libraryUrl, part.member.className) : library != libs.end() ? (*library)->topClass : nullptr;
+			if (part.cls == nullptr)
+				return false;
+		}
+		return std::ranges::all_of(part.parts, findClasses);
+	};
+	const auto isOverriddenByApp = [&](const InlinedMember& getter) {
+		return std::ranges::any_of(classes, [&](const DartClass* dartCls) {
+			if (dartCls == nullptr || dartCls->Source() != nullptr || std::ranges::none_of(dartCls->Functions(), [&](const auto* fn) { return fn->Name() == getter.name; }))
+				return false;
+			const auto types = dartCls->TypesOfObjects();
+			return std::ranges::find(types, getter.cls) != types.end();
+		});
+	};
+	for (auto& member : readInlinedMembers(path)) {
+		member.cls = FindClass(member.libraryUrl, member.className);
+		if (member.cls == nullptr || !findClasses(member.object) || (!member.isGetter && member.cls->NumTypeParameters() != member.object.cls->NumTypeParameters()))
+			continue;
+		member.isOverriddenByApp = member.isGetter && isOverriddenByApp(member);
+		inlinedMembersOfClass[member.object.cls].push_back(std::move(member));
+	}
+}
+
+const std::vector<InlinedMember>& DartApp::InlinedMembersCreating(const DartClass& cls) const
+{
+	static const std::vector<InlinedMember> none;
+	const auto members = inlinedMembersOfClass.find(&cls);
+	return members != inlinedMembersOfClass.end() ? members->second : none;
+}
+
 std::vector<const DartClass*> DartApp::classesNamed(const std::string& libraryUrl, const std::string& name) const
 {
 	std::vector<const DartClass*> classesOfLibrary;

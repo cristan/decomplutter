@@ -617,6 +617,10 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		consumed.caughtObjects.insert(value);
 		return Expression{ name, kPrimaryPrecedence };
 	}
+	if (const auto* operation = operations.CreatingObjectHolding(value)) {
+		const auto object = ObjectValue(operation->Result(), consumed);
+		return object ? std::optional(Expression{ object->text + "." + operation->FieldsOfResult().at(value), kPrimaryPrecedence }) : std::nullopt;
+	}
 	if (value->kind == SsaValue::RecordField) {
 		const auto record = ObjectValue(value->operands[0], consumed);
 		return record ? std::optional(Expression{ record->text + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;

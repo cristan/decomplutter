@@ -87,6 +87,8 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	for (const auto& [returnAddr, returnedValue] : reaching.returnOf)
 		if (returnedValue == value || (returnedValue->kind == SsaValue::Record && std::ranges::count(returnedValue->operands, value) != 0))
 			addrs.push_back(returnAddr);
+	for (const SsaValue* held : operations.ValuesHeldBy(value))
+		std::ranges::copy(UseAddrs(held), std::back_inserter(addrs));
 	return addrs;
 }
 
@@ -136,6 +138,8 @@ size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 		readCount += timesInDartOf(*operation, value);
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
 	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
+	for (const SsaValue* held : operations.ValuesHeldBy(value))
+		readCount += TimesRead(held);
 	return readCount;
 }
 

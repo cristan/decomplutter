@@ -59,6 +59,8 @@ class Constructor:
     is_external: bool = False
     native_name: str | None = None
     used_names: set[str] = field(default_factory=set)
+    # What a factory returns when it does nothing else, or what body_testing_override returns.
+    returned_expression: tuple | None = None
 
 
 @dataclass
@@ -67,6 +69,7 @@ class Field:
     type: str
     value: tuple | None
     is_late: bool = False
+    is_final: bool = False
 
 
 @dataclass
@@ -463,6 +466,23 @@ class Parser:
             self.expect('}')
         return expression
 
+    def body_testing_override(self) -> tuple:
+        """Returns what is compared with null and what is returned then by a body like `{ final overrides = IOOverrides.current; if (overrides == null) { return _File(path); } return overrides.createFile(path); }`."""
+        end = self.token.closing
+        self.expect('{')
+        self.take('final')
+        self.type()
+        name = self.name()
+        self.expect('=')
+        tested = self.expression()
+        for text in (';', 'if', '(', name, '==', 'null', ')', '{', 'return'):
+            self.expect(text)
+        expression = self.expression()
+        for text in (';', '}', 'return', name, '.'):
+            self.expect(text)
+        self.at = end + 1
+        return ('without override', tested, expression)
+
     def is_accessor(self) -> bool:
         return (self.is_next('get') or self.is_next('set')) and self.tokens[self.at + 1].kind == 'name'
 
@@ -479,6 +499,7 @@ class Parser:
         declared = self.variables()
         for variable in declared:
             variable.is_late = 'late' in modifiers
+            variable.is_final = 'final' in modifiers
             self.position_of_name.setdefault(variable.name, self.at)
         if not modifiers & {'static', 'external', 'abstract'}:
             declaration.fields += declared
@@ -514,7 +535,9 @@ class Parser:
         body_start = self.at
         if is_factory:
             redirects = self.is_next('=')
-            self.skip_body()
+            constructor.returned_expression = self.try_parse(self.body_returning_expression) or self.try_parse(self.body_testing_override)
+            if constructor.returned_expression is None:
+                self.skip_body()
             constructor.used_names = {parameter.name for parameter in constructor.parameters} if redirects else self.names_since(body_start)
             declaration.factories.append(constructor)
             return True
@@ -623,7 +646,7 @@ class Parser:
         for operator in ('-', '!', '~'):
             if self.take(operator):
                 return ('unary', operator, self.unary())
-        self.take('const')
+        self.take('const') or self.take('new')
         operand = self.primary()
         while True:
             if self.take('.'):

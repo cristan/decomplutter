@@ -330,7 +330,7 @@ bool FunctionInstructions::isReadDirectlyOrThroughPhis(const SsaValue* value) co
 	return std::ranges::any_of(reaching.useOf, readsHolder) || std::ranges::any_of(reaching.registerAtCall, readsHolder) || std::ranges::any_of(reaching.returnOf, readsHolder);
 }
 
-bool FunctionInstructions::alwaysRunTogether(int earlierBlock, int laterBlock) const {
+bool FunctionInstructions::AlwaysRunTogether(int earlierBlock, int laterBlock) const {
 	int block = earlierBlock;
 	while (block != laterBlock && block != -1)
 		block = cfg.Ipdom()[block];
@@ -355,7 +355,7 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 	}
 	const uint64_t lastStoreAddr = *initialized.instructionAddrs.rbegin();
 	const int lastBlock = BlockOf(lastStoreAddr);
-	if (!std::ranges::all_of(initialized.instructionAddrs, [&](uint64_t addr) { return alwaysRunTogether(BlockOf(addr), lastBlock); }))
+	if (!std::ranges::all_of(initialized.instructionAddrs, [&](uint64_t addr) { return AlwaysRunTogether(BlockOf(addr), lastBlock); }))
 		return std::nullopt;
 	const auto usesObjectBeforeLastStore = [&](const auto& use) {
 		return use.second == initialized.object && !storeTargets.contains(use.first) && !AlwaysRunsBefore(lastStoreAddr, use.first.first);

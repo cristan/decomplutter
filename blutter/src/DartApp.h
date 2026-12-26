@@ -4,6 +4,7 @@
 #include "DartDispatchTable.h"
 #include "DartFunction.h"
 #include "DartStub.h"
+#include "InlinedMembers.h"
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -29,10 +30,13 @@ public:
 	void LoadSdkFactories(const std::filesystem::path& path);
 	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that source_classes.py writes.
 	void LoadSourceClasses(const std::filesystem::path& path);
-	// Has to come after the two above, which find classes by their name in the source.
+	// Has to come after LoadSourceClasses, because a class that isn't in the source counts as the app's.
+	void LoadInlinedMembers(const std::filesystem::path& path);
+	// Has to come after those above, which find classes by their name in the source.
 	void PickClassNames();
 	// Returns null unless exactly one class of the library has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
+	const std::vector<InlinedMember>& InlinedMembersCreating(const DartClass& cls) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uintptr_t heap_base() const { return heap_base_; }
@@ -108,6 +112,8 @@ private:
 	DartDispatchTable dispatchTable{ *this, classes };
 	std::unique_ptr<DartTypeDb> typeDb;
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
+	// By the class of the object that they create.
+	std::unordered_map<const DartClass*, std::vector<InlinedMember>> inlinedMembersOfClass;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
 	std::vector<const DartClass*> classesNamed(const std::string& libraryUrl, const std::string& name) const;
 	std::unordered_map<std::string, std::string> restoredNames;

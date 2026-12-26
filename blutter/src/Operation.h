@@ -3,6 +3,7 @@
 #include "FilledArray.h"
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -38,6 +39,9 @@ public:
 	virtual std::string OmissionComment() const { return {}; }
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
+
+	// Returns the values that the code uses without reading them from the result, by the public field that holds them, such as `future` for `Completer()`.
+	virtual std::map<const SsaValue*, std::string> FieldsOfResult() const { return {}; }
 
 	uint64_t StatementAddr() const { return statementAddr; }
 	SsaValue* Result() const { return result; }
@@ -117,11 +121,16 @@ public:
 	std::vector<const Operation*> AllContaining(uint64_t addr) const;
 	// Returns the first check of the value's type, or null.
 	const TypeCheck* TypeCheckOf(const SsaValue* value) const;
+	// Returns the operation whose result holds the value in a public field, or null.
+	const Operation* CreatingObjectHolding(const SsaValue* value) const;
+	// Returns the values that public fields of an operation's result hold.
+	std::vector<const SsaValue*> ValuesHeldBy(const SsaValue* result) const;
 	std::vector<FieldsConstructorCall> FieldsConstructorCalls() const;
 
 private:
 	std::unordered_multimap<uint64_t, std::shared_ptr<const Operation>> operationsOfInstruction;
 	std::unordered_map<const SsaValue*, const TypeCheck*> typeCheckOfValue;
+	std::map<const SsaValue*, std::shared_ptr<const Operation>> operationCreatingObjectHolding;
 };
 
 // Returns the map lookup that the call is part of, such as `AppConfig.config["theme"]`,
@@ -131,6 +140,9 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
 // or null when that can't be written as one expression.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+
+// Returns the inlined constructor or getter of Flutter or the Dart SDK that creates the object that `call` allocates, such as `File(path)`, or null.
+std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.

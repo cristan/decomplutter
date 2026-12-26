@@ -163,6 +163,7 @@ public:
 	std::set<ILInstr*> LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const;
 	bool WritesRegister(ILInstr* il, A64::Register reg) const;
 	bool AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const;
+	bool AlwaysRunTogether(int earlierBlock, int laterBlock) const;
 
 	// Returns whether an instruction for which the predicate holds can run after the one at `from` last ran and before the one at `to` does.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;
@@ -229,7 +230,6 @@ private:
 	bool canRepeatWithout(int block, int other) const;
 	size_t indexOf(uint64_t addr) const;
 	bool isReadDirectlyOrThroughPhis(const SsaValue* value) const;
-	bool alwaysRunTogether(int earlierBlock, int laterBlock) const;
 	bool canOnlyBeReadBy(const ILInstr* call, A64::Register reg, const ILInstr* writer) const;
 	ILInstr* flagsSetterReadBy(const ILInstr* il) const;
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
