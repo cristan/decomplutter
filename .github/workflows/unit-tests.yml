@@ -10,7 +10,7 @@ jobs:
       checks: write
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libcapstone-dev libicu-dev ninja-build
+      - run: sudo apt-get update && sudo apt-get install -y libicu-dev ninja-build
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"

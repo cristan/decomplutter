@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.20)
+cmake_minimum_required (VERSION 3.24)
 
 project(blutter)
 if (NOT DEFINED DARTLIB)
@@ -25,17 +25,14 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 
 find_package(${DARTLIB} REQUIRED PATHS "${PROJECT_SOURCE_DIR}/../packages")
-if (MSVC)
-	add_library(capstone SHARED IMPORTED)
-	set_target_properties(capstone PROPERTIES IMPORTED_LOCATION "${PROJECT_SOURCE_DIR}/../external/capstone/capstone.dll")
-	set_target_properties(capstone PROPERTIES IMPORTED_IMPLIB "${PROJECT_SOURCE_DIR}/../external/capstone/capstone_dll.lib")
-	target_include_directories(capstone INTERFACE "${PROJECT_SOURCE_DIR}/../external/capstone/include/capstone")
-else()
-	include(FindPkgConfig)
-	pkg_search_module(CAPSTONE REQUIRED capstone)
-	link_directories(${CAPSTONE_LIBDIR})
-	include_directories(AFTER ${CAPSTONE_INCLUDE_DIRS})
-endif()
+include(FetchContent)
+set(CAPSTONE_ARCHITECTURE_DEFAULT OFF)
+set(CAPSTONE_ARM64_SUPPORT ON)
+FetchContent_Declare(capstone
+	URL https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.9.tar.gz
+	URL_HASH SHA256=0619da31af08152600af95c481527ef6d756c0a8404fca7544a4fdf6dfc2c0f9
+)
+FetchContent_MakeAvailable(capstone)
 
 # Add source to this project's executable.
 set(SRCDIR "src")
@@ -43,7 +40,7 @@ include(sourcelist.cmake)
 list(TRANSFORM SRCS PREPEND "${SRCDIR}/")
 add_executable(${BINNAME} ${SRCS})
 
-target_link_libraries(${BINNAME} PRIVATE ${DARTLIB} capstone)
+target_link_libraries(${BINNAME} PRIVATE ${DARTLIB} capstone_static)
 
 if (MSVC)
 	# Dart 3.13's regexp references ICU (UnicodeSet/UnicodeString and u_* property APIs).
