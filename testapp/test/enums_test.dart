@@ -21,6 +21,16 @@ void main() {
     expect(switchOnEnumInLateField(Compass()..direction = Direction.west), 'W');
   });
 
+  test('shows the name and index of a new direction', () {
+    final compass = Compass()..direction = Direction.north;
+    expect(compass.fieldOfEnumInLateField(Direction.west), 'W3');
+  });
+
+  test('shows the number of the current flavor', () {
+    isRelease = true;
+    expect(fieldOfReturnedEnum(), 'Flavor 1');
+  });
+
   test('shows the label of the tonal spot scheme', () {
     expect(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot), 'Scheme: tonal spot');
   });

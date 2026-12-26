@@ -670,16 +670,29 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 	}
 }
 
-void DartDumper::findClassesOfParameters()
+void DartDumper::findClassesInSignatures()
 {
+	const auto classOfType = [&](const dart::AbstractType& type) { return type.IsType() ? app.GetClass(type.type_class_id()) : nullptr; };
+	const auto classOfReturnType = [&](const DartFunction& dartFn) -> const DartClass* {
+		if (const auto* method = dartFn.Class().SourceMethod(dartFn.Name()); method != nullptr && method->returnedClass != nullptr)
+			return method->returnedClass;
+		const auto& signature = signatureOf(dartFn);
+		// A function that only uses its parameters can share its code with a function for other types that the app lost.
+		if (signature.IsNull() || (signature.NumParameters() != 0 && !dartFn.MakesDirectCallOrCreatesObject()))
+			return nullptr;
+		return classOfType(dart::AbstractType::Handle(signature.result_type()));
+	};
 	for (auto* dartFn : app.AllFunctions()) {
+		dartFn->SetClassOfReturnType(classOfReturnType(*dartFn));
+		for (auto* sharingFn : dartFn->CallableFunctionsWithItsCode())
+			sharingFn->SetClassOfReturnType(classOfReturnType(*sharingFn));
 		const auto& signature = signatureOf(*dartFn);
 		if (dartFn->GetAnalyzedData() == nullptr || signature.IsNull())
 			continue;
 		const int implicitCount = (int)signature.num_implicit_parameters();
 		for (int i = implicitCount; i < signature.num_fixed_parameters() + signature.NumOptionalPositionalParameters(); ++i)
-			if (const auto& type = dart::AbstractType::Handle(signature.ParameterTypeAt(i)); type.IsType())
-				dartFn->GetAnalyzedData()->params.classOfArg.emplace(i - implicitCount, app.GetClass(type.type_class_id()));
+			if (const auto* cls = classOfType(dart::AbstractType::Handle(signature.ParameterTypeAt(i))))
+				dartFn->GetAnalyzedData()->params.classOfArg.emplace(i - implicitCount, cls);
 	}
 }
 
@@ -957,7 +970,7 @@ void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			nameParametersFromLast(*dartFn, context);
-	findClassesOfParameters();
+	findClassesInSignatures();
 	nameInheritedParameters(context.isObfuscated);
 }
 #endif

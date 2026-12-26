@@ -39,6 +39,17 @@ Flavor enumByName(String name) => Flavor.values.byName(name);
 @neverInline
 Flavor? enumFromString(String name) => Flavor.values.where((flavor) => flavor.name == name).firstOrNull;
 
+@neverInline
+Flavor flavorOf(bool isRelease) => isRelease ? Flavor.production : Flavor.development;
+
+bool isRelease = false;
+
+@neverInline
+Flavor currentFlavor() => flavorOf(isRelease);
+
+@neverInline
+String fieldOfReturnedEnum() => 'Flavor ${currentFlavor().index}';
+
 enum Coin {
   penny(1, {1909, 1914}),
   dime(10, {1894, 1916});
@@ -90,6 +101,12 @@ Direction enhancedEnumMethod(Direction direction) => direction.opposite;
 
 class Compass {
   late Direction direction;
+
+  @neverInline
+  String fieldOfEnumInLateField(Direction newDirection) {
+    direction = newDirection;
+    return '${newDirection.name}${direction.index}';
+  }
 }
 
 @neverInline
@@ -144,6 +161,10 @@ void exerciseEnums() {
   use(enumValues());
   use(enumByName(unknown()));
   use(enumFromString(unknown()));
+  // The app keeps the function's return type because a closure is made of it.
+  use(currentFlavor);
+  isRelease = unknown();
+  use(fieldOfReturnedEnum());
   use(enhancedEnumGetter(unknown()));
   use(enhancedEnumField(unknown()));
   use(unknown<Coin>().picture);
@@ -151,6 +172,7 @@ void exerciseEnums() {
   use(enhancedEnumMethod(unknown()));
   use(unknown<Direction>().name);
   use(switchOnEnumInLateField(Compass()..direction = unknown()));
+  use(Compass().fieldOfEnumInLateField(unknown()));
   use(enumCompareTo(unknown(), unknown()));
   use(Coin.byCents);
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));

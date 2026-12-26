@@ -75,7 +75,7 @@ private:
 	void addStaticFieldsWithoutFieldObject();
 	void linkParentFunctions();
 	void linkFunctionsThatShareCode();
-	void countDirectCalls();
+	void findDirectCalls();
 	void findOverridingClasses();
 	void loadParameters();
 	void loadCodeSizesFromInstructionsTable();

@@ -99,7 +99,7 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
-	// Knows the types of late fields, of parameters whose type the app kept, and of what the source of Flutter or the Dart SDK declares.
+	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Returns null unless the function being decompiled creates the object.
 	const DartClass* ClassOfCreatedObject(const SsaValue* value) const;
@@ -221,6 +221,7 @@ private:
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	const SourceClass::Field* sourceFieldOf(SsaValue* value);
+	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	bool isKnownClosure(SsaValue* value) const;
 	bool isRecordParameter(SsaValue* value) const;

@@ -87,8 +87,10 @@ public:
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
-	// Returns the return type in the source of Flutter or the Dart SDK, or null when it's unknown or functions with this code disagree.
+	void SetClassOfReturnType(const DartClass* dartCls) { classOfReturnType = dartCls; }
+	// Returns null when the return type is unknown, or when functions with this code disagree or may do so.
 	const DartClass* DeclaredClassOfResult() const;
+	bool MakesDirectCallOrCreatesObject() const { return makesDirectCallOrCreatesObject; }
 	int DirectCallCount() const { return directCallCount; }
 	// The function that this `fn_0x...` is a copy of, if the app has its name.
 	const DartFunction* NamedFunction() const { return namedFunction; }
@@ -127,7 +129,9 @@ private:
 	IntEvidence evidenceOfReturnedInt;
 	bool mayReturnBoxedDouble = false;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
+	const DartClass* classOfReturnType = nullptr;
 	int directCallCount = 0;
+	bool makesDirectCallOrCreatesObject = false;
 	const DartFunction* namedFunction = nullptr;
 
 	friend class DartApp;

@@ -123,6 +123,7 @@ public:
 	const SourceClass::Field* OwnSourceField(int32_t offset) const;
 	// Includes the fields of superclasses.
 	const SourceClass::Field* SourceField(int32_t offset) const;
+	const DartClass* DeclaredClassOfField(int32_t offset) const;
 	const SourceClass::Method* SourceMethod(const std::string& name) const;
 	// Such as `_ThemeData&Object&Diagnosticable`, whose constructors only call those of its superclass.
 	bool IsMixinApplication() const { return is_transformed_mixin; }

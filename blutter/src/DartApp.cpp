@@ -215,7 +215,7 @@ void DartApp::LoadInfo()
 	loadParameters();
 
 	loadCodeSizesFromInstructionsTable();
-	countDirectCalls();
+	findDirectCalls();
 
 #ifndef NO_CODE_ANALYSIS
 	if (const auto* table = ig->dispatch_table())
@@ -732,17 +732,24 @@ void DartApp::linkFunctionsThatShareCode()
 	}
 }
 
-void DartApp::countDirectCalls()
+void DartApp::findDirectCalls()
 {
 	constexpr uint32_t branchWithLink = 0x25;
-	for (const auto* dartFn : functions | std::views::values) {
+	for (auto* dartFn : functions | std::views::values) {
 		const auto* instructions = reinterpret_cast<const uint32_t*>(dartFn->MemAddress());
 		for (int64_t i = 0; i < dartFn->Size() / 4; ++i)
 			if (instructions[i] >> 26 == branchWithLink) {
 				const int64_t offset = (int32_t)(instructions[i] << 6) >> 4;
-				if (const auto called = functions.find(dartFn->Address() + i * 4 + offset); called != functions.end())
+				const auto calledAddr = dartFn->Address() + i * 4 + offset;
+				if (const auto called = functions.find(calledAddr); called != functions.end()) {
 					++called->second->directCallCount;
+					dartFn->makesDirectCallOrCreatesObject = true;
+				}
+				else if (const auto stub = stubs.find(calledAddr); stub != stubs.end() && stub->second->kind == DartStub::AllocateUserObjectStub)
+					dartFn->makesDirectCallOrCreatesObject = true;
 			}
+		for (auto* sharingFn : dartFn->callableFunctionsWithItsCode)
+			sharingFn->makesDirectCallOrCreatesObject = dartFn->makesDirectCallOrCreatesObject;
 	}
 }
 

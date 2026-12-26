@@ -1006,8 +1006,14 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
 		return found != params.classOfArg.end() ? found->second : nullptr;
 	}
-	if (const auto* field = sourceFieldOf(value))
-		return field->cls;
+	if (const auto* load = code.StaticFieldLoadOf(value)) {
+		const auto* field = staticFieldAt(load->fieldOffset);
+		return field != nullptr ? field->DeclaredClass() : nullptr;
+	}
+	if (auto* load = code.FieldLoadOf(value)) {
+		const auto* cls = classWithFieldReadBy(*load);
+		return cls != nullptr ? cls->DeclaredClassOfField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
+	}
 	const auto* callee = calledFunction(code.DefinitionOf(value));
 	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 }
@@ -1022,9 +1028,13 @@ const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) con
 
 const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
 	auto* load = code.FieldLoadOf(value);
-	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
-	const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
+	const auto* cls = load != nullptr ? classWithFieldReadBy(*load) : nullptr;
 	return cls != nullptr ? cls->SourceField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
+}
+
+const DartClass* FunctionValues::classWithFieldReadBy(const LoadFieldInstr& load) {
+	SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
+	return object != nullptr ? classWithFieldsOf(object) : nullptr;
 }
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {

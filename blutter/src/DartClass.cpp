@@ -246,6 +246,15 @@ const SourceClass::Field* DartClass::SourceField(int32_t offset) const
 	return nullptr;
 }
 
+const DartClass* DartClass::DeclaredClassOfField(int32_t offset) const
+{
+	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
+		if (const auto* field = cls->InstanceField(offset); field != nullptr && field->DeclaredClass() != nullptr)
+			return field->DeclaredClass();
+	const auto* field = SourceField(offset);
+	return field != nullptr ? field->cls : nullptr;
+}
+
 const SourceClass::Method* DartClass::SourceMethod(const std::string& name) const
 {
 	if (sourceClass == nullptr)

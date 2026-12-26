@@ -74,7 +74,7 @@ private:
 	void findWhereDoublesArePassed(const DecompilationContext& context);
 	static void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
-	void findClassesOfParameters();
+	void findClassesInSignatures();
 	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
