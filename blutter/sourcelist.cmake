@@ -73,6 +73,8 @@ set(SRCS
     Disassembler.h
     Disassembler_arm64.cpp
     Disassembler_arm64.h
+    DispatchTableText.cpp
+    DispatchTableText.h
     DispatchedMembers.cpp
     DispatchedMembers.h
     ElfHelper.cpp

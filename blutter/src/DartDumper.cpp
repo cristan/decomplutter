@@ -784,6 +784,10 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 			}
 		}
+		for (const auto& il : il_insns)
+			if (il->Kind() == ILInstr::GdtCall)
+				if (const auto* call = static_cast<const GdtCallInstr*>(il.get()); statements.Values().MembersCalledBy(call).size() != 1)
+					result.offsetsOfUnknownMethods.insert(call->Offset());
 		const FunctionAssembly assembly(code, statements.Values(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		const auto writeMixedBody = [&] {

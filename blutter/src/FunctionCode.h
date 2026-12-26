@@ -28,6 +28,8 @@ struct FunctionCode {
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<const DartClass*> classesWithInlinedConstructor;
 	std::set<CalledMember> calledMembers;
+	// The dispatch table offsets of calls that don't have exactly one possible name.
+	std::set<int64_t> offsetsOfUnknownMethods;
 	EmitterStats stats;
 	// The closures written inside the function, one for each CreatedClosure.
 	// If the function is written inside one of them, that one has a name but no code.

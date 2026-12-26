@@ -3,10 +3,12 @@
 #include "DartApp.h"
 #include "DartClass.h"
 #include "DartFunction.h"
+#include "DartLibrary.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/dispatch_table.h>
 PRAGMA_WARNING(pop)
 #include <algorithm>
+#include <ranges>
 #include <unordered_set>
 
 static DispatchedMember memberOf(const dart::Function& method)
@@ -89,19 +91,41 @@ const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 	return targets;
 }
 
-std::set<DartFnBase*> DartDispatchTable::EntriesAt(int64_t offset) const
+std::map<uint32_t, uint64_t> DartDispatchTable::CodeOfClassesAt(int64_t offset) const
 {
-	std::unordered_set<uint64_t> addrs;
+	std::map<uint32_t, uint64_t> addrOfClass;
 	for (const auto* receiverClass : classes) {
 		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
-		if (addr && !receiverClass->IsAbstract())
-			addrs.insert(*addr);
+		if (addr && !receiverClass->IsAbstract() && !isDispatchTableNullError(*addr))
+			addrOfClass.emplace(receiverClass->Id(), *addr);
 	}
+	return addrOfClass;
+}
+
+std::set<DartFnBase*> DartDispatchTable::EntriesAt(int64_t offset) const
+{
 	std::set<DartFnBase*> entries;
-	for (const auto addr : addrs)
-		if (!isDispatchTableNullError(addr))
-			entries.insert(app.FunctionStartingAt(addr));
+	for (const auto addr : std::views::values(CodeOfClassesAt(offset)))
+		entries.insert(app.FunctionStartingAt(addr));
 	return entries;
+}
+
+std::string DartDispatchTable::NamesOfCodeAt(uint64_t addr) const
+{
+	const auto methods = methodsOfCode.find(addr);
+	if (methods == methodsOfCode.end())
+		return "a function without a known name";
+	std::set<std::string> names;
+	for (const auto methodPtr : methods->second) {
+		const auto& method = dart::Function::Handle(methodPtr);
+		const auto& declaring = classes[method.Owner().untag()->id()]->DeclaringClass();
+		const auto member = memberOf(method);
+		names.insert(std::format("{}{}.{} of {}", member.isGetterOrTearOff ? "get " : "", declaring.Name(), member.name, declaring.Library().url));
+	}
+	std::string text;
+	for (const auto& name : names)
+		text += (text.empty() ? "" : " or ") + name;
+	return text;
 }
 
 // Every class has `==`, so no unrelated method shares its offset.

@@ -10,6 +10,7 @@
 #include "DartImports.h"
 #include "DartSignature.h"
 #include "DecompilationContext.h"
+#include "DispatchTableText.h"
 #include "FunctionCode.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
@@ -636,13 +637,32 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		return comments;
 	};
 	std::set<std::string> importedUris;
+	std::set<int64_t> offsetsInDispatchTableText;
+	std::set<uint64_t> writtenAddrs;
 	for (const auto& [path, library, dartClasses] : dartFiles) {
+		std::set<int64_t> offsetsInFile;
+		const std::function<void(const FunctionCode&)> addWritten = [&](const FunctionCode& code) {
+			writtenAddrs.insert(code.dartFn->Address());
+			offsetsInFile.insert(code.offsetsOfUnknownMethods.begin(), code.offsetsOfUnknownMethods.end());
+			std::ranges::for_each(code.closures | std::views::filter([](const FunctionCode& closure) { return closure.declaration.has_value(); }), addWritten);
+		};
+		for (const auto& dartClass : dartClasses)
+			for (const auto& functionsOfClass : { dartClass.functions, dartClass.functionsWithoutDart })
+				for (const auto* dartFn : functionsOfClass)
+					addWritten(*firstCopyOfFunction.at(dartFn));
 		const auto code = codeOfClasses(dartClasses, sourceOf, commentsAndClosuresOf);
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
 		std::filesystem::create_directories(path.parent_path());
-		std::ofstream(path) << (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
+		std::ofstream(path) << (offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n")
+			<< (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
+		offsetsInDispatchTableText.merge(offsetsInFile);
+	}
+	if (!offsetsInDispatchTableText.empty()) {
+		std::vector<const DartClass*> classesWithoutWrittenId;
+		std::ranges::copy_if(app.classes, std::back_inserter(classesWithoutWrittenId), [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->Library().ptr != nullptr && !dartCls->IsAbstract() && !headOfClass.contains(dartCls); });
+		std::ofstream(dartDir / "dispatch_table.txt") << DispatchTableText(app, offsetsInDispatchTableText, writtenAddrs, classesWithoutWrittenId);
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
