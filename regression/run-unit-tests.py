@@ -3,6 +3,7 @@
 # Runs the test app's unit tests on its source and on its decompiled code, with the flutter and dart on the PATH.
 # It decompiles the tests too: the compiler drops some parameters and their names,
 # so the original tests can't call the decompiled code.
+import collections
 import json
 import pathlib
 import re
@@ -15,6 +16,7 @@ from runnable_dart import errors, line_indexes_of_unknown_arguments, make_incomp
 COMMENT_LINE = re.compile(r'^\s*//.*', re.M)
 TEST_OR_EXPECT = re.compile(r'\b(?:test|expect)\(')
 EXPECT_THAT_ALWAYS_PASSES = re.compile(r'\bexpect\((?:(?:true|false|null|-?[\d.]+|"[^"$]*"), |const |(.+), \1[,)]).*')
+CALL_WITH_UNUSED_RESULT = re.compile(r'[;{}]\s*(\w+)[<(]')
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -35,6 +37,10 @@ def copy_source():
 
 def count_tests_and_expects(dart):
     return len(TEST_OR_EXPECT.findall(COMMENT_LINE.sub('', dart)))
+
+
+def count_unused_results(dart):
+    return collections.Counter(CALL_WITH_UNUSED_RESULT.findall(COMMENT_LINE.sub('', dart)))
 
 
 def compile_app_with_tests():
@@ -83,13 +89,18 @@ def make_runnable():
 
 def flaws_in_decompiled_tests():
     for source in sorted((test_app / 'test').glob('*_test.dart')):
+        original = source.read_text()
         decompiled = (work / 'lib/test' / source.name).read_text()
         if line_indexes_of_unknown_arguments(decompiled):
             yield f'{source.name} has lost the arguments of a call'
-        if count_tests_and_expects(decompiled) != count_tests_and_expects(source.read_text()):
+        if count_tests_and_expects(decompiled) != count_tests_and_expects(original):
             yield f'{source.name} has lost or gained calls to test or expect'
         for call in EXPECT_THAT_ALWAYS_PASSES.finditer(decompiled):
             yield f'{source.name} has a check that always passes (if the compiler worked out the result, use hiddenFromCompiler): {call[0]}'
+        for function in count_unused_results(decompiled) - count_unused_results(original):
+            # Skips variables of the decompiled test that hold a function, such as closureSettingFieldResult.
+            if re.search(rf'\b{function}\b', original):
+                yield f'{source.name} no longer uses a result of {function} (if the compiler worked out the result, use hiddenFromCompiler)'
 
 
 copy_source()
