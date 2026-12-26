@@ -56,6 +56,10 @@ Expression lowest32BitsOf(const Expression& number) {
 	return { operandText(number, kBitwiseAndPrecedence) + " & 0xffffffff", kBitwiseAndPrecedence };
 }
 
+std::string bitMaskText(int64_t mask) {
+	return mask > -10 && mask < 10 ? std::to_string(mask) : std::format("{:#x}", mask);
+}
+
 // A Smi is loaded as twice its value.
 bool mayBeSmi(const VarValue* value) {
 	const int64_t loaded = Immediate(value).value_or(0);
@@ -118,7 +122,10 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 }
 
 std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& consumed) {
-	const auto operandAt = [&](const CompareInstr::Operand& operand) {
+	const bool combinesBits = il->Kind() == ILInstr::BinaryOp && static_cast<BinaryOpInstr*>(il)->combinesBits();
+	const auto operandAt = [&](const CompareInstr::Operand& operand) -> std::optional<Expression> {
+		if (const auto mask = combinesBits && !describesUnwritableValues ? code.ImmediateReadAt(il->Start(), operand) : std::nullopt)
+			return literal(bitMaskText(*mask));
 		return operand.kind == CompareInstr::Operand::Reg ? calculationOperand(il->Start(), operand.reg, consumed) : literal(describesUnwritableValues ? operand.Name() : std::to_string(operand.imm));
 	};
 	switch (il->Kind()) {
@@ -240,7 +247,7 @@ std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register re
 		return std::nullopt;
 	if (mask == 1)
 		return Condition{ operandText(*number, kPrimaryPrecedence) + ".isOdd", operandText(*number, kPrimaryPrecedence) + ".isEven" };
-	return comparison(operandText(*number, kBitwiseAndPrecedence) + " & " + std::to_string(mask), "!=", "0");
+	return comparison(operandText(*number, kBitwiseAndPrecedence) + " & " + bitMaskText(mask), "!=", "0");
 }
 
 std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consumed& consumed) {

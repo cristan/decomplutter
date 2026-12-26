@@ -888,6 +888,8 @@ public:
 		return std::format("{} = {} {} {}", dstReg.Name(), lhs.Name(), infixOperator(), rhs.Name());
 	}
 
+	bool combinesBits() const { return op == Op::And || op == Op::Or || op == Op::Xor; }
+
 	// Flipping the bit in which the addresses of `true` and `false` differ negates a bool.
 	bool mayNegateBool() const { return op == Op::Xor && width == sizeof(int64_t) && rhs.kind == CompareInstr::Operand::Imm && rhs.imm == dart::kBoolValueMask; }
 
