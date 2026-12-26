@@ -344,23 +344,36 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 		if (il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier)
 			continue;
 		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
-		if (ValueReadAt(il->Start(), objReg) != initialized.object)
-			continue;
-		storeTargets.insert({ il->Start(), (int)objReg });
-		initialized.instructionAddrs.insert(il->Start());
-		if (il->Kind() == ILInstr::StoreField) {
-			auto* store = static_cast<StoreFieldInstr*>(il.get());
-			initialized.storeOfField[(int32_t)store->offset + dart::kHeapObjectTag] = store;
-		}
+		if (ValueReadAt(il->Start(), objReg) == initialized.object)
+			storeTargets.insert({ il->Start(), (int)objReg });
 	}
+	std::set<uint64_t> otherUseAddrs;
+	for (const auto* uses : { &reaching.useOf, &reaching.registerAtCall })
+		for (const auto& [use, value] : *uses)
+			if (value == initialized.object && !storeTargets.contains(use))
+				otherUseAddrs.insert(use.first);
+	std::set<int32_t> fieldsStoredAfterUse;
+	for (const uint64_t addr : storeTargets | std::views::keys) {
+		auto* store = InstructionOfKindAt<StoreFieldInstr>(addr, ILInstr::StoreField);
+		const bool isAfterUse = std::ranges::any_of(otherUseAddrs, [&](uint64_t useAddr) { return AlwaysRunsBefore(useAddr, addr); });
+		if (!isAfterUse)
+			initialized.instructionAddrs.insert(addr);
+		if (store == nullptr)
+			continue;
+		const int32_t fieldOffset = (int32_t)store->offset + dart::kHeapObjectTag;
+		if (isAfterUse)
+			fieldsStoredAfterUse.insert(fieldOffset);
+		else
+			initialized.storeOfField[fieldOffset] = store;
+	}
+	// A field that is only stored after another use can still be set by the constructor.
+	if (!std::ranges::all_of(fieldsStoredAfterUse, [&](int32_t fieldOffset) { return initialized.storeOfField.contains(fieldOffset); }))
+		return std::nullopt;
 	const uint64_t lastStoreAddr = *initialized.instructionAddrs.rbegin();
 	const int lastBlock = BlockOf(lastStoreAddr);
 	if (!std::ranges::all_of(initialized.instructionAddrs, [&](uint64_t addr) { return AlwaysRunTogether(BlockOf(addr), lastBlock); }))
 		return std::nullopt;
-	const auto usesObjectBeforeLastStore = [&](const auto& use) {
-		return use.second == initialized.object && !storeTargets.contains(use.first) && !AlwaysRunsBefore(lastStoreAddr, use.first.first);
-	};
-	if (std::ranges::any_of(reaching.useOf, usesObjectBeforeLastStore) || std::ranges::any_of(reaching.registerAtCall, usesObjectBeforeLastStore))
+	if (!std::ranges::all_of(otherUseAddrs, [&](uint64_t useAddr) { return AlwaysRunsBefore(lastStoreAddr, useAddr); }))
 		return std::nullopt;
 	const int firstBlock = BlockOf(allocation->Start());
 	const auto mayHoldUnfinishedObject = [&](const SsaValue* joined) {

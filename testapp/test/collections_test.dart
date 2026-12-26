@@ -17,6 +17,11 @@ void main() {
     expect(listContains([443, 53317], 8080), false);
   });
 
+  test('adds the size to a list only for an admin', () {
+    expect(collectionIfWithCall(true, 44620095), ['home', '44620.1 KB']);
+    expect(collectionIfWithCall(false, 44620095), ['home']);
+  });
+
   test('puts the chosen theme in the settings', () {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });

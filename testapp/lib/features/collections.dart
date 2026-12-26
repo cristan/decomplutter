@@ -107,6 +107,9 @@ List<int> nullAwareSpread(List<int>? numbers) => [0, ...?numbers];
 List<String> collectionIf(bool admin) => ['home', if (admin) 'settings', 'about'];
 
 @neverInline
+List<String> collectionIfWithCall(bool admin, int bytes) => ['home', if (admin) extensionGetterOnInt(bytes)];
+
+@neverInline
 List<String> collectionFor(List<int> numbers) => ['start', for (final number in numbers) 'item $number'];
 
 @neverInline
@@ -332,6 +335,7 @@ void exerciseCollections() {
   use(spread(unknown(), unknown()));
   use(nullAwareSpread(unknown()));
   use(collectionIf(unknown()));
+  use(collectionIfWithCall(unknown(), unknown()));
   use(collectionFor(unknown()));
   use(mapLiteral(unknown()));
   use(nestedMap(unknown(), unknown()));
