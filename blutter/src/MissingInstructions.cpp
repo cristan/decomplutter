@@ -32,16 +32,34 @@ MissingInstructions::MissingInstructions(const FunctionInstructions& code, const
 	}
 }
 
-std::set<uint64_t> MissingInstructions::DefinitionsOf(const std::set<SsaValue*>& values) {
-	std::set<uint64_t> addrs;
-	for (SsaValue* value : values)
-		addDefinitions(value, addrs);
-	return addrs;
+std::set<uint64_t> MissingInstructions::NextDefinitionsOf(const std::set<SsaValue*>& values) {
+	return withOperationsSplitIfNeeded([&] {
+		std::set<uint64_t> addrs;
+		for (SsaValue* value : values)
+			addDefinitions(value, addrs);
+		return notShownAmong(std::move(addrs));
+	});
 }
 
 std::set<uint64_t> MissingInstructions::NextToShow() {
-	const auto next = nextToShowAmong([&](const ILInstr* il) { return !hasDart(il); });
-	return next.empty() ? nextToShowAmong([](const ILInstr*) { return true; }) : next;
+	return withOperationsSplitIfNeeded([&] {
+		const auto next = nextToShowAmong([&](const ILInstr* il) { return !hasDart(il); });
+		return next.empty() ? nextToShowAmong([](const ILInstr*) { return true; }) : next;
+	});
+}
+
+std::set<uint64_t> MissingInstructions::withOperationsSplitIfNeeded(const std::function<std::set<uint64_t>()>& find) {
+	splitsOperations = false;
+	const auto addrs = find();
+	if (!addrs.empty())
+		return addrs;
+	splitsOperations = true;
+	return find();
+}
+
+std::set<uint64_t> MissingInstructions::notShownAmong(std::set<uint64_t> addrs) const {
+	std::erase_if(addrs, [&](uint64_t addr) { return shown.addrs.contains(addr); });
+	return addrs;
 }
 
 bool MissingInstructions::hasDart(const ILInstr* il) const {
@@ -60,11 +78,9 @@ std::set<uint64_t> MissingInstructions::nextToShowAmong(const std::function<bool
 		}
 		(isLoadOrConversion(il) ? loadAddrs : isAllocation(il) ? (hasWritableResult(il) ? allocationAddrs : blockedAllocationAddrs) : isPartOfOtherStatement(il) ? partAddrs : readyAddrs).insert(il->Start());
 	}
-	for (auto* addrs : { &readyAddrs, &blockedAllocationAddrs, &blockingAddrs, &allocationAddrs, &partAddrs, &loadAddrs }) {
-		std::erase_if(*addrs, [&](uint64_t addr) { return shown.addrs.contains(addr); });
-		if (!addrs->empty())
-			return *addrs;
-	}
+	for (const auto& candidates : { readyAddrs, blockedAllocationAddrs, blockingAddrs, allocationAddrs, partAddrs, loadAddrs })
+		if (const auto addrs = notShownAmong(candidates); !addrs.empty())
+			return addrs;
 	return {};
 }
 
@@ -225,7 +241,7 @@ bool MissingInstructions::isWritable(SsaValue* value) {
 }
 
 std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) {
-	if (const auto* operation = operations.Containing(il->Start())) {
+	if (const auto* operation = splitsOperations ? nullptr : operations.Containing(il->Start())) {
 		auto values = operation->ReadValues();
 		std::erase_if(values, [&](SsaValue* value) { return statements.Values().LoadedConstant(value) != nullptr || (isWritable(value) && !isResultOfUnwrittenCall(value)); });
 		if (!values.empty())
@@ -278,8 +294,13 @@ void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& ad
 		addDefinitions(code.ValueReadAt(store->Start(), store->valReg), addrs, visited);
 		return;
 	}
-	if (ILInstr* definition = code.DefinitionOf(value); definition != nullptr && unwritableValuesReadBy(definition).empty())
-		addrs.insert(definition->Start());
+	if (ILInstr* definition = code.DefinitionOf(value)) {
+		const auto blocking = unwritableValuesReadBy(definition);
+		if (blocking.empty())
+			addrs.insert(definition->Start());
+		for (SsaValue* read : blocking)
+			addDefinitions(read, addrs, visited);
+	}
 	const auto preds = value->kind == SsaValue::Phi ? code.Cfg().ReachablePreds(value->block) : std::vector<int>();
 	for (size_t i = 0; i < value->operands.size(); ++i) {
 		SsaValue* operand = finalReplacement(value->operands[i]);

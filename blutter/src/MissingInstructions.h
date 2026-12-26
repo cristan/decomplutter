@@ -20,7 +20,7 @@ public:
 	MissingInstructions(const FunctionInstructions& code, const Operations& operations, const ShownAssembly& shown, FunctionStatements& statements, std::set<uint64_t> written);
 
 	bool IsEmpty() const { return missing.empty(); }
-	std::set<uint64_t> DefinitionsOf(const std::set<SsaValue*>& values);
+	std::set<uint64_t> NextDefinitionsOf(const std::set<SsaValue*>& values);
 	// Showing an instruction names its result, which can make the instructions that read it writable as Dart.
 	// While one call in a `try` can't be written, the whole `try` is missing, including code that has Dart.
 	std::set<uint64_t> NextToShow();
@@ -49,7 +49,11 @@ private:
 	const std::set<uint64_t> written;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> addrsReading;
 	std::set<std::pair<uint64_t, ILInstr*>> missing;
+	bool splitsOperations = false;
 
+	// While part of an operation can't be written, its other instructions wait for that part, unless that would be forever.
+	std::set<uint64_t> withOperationsSplitIfNeeded(const std::function<std::set<uint64_t>()>& find);
+	std::set<uint64_t> notShownAmong(std::set<uint64_t> addrs) const;
 	bool hasDart(const ILInstr* il) const;
 	std::set<uint64_t> nextToShowAmong(const std::function<bool(const ILInstr*)>& predicate);
 	void eraseShownByReaders();

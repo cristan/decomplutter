@@ -191,6 +191,7 @@ private:
 	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
 	bool isKnownInt(SsaValue* value) const;
+	bool isIntOnSomePath(SsaValue* value) const;
 	bool isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto = {}) const;
 	std::string staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);

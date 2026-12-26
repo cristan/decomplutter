@@ -333,7 +333,7 @@ std::optional<Expression> FunctionValues::selectedSmi(SsaValue* value, Consumed&
 
 std::optional<Condition> FunctionValues::BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	SsaValue* value = code.ValueReadAt(addr, reg);
-	if (value != nullptr && isKnownInt(value))
+	if (value != nullptr && isIntOnSomePath(value))
 		return std::nullopt;
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	if (definition != nullptr && definition->Kind() == ILInstr::BinaryOp && NegatesBool(code, static_cast<BinaryOpInstr*>(definition))) {
@@ -1205,6 +1205,14 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 		return true;
 	const auto argNumber = RenderReturnValue(code, value).argNumber;
 	return code.WithoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
+}
+
+bool FunctionValues::isIntOnSomePath(SsaValue* value) const {
+	return std::ranges::any_of(PossibleValuesOf({ value }), [&](SsaValue* possible) {
+		const ILInstr* definition = code.DefinitionOf(possible);
+		const bool extendsSmi = definition != nullptr && definition->Kind() == ILInstr::Unknown && static_cast<const UnknownInstr*>(definition)->machineInstr.id == ARM64_INS_SXTW;
+		return extendsSmi || isKnownInt(possible);
+	});
 }
 
 bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {

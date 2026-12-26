@@ -75,7 +75,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		// The body can only be written when every variable that a loop changes can.
 		const auto body = unwrittenLoopVariables.empty() ? emitter.Statements() : std::vector<DartStatement>{};
 		MissingInstructions missing(code, otherOperations, shown, statements, InstructionAddrsOf(body));
-		std::set<uint64_t> next = missing.DefinitionsOf(unwrittenLoopVariables);
+		std::set<uint64_t> next = missing.NextDefinitionsOf(unwrittenLoopVariables);
 		for (const uint64_t addr : shown.addrs) {
 			if (IsConditionalBranch(code.InstructionAt(addr)) && !emitter.HasConditionInAssembly(code.BlockOf(addr)))
 				continue;
