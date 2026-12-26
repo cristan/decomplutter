@@ -49,6 +49,21 @@ DartFunction* codeOfTearOff(const DartApp& app, const dart::Function& tearOff)
 	return target != nullptr ? target : functionOf(tearOff);
 }
 
+static std::unique_ptr<VarValue> typeArgumentsValue(const DartApp& app, dart::TypeArgumentsPtr typeArguments)
+{
+	if (typeArguments == dart::TypeArguments::null())
+		return std::make_unique<VarNull>();
+	return std::make_unique<VarTypeArgument>(*app.TypeDb()->FindOrAdd(typeArguments));
+}
+
+VarClosure constantClosure(const DartApp& app, const dart::Closure& closure)
+{
+	const auto& function = dart::Function::Handle(closure.function());
+	const auto typeArguments = closure.delayed_type_arguments();
+	const size_t typeArgumentCount = typeArguments == dart::Object::empty_type_arguments().ptr() ? 0 : function.NumTypeParameters();
+	return VarClosure(codeOfTearOff(app, function), typeArgumentCount, typeArgumentsValue(app, typeArguments), closure.ToCString());
+}
+
 // Returns whether the compiler made the function to get the tear-off of an instance method through the dispatch table.
 bool isMethodExtractor(const DartFunction& dartFn)
 {

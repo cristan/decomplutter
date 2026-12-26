@@ -42,10 +42,10 @@ DartCode DartDumper::enumFieldValue(const dart::Instance& enumValue, int32_t off
 {
 	const DartTypeScope scope{ app.GetClass(enumValue.GetClassId()) };
 	Consumed consumed;
-	const auto text = constantFieldText(enumValue, offset, app, fieldsConstructorOfClassId, [&](const DartClass& cls, Consumed& consumed) {
+	const auto text = constantFieldText(enumValue, offset, app, fieldsConstructorOfClassId, { [&](const DartClass& cls, Consumed& consumed) {
 		consumed.namedClasses.insert(&cls);
 		return scope.NameOf(cls);
-	}, consumed);
+	} }, consumed);
 	if (text)
 		return { *text, consumed.namedClasses };
 	return { std::format("/* {} */", ObjectToString(dart::Object::Handle(constantFieldValue(enumValue, offset, app.heap_base())))) };

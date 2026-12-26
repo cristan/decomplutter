@@ -594,7 +594,8 @@ std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* consta
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
 	Consumed constantConsumed;
-	auto expression = constant != nullptr ? ConstantExpression(*constant, code.App(), decompilationContext.fieldsConstructorOfClassId, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
+	const auto writeTearOff = [&](const VarValue* tearOff, Consumed& tearOffConsumed) { return names.TearOff(tearOff, tearOffConsumed); };
+	auto expression = constant != nullptr ? ConstantExpression(*constant, code.App(), decompilationContext.fieldsConstructorOfClassId, { names.WriterOfClassNames(), writeTearOff }, constantConsumed) : std::nullopt;
 	if (!expression || !names.AreNameable(constantConsumed.namedClasses))
 		return std::nullopt;
 	consumed.merge(constantConsumed);

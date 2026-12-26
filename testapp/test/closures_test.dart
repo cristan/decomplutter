@@ -62,6 +62,10 @@ void main() {
     expect(closurePassingOnTypeArgument<int>(genericClosure)(), isA<int Function(int)>());
   });
 
+  test('reads a setting with the function that belongs to it', () {
+    expect(tearOffInConstObject(Settings()), 'theme: dark');
+  });
+
   test('a method that is passed on without calling it still looks up settings', () {
     final valueOf = neverConstant(instanceTearOff());
     expect(valueOf('theme'), 'dark');

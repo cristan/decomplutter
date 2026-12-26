@@ -746,7 +746,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			clues.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
-		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
+		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(code.Params(), [&](const DartClass& dartCls) { return names.IsNameable(dartCls); }, writeConstant);
 		auto contexts = contextsOf(code, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();

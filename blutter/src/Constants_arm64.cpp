@@ -88,13 +88,6 @@ static std::string constantCommentText(DartApp& app, const dart::Object& obj)
 	return Util::IsDartIdentifier(cls.Name()) && Util::IsDartIdentifier(name) ? cls.Name() + "." + name : constantObjectText(app, dart::Instance::Cast(obj), cls);
 }
 
-static std::unique_ptr<VarValue> typeArgumentsValue(DartApp& app, dart::TypeArgumentsPtr typeArguments)
-{
-	if (typeArguments == dart::TypeArguments::null())
-		return std::make_unique<VarNull>();
-	return std::make_unique<VarTypeArgument>(*app.TypeDb()->FindOrAdd(typeArguments));
-}
-
 static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 {
 	intptr_t idx = dart::ObjectPool::IndexFromOffset(offset);
@@ -169,13 +162,8 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 			const auto& function = dart::Function::Cast(obj);
 			return new VarFunctionObject(app.FunctionOf(function), function.IsImplicitInstanceClosureFunction() ? codeOfTearOff(app, function) : nullptr, obj.ToCString());
 		}
-		case dart::kClosureCid: {
-			const auto& closure = dart::Closure::Cast(obj);
-			const auto& function = dart::Function::Handle(closure.function());
-			const auto typeArguments = closure.delayed_type_arguments();
-			const size_t typeArgumentCount = typeArguments == dart::Object::empty_type_arguments().ptr() ? 0 : function.NumTypeParameters();
-			return new VarClosure(codeOfTearOff(app, function), typeArgumentCount, typeArgumentsValue(app, typeArguments), obj.ToCString());
-		}
+		case dart::kClosureCid:
+			return new VarClosure(constantClosure(app, dart::Closure::Cast(obj)));
 		case dart::kTypeParametersCid:
 			throw std::runtime_error("Type parameter in Object Pool");
 		case dart::kTypeCid:

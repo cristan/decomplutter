@@ -2,6 +2,7 @@
 #include "DartCode.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -43,6 +44,12 @@ struct ClassesWithFields {
 	}
 };
 
+struct ConstantNameWriters {
+	ClassNameWriter className;
+	// Empty for default values and fields of enum values, where tear-offs aren't written yet.
+	std::function<std::optional<Expression>(const VarValue* tearOff, Consumed& consumed)> tearOff;
+};
+
 std::string dartFieldComment(const dart::Field& field);
 DartCode typeOfConstantValues(const DartField& dartField);
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs);
@@ -51,10 +58,10 @@ bool hasUnnamedFieldsConstructor(DartClass& dartCls);
 // Returns the object or small int that a constant object holds in a field other than an unboxed int or double.
 dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase);
 std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed);
+	const ConstantNameWriters& writers, Consumed& consumed);
 // Returns the Dart of an enum value, a type or a constant object, list, map, set or record, such as `const EdgeInsets.all(8.0)`.
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed);
+	const ConstantNameWriters& writers, Consumed& consumed);
 // Returns the constructors that create an object of the class and that the app kept as a function.
 std::vector<DartFunction*> generativeConstructors(DartClass& dartCls);
 // Returns the Dart of the value that every constructor of the class sets a field to, by the field's offset.

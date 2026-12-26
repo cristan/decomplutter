@@ -151,6 +151,21 @@ String? Function(String) instanceTearOff() => Settings().valueOf;
 @neverInline
 Settings Function() constructorTearOff() => Settings.new;
 
+class SettingsField {
+  final String key;
+  final String? Function(Settings, String) read;
+
+  const SettingsField(this.key, this.read);
+}
+
+String? _readSetting(Settings settings, String key) => settings.valueOf(key);
+
+@neverInline
+String describeSetting(Settings settings, SettingsField field) => '${field.key}: ${field.read(settings, field.key)}';
+
+@neverInline
+String tearOffInConstObject(Settings settings) => describeSetting(settings, const SettingsField('theme', _readSetting));
+
 @neverInline
 String untypedFunctionCall(Function address) => address('https', '0.0.0.0', port: 8080);
 
@@ -183,5 +198,7 @@ void exerciseClosures() {
   use(genericFunctionTearOff());
   use(instanceTearOff());
   use(constructorTearOff());
+  use(describeSetting(Settings(), unknown()));
+  use(tearOffInConstObject(Settings()));
   use(untypedFunctionCall(unknown()));
 }

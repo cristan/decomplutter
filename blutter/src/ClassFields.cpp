@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ClassFields.h"
+#include "DartClosures.h"
 #include "DartCode.h"
 #include "DartSignature.h"
 #include "DartLiterals.h"
@@ -121,7 +122,7 @@ bool isEnumClass(const DartClass& dartCls)
 }
 
 std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed);
+	const ConstantNameWriters& writers, Consumed& consumed);
 
 // Dart has no literal for `void` or for a nullable type such as `int?`.
 // `dynamic` and `Null` have one, but they are nullable too.
@@ -148,7 +149,7 @@ dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, ui
 }
 
 std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed)
+	const ConstantNameWriters& writers, Consumed& consumed)
 {
 	const auto& dartCls = *app.GetClass(obj.GetClassId());
 	if (dartCls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize)) {
@@ -161,7 +162,7 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 			return renderDartDouble(std::bit_cast<double>(bits));
 		return type == "int" || type == "num" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
 	}
-	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writeClassName, consumed);
+	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writers, consumed);
 }
 
 namespace {
@@ -169,22 +170,22 @@ namespace {
 // Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
 std::optional<std::string> constantObjectCreation(const dart::Instance& obj, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed)
+	const ConstantNameWriters& writers, Consumed& consumed)
 {
 	auto* dartCls = app.GetClass(obj.GetClassId());
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
 	const bool isOfApp = !dartCls->IsInternal();
 	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
 		return std::nullopt;
-	const auto className = writeClassName(*dartCls, consumed);
+	const auto className = writers.className(*dartCls, consumed);
 	std::string typesText;
 	if (dartCls->NumTypeParameters() != 0) {
-		const auto text = TypeArgumentsText(obj.GetTypeArguments(), dartCls->NumTypeParameters(), *app.TypeDb(), writeClassName, consumed, dartCls->FirstTypeParameterIndex());
+		const auto text = TypeArgumentsText(obj.GetTypeArguments(), dartCls->NumTypeParameters(), *app.TypeDb(), writers.className, consumed, dartCls->FirstTypeParameterIndex());
 		if (!text)
 			return std::nullopt;
 		typesText = *text;
 	}
-	const auto valueAt = [&](int32_t offset) { return constantFieldText(obj, offset, app, fieldsConstructorOfClassId, writeClassName, consumed); };
+	const auto valueAt = [&](int32_t offset) { return constantFieldText(obj, offset, app, fieldsConstructorOfClassId, writers, consumed); };
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
 	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
@@ -216,13 +217,18 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 }
 
 std::optional<std::string> constantText(const dart::Object& value, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed)
+	const ConstantNameWriters& writers, Consumed& consumed)
 {
-	const auto elementText = [&](const dart::Object& element) { return constantText(element, app, fieldsConstructorOfClassId, writeClassName, consumed); };
-	if (auto collection = ConstantCollection(value, *app.TypeDb(), DartTypeScope{ .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } }, elementText))
+	const auto elementText = [&](const dart::Object& element) { return constantText(element, app, fieldsConstructorOfClassId, writers, consumed); };
+	if (auto collection = ConstantCollection(value, *app.TypeDb(), DartTypeScope{ .className = [&](const DartClass& cls) { return writers.className(cls, consumed); } }, elementText))
 		return collection;
 	if (value.IsType())
-		return typeLiteral(*app.TypeDb()->FindOrAdd(dart::Type::Cast(value).ptr()), writeClassName, consumed);
+		return typeLiteral(*app.TypeDb()->FindOrAdd(dart::Type::Cast(value).ptr()), writers.className, consumed);
+	if (value.IsClosure()) {
+		const auto closure = constantClosure(app, dart::Closure::Cast(value));
+		const auto name = writers.tearOff ? writers.tearOff(&closure, consumed) : std::nullopt;
+		return name ? std::optional(name->text.WithClosures({})) : std::nullopt;
+	}
 	if (!value.IsInstance() || (value.GetClassId() < dart::kNumPredefinedCids && value.GetClassId() != dart::kInstanceCid))
 		return DartLiteral(value);
 	auto* dartCls = app.GetClass(value.GetClassId());
@@ -231,11 +237,11 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 		const auto& name = dart::Object::Handle(dart::Instance::Cast(value).GetField(dart::Field::Handle(store->enum_name_field())));
 		if (!name.IsString() || !Util::IsDartIdentifier(dartCls->Name()) || !Util::IsDartIdentifier(name.ToCString()))
 			return std::nullopt;
-		return writeClassName(*dartCls, consumed) + "." + name.ToCString();
+		return writers.className(*dartCls, consumed) + "." + name.ToCString();
 	}
 	if (dartCls->Name() == "Symbol" && dartCls->Library().url == "dart:_internal")
 		return symbolLiteral(dart::Instance::Cast(value), app.heap_base());
-	return constantObjectCreation(dart::Instance::Cast(value), app, fieldsConstructorOfClassId, writeClassName, consumed);
+	return constantObjectCreation(dart::Instance::Cast(value), app, fieldsConstructorOfClassId, writers, consumed);
 }
 
 // Returns a class's FieldsConstructor, or nothing when the class needs none.
@@ -359,10 +365,10 @@ bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 }
 
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const ClassNameWriter& writeClassName, Consumed& consumed)
+	const ConstantNameWriters& writers, Consumed& consumed)
 {
 	if (constant.RawTypeId() == dart::kTypeCid) {
-		const auto type = typeLiteral(static_cast<const VarType&>(constant).type, writeClassName, consumed);
+		const auto type = typeLiteral(static_cast<const VarType&>(constant).type, writers.className, consumed);
 		// Dart reads the `<` of `List<int> as T` as a comparison.
 		return type ? std::optional(Expression{ *type, type->ends_with('>') ? kAssignmentPrecedence : kPrefixPrecedence }) : std::nullopt;
 	}
@@ -370,7 +376,7 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 	const auto object = constant.RawTypeId() == VarValue::Collection ? static_cast<const VarCollection&>(constant).collection : instance != nullptr ? instance->instance : dart::Instance::null();
 	if (object == dart::Instance::null())
 		return std::nullopt;
-	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, writeClassName, consumed);
+	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, writers, consumed);
 	const bool isEnumValue = instance != nullptr && !instance->enumValueName.empty();
 	return text ? std::optional(Expression{ (isEnumValue || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
 }
