@@ -80,6 +80,18 @@ String catchWithStackTrace(String text) {
 }
 
 @neverInline
+bool hasStackFrames(Object stackTrace) => Error.safeToString(stackTrace).isNotEmpty;
+
+@neverInline
+bool passCaughtStackTraceOn(String text) {
+  try {
+    return int.parse(text) < 0;
+  } catch (error, stackTrace) {
+    return hasStackFrames(stackTrace) && Error.safeToString(error).isNotEmpty;
+  }
+}
+
+@neverInline
 int tryFinally(List<String> log, String text) {
   try {
     return int.parse(text);
@@ -156,6 +168,7 @@ void exerciseExceptions() {
   use(catchSeveralTypes(unknown()));
   use(catchNullCheck(unknown()));
   use(catchWithStackTrace(unknown()));
+  use(passCaughtStackTraceOn(unknown()));
   use(tryFinally(unknown(), unknown()));
   use(rethrowException(unknown(), unknown()));
   use(throwWithStackTrace(unknown()));

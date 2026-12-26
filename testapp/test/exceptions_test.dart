@@ -25,6 +25,10 @@ void main() {
     expect([catchSeveralTypes('53317'), catchSeveralTypes('1.18.1'), catchSeveralTypes('')], [53317, -1, -2]);
   });
 
+  test('says that an error has a stack trace', () {
+    expect([passCaughtStackTraceOn('53317'), passCaughtStackTraceOn('1.18.1')], [false, true]);
+  });
+
   test('logs the text that it read, also when that is no number', () {
     final log = <String>[];
     expect(tryFinally(log, '53317'), 53317);

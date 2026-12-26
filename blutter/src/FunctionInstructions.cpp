@@ -820,7 +820,11 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			return heldAtEntry;
 		if (!visited.insert(block).second)
 			return false;
-		isClobberedOnSomePath |= cfg.IsCatchBlock(block);
+		if (cfg.IsCatchBlock(block)) {
+			const bool holdsStackTrace = reg == A64::Register{ dart::kStackTraceObjectReg };
+			isClobberedOnSomePath |= !holdsStackTrace;
+			return holdsStackTrace;
+		}
 		bool mayHoldAfterAnyPred = false;
 		for (const int pred : blocks[block].preds)
 			if (cfg.Idom()[pred] != -1)
