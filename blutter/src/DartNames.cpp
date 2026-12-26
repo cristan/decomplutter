@@ -11,6 +11,18 @@
 #include <algorithm>
 #include <format>
 
+namespace {
+
+bool isDeclaredBelow(const std::string& getter, const DartClass& cls, const DartClass& declaring) {
+	const auto isNamedLikeGetter = [&](const auto* member) { return member->Name() == getter; };
+	for (const auto* subclass = &cls; subclass != &declaring; subclass = subclass->Parent())
+		if (std::ranges::any_of(subclass->Functions(), isNamedLikeGetter) || std::ranges::any_of(subclass->Fields(), isNamedLikeGetter))
+			return true;
+	return false;
+}
+
+}  // namespace
+
 bool DartNames::AreNameable(const std::set<const DartClass*>& classes) const {
 	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
 }
@@ -30,21 +42,19 @@ std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const
 
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
+		const auto* field = declaring->InstanceField(offset);
+		if (field != nullptr && field->Ptr() == dart::IsolateGroup::Current()->object_store()->enum_name_field() && !isDeclaredBelow("name", *cls, *declaring))
+			return "name";
 		if (const auto* sourceField = declaring->OwnSourceField(offset))
 			return !isSetter && IsReadByGetter(*sourceField, *cls, *declaring) ? sourceField->getter : sourceField->name;
-		if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
+		if (field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
 	}
 	return std::nullopt;
 }
 
 bool DartNames::IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const {
-	if (!field.name.starts_with('_') || field.getter.empty())
-		return false;
-	for (const auto* overriding = &cls; overriding != &declaring; overriding = overriding->Parent())
-		if (std::ranges::any_of(overriding->Functions(), [&](const DartFunction* fn) { return fn->Name() == field.getter; }))
-			return false;
-	return true;
+	return field.name.starts_with('_') && !field.getter.empty() && !isDeclaredBelow(field.getter, cls, declaring);
 }
 
 bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const {

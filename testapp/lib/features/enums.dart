@@ -54,6 +54,9 @@ enum Coin {
 
   @neverInline
   double get euros => cents / 100;
+
+  @neverInline
+  String get picture => 'assets/$name.png';
 }
 
 @neverInline
@@ -70,6 +73,9 @@ enum Direction implements Comparable<Direction> {
   east,
   south,
   west;
+
+  @neverInline
+  String get name => const ['N', 'E', 'S', 'W'][index];
 
   @neverInline
   Direction get opposite => Direction.values[(index + 2) % 4];
@@ -140,8 +146,10 @@ void exerciseEnums() {
   use(enumFromString(unknown()));
   use(enhancedEnumGetter(unknown()));
   use(enhancedEnumField(unknown()));
+  use(unknown<Coin>().picture);
   use(enumFieldWithSet(unknown(), unknown()));
   use(enhancedEnumMethod(unknown()));
+  use(unknown<Direction>().name);
   use(switchOnEnumInLateField(Compass()..direction = unknown()));
   use(enumCompareTo(unknown(), unknown()));
   use(Coin.byCents);

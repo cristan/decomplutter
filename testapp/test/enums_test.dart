@@ -11,6 +11,11 @@ void main() {
     expect(enumFieldWithSet(Coin.dime, 1909), false);
   });
 
+  test('the picture of a coin is named after it', () {
+    expect(Coin.penny.picture, 'assets/penny.png');
+    expect(Coin.dime.picture, 'assets/dime.png');
+  });
+
   test('a compass shows the first letter of its direction', () {
     expect(switchOnEnumInLateField(Compass()..direction = Direction.north), 'N');
     expect(switchOnEnumInLateField(Compass()..direction = Direction.west), 'W');
@@ -18,6 +23,10 @@ void main() {
 
   test('shows the label of the tonal spot scheme', () {
     expect(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot), 'Scheme: tonal spot');
+  });
+
+  test('the name of a direction is its first letter', () {
+    expect(Direction.south.name, 'S');
   });
 
   test('a purchase gives an empty map', () {
