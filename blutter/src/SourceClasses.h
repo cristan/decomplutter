@@ -33,6 +33,14 @@ struct SourceClass {
 		// Whether it returns the field with a null check, such as `T get widget => _widget!;`.
 		bool checksNull;
 	};
+	// The only public static member that just forwards to a static member that is private or in a private class.
+	struct PublicMember {
+		std::string className;
+		std::string name;
+		bool isGetter;
+		int parameterCount;
+		const DartClass* cls = nullptr;
+	};
 	struct MethodParameter {
 		std::string name;
 		std::string type;
@@ -69,6 +77,8 @@ struct SourceClass {
 	std::map<std::string, Getter> getterOfField;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
+	// By the name of the static member that it stands for, such as `MediaQuery.of` for `_of` of MediaQuery.
+	std::map<std::string, PublicMember> publicMembers;
 	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.
 	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;

@@ -182,6 +182,15 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 		if (func.is_extension_member())
 			return isGetter ? std::nullopt : extensionMemberCall(fn, call, consumed);
 	}
+	if (const auto* member = fn.HasFunctionObject() ? names.PublicMemberFor(fn.Name(), fn.Class()) : nullptr) {
+		Consumed memberConsumed;
+		const auto passed = member->isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, memberConsumed);
+		if (member->isGetter || (passed && !passed->EndsWithUnknownArguments() && (int)passed->arguments.size() == member->parameterCount && !arguments.LacksUsedArguments(fn, call))) {
+			const auto memberName = names.PublicMemberName(*member, memberConsumed);
+			consumed.merge(memberConsumed);
+			return DartCall{ member->isGetter ? DartText(memberName) : memberName + CallArguments::Text(passed) };
+		}
+	}
 	const auto name = names.StaticFunctionName(fn, consumed);
 	if (!name)
 		return std::nullopt;

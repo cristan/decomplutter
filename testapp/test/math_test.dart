@@ -15,6 +15,10 @@ void main() {
     expect(tryParseInt('LocalSend') == null, true);
   });
 
+  test('reads a decimal number with a space before it', () {
+    expect([tryParseDouble(' 52.25'), tryParseDouble('LocalSend')], [52.25, null]);
+  });
+
   test('calculates with decimals', () {
     expect(doubleAddition(0.1, 0.2), 0.30000000000000004);
     expect(doubleWithConstants(-0.1), -0.4);

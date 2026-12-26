@@ -201,6 +201,9 @@ int parseInt(String text) => int.parse(text);
 int? tryParseInt(String text) => int.tryParse(text);
 
 @neverInline
+double? tryParseDouble(String text) => double.tryParse(text.trim());
+
+@neverInline
 double parseDouble(String text) => double.parse(text);
 
 @neverInline
@@ -300,6 +303,7 @@ void exerciseMath() {
   use(doubleIsNaN(unknown()));
   use(parseInt(unknown()));
   use(tryParseInt(unknown()));
+  use(tryParseDouble(unknown()));
   use(parseDouble(unknown()));
   use(doubleToStringAsFixed(unknown()));
   use(intToHex(unknown()));

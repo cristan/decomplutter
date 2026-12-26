@@ -78,12 +78,20 @@ class Function:
     is_generic: bool
     type: str
     parameters: list[Parameter]
-    # The variable whose value it returns without doing anything else, such as `_widget` for `T get widget => _widget!;`.
-    returned_variable: str | None
-    returns_with_null_check: bool
+    # The parsed expression that it returns without doing anything else, such as `('null check', ('name', '_widget'))` for `T get widget => _widget!;`.
+    returned_expression: tuple | None
     # The name by which the VM finds the function's native code, such as `DateTime_currentTimeMicros`, if it has any.
     native_name: str | None
     used_names: set[str]
+
+    @property
+    def returns_with_null_check(self) -> bool:
+        return self.returned_expression is not None and self.returned_expression[0] == 'null check'
+
+    @property
+    def returned_variable(self) -> str | None:
+        expression = self.returned_expression[1] if self.returns_with_null_check else self.returned_expression
+        return expression[1] if expression is not None and expression[0] == 'name' else None
 
 
 @dataclass
@@ -96,6 +104,7 @@ class Declaration:
     is_abstract: bool = False
     fields: list[Field] = field(default_factory=list)
     constants: dict[str, Field] = field(default_factory=dict)
+    static_fields: set[str] = field(default_factory=set)
     enum_values: list[str] = field(default_factory=list)
     # Without the factories.
     constructors: dict[str, Constructor] = field(default_factory=dict)
@@ -359,6 +368,7 @@ class Parser:
         """Adds what a patch of the Dart SDK declares to the class it is for."""
         declared.fields += patch.fields
         declared.constants |= patch.constants
+        declared.static_fields |= patch.static_fields
         declared.functions += patch.functions
         declared.factories += patch.factories
         declared.is_fully_parsed &= patch.is_fully_parsed
@@ -414,10 +424,10 @@ class Parser:
             self.type_arguments()
         parameters = self.parameters() if accessor != 'get' else []
         body_start = self.at
-        returned_variable, returns_with_null_check = self.try_parse(self.body_returning_variable) or (None, False)
-        if returned_variable is None:
+        returned_expression = self.try_parse(self.body_returning_expression)
+        if returned_expression is None:
             self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check, native_name, self.names_since(body_start)))
+        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_expression, native_name, self.names_since(body_start)))
         return True
 
     def names_since(self, start: int) -> set[str]:
@@ -441,18 +451,17 @@ class Parser:
         name = self.text_since(start)
         return 'unary-' if name == '-' and self.tokens[self.at + 1].text == ')' else name
 
-    def body_returning_variable(self) -> tuple[str, bool]:
+    def body_returning_expression(self) -> tuple:
         has_block = self.take('{')
         while has_block and self.is_next('assert'):
             self.skip_until(';')
             self.at += 1
         self.expect('return' if has_block else '=>')
-        name = self.name()
-        has_null_check = self.take('!')
+        expression = self.expression()
         self.expect(';')
         if has_block:
             self.expect('}')
-        return name, has_null_check
+        return expression
 
     def is_accessor(self) -> bool:
         return (self.is_next('get') or self.is_next('set')) and self.tokens[self.at + 1].kind == 'name'
@@ -473,6 +482,8 @@ class Parser:
             self.position_of_name.setdefault(variable.name, self.at)
         if not modifiers & {'static', 'external', 'abstract'}:
             declaration.fields += declared
+        if 'static' in modifiers:
+            declaration.static_fields.update(variable.name for variable in declared)
         return True
 
     def variables(self) -> list[Field]:
@@ -619,6 +630,8 @@ class Parser:
                 operand = ('member', operand, self.name())
             elif self.is_next('('):
                 operand = ('call', operand, *self.arguments())
+            elif self.take('!'):
+                operand = ('null check', operand)
             else:
                 return operand
 

@@ -473,6 +473,27 @@ def function_lines(functions: list[Function]) -> list[tuple]:
     return lines
 
 
+def public_members(library: Library) -> dict[str, list[tuple[str, str, str, str, int]]]:
+    """Returns, by class, the static members that a single public one only forwards to, such as `('_of', 'MediaQuery', 'of', '', 1)` of MediaQuery."""
+    members = collections.defaultdict(list)
+    for declaration in library.declarations.values():
+        for function in declaration.functions:
+            expression = function.returned_expression
+            if expression is None or declaration.name.startswith('_') or function.name.startswith('_') or not function.is_static or function.is_generic:
+                continue
+            is_call = expression[0] == 'call'
+            used, positional, named = expression[1:] if is_call else (expression, [], {})
+            if named or [('name', parameter.name) for parameter in function.parameters if not parameter.is_named] != positional or any(parameter.is_named for parameter in function.parameters):
+                continue
+            owner, name = (declaration.name, used[1]) if used[0] == 'name' else (used[1][1], used[2]) if used[0] == 'member' and used[1][0] == 'name' else ('', '')
+            declaring = library.declarations.get(owner)
+            if declaring is None or not (owner.startswith('_') or name.startswith('_')):
+                continue
+            if any(member.name == name and member.is_static and (member.accessor == '') == is_call for member in declaring.functions) or (not is_call and name in declaring.static_fields):
+                members[owner].append((name, declaration.name, function.name, function.accessor, len(positional)))
+    return {owner: [member for member in found if [name for name, *_ in found].count(member[0]) == 1] for owner, found in members.items()}
+
+
 def native_functions(library: Library) -> list[tuple[str, str, str, str, str]]:
     """Returns library, native name, class, name and named parameters of each native function and factory except setters, with an empty class for top-level functions and ambiguous native names."""
     functions = [('', function.name, function) for function in library.functions if function.accessor != 'set']
@@ -494,6 +515,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
         lines += [('class', library.uri, ''), *function_lines(library.functions)]
+        public_members_of_class = public_members(library)
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
@@ -506,6 +528,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
             lines += function_lines(declaration.functions)
+            lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \

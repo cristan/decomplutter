@@ -7,7 +7,6 @@
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
-#include "SourceClasses.h"
 #include "Util.h"
 #include "VarValue.h"
 #include <algorithm>
@@ -107,6 +106,8 @@ std::string DartNames::FieldName(const DartField& field, bool isSetter, Consumed
 }
 
 std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const {
+	if (const auto* member = isSetter ? nullptr : PublicMemberFor(field.Name(), field.cls); member != nullptr && member->isGetter)
+		return PublicMemberName(*member, consumed);
 	if (!HasUsableName(field))
 		return std::nullopt;
 	consumed.staticFields.insert(&field);
@@ -127,6 +128,13 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 		return fn.Name();
 	}
 	return ClassName(cls, consumed) + "." + fn.Name();
+}
+
+const SourceClass::PublicMember* DartNames::PublicMemberFor(const std::string& name, const DartClass& cls) const {
+	if (cls.Source() == nullptr || &cls.Library() == libraryOfPrivateNames)
+		return nullptr;
+	const auto member = cls.Source()->publicMembers.find(name);
+	return member != cls.Source()->publicMembers.end() && member->second.cls != nullptr ? &member->second : nullptr;
 }
 
 std::optional<Expression> DartNames::TearOff(const VarValue* constant, Consumed& consumed) const {

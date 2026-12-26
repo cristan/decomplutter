@@ -931,6 +931,8 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 			const auto [name, library] = nameAndLibrary(method.returnType);
 			method.returnedClass = FindClass(library, name);
 		}
+		for (auto& member : std::views::values(sourceClass.publicMembers))
+			member.cls = FindClass(libraryAndName.first, member.className);
 	}
 }
 

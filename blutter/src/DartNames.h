@@ -1,5 +1,6 @@
 #pragma once
 #include "DartExpression.h"
+#include "SourceClasses.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -42,6 +43,10 @@ public:
 
 	// Returns how Dart names a static method or top-level function, such as `Uri.parse` or `runApp`.
 	std::optional<std::string> StaticFunctionName(DartFunction& fn, Consumed& consumed) const;
+
+	// Returns null when the library of the decompiled function can name the static member itself, or when no single public one forwards to it.
+	const SourceClass::PublicMember* PublicMemberFor(const std::string& name, const DartClass& cls) const;
+	std::string PublicMemberName(const SourceClass::PublicMember& member, Consumed& consumed) const { return ClassName(*member.cls, consumed) + "." + member.name; }
 
 	// Returns the Dart of a tear-off that the code loads as a constant, such as `Settings.new`, `Uint8List.fromList` or `runApp`.
 	std::optional<Expression> TearOff(const VarValue* constant, Consumed& consumed) const;
