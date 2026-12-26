@@ -181,6 +181,12 @@ std::string DartApp::RestoredName(const std::string& name) const
 	return restored != restoredNames.end() ? restored->second : name;
 }
 
+std::string DartApp::ObfuscatedName(const std::string& restoredName) const
+{
+	const auto restored = std::ranges::find(restoredNames, restoredName, [](const auto& names) { return names.second; });
+	return restored != restoredNames.end() ? restored->first : restoredName;
+}
+
 void DartApp::LoadInfo()
 {
 	auto ig = dart::Isolate::Current()->group();

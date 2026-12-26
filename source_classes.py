@@ -451,14 +451,17 @@ def function_lines(functions: list[Function]) -> list[tuple]:
     return lines
 
 
-def native_functions(library: Library) -> list[tuple[str, str, str, str]]:
-    """Returns library, native name, class and name of each native function except setters, with an empty class for top-level functions and ambiguous native names."""
-    functions = [('', function) for function in library.functions] + [(declaration.name, function) for declaration in library.declarations.values() for function in declaration.functions]
+def native_functions(library: Library) -> list[tuple[str, str, str, str, str]]:
+    """Returns library, native name, class, name and named parameters of each native function and factory except setters, with an empty class for top-level functions and ambiguous native names."""
+    functions = [('', function.name, function) for function in library.functions if function.accessor != 'set']
+    for declaration in library.declarations.values():
+        functions += [(declaration.name, function.name, function) for function in declaration.functions if function.accessor != 'set']
+        functions += [(declaration.name, factory.name or declaration.name, factory) for factory in declaration.factories]
     classes_of_native = collections.defaultdict(set)
-    for class_name, function in functions:
+    for class_name, _, function in functions:
         classes_of_native[function.native_name].add(class_name)
-    return [(library.uri, function.native_name, class_name if len(classes_of_native[function.native_name]) == 1 else '', function.name) for class_name, function in functions
-            if function.native_name and function.accessor != 'set']
+    return [(library.uri, function.native_name, class_name if len(classes_of_native[function.native_name]) == 1 else '', name,
+             ' '.join(parameter.name for parameter in function.parameters if parameter.is_named)) for class_name, name, function in functions if function.native_name]
 
 
 def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:

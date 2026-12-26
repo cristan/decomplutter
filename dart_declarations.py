@@ -57,6 +57,7 @@ class Constructor:
     redirect_name: str | None = None
     redirect_arguments: tuple[list, dict] | None = None
     has_body: bool = False
+    native_name: str | None = None
     used_names: set[str] = field(default_factory=set)
 
 
@@ -363,7 +364,7 @@ class Parser:
 
     def member(self, declaration: Declaration) -> None:
         native_name = self.native_name()
-        for parse in (self.constructor, self.constant_declaration, self.instance_field, lambda scope: self.function(scope, native_name)):
+        for parse in (lambda scope: self.constructor(scope, native_name), self.constant_declaration, self.instance_field, lambda scope: self.function(scope, native_name)):
             if self.try_parse(lambda: parse(declaration)):
                 return
         self.skip_body()
@@ -465,7 +466,7 @@ class Parser:
                 return declared
             self.expect(',')
 
-    def constructor(self, declaration: Declaration) -> bool:
+    def constructor(self, declaration: Declaration, native_name: str | None) -> bool:
         is_external = self.take('external')
         is_const = self.take('const')
         is_factory = self.take('factory')
@@ -475,7 +476,7 @@ class Parser:
         self.declares_constructor = True
         name = self.name() if self.take('.') else ''
         self.position_of_name.setdefault(name, self.at)
-        constructor = Constructor(name, is_const, self.parameters())
+        constructor = Constructor(name, is_const, self.parameters(), native_name=native_name)
         body_start = self.at
         if is_factory:
             redirects = self.is_next('=')

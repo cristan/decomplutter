@@ -13,6 +13,7 @@ namespace {
 struct NativeFunction {
 	std::string className;
 	std::string name;
+	std::vector<std::string> namedParameters;
 };
 
 // By library, native name and whether the function's name is private, all of which the obfuscator keeps.
@@ -25,10 +26,15 @@ NativeFunctions readNativeFunctions(const std::filesystem::path& path) {
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line);) {
 		std::istringstream columns(line);
-		std::string kind, library, nativeName, className, name;
+		std::string kind, library, nativeName;
+		NativeFunction function;
 		if (std::getline(columns, kind, '\t') && kind == "native" && std::getline(columns, library, '\t') && std::getline(columns, nativeName, '\t')
-			&& std::getline(columns, className, '\t') && std::getline(columns, name))
-			functions.try_emplace({ library, nativeName, name.starts_with('_') }, className, name);
+			&& std::getline(columns, function.className, '\t') && std::getline(columns, function.name, '\t')) {
+			for (std::string parameter; columns >> parameter;)
+				function.namedParameters.push_back(parameter);
+			const bool isPrivate = function.name.starts_with('_');
+			functions.try_emplace({ library, nativeName, isPrivate }, std::move(function));
+		}
 	}
 	return functions;
 }
@@ -69,7 +75,9 @@ RestoredNames restoredNames(const std::vector<dart::ObjectPtr>& objects, const N
 		if (!function.is_native() || function.is_external())
 			continue;
 		const auto& cls = dart::Class::Handle(function.Owner());
-		const std::string name = function.UserVisibleNameCString();
+		const std::string visibleName = function.UserVisibleNameCString();
+		// A named factory's name starts with its class, such as `bool.fromEnvironment`.
+		const auto name = visibleName.substr(visibleName.rfind('.') + 1);
 		const std::string library = dart::String::Handle(dart::Library::Handle(cls.library()).url()).ToCString();
 		const auto source = nativeFunctions.find({ library, dart::String::Handle(function.native_name()).ToCString(), name.starts_with('_') });
 		if (source == nativeFunctions.end())
@@ -77,6 +85,10 @@ RestoredNames restoredNames(const std::vector<dart::ObjectPtr>& objects, const N
 		add(name, source->second.name);
 		if (!source->second.className.empty())
 			add(cls.ScrubbedNameCString(), source->second.className);
+		const auto& signature = dart::FunctionType::Handle(function.signature());
+		const auto& namedParameters = source->second.namedParameters;
+		for (size_t i = 0; i < namedParameters.size(); ++i)
+			add(dart::String::Handle(signature.ParameterNameAt(signature.num_fixed_parameters() + (intptr_t)i)).ToCString(), namedParameters[i]);
 	}
 	return names;
 }

@@ -23,6 +23,7 @@ public:
 	void RestoreNames(const std::filesystem::path& sourceClasses);
 	// Returns the name in the Dart SDK for an obfuscated name that RestoreNames restored, and other names unchanged.
 	std::string RestoredName(const std::string& name) const;
+	std::string ObfuscatedName(const std::string& restoredName) const;
 	void LoadInfo();
 	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
 	void LoadSdkFactories(const std::filesystem::path& path);

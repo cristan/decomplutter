@@ -629,7 +629,7 @@ void FunctionAnalyzer::nameRequiredNamedParameters()
 	for (const auto& param : dartFn->Signature().Params())
 		if (!param.name.empty())
 			signatureParams.push_back(&param);
-	std::ranges::sort(signatureParams, {}, &FnParam::name);
+	std::ranges::sort(signatureParams, {}, [&](const FnParam* param) { return app.ObfuscatedName(param->name); });
 
 	size_t next = 0;
 	std::vector<FnParamInfo*> namelessParams;
