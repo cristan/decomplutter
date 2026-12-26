@@ -150,6 +150,10 @@ function getDartTwoByteString(ptr, cls) {
     return ptr.add(cls.dataOffset).readUtf16String(len);
 }
 
+function hasSimpleValue(cls) {
+    return [CidNull, CidSmi, CidMint, CidDouble, CidBool, CidString, CidTwoByteString].includes(cls.id);
+}
+
 function getDartArray(ptr, cls, depthLeft, glen = null) {
     // TODO: type arguments
     // Dart store array length as Smi
@@ -159,7 +163,7 @@ function getDartArray(ptr, cls, depthLeft, glen = null) {
     for (let i = 0; i < len; i++) {
         let dptr = dataPtr.add(i * CompressedWordSize).readPointer();
         const [tptr, ocls, fieldValue] = getTaggedObjectValue(dptr, depthLeft - 1);
-        if ([CidNull, CidSmi, CidMint, CidDouble, CidBool, CidString, CidTwoByteString].includes(ocls.id)) {
+        if (hasSimpleValue(ocls)) {
             vals.push(fieldValue);
         }
         else {
@@ -220,7 +224,7 @@ function getDartLinkedHashData(ptr, cls, depthLeft, isMap) {
             let valPtr = arrPtr.add(dataCls.dataOffset + (i + 1) * CompressedWordSize).readPointer();
             const [kTptr, kCls, kVal] = getTaggedObjectValue(keyPtr, depthLeft - 1);
             const [vTptr, vCls, vVal] = getTaggedObjectValue(valPtr, depthLeft - 1);
-            let keyStr = (kCls.id === CidString || kCls.id === CidTwoByteString) ? kVal : `${kCls.name}@${kTptr.toString().slice(2)}`;
+            let keyStr = hasSimpleValue(kCls) ? kVal : `${kCls.name}@${kTptr.toString().slice(2)}`;
             result[keyStr] = vVal;
         }
         return result;
