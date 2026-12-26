@@ -203,8 +203,7 @@ std::vector<std::pair<intptr_t, std::string>> DartDumper::DumpStructHeaderFile(s
 				}
 				else {
 					ASSERT(unlinkTargetType == dart::ObjectPool::EntryType::kTaggedObject);
-					const auto imm = pool.RawValueAt(i + 1);
-					name = std::format("UnlinkedCall_{:#x}_tagged_{:#x}", offset, imm - app.base());
+					name = std::format("UnlinkedCall_{:#x}_tagged", offset);
 				}
 			}
 			else {
@@ -223,7 +222,7 @@ std::vector<std::pair<intptr_t, std::string>> DartDumper::DumpStructHeaderFile(s
 			// the name of NativeFunction can be retrieved from dart::NativeSymbolResolver::LookupSymbolName
 			//   but normally flutter code never access it
 			// if we use the name, we should cache it because many Pool Objects reference same NativeFunction
-			name = std::format("NativeFn_{:#x}_{:#x}", pool.RawValueAt(i), offset);
+			name = std::format("NativeFn_{:#x}", offset);
 		}
 		else {
 			name = std::format("RAW_{:#x}_{:#x}", pool.RawValueAt(i), offset);
