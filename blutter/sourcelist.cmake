@@ -119,6 +119,8 @@ set(SRCS
     Loops.h
     MapLiteral.cpp
     MapLookup.cpp
+    MissingInstructions.cpp
+    MissingInstructions.h
     MixedBody.cpp
     MixedBody.h
     NullChecks.cpp
