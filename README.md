@@ -1,79 +1,37 @@
 # Decomplutter
-A Flutter Mobile Application Reverse Engineering Tool which is a continuation of B(l)utter.
+[![Unit tests](https://github.com/cristan/decomplutter/actions/workflows/unit-tests.yml/badge.svg)](https://github.com/cristan/decomplutter/actions/workflows/unit-tests.yml)
 
+Turns Flutter apps for Android (arm64) back into Dart. Obfuscated ones too: you lose names, not logic.
 
-### Better support for obfuscated apps
-
-On obfuscated apps, stock blutter falls apart, this fork doesn't. Tested on a real life app: ~10× the functions, ~2× the libraries, ~50× the decompiled code, because it stops silently overwriting libraries and stops dropping release-build functions.
-
-### Dart output
-
-The original source:
+A function of LocalSend:
 ```dart
-extension IntFileSize on int {
-  /// Converts the integer representing bytes to a readable string
-  /// using decimal units (1 KB = 1000 B).
-  String get asReadableFileSize {
-    if (this < 1000) {
-      return '$this B';
-    } else if (this < 1000 * 1000) {
-      return '${(this / 1000).toStringAsFixed(1)} KB';
-    } else if (this < 1000 * 1000 * 1000) {
-      return '${(this / (1000 * 1000)).toStringAsFixed(1)} MB';
-    } else {
-      return '${(this / (1000 * 1000 * 1000)).toStringAsFixed(1)} GB';
-    }
+Future<Uint8List> convertBmpToPng(Uint8List bmp) async {
+  final pngImage =
+      await (Command()
+            ..decodeBmp(bmp)
+            ..encodePng())
+          .getBytesThread();
+
+  if (pngImage == null) {
+    throw Exception('Failed to convert BMP to PNG');
   }
+
+  return pngImage;
 }
 ```
 
-B(l)utter outputs only assembly. A part:
-```
-  static String IntFileSize.asReadableFileSize(int) {
-    // ** addr: 0x71e3c8, size: 0x254
-    // 0x71e3c8: EnterFrame
-    //     0x71e3c8: stp             fp, lr, [SP, #-0x10]!
-    //     0x71e3cc: mov             fp, SP
-    // 0x71e3d0: AllocStack(0x10)
-    //     0x71e3d0: sub             SP, SP, #0x10
-    // 0x71e3d4: SetupParameters(dynamic _ /* r1 => r2 */)
-    //     0x71e3d4: mov             x2, x1
-    // 0x71e3d8: CheckStackOverflow
-    //     0x71e3d8: ldr             x16, [THR, #0x48]  ; THR::stack_limit
-    //     0x71e3dc: cmp             SP, x16
-    //     0x71e3e0: b.ls            #0x71e5d8
-    // 0x71e3e4: cmp             x2, #0x3e8
-    // 0x71e3e8: b.ge            #0x71e43c
-    // 0x71e3ec: r0 = BoxInt64Instr(r2)
-    //     0x71e3ec: sbfiz           x0, x2, #1, #0x1f
-    //     0x71e3f0: cmp             x2, x0, asr #1
-    //     0x71e3f4: b.eq            #0x71e400
-    //     0x71e3f8: bl              #0xda8398  ; AllocateMintSharedWithoutFPURegsStub
-    //     0x71e3fc: stur            x2, [x0, #7]
-    // 0x71e400: r1 = Null
-    //     0x71e400: mov             x1, NULL
-    // 0x71e404: r2 = 4
-    //     0x71e404: mov             x2, #4
-    // 0x71e408: stur            x0, [fp, #-8]
-```
-
-Decomplutter decompiles this to actually working Dart:
+The same function, decompiled from its APK:
 ```dart
-extension IntFileSize on dynamic {
-
-  // 0x254 bytes at 0x71e3c8
-  String get asReadableFileSize {
-    if (this < 1000) {
-      return "${this} B";
-    }
-    if (this < 1000000) {
-      return "${(this / 1000.0).toStringAsFixed(1)} KB";
-    }
-    if (this < 1000000000) {
-      return "${(this / 1000000.0).toStringAsFixed(1)} MB";
-    }
-    return "${(this / 1000000000.0).toStringAsFixed(1)} GB";
+// 0x9c bytes at 0xbe34ac
+Future<Uint8List> convertBmpToPng([dynamic arg0]) async {
+  final newCommand = Command(field_14: true);
+  newCommand.decodeBmp(arg0);
+  newCommand.encodePng();
+  final getBytesThreadResult = await newCommand.getBytesThread();
+  if (getBytesThreadResult != null) {
+    return getBytesThreadResult;
   }
+  throw Exception("Failed to convert BMP to PNG");
 }
 ```
 
