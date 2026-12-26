@@ -35,31 +35,12 @@ Future<Uint8List> convertBmpToPng([dynamic arg0]) async {
 }
 ```
 
-### Dart that doesn't guess
+## Accurate, runnable Dart
+No pseudocode. We only write Dart when we're certain it's correct. A method that can't be fully decompiled yet throws an error. The comment above it shows the Dart we do have, with assembly for the rest, so you (or more likely your LLM) can still work out everything the app does.
 
-Dart is only written when we're certain it's correct. In a method that isn't completely Dart yet, the rest stays visible as assembly, together with what its registers hold:
+The proof: we compile a test app together with its unit tests, decompile all of it, run the decompiled tests on the decompiled code, and the tests pass 🤯 GitHub does this on every push.
 
-```dart
-// final trimResult = field_14.field_28.field_8.trim();
-// …
-// final r4_afe5f8 = asm("r4 = const [0, 0x2, 0, 0x2, null]  // [pp+0x240] List(5) [0, 0x2, 0, 0x2, Null]");
-// final r0_afe5fc = asm("r0 = GDT[cid_x0 + -0xffe]()  // calls one of `contains`, `get length`, `runFix`", r0: classId(trimResult), r1: trimResult, r2: ".", r4: r4_afe5f8);
-```
-
-An assembly instruction is only left out when a line of Dart says the same, when it only loads, copies, boxes or unboxes a value that the lines using it show, when it keeps a variable for a closure that uses that variable by name, or when it says nothing about the app, such as setting up the stack frame. An unfinished method for which that doesn't hold, or which has a loop, a `catch` or a jump table, keeps all of its assembly. Every method has its address above it, so you can follow a call such as `bl #0xdcf3b0` to the method it calls. That's all it takes for you (or more likely your LLM), to work out everything the app does from the output alone.
-
-What you need to know to read that assembly:
-- A register that a line reads but doesn't list, or lists as `d1: d1`, was set by an earlier line of assembly, was left by a call or still holds what the method was called with. A call lists every register that may hold an argument, so also some that don't.
-- `sp0`, `sp8` and so on are arguments on the stack. `callerR5`, `callerD0` and `callerSp8` are what the method was called with. `returnedD0` is what the last call left in `d0`.
-- `if (!asm("b.ne"))` runs its code when the branch isn't taken, which depends on the comparison before it.
-- `classId(trimResult)` is the number of the object's class. A `GDT` call uses it to pick the class's own version of a method.
-- `whereResult.join() /* Iterable.join */` runs that class's version of the method, even when the object's class has its own.
-- `unboxed(count)` is an int itself, and `boxed(count)` the object that holds it. `unboxed(this.field_8)` can also be the address of raw data, such as the bytes of a list.
-- A double is written the same whether the place holds the number itself, such as a `d` register, or the object around it, such as an `r` register.
-- What the method was called with, such as `arg0`, can be an int itself or an object.
-- For a small int in an object's place, a register holds twice its value. A number in an `asm` line, such as `r1: 4`, is what the register itself holds, so it can stand for `2`.
-
-The compiler can drop an enum value that the app never has, even when a `switch` still handles it. A dropped value that came before a kept one is named after its index, such as `_value2`. An enum without kept values only shows `_value0`. Other dropped values aren't shown, so code can handle an index that no value has.
+Found Dart that's wrong? That's a bug, please open an issue.
 
 Only Android apps for arm64 that were built with Dart 3.1 (Flutter 3.13) or later are supported.
 
