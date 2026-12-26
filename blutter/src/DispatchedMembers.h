@@ -21,7 +21,6 @@ struct MethodArguments {
 	std::optional<int> count;
 	std::vector<A64::Register> readRegisters;
 	bool isKnownToReturnVoid;
-	bool isMethodOfSmi;
 };
 
 // Returns the most arguments that the method can take, `this` included, or nothing when that isn't known.
