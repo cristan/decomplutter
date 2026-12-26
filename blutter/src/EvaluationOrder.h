@@ -1,5 +1,6 @@
 #pragma once
 #include "IntCalculation.h"
+#include "Uint32Calculations.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -23,6 +24,7 @@ public:
 
 	// Returns the int that the instruction calculates when it can be written as Dart, or null.
 	SsaValue* WritableCalculatedInt(const ILInstr* il) const { return writesIntCalculations ? CalculatedInt(code, il) : nullptr; }
+	const Uint32Calculations& Uint32() const { return uint32Calculations; }
 	// Returns the result of a calculation, which gets a variable if it is read more than once, or null.
 	SsaValue* CalculationResult(const ILInstr* il) const;
 
@@ -59,10 +61,12 @@ private:
 	FunctionContexts& contexts;
 	const ShownAssembly& shown;
 	bool writesIntCalculations;
+	Uint32Calculations uint32Calculations;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOfValue;
 
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
 	std::vector<const SsaValue*> valuesComputedFromReadAt(uint64_t readAddr) const;
+	bool isWrittenAsOperand(const ILInstr* il) const;
 	bool mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;
 	bool mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr* load) const;
 	bool mayChangeFields(ILInstr* il) const;

@@ -137,4 +137,34 @@ void main() {
   test('drops the digits after the decimal point', () {
     expect([doubleToInt(0.5), doubleToInt(-1.5), doubleToInt(3000000000.5)], [0, -1, 3000000000]);
   });
+
+  test('gives how much red a color has', () {
+    expect([redOfColor(0xffdbe4e6), redOfColor(0xff009688)], [219, 0]);
+  });
+
+  test('makes a color of red, green and blue', () {
+    expect([colorFromRgb(0, 150, 136)], [0xff009688]);
+  });
+
+  test('tells whether a color is blue', () {
+    expect(isBlue(0x0000ff), true);
+    expect(isBlue(0x00ff00), false);
+  });
+
+  test('tells whether any of several flags is set', () {
+    expect(hasAnyFlagOf30(16), true);
+    expect(hasAnyFlagOf30(1), false);
+  });
+
+  test('starts again from zero when a sum is too large for 32 bits', () {
+    expect([add32(443, 53317), add32(0xefcdab89, 0x98badcfe)], [53760, 0x88888887]);
+  });
+
+  test('moves the first bits of a number to its end', () {
+    expect([rotateLeft32By7(0xefcdab89)], [0xe6d5c4f7]);
+  });
+
+  test('combines hashes into one of at most 29 bits', () {
+    expect([combineHashes(0, 53317), combineHashes(55370708, 443), combineHashes(-1, 0)], [55370708, 381201673, 528483344]);
+  });
 }

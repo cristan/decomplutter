@@ -24,8 +24,12 @@ bool MayMakeSmi(const ILInstr* il);
 std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, const ILInstr* il);
 
 // Returns the result when a Dart operator always gives the same int, or null.
+// For a 32-bit instruction, the operator only gives the same lowest 32 bits.
 // A shift left by 1 may put an int in an object.
 SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il);
+
+// Returns whether what sets the value shows that it is an int itself, rather than an object.
+bool IsSetAsUnboxedInt(const FunctionInstructions& code, const SsaValue* value);
 
 bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary);
 

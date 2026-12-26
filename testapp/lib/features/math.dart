@@ -115,6 +115,31 @@ int unsignedShiftRight(int a, int bits) => a >>> bits;
 int lowByte(int a) => a & 0xff;
 
 @neverInline
+int redOfColor(int argb) => (argb >> 16) & 0xff;
+
+@neverInline
+int colorFromRgb(int red, int green, int blue) => 0xff << 24 | (red & 0xff) << 16 | (green & 0xff) << 8 | blue & 0xff;
+
+@neverInline
+bool isBlue(Object rgb) => rgb is int && rgb & 0xffffffff == 0x0000ff;
+
+@neverInline
+bool hasAnyFlagOf30(int flags) => flags & 30 != 0;
+
+@neverInline
+int add32(int x, int y) => (x + y) & 0xffffffff;
+
+@neverInline
+int rotateLeft32By7(int value) => ((value << 7) | ((value & 0xffffffff) >> 25)) & 0xffffffff;
+
+@neverInline
+int combineHashes(int hash, int value) {
+  hash = 0x1fffffff & (hash + value);
+  hash = 0x1fffffff & (hash + ((0x0007ffff & hash) << 10));
+  return hash ^ (hash >> 6);
+}
+
+@neverInline
 double intToDouble(int a) => a.toDouble();
 
 @neverInline
@@ -247,6 +272,13 @@ void exerciseMath() {
   use(shiftRight(unknown(), unknown()));
   use(unsignedShiftRight(unknown(), unknown()));
   use(lowByte(unknown()));
+  use(redOfColor(unknown()));
+  use(colorFromRgb(unknown(), unknown(), unknown()));
+  use(isBlue(unknown()));
+  use(hasAnyFlagOf30(unknown()));
+  use(add32(unknown(), unknown()));
+  use(rotateLeft32By7(unknown()));
+  use(combineHashes(unknown(), unknown()));
   use(intToDouble(unknown()));
   use(castToDouble(unknown()));
   use(numToIntOrZero(unknown<double>()));

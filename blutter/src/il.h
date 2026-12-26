@@ -889,7 +889,7 @@ public:
 	}
 
 	// Flipping the bit in which the addresses of `true` and `false` differ negates a bool.
-	bool mayNegateBool() const { return op == Op::Xor && rhs.kind == CompareInstr::Operand::Imm && rhs.imm == dart::kBoolValueMask; }
+	bool mayNegateBool() const { return op == Op::Xor && width == sizeof(int64_t) && rhs.kind == CompareInstr::Operand::Imm && rhs.imm == dart::kBoolValueMask; }
 
 	const char* infixOperator() const {
 		switch (op) {

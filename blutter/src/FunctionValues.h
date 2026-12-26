@@ -83,6 +83,7 @@ public:
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
+	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);
 	const VarValue* LoadedConstant(const SsaValue* value) const;
 	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
@@ -186,7 +187,7 @@ private:
 	Expression describedValue(SsaValue* value, Consumed& consumed);
 	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
 	std::optional<Condition> hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const;
-	bool isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
+	bool mayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);

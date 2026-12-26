@@ -136,6 +136,8 @@ set(SRCS
     TryBlocks.cpp
     TryBlocks.h
     TypeCheck.cpp
+    Uint32Calculations.cpp
+    Uint32Calculations.h
     UnwrittenCode.cpp
     UnwrittenCode.h
     Util.cpp

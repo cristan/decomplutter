@@ -12,14 +12,17 @@ namespace {
 
 using Op = BinaryOpInstr::Op;
 
+const SsaValue* valueOf(const FunctionInstructions& code, const ILInstr* il, const CompareInstr::Operand& operand) {
+	return operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(il->Start(), operand.reg) : nullptr;
+}
+
 std::optional<int64_t> constantOperand(const FunctionInstructions& code, const ILInstr* il, const CompareInstr::Operand& operand) {
-	const SsaValue* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(il->Start(), operand.reg) : nullptr;
+	const SsaValue* value = valueOf(code, il, operand);
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	return definition != nullptr && definition->Kind() == ILInstr::LoadValue ? Immediate(definition->GetRegisterLoad().value) : code.ImmediateReadAt(il->Start(), operand);
 }
 
-bool holdsObject(const FunctionInstructions& code, const ILInstr* il, const CompareInstr::Operand& operand) {
-	const SsaValue* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(il->Start(), operand.reg) : nullptr;
+bool holdsObject(const FunctionInstructions& code, const SsaValue* value) {
 	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	return definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
 		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize));
@@ -54,14 +57,20 @@ std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, con
 }
 
 bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary) {
-	if (binary->width != sizeof(int64_t) || NegatesBool(code, binary) || selectedNumbers(code, binary) || holdsObject(code, binary, binary->lhs) || holdsObject(code, binary, binary->rhs))
+	const SsaValue* lhsValue = valueOf(code, binary, binary->lhs);
+	const SsaValue* rhsValue = valueOf(code, binary, binary->rhs);
+	if (NegatesBool(code, binary) || selectedNumbers(code, binary) || holdsObject(code, lhsValue) || holdsObject(code, rhsValue))
 		return false;
 	const auto rhs = constantOperand(code, binary, binary->rhs);
+	const bool is64Bit = binary->width == sizeof(int64_t);
+	// A 32-bit instruction can also calculate with small ints that are objects.
+	if (!is64Bit && !IsSetAsUnboxedInt(code, lhsValue) && !IsSetAsUnboxedInt(code, rhsValue))
+		return false;
 	switch (binary->op) {
-	case Op::SDiv: return rhs && rhs != 0;
-	case Op::Shl: return rhs && rhs > 1 && rhs < 64;
-	case Op::LShr:
-	case Op::AShr: return rhs && rhs >= 0 && rhs < 64;
+	case Op::SDiv: return is64Bit && rhs && rhs != 0;
+	case Op::Shl: return rhs && rhs > 1 && rhs < 8 * binary->width;
+	case Op::AShr: return is64Bit && rhs && rhs >= 0 && rhs < 64;
+	case Op::LShr: return rhs && rhs >= 0 && rhs < 8 * binary->width;
 	case Op::UDiv: return false;
 	default: return true;
 	}
@@ -81,6 +90,12 @@ std::optional<SelectedSmi> SelectedSmiFrom(const FunctionInstructions& code, con
 	selected->whereTrue /= 2;
 	selected->whereFalse /= 2;
 	return selected;
+}
+
+bool IsSetAsUnboxedInt(const FunctionInstructions& code, const SsaValue* value) {
+	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	return definition != nullptr && (definition->Kind() == ILInstr::LoadInt32 || CalculatedInt(code, definition) != nullptr
+		|| (definition->Kind() == ILInstr::LoadArrayElement && static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.size != dart::kCompressedWordSize));
 }
 
 bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary) {
@@ -155,10 +170,6 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 }  // namespace
 
 bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
-	const auto isUnboxed = [&](const SsaValue* number) {
-		const ILInstr* definition = code.DefinitionOf(number);
-		return definition != nullptr && (definition->Kind() == ILInstr::LoadInt32 || CalculatedInt(code, definition) != nullptr);
-	};
 	const auto isReadUnboxed = [&](const SsaValue* number, const auto& read) {
 		const ILInstr* reader = read.second == number ? code.InstructionAt(read.first.first) : nullptr;
 		if (reader == nullptr)
@@ -183,7 +194,7 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 		}
 	};
 	return anyJoinedValue(value, [&](SsaValue* number) {
-		return isUnboxed(number) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(number, read); });
+		return IsSetAsUnboxedInt(code, number) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(number, read); });
 	});
 }
 

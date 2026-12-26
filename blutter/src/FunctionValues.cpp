@@ -52,6 +52,10 @@ bool storesZeroDouble(intptr_t listClassId, A64::Register valReg) {
 	return valReg == A64::Register::ZR && (listClassId == dart::kTypedDataFloat32ArrayCid || listClassId == dart::kTypedDataFloat64ArrayCid);
 }
 
+Expression lowest32BitsOf(const Expression& number) {
+	return { operandText(number, kBitwiseAndPrecedence) + " & 0xffffffff", kBitwiseAndPrecedence };
+}
+
 // A Smi is loaded as twice its value.
 bool mayBeSmi(const VarValue* value) {
 	const int64_t loaded = Immediate(value).value_or(0);
@@ -122,9 +126,9 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		auto* binary = static_cast<BinaryOpInstr*>(il);
 		if (auto negated = negatedBool(binary, consumed))
 			return negated;
-		const auto lhs = operandAt(binary->lhs);
-		const auto rhs = operandAt(binary->rhs);
-		if (!lhs || !rhs)
+		const auto lhs = binary->op == BinaryOpInstr::Op::LShr && binary->width == sizeof(uint32_t) ? Uint32At(binary->Start(), binary->lhs.reg, consumed) : operandAt(binary->lhs);
+		const auto rhs = lhs ? operandAt(binary->rhs) : std::nullopt;
+		if (!rhs)
 			return std::nullopt;
 		if (binary->op == BinaryOpInstr::Op::UDiv)
 			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
@@ -132,7 +136,8 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 			if (const auto object = ObjectValue(mapOrSet, consumed))
 				return Expression{ operandText(*object, kPrimaryPrecedence) + ".length", kPrimaryPrecedence };
 		const int precedence = callPrecedence(binary->infixOperator());
-		return Expression{ operandText(*lhs, precedence) + " " + binary->infixOperator() + " " + operandText(*rhs, precedence + 1), precedence };
+		const auto calculation = order.Uint32().OnlyClearsHigherBits(binary) ? *lhs : Expression{ operandText(*lhs, precedence) + " " + binary->infixOperator() + " " + operandText(*rhs, precedence + 1), precedence };
+		return order.Uint32().NeedsMask(binary) ? lowest32BitsOf(calculation) : calculation;
 	}
 	case ILInstr::UnaryOp: {
 		auto* unary = static_cast<UnaryOpInstr*>(il);
@@ -191,14 +196,20 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		return value ? std::optional(comparisonToNull(*value, code.ValueReadAt(compare->Start(), compare->lhs.reg), op->second == "==")) : std::nullopt;
 	}
 	if (compare->width != 8) {
-		if (isCalculated(compare, compare->lhs) || isCalculated(compare, compare->rhs))
-			return std::nullopt;
+		const int64_t immediate = comparesWithNegative ? -compare->rhs.imm : compare->rhs.imm;
 		if (cc != ARM64_CC_EQ && cc != ARM64_CC_NE)
+			return std::nullopt;
+		if (IsSetAsUnboxedInt(code, code.ValueReadAt(compare->Start(), compare->lhs.reg)) || IsSetAsUnboxedInt(code, code.ValueReadAt(compare->Start(), compare->rhs.reg))) {
+			const auto lhs = Uint32At(compare->Start(), compare->lhs.reg, consumed);
+			const auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? literal(std::to_string((uint32_t)immediate)) : Uint32At(compare->Start(), compare->rhs.reg, consumed);
+			return lhs && rhs ? std::optional(comparison(operandText(*lhs, kEqualityPrecedence + 1), op->second, operandText(*rhs, kEqualityPrecedence + 1))) : std::nullopt;
+		}
+		if (mayBeUnboxedInt(compare, compare->lhs) || mayBeUnboxedInt(compare, compare->rhs))
 			return std::nullopt;
 		if (compare->rhs.kind == CompareInstr::Operand::Imm) {
 			// A small int is stored as twice its value.
 			const auto number = ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string((comparesWithNegative ? -compare->rhs.imm : compare->rhs.imm) / 2))) : std::nullopt;
+			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op->second, std::to_string(immediate / 2))) : std::nullopt;
 		}
 		const auto isSame = conditionOfSameObject(compare, consumed);
 		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
@@ -264,10 +275,11 @@ std::optional<Condition> FunctionValues::hasClassId(const Expression& object, co
 	return comparison(operandText(object, kPrimaryPrecedence) + ".runtimeType", "==", names.ClassName(*onlyClass, consumed));
 }
 
-bool FunctionValues::isCalculated(const CompareInstr* compare, const CompareInstr::Operand& operand) const {
+bool FunctionValues::mayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const {
 	const auto* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(compare->Start(), operand.reg) : nullptr;
 	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	return definition != nullptr && (definition->Kind() == ILInstr::UnaryOp || definition->Kind() == ILInstr::Unknown
+		|| (definition->Kind() == ILInstr::LoadArrayElement && static_cast<LoadArrayElementInstr*>(definition)->arrayOp.arrType != ArrayOp::List)
 		|| (definition->Kind() == ILInstr::BinaryOp && !NegatesBool(code, static_cast<BinaryOpInstr*>(definition))));
 }
 
@@ -335,6 +347,12 @@ std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64:
 	const auto* value = code.ValueReadAt(addr, reg);
 	const auto number = Immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
 	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
+}
+
+std::optional<Expression> FunctionValues::Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed) {
+	const auto number = calculationOperand(addr, reg, consumed);
+	const auto* value = code.ValueReadAt(addr, reg);
+	return number && value != nullptr && !order.Uint32().FitsIn32Bits(value) ? lowest32BitsOf(*number) : number;
 }
 
 std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {

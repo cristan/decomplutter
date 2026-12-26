@@ -19,7 +19,7 @@ static void addMissing(std::vector<const Operation*>& operations, const std::vec
 }
 
 EvaluationOrder::EvaluationOrder(const FunctionInstructions& code, const Operations& operations, FunctionContexts& contexts, const ShownAssembly& shown, bool writesIntCalculations)
-	: code(code), operations(operations), contexts(contexts), shown(shown), writesIntCalculations(writesIntCalculations) {
+	: code(code), operations(operations), contexts(contexts), shown(shown), writesIntCalculations(writesIntCalculations), uint32Calculations(code) {
 	for (const auto& [read, value] : code.Reaching().useOf)
 		readAddrsOfValue[value].push_back(read.first);
 }
@@ -37,10 +37,15 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 		dstReg = static_cast<const DoubleToIntInstr*>(il)->dstReg;
 		break;
 	default:
-		return WritableCalculatedInt(il);
+		return isWrittenAsOperand(il) ? nullptr : WritableCalculatedInt(il);
 	}
 	const auto result = code.Reaching().defOf.find({ il->Start(), (int)dstReg });
 	return result != code.Reaching().defOf.end() ? result->second : nullptr;
+}
+
+bool EvaluationOrder::isWrittenAsOperand(const ILInstr* il) const {
+	const auto* calculation = il->Kind() == ILInstr::BinaryOp && WritableCalculatedInt(il) != nullptr ? static_cast<const BinaryOpInstr*>(il) : nullptr;
+	return calculation != nullptr && uint32Calculations.OnlyClearsHigherBits(calculation) && !uint32Calculations.NeedsMask(calculation);
 }
 
 std::vector<uint64_t> EvaluationOrder::ReadAddrs(const SsaValue* value) const {
@@ -186,7 +191,7 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 			computed.push_back(object);
 		break;
 	case ILInstr::BinaryOp:
-		if (NegatesBool(code, static_cast<BinaryOpInstr*>(il)) || SelectedSmiFrom(code, il)) {
+		if (NegatesBool(code, static_cast<BinaryOpInstr*>(il)) || SelectedSmiFrom(code, il) || isWrittenAsOperand(il)) {
 			add(readAddr, static_cast<BinaryOpInstr*>(il)->dstReg);
 			break;
 		}

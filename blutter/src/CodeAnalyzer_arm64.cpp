@@ -905,6 +905,14 @@ std::unique_ptr<ConditionalBranchInstr> FunctionAnalyzer::processConditionalBran
 // these ops, not such a modifier: the matcher accepts it and takes the shift count from ops(2).
 std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterator& insn)
 {
+	if (insn.id() == ARM64_INS_UBFX && insn.ops(2).imm == 0) {
+		const auto ins0_addr = insn.address();
+		const A64::Register dstReg{ insn.ops(0).reg };
+		const auto lhs = CompareInstr::Operand::FromReg(A64::Register{ insn.ops(1).reg });
+		const auto mask = (int64_t{ 1 } << insn.ops(3).imm) - 1;
+		++insn;
+		return std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), BinaryOpInstr::Op::And, (uint8_t)sizeof(int64_t), dstReg, lhs, CompareInstr::Operand::FromImm(mask));
+	}
 	BinaryOpInstr::Op op;
 	switch (insn.id()) {
 	case ARM64_INS_ADD: op = BinaryOpInstr::Op::Add; break;

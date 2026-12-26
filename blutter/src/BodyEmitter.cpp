@@ -4,6 +4,7 @@
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
 #include "FunctionValues.h"
+#include "IntCalculation.h"
 #include "il.h"
 #include <algorithm>
 #include <format>
@@ -487,7 +488,8 @@ std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consume
 	case Form::Cbnz: {
 		const std::string op = branch->form == Form::Cbz ? "==" : "!=";
 		if (branch->width != 8) {
-			const auto number = values.ObjectAt(branch->Start(), branch->reg, conditionConsumed);
+			const bool isUint32 = IsSetAsUnboxedInt(code, code.ValueReadAt(branch->Start(), branch->reg));
+			const auto number = isUint32 ? values.Uint32At(branch->Start(), branch->reg, conditionConsumed) : values.ObjectAt(branch->Start(), branch->reg, conditionConsumed);
 			return number ? std::optional(comparison(operandText(*number, kEqualityPrecedence + 1), op, "0")) : std::nullopt;
 		}
 		const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
