@@ -19,12 +19,12 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, bool isGenerativeConstructor, const DartClass* thisClass,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
-	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
+	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
 	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, returnsUnboxedInt, thisClass, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, returnsUnboxedInt, thisClass, classesWithIds, dispatchTargetsAt, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
 	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, isGenerativeConstructor, dispatchedMembersOf, names, order, values, arguments),
 	asmWriter(code, params, isRecovered, values, contexts, shownAssembly) {
 	writeCalls();
@@ -317,6 +317,9 @@ void FunctionStatements::writeStores() {
 			: fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
+			: il->Kind() == ILInstr::StoreArrayElement && static_cast<StoreArrayElementInstr*>(il.get())->arrayOp.arrType != ArrayOp::Unknown
+				&& static_cast<StoreArrayElementInstr*>(il.get())->arrayOp.arrType != ArrayOp::String
+				? values.ArrayStore(static_cast<StoreArrayElementInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)

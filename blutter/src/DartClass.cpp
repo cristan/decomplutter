@@ -217,11 +217,14 @@ void DartClass::SetSourceClass(const SourceClass& sourceCls)
 			offsets.push_back(offset);
 	if (offsets.size() != sourceCls.fields.size())
 		return;
+	const bool allowRenamedInternalFields = IsInternal();
 	for (size_t i = 0; i < offsets.size(); ++i) {
 		const auto& field = sourceCls.fields[i];
 		const auto* known = InstanceField(offsets[i]);
-		if ((startsUnboxedField(offsets[i]) && field.type != "double" && field.type != "int") || (known != nullptr && known->Ptr() != nullptr && known->Name() != field.name))
+		if ((startsUnboxedField(offsets[i]) && field.type != "double" && field.type != "int")
+			|| (!allowRenamedInternalFields && known != nullptr && known->Ptr() != nullptr && known->Name() != field.name)) {
 			return;
+		}
 	}
 	offsetsOfSourceFields = std::move(offsets);
 }

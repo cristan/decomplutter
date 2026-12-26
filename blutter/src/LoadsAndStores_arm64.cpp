@@ -432,6 +432,8 @@ static ArrayOp getArrayOp(AsmIterator& insn, int32_t arr_data_offset)
 		return ArrayOp(4, true, ArrayOp::TypedSigned);
 	case ARM64_INS_LDRB:
 		return ArrayOp(1, true, isStringData ? ArrayOp::String : ArrayOp::TypedUnsigned);
+	case ARM64_INS_LDURB:
+		return ArrayOp(1, true, isStringData ? ArrayOp::String : ArrayOp::TypedUnsigned);
 	case ARM64_INS_LDRSB:
 		return ArrayOp(1, true, ArrayOp::TypedSigned);
 	case ARM64_INS_LDRH:

@@ -175,8 +175,23 @@ std::optional<std::string> DartFunction::OnlyReturnedLiteral() const
 	static const std::unordered_map<uint32_t, std::string> literalOfInstruction{
 		{ moveNullToR0, "null" }, { addToNullInR0(dart::kTrueOffsetFromNull), "true" }, { addToNullInR0(dart::kFalseOffsetFromNull), "false" } };
 	const auto* instructions = reinterpret_cast<const uint32_t*>(MemAddress());
-	const auto literal = literalOfInstruction.find(instructions[0]);
-	return literal != literalOfInstruction.end() && instructions[1] == returnToCaller ? std::optional(literal->second) : std::nullopt;
+	if (instructions[1] != returnToCaller)
+		return std::nullopt;
+	if (const auto literal = literalOfInstruction.find(instructions[0]); literal != literalOfInstruction.end())
+		return literal->second;
+	const uint32_t instruction = instructions[0];
+	const uint32_t opcode = instruction & 0x7f80001f;
+	const uint32_t shift = (instruction >> 21) & 0x3;
+	const uint64_t immediate = ((uint64_t)(instruction >> 5) & 0xffff) << (shift * 16);
+	if (opcode == 0x52800000) // mov w0, #imm
+		return std::to_string((uint32_t)immediate);
+	if (opcode == 0xd2800000) // mov x0, #imm
+		return std::to_string(immediate);
+	if (opcode == 0x12800000) // mov w0, #-imm
+		return std::to_string((int32_t)~(uint32_t)immediate);
+	if (opcode == 0x92800000) // mov x0, #-imm
+		return std::to_string((int64_t)~immediate);
+	return std::nullopt;
 }
 
 void DartFunction::PrintHead(std::ostream& of) const

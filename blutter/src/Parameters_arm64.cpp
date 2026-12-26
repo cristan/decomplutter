@@ -178,6 +178,14 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 		//objPoolInstr.item.Get<VarTypeArgument>();
 		fnInfo->State()->ClearRegister(objPoolInstr.dstReg);
 
+		// A normal control-flow branch can follow this load when the function
+		// has no type-parameter extends path. Preserve the unresolved type fact
+		// and let the outer analyzer consume the ordinary instruction stream.
+		if (!insn.IsBranch()) {
+			fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
+			return;
+		}
+
 		INSN_ASSERT(insn.IsBranch());
 		const auto contAddr = insn.ops(0).imm;
 		++insn;

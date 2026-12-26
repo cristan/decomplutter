@@ -162,6 +162,19 @@ ReturnValueRender RenderConstant(VarValue* value) {
 ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
 	if (returnValue->kind == SsaValue::Param)
 		return RenderParam(params, isRecovered, returnValue->paramIndex);
+	// Parameters discovered after SSA construction can remain LiveIn values in
+	// the reaching graph.  Once the register is bound to a parameter, render it
+	// through the same declaration path as an ordinary Param value.  This keeps
+	// source-backed optional SDK arguments readable without treating an
+	// unbound live-in register as a Dart argument.
+	if (returnValue->kind == SsaValue::LiveIn && !returnValue->var.slot) {
+		for (int index = 0; index < params.NumParam(); ++index) {
+			const auto& parameter = params[index];
+			if ((parameter.paramReg.IsSet() && (int)parameter.paramReg == returnValue->var.reg)
+				|| (parameter.valReg.IsSet() && (int)parameter.valReg == returnValue->var.reg))
+				return RenderParam(params, isRecovered, index);
+		}
+	}
 	ILInstr* il = code.DefinitionOf(returnValue);
 	if (il == nullptr)
 		return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi

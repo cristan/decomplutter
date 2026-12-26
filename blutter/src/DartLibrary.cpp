@@ -101,8 +101,19 @@ static std::vector<std::string> safePathParts(std::string_view path)
 		if (end == std::string_view::npos)
 			end = path.size();
 		const auto part = path.substr(start, end - start);
-		if (part.find_first_not_of(". ") != std::string_view::npos)
-			parts.emplace_back(part);
+		if (part.find_first_not_of(". ") != std::string_view::npos) {
+			// Dart URI resolution decodes percent escapes before opening a file.
+			// Decode the space escape in each already-separated path component so
+			// a library named `summary%20_template.dart` maps to the real source
+			// file without allowing an escaped slash to create path traversal.
+			std::string decoded(part);
+			for (size_t i = 0; i + 2 < decoded.size(); ++i)
+				if (decoded[i] == '%' && decoded[i + 1] == '2' && decoded[i + 2] == '0') {
+					decoded.replace(i, 3, " ");
+					++i;
+				}
+			parts.push_back(std::move(decoded));
+		}
 		start = end + 1;
 	}
 	return parts;
