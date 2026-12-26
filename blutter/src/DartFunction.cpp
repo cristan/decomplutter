@@ -3,6 +3,7 @@
 #include "DartClass.h"
 #include "DartLibrary.h"
 #include "CodeAnalyzer.h"
+#include <regex>
 
 // place static member because no DartFnBase source file
 intptr_t DartFnBase::lib_base;
@@ -256,4 +257,32 @@ const DartClass* DartFunction::DeclaredClassOfResult() const
 {
 	const auto returnsSameClass = [&](const DartFunction* fn) { return fn->classOfReturnType == classOfReturnType; };
 	return std::ranges::all_of(callableFunctionsWithItsCode, returnsSameClass) ? classOfReturnType : nullptr;
+}
+
+dart::FunctionPtr functionWithType(const dart::Function& func) {
+	return func.signature() == dart::FunctionType::null() && func.HasImplicitClosureFunction() ? func.ImplicitClosureFunction() : func.ptr();
+}
+
+const dart::FunctionType& signatureOf(const DartFunction& fn) {
+	const auto& func = dart::Function::Handle(fn.Ptr());
+	return dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
+}
+
+std::optional<ExtensionMember> extensionMember(const std::string& name) {
+	const auto dot = name.find('.');
+	if (dot == std::string::npos)
+		return std::nullopt;
+	static const std::regex unnamed(R"(_extension#(\d+))");
+	std::smatch match;
+	auto extension = name.substr(0, dot);
+	if (std::regex_match(extension, match, unnamed))
+		extension = "_Extension" + match[1].str();
+	return ExtensionMember{ extension, name.substr(dot + 1) };
+}
+
+bool isDeclaredAsExtensionGetter(DartFunction& fn) {
+	if (!fn.IsExtensionInstanceGetter())
+		return false;
+	const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(fn.Ptr()))).signature());
+	return sig.IsNull() || sig.NumTypeParameters() == 0;
 }

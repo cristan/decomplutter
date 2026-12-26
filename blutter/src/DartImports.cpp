@@ -2,7 +2,6 @@
 #include "DartImports.h"
 #include "DartClassHeader.h"
 #include "DartCode.h"
-#include "DartEmitter.h"
 #include "DartApp.h"
 #include <regex>
 #include <ranges>

@@ -2,7 +2,6 @@
 #include "InterfaceMembers.h"
 #include "DartClass.h"
 #include "DartClassHeader.h"
-#include "DartEmitter.h"
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DecompilationContext.h"

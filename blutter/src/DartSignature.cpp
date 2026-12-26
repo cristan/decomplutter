@@ -5,7 +5,6 @@
 #include "FunctionInstructions.h"
 #include "IntCalculation.h"
 #include "DartLiterals.h"
-#include "DartEmitter.h"
 #include "il.h"
 #include "Util.h"
 #include "DartTypes.h"

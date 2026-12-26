@@ -2,7 +2,6 @@
 #include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "DartCode.h"
-#include "DartEmitter.h"
 #include "Util.h"
 #include "DartTypes.h"
 #include "DartApp.h"
