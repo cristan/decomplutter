@@ -37,6 +37,15 @@ void main() {
     expect(isLight('dark'), false);
   });
 
+  test('recognizes every theme but the given one when asked to', () {
+    final isDark = neverConstant(localFunctionsWithTheSameName('dark', false));
+    final isNotDark = neverConstant(localFunctionsWithTheSameName('dark', true));
+    expect(isDark('dark'), true);
+    expect(isDark('light'), false);
+    expect(isNotDark('dark'), false);
+    expect(isNotDark('light'), true);
+  });
+
   test('gives the chosen theme, and the dark one when none is chosen', () {
     final themeOrDark = neverConstant(genericClosureCapturingParameter<String>('dark'));
     expect(themeOrDark('light'), 'light');

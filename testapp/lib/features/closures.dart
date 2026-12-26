@@ -111,6 +111,16 @@ List<String Function()> capturingLocalFunctionTornOffTwice() {
 }
 
 @neverInline
+bool Function(String) localFunctionsWithTheSameName(String theme, bool isInverted) {
+  if (isInverted) {
+    bool matches(String name) => name != theme;
+    return matches;
+  }
+  bool matches(String name) => name == theme;
+  return matches;
+}
+
+@neverInline
 int Function(int) Function(int) closureReturningClosure() => (int a) => (int b) => a * b;
 
 @neverInline
@@ -163,6 +173,7 @@ void exerciseClosures() {
   use(closureCapturingThis());
   use(localFunctionTornOffTwice());
   use(capturingLocalFunctionTornOffTwice());
+  use(localFunctionsWithTheSameName(unknown(), unknown()));
   use(closureReturningClosure());
   use(asyncClosure());
   use(genericClosure());

@@ -76,18 +76,18 @@ std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const st
 	return inOtherFiles;
 }
 
-// Returns the names of closures that share an address with an earlier closure in the same function, numbered when names clash, such as `closure_0xda3a00_2`.
+// Returns the names of closures that aren't the first one in their function, numbered when an earlier one has the same name, such as `closure_0xda3a00_2`.
 std::unordered_map<const DartFunction*, std::string> numberedClosureNames(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
 {
 	const auto inObjectOrder = [](const DartFunction* closure, const DartFunction* other) { return (intptr_t)closure->Ptr() < (intptr_t)other->Ptr(); };
-	std::map<const DartFunction*, std::set<const DartFunction*>, decltype(inObjectOrder)> earlierClosuresAtAddress(inObjectOrder);
+	std::map<const DartFunction*, std::set<const DartFunction*>, decltype(inObjectOrder)> earlierClosuresOf(inObjectOrder);
 	for (const auto& closuresInside : std::views::values(closures))
 		for (const auto* closure : closuresInside)
 			for (const auto* other : closuresInside)
-				if (inObjectOrder(other, closure) && other->Address() == closure->Address())
-					earlierClosuresAtAddress[closure].insert(other);
+				if (inObjectOrder(other, closure))
+					earlierClosuresOf[closure].insert(other);
 	std::unordered_map<const DartFunction*, std::string> names;
-	for (const auto& [closure, earlierClosures] : earlierClosuresAtAddress) {
+	for (const auto& [closure, earlierClosures] : earlierClosuresOf) {
 		const auto unnumberedName = closureName(*closure, {});
 		auto name = unnumberedName;
 		for (int number = 2; std::ranges::any_of(earlierClosures, [&](const DartFunction* earlier) { return closureName(*earlier, names) == name; }); ++number)
@@ -98,13 +98,13 @@ std::unordered_map<const DartFunction*, std::string> numberedClosureNames(const 
 }
 
 // Returns the names of the closures written inside one function.
-// Leaves out names that aren't Dart, such as `#ffiClosure9`, and names that several of the closures have.
+// Leaves out names that aren't Dart, such as `#ffiClosure9`.
 std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure)
 {
 	std::unordered_map<const DartFnBase*, std::string> names;
 	for (const auto* closure : closures) {
 		const auto name = closureName(*closure, numberedNameOfClosure);
-		if (Util::IsDartIdentifier(name) && std::ranges::count(closures, name, [&](const DartFunction* other) { return closureName(*other, numberedNameOfClosure); }) == 1)
+		if (Util::IsDartIdentifier(name))
 			names.emplace(closure, name);
 	}
 	return names;
