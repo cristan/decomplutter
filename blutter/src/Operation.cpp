@@ -120,6 +120,10 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 		if (const auto* test = code.InstructionOfKindAt<InstanceOfInstr>(il->Start(), ILInstr::InstanceOf))
 			if (auto instanceOf = FindInstanceOf(code, test, contexts))
 				operations.Add(std::move(instanceOf));
+	for (const auto& il : reachable)
+		if (const auto* calculation = code.InstructionOfKindAt<BinaryOpInstr>(il->Start(), ILInstr::BinaryOp))
+			if (auto divisionOrShift = FindIntDivisionOrShift(code, calculation))
+				operations.Add(std::move(divisionOrShift));
 	std::vector<std::unique_ptr<TypeCheck>> typeChecks;
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))

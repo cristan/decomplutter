@@ -98,20 +98,25 @@ bool IsSetAsUnboxedInt(const FunctionInstructions& code, const SsaValue* value) 
 		|| (definition->Kind() == ILInstr::LoadArrayElement && static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.size != dart::kCompressedWordSize));
 }
 
-bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary) {
-	if (!binary->mayNegateBool())
-		return false;
-	const auto* operand = code.ValueReadAt(binary->Start(), binary->lhs.reg);
-	const ILInstr* definition = operand != nullptr ? code.DefinitionOf(operand) : nullptr;
+bool MayBeBool(const FunctionInstructions& code, const SsaValue* value) {
+	const ILInstr* definition = code.DefinitionOf(value);
 	if (definition == nullptr)
 		return true;
 	switch (definition->Kind()) {
-	case ILInstr::LoadInt32:
-	case ILInstr::Unknown: return false;
+	case ILInstr::LoadInt32: return false;
+	case ILInstr::Unknown: return static_cast<const UnknownInstr*>(definition)->machineInstr.id == ARM64_INS_LDR;
 	case ILInstr::LoadField: return static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize;
 	case ILInstr::LoadArrayElement: return static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.size == dart::kCompressedWordSize;
+	case ILInstr::BinaryOp: return static_cast<const BinaryOpInstr*>(definition)->mayNegateBool();
 	default: return CalculatedInt(code, definition) == nullptr;
 	}
+}
+
+bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary) {
+	if (!binary->mayNegateBool())
+		return false;
+	SsaValue* operand = code.ValueReadAt(binary->Start(), binary->lhs.reg);
+	return operand == nullptr || std::ranges::all_of(PossibleValuesOf({ operand }), [&](const SsaValue* possible) { return MayBeBool(code, possible); });
 }
 
 SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {

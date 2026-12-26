@@ -1208,11 +1208,7 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 }
 
 bool FunctionValues::isIntOnSomePath(SsaValue* value) const {
-	return std::ranges::any_of(PossibleValuesOf({ value }), [&](SsaValue* possible) {
-		const ILInstr* definition = code.DefinitionOf(possible);
-		const bool extendsSmi = definition != nullptr && definition->Kind() == ILInstr::Unknown && static_cast<const UnknownInstr*>(definition)->machineInstr.id == ARM64_INS_SXTW;
-		return extendsSmi || isKnownInt(possible);
-	});
+	return std::ranges::any_of(PossibleValuesOf({ value }), [&](SsaValue* possible) { return !MayBeBool(code, possible) || isKnownInt(possible); });
 }
 
 bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {

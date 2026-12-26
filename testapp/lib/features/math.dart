@@ -28,6 +28,18 @@ int intRemainder(int a, int b) => a.remainder(b);
 int intNegation(int a) => -a;
 
 @neverInline
+int centsWithoutEuros(int cents) => cents % 100;
+
+@neverInline
+int secondsToSend(int bytes, int bytesPerSecond) => (bytes + bytesPerSecond - 1) ~/ bytesPerSecond;
+
+@neverInline
+double secondsToSendAfterPause(int bytes, int bytesPerSecond, double secondsOfPause) => secondsToSend(bytes, bytesPerSecond) + secondsOfPause;
+
+@neverInline
+int permissionsWithGroupWriteSwitched(int fileMode, int lowestFileTypeBit) => (fileMode % lowestFileTypeBit) ^ 16;
+
+@neverInline
 int intWithConstants(int a) => a * 3 + 7;
 
 @neverInline
@@ -298,6 +310,9 @@ void exerciseMath() {
   use(intModulo(unknown(), unknown()));
   use(intRemainder(unknown(), unknown()));
   use(intNegation(unknown()));
+  use(centsWithoutEuros(unknown()));
+  use(secondsToSendAfterPause(unknown(), unknown(), unknown()));
+  use(permissionsWithGroupWriteSwitched(unknown(), unknown()));
   use(intWithConstants(unknown()));
   use(doubleAddition(unknown(), unknown()));
   use(doubleSubtraction(unknown(), unknown()));

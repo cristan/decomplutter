@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+class BinaryOpInstr;
 class CallInstr;
 class DartAbstractType;
 class FunctionInstructions;
@@ -162,6 +163,10 @@ std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& c
 
 // Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
 void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
+
+// Returns the calculation when it is `%`, or divides or shifts by an int that isn't constant, or null.
+// Its check for 0 or a negative int is part of it, and so is what makes `%` of the division.
+std::unique_ptr<Operation> FindIntDivisionOrShift(const FunctionInstructions& code, const BinaryOpInstr* calculation);
 
 // Returns null when the type or value can't be written.
 std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, FunctionContexts& contexts);

@@ -64,6 +64,32 @@ void main() {
     expect([intSubtraction(443, 53317)], [-52874]);
   });
 
+  test('divides whole numbers and drops the rest, but refuses to divide by zero', () {
+    expect([intTruncatingDivision(53317, 443), intTruncatingDivision(-53317, 443)], [120, -120]);
+    expect(() => intTruncatingDivision(53317, 0), throwsA(predicate((error) => '$error' == 'IntegerDivisionByZeroException')));
+  });
+
+  test('gives a rest that is never negative with %, and one with the sign of the number with remainder', () {
+    expect([intModulo(-53317, 443), intModulo(-53317, -443), intModulo(53317, 443)], [286, 286, 157]);
+    expect([intRemainder(-53317, 443), intRemainder(53317, 443)], [-157, 157]);
+    expect([centsWithoutEuros(53317), centsWithoutEuros(-53317)], [17, 83]);
+  });
+
+  test('adds a pause to how long sending a file takes', () {
+    expect([secondsToSendAfterPause(53317, 443, 0.1)], [121.1]);
+  });
+
+  test('switches whether the group of a file may write to it', () {
+    expect([permissionsWithGroupWriteSwitched(33261, 4096), permissionsWithGroupWriteSwitched(33277, 4096)], [509, 493]);
+  });
+
+  test('moves all bits out of a number when shifting by more than 63, and refuses a negative shift', () {
+    expect([shiftLeft(443, 3), shiftLeft(443, 65)], [3544, 0]);
+    expect([shiftRight(-443, 3), shiftRight(-443, 65)], [-56, -1]);
+    expect([unsignedShiftRight(-443, 3), unsignedShiftRight(-443, 65)], [2305843009213693896, 0]);
+    expect(() => shiftLeft(443, -3), throwsA(isA<ArgumentError>()));
+  });
+
   test('gives the lowest whole number when adding 1 to the highest', () {
     expect([intAddition(9223372036854775807, 1)], [-9223372036854775808]);
   });

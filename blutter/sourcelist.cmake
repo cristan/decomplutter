@@ -109,6 +109,7 @@ set(SRCS
     InlinedMembers.h
     IntCalculation.cpp
     IntCalculation.h
+    IntDivisionOrShift.cpp
     InterfaceMembers.cpp
     InterfaceMembers.h
     LateFieldRead.cpp
