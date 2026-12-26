@@ -133,10 +133,7 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 	case ReturnedValue::CallResult: {
 		if (returned.callee == nullptr || returned.callee->IsStub())
 			return std::nullopt;
-		auto* callee = returned.callee->AsFunction();
-		if (callee->Ptr() == dart::Function::null())
-			return std::nullopt;
-		const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(callee->Ptr()))).signature());
+		const auto& sig = signatureOf(*returned.callee->AsFunction());
 		if (sig.IsNull())
 			return std::nullopt;
 		// A type parameter in the callee's return type stands for a type argument of the object it is called on or of the call,
@@ -398,7 +395,7 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	if (!canDeclareTypeParameters(dartFn))
 		return {};
-	const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(dartFn.Ptr()))).signature());
+	const auto& sig = signatureOf(dartFn);
 	if (sig.IsNull())
 		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	std::vector<std::string> names;
@@ -465,7 +462,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			&& isNamedAfterItsClass(*fn);
 		if (!canDeclareTypeParameters(*fn) && !isConstructorTearOff)
 			continue;
-		const auto& fnSig = dart::FunctionType::Handle(zone, dart::Function::Handle(zone, functionWithType(dart::Function::Handle(zone, fn->Ptr()))).signature());
+		const auto& fnSig = signatureOf(*fn);
 		if (fnSig.IsNull() || fnSig.NumTypeParameters() == 0)
 			continue;
 		const auto& typeParams = dart::TypeParameters::Handle(zone, fnSig.type_parameters());

@@ -283,6 +283,6 @@ std::optional<ExtensionMember> extensionMember(const std::string& name) {
 bool isDeclaredAsExtensionGetter(DartFunction& fn) {
 	if (!fn.IsExtensionInstanceGetter())
 		return false;
-	const auto& sig = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(dart::Function::Handle(fn.Ptr()))).signature());
+	const auto& sig = signatureOf(fn);
 	return sig.IsNull() || sig.NumTypeParameters() == 0;
 }
