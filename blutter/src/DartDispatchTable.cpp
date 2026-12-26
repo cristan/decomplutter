@@ -14,12 +14,6 @@ static DispatchedMember memberOf(const dart::Function& method)
 	return { method.UserVisibleNameCString(), method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor() };
 }
 
-static bool mayDeclare(const DartClass& type, const std::string& memberName)
-{
-	const auto* source = type.Source();
-	return source == nullptr || source->methods.contains(memberName) || std::ranges::find(source->fields, memberName, &SourceClass::Field::name) != source->fields.end();
-}
-
 void DartDispatchTable::RegisterMethod(const dart::Function& method)
 {
 	methodsOfCode[method.entry_point() - app.base()].push_back(method.ptr());
@@ -33,6 +27,7 @@ void DartDispatchTable::Load(const dart::DispatchTable& table)
 {
 	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
 	dispatchEntries = std::span(entries, table.length());
+	isObfuscated = app.IsObfuscated();
 	for (intptr_t i = 0; i < table.length(); i++)
 		dispatchIndexesOfCode[entries[i] - app.base()].push_back(i - dart::DispatchTable::kOriginElement);
 	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
@@ -171,13 +166,49 @@ std::vector<dart::FunctionPtr> DartDispatchTable::MethodsOnUnknownType(const Dis
 	const auto methods = targets.methods.find(member);
 	if (targets.hasUnknownMethod || methods == targets.methods.end())
 		return {};
-	std::set<const DartClass*> types;
-	for (const auto method : methods->second)
-		for (const auto* type : classes[dart::Function::Handle(method).Owner().untag()->id()]->TypesOfObjects())
-			if (mayDeclare(*type, member.name))
-				types.insert(type);
-	const bool haveAllMethods = std::ranges::all_of(types, [&](const DartClass* type) { return type->ConcreteSubtypes().empty() || membersOnType(*type, offset).contains(member); });
+	const bool haveAllMethods = std::ranges::all_of(typesThatMayDeclare(member.name, methods->second), [&](const DartClass* type) { return type->ConcreteSubtypes().empty() || membersOnType(*type, offset).contains(member); });
 	return haveAllMethods ? methods->second : std::vector<dart::FunctionPtr>();
+}
+
+bool DartDispatchTable::ObjectsOfTypeMayHave(const DispatchedMember& member, const DartClass& type, int64_t offset) const
+{
+	const auto [known, isNew] = typeMayHaveMemberAtOffset.try_emplace({ member, &type, offset }, true);
+	if (!isNew || type.ConcreteSubtypes().empty())
+		return known->second;
+	const auto& methods = methodsOfMember.at(member);
+	const auto typesWithMember = typesThatMayDeclare(member.name, methods);
+	const auto hasMemberAtOtherOffset = [&](const DartClass& cls) {
+		return std::ranges::any_of(methods, [&](dart::FunctionPtr method) {
+			return isSubtypeOfOwner(cls, method) && likeliestOffset(dart::Function::Handle(method)).value_or(offset) != offset;
+		});
+	};
+	return known->second = std::ranges::any_of(type.ConcreteSubtypes(), [&](const DartClass* cls) {
+		const bool mayInherit = !hasMemberAtOtherOffset(*cls) && std::ranges::any_of(cls->TypesOfObjects(), [&](const DartClass* typeOfObject) {
+			return typeOfObject->Source() != nullptr ? mayDeclare(*typeOfObject, member.name) : typesWithMember.contains(typeOfObject);
+		});
+		return mayInherit || membersOnType(*cls, offset).contains(member);
+	});
+}
+
+bool DartDispatchTable::mayDeclare(const DartClass& type, const std::string& memberName) const
+{
+	const auto* source = type.Source();
+	const bool isObject = type.Parent() == nullptr;
+	// In an obfuscated app, only the members of Object still have the names that the source has.
+	if (source == nullptr || (isObfuscated && !isObject))
+		return true;
+	const auto method = source->methods.find(memberName);
+	return (method != source->methods.end() && !method->second.isStatic) || std::ranges::find(source->fields, memberName, &SourceClass::Field::name) != source->fields.end();
+}
+
+std::set<const DartClass*> DartDispatchTable::typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const
+{
+	std::set<const DartClass*> types;
+	for (const auto method : methods)
+		for (const auto* type : classes[dart::Function::Handle(method).Owner().untag()->id()]->TypesOfObjects())
+			if (mayDeclare(*type, memberName))
+				types.insert(type);
+	return types;
 }
 
 bool DartDispatchTable::entryBelongsToOtherClass(int64_t offset, const DartClass& cls) const

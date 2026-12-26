@@ -1076,9 +1076,11 @@ std::set<DispatchedMember> FunctionValues::MembersCalledBy(const GdtCallInstr* c
 
 std::set<DispatchedMember> FunctionValues::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const {
 	auto members = decompilationContext.MembersCalledBy(call, code);
-	if (receiverClass == nullptr || members.size() < 2)
+	if (receiverClass == nullptr)
 		return members;
-	const auto isOnReceiver = [&](const DispatchedMember& member) { return !code.App().DispatchTable().MethodsOnType(member, *receiverClass, call->Offset()).empty(); };
+	const auto& table = code.App().DispatchTable();
+	std::erase_if(members, [&](const DispatchedMember& member) { return !table.ObjectsOfTypeMayHave(member, *receiverClass, call->Offset()); });
+	const auto isOnReceiver = [&](const DispatchedMember& member) { return !table.MethodsOnType(member, *receiverClass, call->Offset()).empty(); };
 	if (std::ranges::any_of(members, isOnReceiver))
 		std::erase_if(members, std::not_fn(isOnReceiver));
 	return members;

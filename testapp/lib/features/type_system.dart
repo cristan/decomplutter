@@ -95,6 +95,9 @@ class AlbumPath extends FolderPath with Iterable<String> {
 @neverInline
 String Function(FolderPath) getterOfSdkMixin(String prefix) => (path) => prefix + path.last;
 
+@neverInline
+String Function(Uri) getterOfSdkInterface(String address) => (uri) => uri.scheme + address;
+
 mixin Greeter {
   String get name;
 
@@ -385,6 +388,7 @@ void exerciseTypeSystem() {
   use(implementsInterface(unknown()));
   use(interfaceMethodWithOneImplementation(unknown()));
   use(getterOfSdkMixin(unknown())(AlbumPath(unknown())));
+  use(getterOfSdkInterface(unknown())(unknown()));
   use(mixinMethod(unknown()));
   use(mixinOnMixin(unknown()));
   use(getterCalledByTwoMixins(unknown()));

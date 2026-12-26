@@ -98,4 +98,8 @@ void main() {
     expect(interfaceMethodWithOneImplementation(neverConstant('theme'))(SavedPreferences({'theme': 'dark'})), 'dark');
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');
   });
+
+  test('puts the scheme of a web address before another address', () {
+    expect(getterOfSdkInterface('://localsend.org')(Uri.parse('https://github.com/localsend/localsend')), 'https://localsend.org');
+  });
 }

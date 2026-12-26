@@ -5,6 +5,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -55,9 +56,13 @@ public:
 	std::vector<dart::FunctionPtr> MethodsOnType(const DispatchedMember& member, const DartClass& type, int64_t offset) const;
 	// Like MethodsOnType, for every type that may declare the member.
 	std::vector<dart::FunctionPtr> MethodsOnUnknownType(const DispatchedMember& member, int64_t offset) const;
+	// Returns whether a call with the offset may run the member on a value of the type, even when the method it runs lost its name.
+	bool ObjectsOfTypeMayHave(const DispatchedMember& member, const DartClass& type, int64_t offset) const;
 
 private:
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& membersOnType(const DartClass& type, int64_t offset) const;
+	bool mayDeclare(const DartClass& type, const std::string& memberName) const;
+	std::set<const DartClass*> typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
 	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls) const;
 	bool isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr method) const;
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
@@ -71,6 +76,7 @@ private:
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
 	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methodsOfMember;
+	bool isObfuscated = false;
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::set<int64_t>> classAndSubclassIds;
@@ -81,5 +87,6 @@ private:
 	mutable std::map<DispatchedMember, FittingOffsets> fittingOffsetsOfMember;
 	mutable std::unordered_map<int64_t, DispatchTargets> dispatchTargetsAtOffset;
 	mutable std::map<std::pair<const DartClass*, int64_t>, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> membersOnTypeAtOffset;
+	mutable std::map<std::tuple<DispatchedMember, const DartClass*, int64_t>, bool> typeMayHaveMemberAtOffset;
 	mutable std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> dispatchedMembersAtOffset;
 };
