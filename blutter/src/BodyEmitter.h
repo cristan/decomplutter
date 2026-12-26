@@ -31,7 +31,7 @@ struct ComputedReturn {
 // It follows Norman Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow" (2022).
 class BodyEmitter {
 public:
-	BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats);
+	BodyEmitter(const FunctionInstructions& code, FunctionStatements& functionStatements, EmitterStats& stats);
 
 	// Writes the conditions of if statements, and returns the blocks whose condition can't be written.
 	// Adds what conditions, join variables and returns use to consumed.
@@ -55,9 +55,6 @@ private:
 	const FunctionCfg& cfg;
 	const std::vector<CfgBlock>& blocks;
 	const SsaReachingDefs& reaching;
-	FnParams& params;
-	bool isRecovered;
-	bool isGenerativeConstructor;
 	const FunctionStatements& functionStatements;
 	const DartNames& names;
 	const std::map<uint64_t, DartCall>& callAt;

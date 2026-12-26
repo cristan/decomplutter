@@ -129,10 +129,11 @@ std::set<ILInstr*> AsmWriter::writersOf(const AsmInput& input) const {
 }
 
 std::string AsmWriter::inputOfFunction(A64::Register reg, Consumed& consumed) const {
-	const auto param = std::ranges::find(params.params, reg, &FnParamInfo::paramReg);
-	if (param == params.params.end())
+	const auto& params = code.Params().params;
+	const auto param = std::ranges::find(params, reg, &FnParamInfo::paramReg);
+	if (param == params.end())
 		return ofCaller(reg);
-	const auto render = RenderParam(params, isRecovered, (int)(param - params.params.begin()));
+	const auto render = RenderParam(code.AnalyzedData(), (int)(param - params.begin()));
 	if (!render.grounded)
 		return ofCaller(reg);
 	consumed.add(render);
@@ -179,7 +180,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 				return ofCaller(A64::Register::Value(reg));
 			const auto writers = code.MachineInstructionsOf(setup->get()) | std::views::reverse;
 			const auto lastWriter = std::ranges::find_if(writers, [&](const MachineInstr& instr) { return instr.writes[reg]; });
-			return lastWriter->addr == params.typeArgumentCountLoadAddr ? std::optional<DartText>("callerR4.field_10") : std::nullopt;
+			return lastWriter->addr == code.Params().typeArgumentCountLoadAddr ? std::optional<DartText>("callerR4.field_10") : std::nullopt;
 		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;
 	}

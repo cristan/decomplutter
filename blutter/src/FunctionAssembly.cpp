@@ -139,12 +139,12 @@ std::string FunctionAssembly::TextOf(ILInstr* il) const
 	if (il->Kind() == ILInstr::InstanceOf)
 		return ilBodyOf(il);
 	const auto instrs = code.MachineInstructionsOf(il);
-	const auto& asmText = analyzed.asmTexts.AtAddr(il->Start());
+	const auto& asmText = code.AnalyzedData().asmTexts.AtAddr(il->Start());
 	if (instrs.size() != 1 || (il->Kind() == ILInstr::LoadValue && asmText.dataType == AsmText::PoolOffset)) {
 		std::string text = ilBodyOf(il);
 		const bool showsWholeValue = IsForwardableConstant(il->GetRegisterLoad().value);
 		for (const auto& instr : instrs)
-			if (const auto& instrText = analyzed.asmTexts.AtAddr(instr.addr); instrText.dataType == AsmText::PoolOffset && !showsWholeValue)
+			if (const auto& instrText = code.AnalyzedData().asmTexts.AtAddr(instr.addr); instrText.dataType == AsmText::PoolOffset && !showsWholeValue)
 				text += "  // " + annotationOf(instrText);
 		return text;
 	}
@@ -213,10 +213,10 @@ std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotatio
 		const auto it = anchorsByAddress.find(*target);
 		return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
 	};
-	auto il_itr = analyzed.il_insns.begin();
+	auto il_itr = code.All().begin();
 	AddrRange range;
 	RegConstMap regConst;
-	auto& asmTexts = analyzed.asmTexts.Data();
+	auto& asmTexts = code.AnalyzedData().asmTexts.Data();
 	ASSERT(!asmTexts.empty());
 	for (auto& asmText : asmTexts) {
 		const std::string extra = annotationOf(asmText);

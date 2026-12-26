@@ -65,25 +65,22 @@ Var SlotVar(int offset) {
 
 class SsaBuilder {
 public:
-	SsaBuilder(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
-		const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-		const std::map<int, int>& stackParamOffsets, bool isRecovered,
-		const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn)
-		: cfg(cfg), machineInstrs(machineInstrs), il_insns(il_insns), params(params),
-		stackParamOffsets(stackParamOffsets), isRecovered(isRecovered), unboxedRecordReturns(unboxedRecordReturns), argumentsOfDispatchCall(argumentsOfDispatchCall), dartFn(dartFn) {}
+	SsaBuilder(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const std::map<int, int>& stackParamOffsets,
+		const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall)
+		: cfg(cfg), analyzed(analyzed), machineInstrs(analyzed.machineInstrs), il_insns(analyzed.il_insns), params(analyzed.params),
+		stackParamOffsets(stackParamOffsets), unboxedRecordReturns(unboxedRecordReturns), argumentsOfDispatchCall(argumentsOfDispatchCall) {}
 
 	SsaAnnotations Build();
 
 private:
 	const FunctionCfg& cfg;
+	const AnalyzedFnData& analyzed;
 	const std::vector<MachineInstr>& machineInstrs;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
-	FnParams& params;
+	const FnParams& params;
 	const std::map<int, int>& stackParamOffsets;
-	bool isRecovered;
 	const UnboxedRecordReturns& unboxedRecordReturns;
 	const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall;
-	const DartFnBase* dartFn;
 
 	const std::vector<CfgBlock>* blocks = nullptr;
 	const std::vector<int>* idom = nullptr;
@@ -227,7 +224,7 @@ private:
 	}
 	SsaValue* readSlotAtCall(const Var& slot, const ReachableCallInTry& caught) {
 		// Below the function's own stack slots are the registers that the called stub saved.
-		if (slot.offset < -(int)const_cast<DartFnBase*>(dartFn)->AsFunction()->GetAnalyzedData()->stackSize)
+		if (slot.offset < -(int)analyzed.stackSize)
 			return newClobbered(slot, caught.block, caught.addr);
 		const auto& written = slotsWrittenBeforeCall.at(caught.addr);
 		const auto value = written.find(slot);
@@ -444,7 +441,7 @@ private:
 		if (returnKind == ReturnKind::Unclear)
 			return newClobbered(RegVar(0), block, returnAddr);
 		SsaValue* first = resolve(readVariable(RegVar(returnKind == ReturnKind::Double ? A64::Register::V0 : A64::Register::R0), block));
-		const auto returned = unboxedRecordReturns.ofFunction.find(dartFn);
+		const auto returned = unboxedRecordReturns.ofFunction.find(&analyzed.dartFn);
 		if (returned == unboxedRecordReturns.ofFunction.end())
 			return first;
 		SsaValue* second = resolve(readVariable(RegVar(1), block));
@@ -963,7 +960,7 @@ private:
 	std::string operandsByThrowingCall(const SsaValue* phi) {
 		std::string names;
 		const auto& calls = callsCaughtBy[phi->block];
-		const auto valueAt = [&](size_t i) { return SsaName(resolve(phi->operands[reachablePreds[phi->block].size() + i]), params, isRecovered); };
+		const auto valueAt = [&](size_t i) { return SsaName(resolve(phi->operands[reachablePreds[phi->block].size() + i]), analyzed); };
 		for (size_t first = 0, next; first < calls.size(); first = next) {
 			for (next = first + 1; next < calls.size() && valueAt(next) == valueAt(first); ++next) {}
 			const auto addrs = next - first == 1 ? std::format("{:#x}", calls[first].call->addr) : std::format("any call in {:#x}..{:#x}", calls[first].call->addr, calls[next - 1].call->addr);
@@ -993,7 +990,7 @@ private:
 	SsaAnnotations render() {
 		SsaAnnotations out;
 		for (const auto& use : useRecords) {
-			const std::string piece = use.label + "=" + SsaName(resolve(use.value), params, isRecovered);
+			const std::string piece = use.label + "=" + SsaName(resolve(use.value), analyzed);
 			auto& hints = addrsOfIlLines.contains(use.addr) ? out.ilHint : out.asmHint;
 			std::string& line = hints[use.addr];
 			line += line.empty() ? "  ; ssa " + piece : ", " + piece;
@@ -1019,8 +1016,8 @@ private:
 			for (SsaValue* phi : survivors) {
 				std::string operands = operandsByThrowingCall(phi);
 				for (size_t i = 0; i < reachablePreds[block].size(); ++i)
-					operands += (i ? ", " : "") + SsaName(resolve(phi->operands[i]), params, isRecovered);
-				header += std::format("    // {} = phi({})\n", SsaName(phi, params, isRecovered), operands);
+					operands += (i ? ", " : "") + SsaName(resolve(phi->operands[i]), analyzed);
+				header += std::format("    // {} = phi({})\n", SsaName(phi, analyzed), operands);
 			}
 			if (!header.empty())
 				out.phiHeader[(*blocks)[block].startAddr] = header;
@@ -1103,7 +1100,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.furtherRegisterAtCall })
 		for (auto& entry : *values)
 			entry.second = resolve(entry.second);
-	reaching.registersWithPossibleArguments = RegistersWithPossibleArguments(*const_cast<DartFnBase*>(dartFn)->AsFunction());
+	reaching.registersWithPossibleArguments = RegistersWithPossibleArguments(analyzed.dartFn);
 	const auto holdsNoArgument = [&](const auto& atCall) {
 		const auto& [callAndRegister, value] = atCall;
 		if (!possibleArguments.contains(callAndRegister))
@@ -1120,7 +1117,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (const auto& il : il_insns) {
 		const int block = il->Kind() == ILInstr::Return ? blockContaining(il->Start()) : -1;
 		if (block >= 0 && (*idom)[block] != -1)
-			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(dartFn) ? ReturnKind::InR0 : kindOfReturn(block, il->Start());
+			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(&analyzed.dartFn) ? ReturnKind::InR0 : kindOfReturn(block, il->Start());
 	}
 	// All returns of a function return an unboxed double, or none does.
 	const auto returnsAny = [&](ReturnKind returnKind) { return std::ranges::count(std::views::values(kindOfReturnAt), returnKind) != 0; };
@@ -1141,11 +1138,11 @@ SsaValue* finalReplacement(SsaValue* value) {
 	return value;
 }
 
-std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecovered) {
+std::string SsaName(const SsaValue* value, const AnalyzedFnData& analyzed) {
 	const auto registerOrSlotName = [&] { return value->var.slot ? SlotName(value->var.offset) : regName(value->var.reg); };
 	switch (value->kind) {
 	case SsaValue::Param:
-		return params.OwnName(value->paramIndex, isRecovered).value_or(params.ArgName(value->paramIndex));
+		return analyzed.OwnNameOfParam(value->paramIndex).value_or(analyzed.params.ArgName(value->paramIndex));
 	case SsaValue::Phi:
 		return std::format("phi@{:#x} {}", value->defAddr, registerOrSlotName());
 	case SsaValue::Clobbered:
@@ -1156,15 +1153,13 @@ std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecove
 	case SsaValue::Record:
 		return std::format("v@{:#x}", value->defAddr);
 	case SsaValue::SetByRuntime:
-		return value->operands.empty() ? value->name : "boxed(" + SsaName(finalReplacement(value->operands[0]), params, isRecovered) + ")";
+		return value->operands.empty() ? value->name : "boxed(" + SsaName(finalReplacement(value->operands[0]), analyzed) + ")";
 	case SsaValue::RecordField:
-		return SsaName(value->operands[0], params, isRecovered) + "." + value->operands[0]->fieldNames[value->var.reg];
+		return SsaName(value->operands[0], analyzed) + "." + value->operands[0]->fieldNames[value->var.reg];
 	}
 }
 
-SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn) {
-	return SsaBuilder(cfg, machineInstrs, il_insns, params, stackParamOffsets, isRecovered, unboxedRecordReturns, argumentsOfDispatchCall, dartFn).Build();
+SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const std::map<int, int>& stackParamOffsets,
+	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall) {
+	return SsaBuilder(cfg, analyzed, stackParamOffsets, unboxedRecordReturns, argumentsOfDispatchCall).Build();
 }

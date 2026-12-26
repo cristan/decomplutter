@@ -3,10 +3,10 @@
 #include <optional>
 #include <string>
 
+class AnalyzedFnData;
 class DartTypeDb;
 struct DartTypeScope;
 class FunctionInstructions;
-struct FnParams;
 struct SsaValue;
 struct VarValue;
 
@@ -46,6 +46,6 @@ struct ReturnValueRender {
 ReturnValueRender RenderConstant(VarValue* constant);
 
 // Returns how Dart names the parameter at index, ungrounded for a named parameter whose name isn't known.
-ReturnValueRender RenderParam(FnParams& params, bool isRecovered, int index);
+ReturnValueRender RenderParam(const AnalyzedFnData& analyzed, int index);
 
-ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue);
+ReturnValueRender RenderReturnValue(const FunctionInstructions& code, SsaValue* returnValue);

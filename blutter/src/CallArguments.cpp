@@ -255,7 +255,7 @@ std::vector<A64::Register> CallArguments::registersUpToLastWrittenFor(const ILIn
 bool CallArguments::mayPassDouble(const ILInstr* call) const {
 	return std::ranges::any_of(dart::DartCallingConvention::kFpuRegistersForArgs, [&](auto fpuRegister) {
 		const A64::Register reg{ (A64::Register::Value)(A64::Register::V0 + (int)fpuRegister) };
-		return code.MayHoldValueWrittenSinceCall(reg, call->Start(), std::ranges::any_of(params.params, [&](const FnParamInfo& param) { return param.paramReg == reg; }));
+		return code.MayHoldValueWrittenSinceCall(reg, call->Start(), std::ranges::any_of(code.Params().params, [&](const FnParamInfo& param) { return param.paramReg == reg; }));
 	});
 }
 
@@ -396,7 +396,7 @@ std::optional<std::string> CallArguments::instantiatedTypeArguments(const SsaVal
 	if (stub == nullptr || !stub->IsStub() || !stub->Name().starts_with("InstantiateTypeArguments")
 		|| !values.IsOwnTypeArguments(code.ValueReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), typesConsumed))
 		return std::nullopt;
-	auto text = constantTypeArguments(code.ConstantReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }), count, typesConsumed, params.typeArguments->parameterNames);
+	auto text = constantTypeArguments(code.ConstantReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }), count, typesConsumed, code.Params().typeArguments->parameterNames);
 	if (text) {
 		typesConsumed.instructions.insert(definition->Start());
 		consumed.merge(typesConsumed);

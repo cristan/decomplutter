@@ -30,7 +30,7 @@ public:
 	// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
 	// where the private names of its own library don't work.
 	// nameOfClosure has the names by which the function can refer to the closures written inside it.
-	FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, bool isGenerativeConstructor, const DartClass* thisClass,
+	FunctionStatements(const FunctionInstructions& code, const DartClass* thisClass,
 		const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 		const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
@@ -66,8 +66,6 @@ public:
 
 private:
 	const FunctionInstructions& code;
-	FnParams& params;
-	bool isRecovered;
 	const std::map<CreatedClosure, std::string>& nameOfClosure;
 	FunctionContexts& contexts;
 	const Operations& operations;

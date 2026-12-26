@@ -304,7 +304,7 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 
 }  // namespace
 
-std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, const Operations& operations,
+std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code, const Operations& operations,
 	const std::function<std::string(ILInstr*)>& textOf, const std::function<FunctionStatements(const Operations&, const ShownAssembly&)>& statementsShowing, Consumed& consumed) {
 	const auto& cfg = code.Cfg();
 	if (cfg.HasLoop() || cfg.HasCatchBlock())
@@ -317,7 +317,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		const auto otherOperations = operations.Without(shown.addrs);
 		auto statements = statementsShowing(otherOperations, shown);
 		EmitterStats ignoredStats;
-		BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, statements, ignoredStats);
+		BodyEmitter emitter(code, statements, ignoredStats);
 		const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 		statements.DeclareResults();
 		const auto body = emitter.Statements();

@@ -113,7 +113,7 @@ bool isDeclaredAsExtensionGetter(DartFunction& fn) {
 	return sig.IsNull() || sig.NumTypeParameters() == 0;
 }
 
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
 	const auto& cfg = code.Cfg();
 	const auto& il_insns = code.All();
@@ -133,7 +133,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	if (cfg.IsLoopHeader(0))
 		unwrittenKinds.insert("loop");
 
-	BodyEmitter emitter(code, params, isRecovered, isGenerativeConstructor, functionStatements, stats);
+	BodyEmitter emitter(code, functionStatements, stats);
 	const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 	functionStatements.DeclareResults();
 
@@ -179,7 +179,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const bool isWritten = unwrittenKinds.empty() && emitter.WroteAllReturns() && emitter.WroteAllTries();
 	if (!isWritten) {
 		for (const auto& [retAddr, returnValue] : reaching.returnOf)
-			if (!isGenerativeConstructor && !emitter.ComputesReturnOf(code.BlockOf(retAddr))) {
+			if (!code.Function().IsGenerativeConstructor() && !emitter.ComputesReturnOf(code.BlockOf(retAddr))) {
 				const auto& kinds = unwrittenCode.KindsOf(returnValue);
 				unwrittenKinds.insert(kinds.begin(), kinds.end());
 			}
@@ -192,8 +192,8 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		unwrittenKinds.insert("unknown arguments of a call");
 	if (!isWritten)
 		return std::nullopt;
-	if (isGenerativeConstructor && unwrittenKinds.empty())
-		body.fieldsOfConstructor = TakeFieldParameters(statements, code, functionStatements, params);
+	if (code.Function().IsGenerativeConstructor() && unwrittenKinds.empty())
+		body.fieldsOfConstructor = TakeFieldParameters(statements, code, functionStatements);
 	body.statements = DartTexts(statements);
 	if (body.statements.back() == ReturnWithoutValue)
 		body.statements.pop_back();

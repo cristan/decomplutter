@@ -37,7 +37,7 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call) {
+std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, CallInstr* call) {
 	if (IsCallTo(call, kInterpolateSingle)) {
 		const auto& storeOfArgument = code.Reaching().stackArgumentAtCall;
 		const auto store = storeOfArgument.find({ call->Start(), 0 });
@@ -49,9 +49,9 @@ std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& c
 		if (part == nullptr)
 			return nullptr;
 		return std::make_unique<StringInterpolation>(code.ResultOfCallAt(call->Start()), std::set{ storeAddr, call->Start() }, call->Start(),
-			std::vector{ FilledArray::Element{ storeAddr, reg, part, RenderReturnValue(code, params, isRecovered, part) } });
+			std::vector{ FilledArray::Element{ storeAddr, reg, part, RenderReturnValue(code, part) } });
 	}
-	auto array = IsCallTo(call, kInterpolate) ? FilledArrayPassedTo(code, params, isRecovered, call) : std::nullopt;
+	auto array = IsCallTo(call, kInterpolate) ? FilledArrayPassedTo(code, call) : std::nullopt;
 	if (!array)
 		return nullptr;
 	array->instructionAddrs.insert(call->Start());

@@ -44,7 +44,7 @@ bool equalsInt(const VarValue* value, int64_t expected) {
 
 }  // namespace
 
-std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call) {
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call) {
 	const bool takesLengthInRegister = kPassesArgumentsInRegisters && !code.SlotOfTypeArguments(call);
 	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(takesLengthInRegister ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
 	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
@@ -63,7 +63,7 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnP
 	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
-	auto array = data != nullptr ? FilledArrayUsedAt(code, params, isRecovered, data, dataStore->second->Start()) : std::nullopt;
+	auto array = data != nullptr ? FilledArrayUsedAt(code, data, dataStore->second->Start()) : std::nullopt;
 	if (!array || !equalsInt(code.ConstantReadAt(lengthStore->second->Start(), lengthStore->second->valReg), (int64_t)array->elements.size() << dart::kSmiTagSize))
 		return nullptr;
 	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());

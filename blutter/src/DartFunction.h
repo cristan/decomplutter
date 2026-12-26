@@ -67,6 +67,7 @@ public:
 	bool IsClosure() const  { return is_closure; }
 	bool IsFfi() const      { return is_ffi; }
 	bool IsStatic() const   { return is_static; }
+	bool IsGenerativeConstructor() const { return kind == CONSTRUCTOR && !is_static; }
 	// Whether it is an instance getter of an extension, which the compiler makes a static function named like `IterableDoubleExtension|get#sum`
 	// that takes the receiver as its parameter.
 	bool IsExtensionInstanceGetter() const { return is_extension_instance_getter; }

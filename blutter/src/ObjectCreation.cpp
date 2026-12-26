@@ -184,7 +184,7 @@ const DartClass* classOfCalledConstructor(CallInstr* call) {
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return nullptr;
 	const auto* fn = call->GetFunction()->AsFunction();
-	return fn->Ptr() != dart::Function::null() && dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor() ? &fn->Class() : nullptr;
+	return fn->IsGenerativeConstructor() ? &fn->Class() : nullptr;
 }
 
 }  // namespace

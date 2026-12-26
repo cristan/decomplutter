@@ -134,7 +134,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
-std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the creation of typed data or of a list filled with null, such as `Float64List(16)`,
 // or null when that can't be written.
@@ -146,10 +146,10 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 
 // Returns the string interpolation that the call computes, such as `"Hello, ${arg0}!"`,
 // or null when it computes none or its parts aren't known.
-std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call);
+std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, CallInstr* call);
 
 // Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
 
 // Returns null when the type or value can't be written.
 std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
@@ -157,7 +157,7 @@ std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, cons
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
 
-Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const DartClass* thisClass, FunctionContexts& contexts);
 
 // Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
@@ -170,4 +170,4 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 
 // Returns the Dart of a map literal when the call creates one.
 // Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);

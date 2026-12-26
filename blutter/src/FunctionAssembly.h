@@ -17,16 +17,15 @@ struct SsaAnnotations;
 
 class FunctionAssembly {
 public:
-	FunctionAssembly(AnalyzedFnData& analyzed, const FunctionInstructions& code, FunctionContexts& contexts,
+	FunctionAssembly(const FunctionInstructions& code, FunctionContexts& contexts,
 		std::function<std::string(const AsmText&)> annotationOf, std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf)
-		: analyzed(analyzed), code(code), contexts(contexts), annotationOf(std::move(annotationOf)), dispatchedMembersOf(std::move(dispatchedMembersOf)) {}
+		: code(code), contexts(contexts), annotationOf(std::move(annotationOf)), dispatchedMembersOf(std::move(dispatchedMembersOf)) {}
 
 	std::string TextOf(ILInstr* il) const;
 	std::string Listing(const FunctionCfg& cfg, const SsaAnnotations& ssa, const std::unordered_map<uint64_t, std::string>& expressionAt,
 		const std::unordered_map<uint64_t, std::string>& anchorsByAddress) const;
 
 private:
-	AnalyzedFnData& analyzed;
 	const FunctionInstructions& code;
 	FunctionContexts& contexts;
 	const std::function<std::string(const AsmText&)> annotationOf;

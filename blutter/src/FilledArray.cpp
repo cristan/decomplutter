@@ -54,7 +54,7 @@ std::optional<ReturnValueRender> smiLiteral(const VarValue* value) {
 
 }  // namespace
 
-FilledArray::Element StoredElement(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t storeAddr, A64::Register valReg) {
+FilledArray::Element StoredElement(const FunctionInstructions& code, uint64_t storeAddr, A64::Register valReg) {
 	if (valReg == A64::NULL_REG)
 		return { storeAddr, valReg, nullptr, { "null", true, ReturnValueKind::Literal } };
 	if (valReg == A64::Register::ZR)
@@ -62,10 +62,10 @@ FilledArray::Element StoredElement(const FunctionInstructions& code, FnParams& p
 	SsaValue* value = code.ValueReadAt(storeAddr, valReg);
 	if (const auto smi = smiLiteral(value != nullptr ? code.LoadedConstant(value) : code.ConstantReadAt(storeAddr, valReg)))
 		return { storeAddr, valReg, value, *smi };
-	return { storeAddr, valReg, value, value != nullptr ? RenderReturnValue(code, params, isRecovered, value) : RenderConstant(code.ConstantReadAt(storeAddr, valReg)) };
+	return { storeAddr, valReg, value, value != nullptr ? RenderReturnValue(code, value) : RenderConstant(code.ConstantReadAt(storeAddr, valReg)) };
 }
 
-std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call) {
+std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, const ILInstr* call) {
 	const auto& reaching = code.Reaching();
 	const auto argStore = reaching.stackArgumentAtCall.find({ call->Start(), 0 });
 	if (argStore == reaching.stackArgumentAtCall.end())
@@ -73,10 +73,10 @@ std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code,
 	const auto argUse = reaching.useOf.find(argStore->second);
 	if (argUse == reaching.useOf.end())
 		return std::nullopt;
-	return FilledArrayUsedAt(code, params, isRecovered, argUse->second, argStore->second.first);
+	return FilledArrayUsedAt(code, argUse->second, argStore->second.first);
 }
 
-std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr) {
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr) {
 	const auto& il_insns = code.All();
 	const auto& reaching = code.Reaching();
 	ILInstr* alloc = code.DefinitionOf(array);
@@ -96,7 +96,7 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, F
 		const auto target = reaching.useOf.find({ storeAddr, (int)store->arrReg });
 		if (target == reaching.useOf.end() || target->second != array)
 			continue;
-		if (!elementAt.emplace(store->index, StoredElement(code, params, isRecovered, storeAddr, store->valReg)).second)
+		if (!elementAt.emplace(store->index, StoredElement(code, storeAddr, store->valReg)).second)
 			return std::nullopt;
 		filled.instructionAddrs.insert(storeAddr);
 	}

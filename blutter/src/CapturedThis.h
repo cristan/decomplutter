@@ -11,7 +11,6 @@
 
 class DartClass;
 class DartFnBase;
-class AnalyzedFnData;
 
 // The offsets of the fields that lead from one object to another, such as {0xc, 0x10} for `context.field_c.field_10`.
 using FieldPath = std::vector<int32_t>;
@@ -45,7 +44,7 @@ struct ContextWrites {
 // The contexts that a function reads and writes: its own context, if it is a closure but not a tear-off, the contexts it allocates, and their parents.
 class FunctionContexts {
 public:
-	FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const Captures& captures,
+	FunctionContexts(const FunctionInstructions& code, const Captures& captures,
 		const std::set<std::string>& namesInClosures, const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure);
 
 	const ContextWrites& Writes() const { return writes; }
@@ -106,8 +105,6 @@ private:
 	std::string nameOfValue(SsaValue* value) const;
 
 	const FunctionInstructions& code;
-	AnalyzedFnData& analyzed;
-	bool isRecovered;
 	const Captures& captures;
 	ContextWrites writes;
 	std::map<SsaValue*, std::optional<ContextRef>> contextOfValue;

@@ -62,7 +62,7 @@ std::vector<FieldsConstructorCall> Operations::FieldsConstructorCalls() const {
 	return calls;
 }
 
-Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
+Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const DartClass* thisClass, FunctionContexts& contexts) {
 	Operations operations;
 	const auto isReachable = [&](const auto& il) {
@@ -88,9 +88,9 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
 			if (auto lookup = FindMapLookup(code, call))
 				operations.Add(std::move(lookup));
-			if (auto list = FindListLiteral(code, params, isRecovered, call))
+			if (auto list = FindListLiteral(code, call))
 				operations.Add(std::move(list));
-			if (auto interpolation = FindStringInterpolation(code, params, isRecovered, call))
+			if (auto interpolation = FindStringInterpolation(code, call))
 				operations.Add(std::move(interpolation));
 		}
 	for (const auto& il : reachable)
@@ -106,7 +106,7 @@ Operations FindOperations(const FunctionInstructions& code, FnParams& params, bo
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
 			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
 				typeChecks.push_back(std::move(check));
-	AddListOperations(operations, code, params, isRecovered, thisClass, contexts, typeChecks);
+	AddListOperations(operations, code, thisClass, contexts, typeChecks);
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
 			operations.AddTypeCheck(std::move(check));

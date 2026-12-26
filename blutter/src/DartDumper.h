@@ -61,7 +61,7 @@ private:
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
-	FunctionContexts contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context);
+	FunctionContexts contextsOf(const FunctionInstructions& code, const Captures& captures, DecompilationContext& context);
 	static void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context);
 	static void nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context);
 	void nameParametersFromCallers(const DecompilationContext& context);

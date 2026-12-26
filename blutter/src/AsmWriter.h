@@ -12,7 +12,6 @@ class FunctionContexts;
 class FunctionInstructions;
 class FunctionValues;
 class ILInstr;
-struct FnParams;
 struct SsaValue;
 
 struct ShownAssembly {
@@ -39,8 +38,8 @@ DartText WithIntConversion(const ILInstr& definition, const DartText& number);
 // Writes such as `asm("cmp w1, w2", r1: arg0, r2: submitResult)`.
 class AsmWriter {
 public:
-	AsmWriter(const FunctionInstructions& code, FnParams& params, bool isRecovered, FunctionValues& values, FunctionContexts& contexts, const ShownAssembly& shown)
-		: code(code), params(params), isRecovered(isRecovered), values(values), contexts(contexts), shown(shown) {}
+	AsmWriter(const FunctionInstructions& code, FunctionValues& values, FunctionContexts& contexts, const ShownAssembly& shown)
+		: code(code), values(values), contexts(contexts), shown(shown) {}
 
 	bool MixesInAssembly() const { return shown.textOf != nullptr; }
 	bool Shows(uint64_t addr) const { return shown.addrs.contains(addr); }
@@ -50,8 +49,6 @@ public:
 
 private:
 	const FunctionInstructions& code;
-	FnParams& params;
-	bool isRecovered;
 	FunctionValues& values;
 	FunctionContexts& contexts;
 	const ShownAssembly& shown;

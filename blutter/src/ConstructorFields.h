@@ -5,7 +5,6 @@
 #include <vector>
 
 struct DartStatement;
-struct FnParams;
 class FunctionInstructions;
 class FunctionStatements;
 
@@ -32,4 +31,4 @@ struct FieldsOfConstructor {
 };
 
 // Removes the statements that the returned parameters replace.
-FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements, const FnParams& params);
+FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements);

@@ -26,7 +26,6 @@ class FunctionInstructions;
 class FunctionStatements;
 class Operations;
 struct MachineInstr;
-struct FnParams;
 struct ReturnValueRender;
 struct VarInstance;
 
@@ -96,7 +95,7 @@ struct DecompiledBody {
 
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Adds the outcomes to stats.
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor,
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
 
 std::string UnimplementedStatement(uint64_t fnAddr);

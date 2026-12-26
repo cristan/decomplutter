@@ -431,7 +431,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		}
 		const auto cfg = FunctionCfg::Build(*data);
 		const SsaReachingDefs noReachingDefs;
-		const FunctionInstructions code(cfg, data->il_insns, data->machineInstrs, noReachingDefs);
+		const FunctionInstructions code(cfg, *data, noReachingDefs);
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());

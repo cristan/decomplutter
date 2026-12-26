@@ -144,11 +144,11 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 	const auto callsSameCodeOnThis = [&](ILInstr* il) {
 		return il->Kind() == ILInstr::Call && static_cast<CallInstr*>(il)->GetFunction() == call->GetFunction() && values.IsThis(code.FirstArgument(il));
 	};
-	if (!isGenerativeConstructor || code.AnyInstructionBetween(code.All().front()->Start(), call->Start(), callsSameCodeOnThis))
+	if (!code.Function().IsGenerativeConstructor() || code.AnyInstructionBetween(code.All().front()->Start(), call->Start(), callsSameCodeOnThis))
 		return std::nullopt;
 	const auto callable = call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode();
 	const auto constructorOf = [&](const DartClass* cls) -> DartFunction* {
-		const auto constructor = std::ranges::find_if(callable, [&](const DartFunction* fn) { return &fn->Class() == cls && dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor(); });
+		const auto constructor = std::ranges::find_if(callable, [&](const DartFunction* fn) { return &fn->Class() == cls && fn->IsGenerativeConstructor(); });
 		return constructor != callable.end() ? *constructor : nullptr;
 	};
 	DartFunction* constructor = nullptr;

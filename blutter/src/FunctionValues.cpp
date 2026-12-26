@@ -68,12 +68,12 @@ bool mayBeSmi(const VarValue* value) {
 
 }  // namespace
 
-FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
+FunctionValues::FunctionValues(const FunctionInstructions& code, const DartClass* thisClass,
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
-	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), returnsUnboxedInt(returnsUnboxedInt), returnedValues(code.ReturnedValues()), thisClass(thisClass),
+	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()), thisClass(thisClass),
 	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
-	takenNames.merge(params.KnownNames());
+	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
 	for (const auto& il : il_insns)
@@ -118,7 +118,7 @@ Expression FunctionValues::describedValue(SsaValue* value, Consumed& consumed) {
 			return *computed;
 		}
 	}
-	return { SsaName(value, params, isRecovered), value->kind == SsaValue::Phi ? 0 : kPrimaryPrecedence };
+	return { SsaName(value, code.AnalyzedData()), value->kind == SsaValue::Phi ? 0 : kPrimaryPrecedence };
 }
 
 std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& consumed) {
@@ -658,7 +658,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 }
 
 std::optional<Expression> FunctionValues::constantOrParameter(SsaValue* value, Consumed& consumed) const {
-	return expressionOf(RenderReturnValue(code, params, isRecovered, value), consumed);
+	return expressionOf(RenderReturnValue(code, value), consumed);
 }
 
 std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& render, Consumed& consumed) const {
@@ -733,6 +733,7 @@ std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
 }
 
 bool FunctionValues::IsOwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
+	const auto& params = code.Params();
 	if (!params.typeArguments || value == nullptr)
 		return false;
 	const auto isImplicitParameter = [&](const SsaValue* candidate, const std::string& name) {
@@ -750,10 +751,11 @@ bool FunctionValues::IsOwnTypeArguments(const SsaValue* value, Consumed& consume
 }
 
 std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
-	if (!params.typeArguments || count > (int)params.typeArguments->parameterNames.size() || !IsOwnTypeArguments(value, consumed))
+	const auto& typeArguments = code.Params().typeArguments;
+	if (!typeArguments || count > (int)typeArguments->parameterNames.size() || !IsOwnTypeArguments(value, consumed))
 		return std::nullopt;
 	std::string text;
-	for (const auto& name : params.typeArguments->parameterNames | std::views::take(count))
+	for (const auto& name : typeArguments->parameterNames | std::views::take(count))
 		text += (text.empty() ? "<" : ", ") + name;
 	return text + ">";
 }
@@ -761,7 +763,7 @@ std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* valu
 std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
 	if (!IsOwnTypeArguments(value, consumed))
 		return std::nullopt;
-	const auto& parameterNames = params.typeArguments->parameterNames;
+	const auto& parameterNames = code.Params().typeArguments->parameterNames;
 	return parameterNames.empty() ? "typeArguments" : OwnTypeArguments(value, (int)parameterNames.size(), consumed);
 }
 
@@ -807,6 +809,7 @@ std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const 
 	const auto number = Immediate(LoadedConstant(value));
 	if (!number || number == 0)
 		return number;
+	const auto returnsUnboxedInt = code.Function().EvidenceOfReturnedInt().IsUnboxed();
 	return returnsUnboxedInt ? std::optional(*returnsUnboxedInt ? *number : *number >> dart::kSmiTagSize) : std::nullopt;
 }
 
@@ -889,7 +892,7 @@ std::optional<Expression> FunctionValues::tearOff(ILInstr* allocation, const Dar
 	if (HoldsThis(allocation->Start(), receiverReg) && thisClass->HasOwnVersionOf(method))
 		receiver = literal("super");
 	consumed.instructions.insert(allocation->Start());
-	const auto classComment = isRecovered ? " /* " + nameWithClass(method) + " */" : OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
+	const auto classComment = !code.Function().HasFunctionObject() ? " /* " + nameWithClass(method) + " */" : OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
 	return Expression{ operandText(*receiver, kPrimaryPrecedence) + "." + method.Name() + classComment, kPrimaryPrecedence };
 }
 
@@ -1027,6 +1030,7 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param) {
+		const auto& params = code.Params();
 		const auto number = params.ArgNumber(value->paramIndex);
 		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
 		return found != params.classOfArg.end() ? found->second : nullptr;
@@ -1071,7 +1075,7 @@ const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
 
 bool FunctionValues::isKnownClosure(SsaValue* value) const {
 	if (value->kind == SsaValue::Param)
-		return params.implicitParamName == "closure" && !params.ArgNumber(value->paramIndex);
+		return code.Params().implicitParamName == "closure" && !code.Params().ArgNumber(value->paramIndex);
 	ILInstr* definition = code.DefinitionOf(value);
 	return definition != nullptr && allocatesClosure(definition);
 }
@@ -1082,7 +1086,7 @@ const dart::AbstractType& FunctionValues::declaredParameterType(int argNumber) c
 }
 
 bool FunctionValues::isRecordParameter(SsaValue* value) const {
-	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
+	const auto argNumber = RenderReturnValue(code, value).argNumber;
 	return argNumber && declaredParameterType(*argNumber).IsRecordType();
 }
 
@@ -1137,7 +1141,7 @@ bool FunctionValues::isKnownInt(SsaValue* value) const {
 	const ILInstr* definition = code.DefinitionOf(value);
 	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || SelectedSmiFrom(code, definition) || order.WritableCalculatedInt(definition) != nullptr))
 		return true;
-	const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
+	const auto argNumber = RenderReturnValue(code, value).argNumber;
 	return code.WithoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());
 }
 
@@ -1197,7 +1201,7 @@ std::string FunctionValues::staticTypeOfInt(SsaValue* value, std::set<SsaValue*>
 	}
 	const ILInstr* definition = code.DefinitionOf(value);
 	if (definition == nullptr || order.WritableCalculatedInt(definition) == nullptr) {
-		const auto argNumber = RenderReturnValue(code, params, isRecovered, value).argNumber;
+		const auto argNumber = RenderReturnValue(code, value).argNumber;
 		return argNumber && declaredParameterType(*argNumber).IsIntType() ? "int" : "dynamic";
 	}
 	const auto typeAt = [&](const CompareInstr::Operand& operand) {
@@ -1222,7 +1226,7 @@ bool FunctionValues::WritesIntConversion(SsaValue* value) const {
 }
 
 std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& consumed) {
-	const auto render = RenderReturnValue(code, params, isRecovered, value);
+	const auto render = RenderReturnValue(code, value);
 	if (render.kind != ReturnValueKind::Param)
 		return std::nullopt;
 	consumed.add(render);
@@ -1307,8 +1311,8 @@ bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
 		const auto* field = staticFieldAt(load->fieldOffset);
 		return field != nullptr && field->HoldsDouble();
 	}
-	if (const auto argNumber = RenderReturnValue(code, params, isRecovered, object).argNumber)
-		return declaredParameterType(*argNumber).IsDoubleType() || params.doubleArgs.contains(*argNumber);
+	if (const auto argNumber = RenderReturnValue(code, object).argNumber)
+		return declaredParameterType(*argNumber).IsDoubleType() || code.Params().doubleArgs.contains(*argNumber);
 	const auto isDoubleInSource = [](const std::string& type) { return type == "double" || type == "double?"; };
 	if (const auto* field = sourceFieldOf(object))
 		return isDoubleInSource(field->type);

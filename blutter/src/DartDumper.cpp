@@ -162,9 +162,8 @@ struct FunctionAnalysis {
 	FunctionAnalysis(AnalyzedFnData& analyzed, const DecompilationContext& context)
 		: cfg(FunctionCfg::Build(analyzed)),
 		stackParameters(stackParams(&analyzed.dartFn, context)),
-		ssa(BuildSsaAnnotations(cfg, analyzed.machineInstrs, analyzed.il_insns, analyzed.params, stackParameters.offsetOfParam,
-			!analyzed.dartFn.HasFunctionObject(), context.unboxedRecordReturns, context.argumentsOfDispatchCall, &analyzed.dartFn)),
-		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
+		ssa(BuildSsaAnnotations(cfg, analyzed, stackParameters.offsetOfParam, context.unboxedRecordReturns, context.argumentsOfDispatchCall)),
+		code(cfg, analyzed, ssa.reaching) {}
 };
 
 static bool hasShiftThatMayMakeSmi(DartFunction& dartFn)
@@ -446,7 +445,7 @@ void DartDumper::findWhatFieldsHold(const DecompilationContext& context)
 		const auto classOf = [&](SsaValue* value) -> DartClass* {
 			if (value == nullptr || value->kind != SsaValue::Param)
 				return value != nullptr ? classOfCreatedObject(value) : nullptr;
-			return RenderReturnValue(code, analyzed->params, false, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
+			return RenderReturnValue(code, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
 		};
 		const bool isAsync = std::ranges::any_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		for (const auto* returned : code.ReturnedValues())
@@ -550,9 +549,9 @@ static std::vector<std::pair<FunctionCode, Captures>> closuresToWrite(const Func
 	return closures;
 }
 
-FunctionContexts DartDumper::contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context)
+FunctionContexts DartDumper::contextsOf(const FunctionInstructions& code, const Captures& captures, DecompilationContext& context)
 {
-	return FunctionContexts(code, *dartFn->GetAnalyzedData(), !dartFn->HasFunctionObject(), captures, namesInClosures(dartFn, context),
+	return FunctionContexts(code, captures, namesInClosures(&code.Function(), context),
 		[&](const DartFnBase* closure) { return contextWrites(closure, context); });
 }
 
@@ -726,7 +725,7 @@ ContextWrites DartDumper::contextWrites(const DartFnBase* closure, Decompilation
 	if (!isNew || closure == nullptr || closure->IsStub())
 		return writes;
 	if (auto* dartFn = const_cast<DartFnBase*>(closure)->AsFunction(); dartFn->GetAnalyzedData() != nullptr)
-		writes = contextsOf(FunctionAnalysis(*dartFn->GetAnalyzedData(), context).code, dartFn, {}, context).Writes();
+		writes = contextsOf(FunctionAnalysis(*dartFn->GetAnalyzedData(), context).code, {}, context).Writes();
 	return writes;
 }
 
@@ -771,7 +770,6 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		result.callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
-		const bool isRecovered = !dartFn->HasFunctionObject();
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		clues.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
@@ -785,7 +783,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);
 		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
-		auto contexts = contextsOf(code, dartFn, captures, context);
+		auto contexts = contextsOf(code, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		if (const auto closuresInside = context.closures.find(dartFn); closuresInside != context.closures.end()) {
 			enclosing.push_back(dartFn);
@@ -803,10 +801,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
-			: FindOperations(code, dartFn->GetAnalyzedData()->params, isRecovered, context.fieldsConstructorOfClassId, thisClass, contexts);
-		const bool isGenerativeConstructor = !isRecovered && dart::Function::Handle(dartFn->Ptr()).IsGenerativeConstructor();
+			: FindOperations(code, context.fieldsConstructorOfClassId, thisClass, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, dartFn->GetAnalyzedData()->params, signatureOf(*dartFn), isRecovered, dartFn->EvidenceOfReturnedInt().IsUnboxed(), isGenerativeConstructor, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
+			return FunctionStatements(code, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
 				staticFieldAt, stackArgumentCount, writeConstant, nameOfClosure, contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
@@ -814,12 +811,12 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.stats.outcomes.push_back(EmitterOutcome::RejectIrreducible);
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
-			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
+			result.decompiledBody = EmitFunctionDart(code, dispatchTargetsAt, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), thisClass, dispatchedMembersOf, app.IsObfuscated());
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
-		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, isGenerativeConstructor ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
+		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, dartFn->IsGenerativeConstructor() ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {
@@ -828,12 +825,12 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 			}
 		}
-		const FunctionAssembly assembly(*dartFn->GetAnalyzedData(), code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
+		const FunctionAssembly assembly(code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		const auto writeMixedBody = [&] {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
 			Consumed consumedByComments;
-			const auto mixedBody = MixedBody(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments);
+			const auto mixedBody = MixedBody(code, operations, [&](ILInstr* il) { return assembly.TextOf(il); }, statementsShowing, consumedByComments);
 			if (!mixedBody)
 				return;
 			clues.namedArgNumbers.merge(consumedByComments.argNumbers);

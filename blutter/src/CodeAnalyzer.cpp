@@ -370,6 +370,12 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	return explicitFixedCount;
 }
 
+std::optional<std::string> AnalyzedFnData::OwnNameOfParam(int index) const
+{
+	const bool mayHaveName = index < params.NumParam() && (dartFn.HasFunctionObject() || index >= params.numFixedParam);
+	return mayHaveName && !params.params[index].name.empty() && params.params[index].name != "_" ? std::optional(params.params[index].name) : std::nullopt;
+}
+
 std::string FnParams::ToString() const
 {
 	std::string txt;

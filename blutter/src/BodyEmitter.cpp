@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "BodyEmitter.h"
 #include "DartNames.h"
+#include "DartFunction.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
 #include "FunctionValues.h"
@@ -12,9 +13,9 @@
 #include <ranges>
 #include <utility>
 
-BodyEmitter::BodyEmitter(const FunctionInstructions& code, FnParams& params, bool isRecovered, bool isGenerativeConstructor, FunctionStatements& functionStatements, EmitterStats& stats)
-	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()), params(params), isRecovered(isRecovered),
-	isGenerativeConstructor(isGenerativeConstructor), functionStatements(functionStatements), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
+BodyEmitter::BodyEmitter(const FunctionInstructions& code, FunctionStatements& functionStatements, EmitterStats& stats)
+	: code(code), cfg(code.Cfg()), blocks(cfg.Blocks()), reaching(code.Reaching()),
+	functionStatements(functionStatements), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
 	instructionsOfStatement(functionStatements.InstructionsOfStatement()), valuesReadByStatement(functionStatements.ValuesReadByStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
 	stats(stats), immediatelyDominatedBlocks(blocks.size()) {
 	for (const int block : cfg.PostOrder() | std::views::reverse) {
@@ -595,7 +596,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 			allReturnsWritten = false;
 		return;
 	}
-	if (isGenerativeConstructor) {
+	if (code.Function().IsGenerativeConstructor()) {
 		returned.text = ReturnWithoutValue;
 		out.push_back(std::move(returned));
 		return;
@@ -616,7 +617,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 
-	const ReturnValueRender value = RenderReturnValue(code, params, isRecovered, returnValue);
+	const ReturnValueRender value = RenderReturnValue(code, returnValue);
 	switch (value.kind) {
 	case ReturnValueKind::Literal:
 		stats.outcomes.push_back(EmitterOutcome::Literal);

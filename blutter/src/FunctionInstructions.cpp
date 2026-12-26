@@ -41,14 +41,22 @@ bool callsOrStoresField(ILInstr* il) {
 
 static constexpr uint32_t kFieldOffsetOfDoubleValue = AOT_Double_value_offset - dart::kHeapObjectTag;
 
-FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching)
-	: cfg(cfg), blocks(cfg.Blocks()), il_insns(il_insns), machineInstrs(machineInstrs), reaching(reaching), loops(cfg) {
+FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const SsaReachingDefs& reaching)
+	: analyzed(analyzed), cfg(cfg), blocks(cfg.Blocks()), il_insns(analyzed.il_insns), machineInstrs(analyzed.machineInstrs), reaching(reaching), loops(cfg) {
 	for (const auto& il : il_insns)
 		ilAt[il->Start()] = il.get();
 	for (const auto& block : blocks)
 		firstIndexOfBlock.push_back(indexOf(block.startAddr));
 	firstIndexOfBlock.push_back(machineInstrs.size());
 	findBoxedDoubles();
+}
+
+DartFunction& FunctionInstructions::Function() const {
+	return analyzed.dartFn;
+}
+
+const FnParams& FunctionInstructions::Params() const {
+	return analyzed.params;
 }
 
 ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {

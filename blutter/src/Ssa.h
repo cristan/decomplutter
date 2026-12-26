@@ -8,12 +8,10 @@
 #include <utility>
 #include <vector>
 
+class AnalyzedFnData;
 class DartFnBase;
 class FunctionCfg;
-class ILInstr;
 struct ArgumentsInRegisters;
-struct MachineInstr;
-struct FnParams;
 
 // The SSA variable domain: one physical register, or one fp-relative frame slot keyed by its offset.
 struct Var {
@@ -48,7 +46,7 @@ struct SsaValue {
 SsaValue* finalReplacement(SsaValue* value);
 
 // Returns the name that the assembly gives the value, such as `v@0x43efe4` for the result of the instruction at that address.
-std::string SsaName(const SsaValue* value, const FnParams& params, bool isRecovered);
+std::string SsaName(const SsaValue* value, const AnalyzedFnData& analyzed);
 
 // Outlives Build() so a later pass can read the reaching definition behind a register use.
 // pool owns every SsaValue; the maps point into it, keyed by (instruction address, register).
@@ -88,7 +86,5 @@ struct UnboxedRecordReturns {
 };
 
 // stackParamOffsets maps a parameter index to the fp offset of the slot the caller passes it in.
-SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const std::vector<MachineInstr>& machineInstrs,
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns, FnParams& params,
-	const std::map<int, int>& stackParamOffsets, bool isRecovered,
-	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartFnBase* dartFn);
+SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const std::map<int, int>& stackParamOffsets,
+	const UnboxedRecordReturns& unboxedRecordReturns, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall);

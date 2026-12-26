@@ -41,7 +41,7 @@ public:
 
 	const std::vector<AsmText>& Data() const { return asm_texts; }
 
-	size_t AtIndex(uint64_t addr) {
+	size_t AtIndex(uint64_t addr) const {
 		ASSERT(addr >= first_addr && addr <= last_addr);
 		// TODO: below is specific to arm64
 		// estimate index (normally 4 bytes per instruction for arm64)
@@ -52,6 +52,7 @@ public:
 	}
 
 	AsmText& AtAddr(uint64_t addr) { return asm_texts[AtIndex(addr)]; }
+	const AsmText& AtAddr(uint64_t addr) const { return asm_texts[AtIndex(addr)]; }
 
 	uint64_t FirstStackLimitAddress() const { return first_stack_limit_addr; }
 
@@ -159,6 +160,7 @@ struct FnParams {
 	void addFixedParam(FnParamInfo&& param) { params.push_back(std::move(param)); numFixedParam++; }
 	FnParamInfo& back() { return params.back(); }
 	FnParamInfo& operator[](int i) { return params[i]; }
+	const FnParamInfo& operator[](int i) const { return params[i]; }
 
 	// The registers a caller passes arguments in: those the function reads its parameters from,
 	// and those before them in kCpuRegistersForArgs or kFpuRegistersForArgs, as Dart gives the arguments the registers of each in order.
@@ -171,11 +173,6 @@ struct FnParams {
 	std::string ArgName(int index) const {
 		const auto number = ArgNumber(index);
 		return number ? NameOfArg(*number) : *implicitParamName;
-	}
-	// Returns the name that the app keeps for the parameter, if any.
-	std::optional<std::string> OwnName(int index, bool isRecovered) const {
-		const bool mayHaveName = index < NumParam() && !(isRecovered && index < numFixedParam);
-		return mayHaveName && !params[index].name.empty() && params[index].name != "_" ? std::optional(params[index].name) : std::nullopt;
 	}
 	std::string NameOfArg(int number) const {
 		const auto checked = replacementNameOfArg.find(number);
@@ -334,6 +331,9 @@ public:
 	void RemoveLastIL() {
 		il_insns.pop_back();
 	}
+
+	// Returns the name that the app keeps for the parameter, if any.
+	std::optional<std::string> OwnNameOfParam(int index) const;
 
 	const DartApp& app;
 	DartFunction& dartFn;

@@ -14,7 +14,9 @@
 #include <unordered_map>
 #include <vector>
 
+class AnalyzedFnData;
 class DartFunction;
+struct FnParams;
 
 // Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
 bool allocatesObject(ILInstr* il);
@@ -62,10 +64,14 @@ struct InitializedObject {
 // Returns the values and, for each that depends on the path, what it can be on each path.
 std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> values);
 
-// The instructions of a function, what can run between them, and the values and constants they read from registers and the stack.
+// A function with its instructions, what can run between them, and the values and constants they read from registers and the stack.
 class FunctionInstructions {
 public:
-	FunctionInstructions(const FunctionCfg& cfg, const std::vector<std::unique_ptr<ILInstr>>& il_insns, const std::vector<MachineInstr>& machineInstrs, const SsaReachingDefs& reaching);
+	FunctionInstructions(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const SsaReachingDefs& reaching);
+
+	DartFunction& Function() const;
+	const FnParams& Params() const;
+	const AnalyzedFnData& AnalyzedData() const { return analyzed; }
 
 	const FunctionCfg& Cfg() const { return cfg; }
 	const std::vector<std::unique_ptr<ILInstr>>& All() const { return il_insns; }
@@ -199,6 +205,7 @@ public:
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
 
 private:
+	const AnalyzedFnData& analyzed;
 	const FunctionCfg& cfg;
 	const std::vector<CfgBlock>& blocks;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;

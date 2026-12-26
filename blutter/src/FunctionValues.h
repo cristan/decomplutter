@@ -64,7 +64,7 @@ struct NamedResult {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
+	FunctionValues(const FunctionInstructions& code, const DartClass* thisClass,
 		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
@@ -155,10 +155,7 @@ private:
 	const FunctionCfg& cfg;
 	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
 	const SsaReachingDefs& reaching;
-	FnParams& params;
 	const dart::FunctionType& signature;
-	bool isRecovered;
-	std::optional<bool> returnsUnboxedInt;
 	std::set<SsaValue*> returnedValues;
 	const DartClass* thisClass;
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds;

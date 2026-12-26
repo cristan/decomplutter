@@ -8,7 +8,6 @@
 
 class FunctionInstructions;
 class ILInstr;
-struct FnParams;
 struct SsaValue;
 
 // An array that a function fills, with one store for each element, and then uses once.
@@ -26,10 +25,10 @@ struct FilledArray {
 };
 
 // Returns what the instruction at the address stores in a list, given the register it stores.
-FilledArray::Element StoredElement(const FunctionInstructions& code, FnParams& params, bool isRecovered, uint64_t storeAddr, A64::Register valReg);
+FilledArray::Element StoredElement(const FunctionInstructions& code, uint64_t storeAddr, A64::Register valReg);
 
 // Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
-std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, FnParams& params, bool isRecovered, const ILInstr* call);
+std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, const ILInstr* call);
 
 // Returns the array, when the instruction at useAddr is the only one that does something else with it than fill it.
-std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* array, uint64_t useAddr);
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr);

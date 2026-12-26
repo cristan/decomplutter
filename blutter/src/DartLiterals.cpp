@@ -3,6 +3,7 @@
 #include "CodeAnalyzer.h"
 #include "DartClass.h"
 #include "DartTypes.h"
+#include "DartFunction.h"
 #include "FunctionInstructions.h"
 #include "Util.h"
 #include "il.h"
@@ -29,10 +30,11 @@ std::optional<std::string> constantRecord(const dart::Record& record, const std:
 
 }  // namespace
 
-ReturnValueRender RenderParam(FnParams& params, bool isRecovered, int index) {
-	if (const auto name = params.OwnName(index, isRecovered))
+ReturnValueRender RenderParam(const AnalyzedFnData& analyzed, int index) {
+	const auto& params = analyzed.params;
+	if (const auto name = analyzed.OwnNameOfParam(index))
 		return { *name, true, ReturnValueKind::Param };
-	if (!isRecovered && params.isNamedParam && index >= params.numFixedParam && index < params.NumParam())
+	if (analyzed.dartFn.HasFunctionObject() && params.isNamedParam && index >= params.numFixedParam && index < params.NumParam())
 		return { params.ArgName(index), false, ReturnValueKind::Unwritable };
 	return { .text = params.ArgName(index), .grounded = true, .kind = ReturnValueKind::Param, .argNumber = params.ArgNumber(index) };
 }
@@ -155,9 +157,9 @@ ReturnValueRender RenderConstant(VarValue* value) {
 	}
 }
 
-ReturnValueRender RenderReturnValue(const FunctionInstructions& code, FnParams& params, bool isRecovered, SsaValue* returnValue) {
+ReturnValueRender RenderReturnValue(const FunctionInstructions& code, SsaValue* returnValue) {
 	if (returnValue->kind == SsaValue::Param)
-		return RenderParam(params, isRecovered, returnValue->paramIndex);
+		return RenderParam(code.AnalyzedData(), returnValue->paramIndex);
 	ILInstr* il = code.DefinitionOf(returnValue);
 	if (il == nullptr)
 		return { "", false, ReturnValueKind::Unwritable };   // Clobbered, LiveIn or an unresolved Phi

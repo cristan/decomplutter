@@ -48,10 +48,10 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 // Returns the Dart of the entries of the map that the call creates, each on its own line, such as `"vue": Ghl,`.
 // Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
 // may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
-static std::optional<DartText> mapEntries(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed) {
+static std::optional<DartText> mapEntries(const FunctionInstructions& code, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed) {
 	if (isEmptyArray(code.StackArgumentConstant(call, 0)))
 		return "";
-	const auto array = FilledArrayPassedTo(code, params, isRecovered, call);
+	const auto array = FilledArrayPassedTo(code, call);
 	if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
 		return std::nullopt;
 	DartText text = "\n";
@@ -76,13 +76,13 @@ static std::optional<DartText> mapEntries(const FunctionInstructions& code, FnPa
 	return text;
 }
 
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, FnParams& params, bool isRecovered, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) {
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) {
 	if (!IsCallTo(call, kMapFromLiteral))
 		return std::nullopt;
 	const auto* typeArguments = code.StackArgumentConstant(call, 1);
 	if (typeArguments == nullptr)
 		return std::nullopt;
-	const auto entries = mapEntries(code, params, isRecovered, call, writeValue, consumed);
+	const auto entries = mapEntries(code, call, writeValue, consumed);
 	if (!entries)
 		return std::nullopt;
 	const auto typesText = TypeArgumentsText(*typeArguments, 2, writeClassName, consumed);

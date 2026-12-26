@@ -17,16 +17,16 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 	}
 }
 
-FunctionStatements::FunctionStatements(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, bool isGenerativeConstructor, const DartClass* thisClass,
+FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DartClass* thisClass,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
-	: code(code), params(params), isRecovered(isRecovered), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	names(params, libraryOfPrivateNames, isNameable), values(code, params, signature, isRecovered, returnsUnboxedInt, thisClass, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
-	arguments(code, params, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, isGenerativeConstructor, dispatchedMembersOf, names, order, values, arguments),
-	asmWriter(code, params, isRecovered, values, contexts, shownAssembly) {
+	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
+	names(code.Params(), libraryOfPrivateNames, isNameable), values(code, thisClass, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	arguments(code, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersOf, names, order, values, arguments),
+	asmWriter(code, values, contexts, shownAssembly) {
 	writeCalls();
 	writeStores();
 }
@@ -252,14 +252,14 @@ void FunctionStatements::writeCalls() {
 			continue;
 		}
 		Consumed mapConsumed;
-		auto map = MapLiteral(code, params, isRecovered, call, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
+		auto map = MapLiteral(code, call, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
 		if (!map && describesUnwritableValues) {
 			const ValueWriter writeSsaName = [&](uint64_t addr, A64::Register reg, Consumed&) {
 				SsaValue* value = code.ValueReadAt(addr, reg);
-				return value != nullptr ? std::optional(literal(SsaName(value, params, isRecovered))) : std::nullopt;
+				return value != nullptr ? std::optional(literal(SsaName(value, code.AnalyzedData()))) : std::nullopt;
 			};
 			mapConsumed = {};
-			map = MapLiteral(code, params, isRecovered, call, writeSsaName, names.WriterOfClassNames(), mapConsumed);
+			map = MapLiteral(code, call, writeSsaName, names.WriterOfClassNames(), mapConsumed);
 		}
 		if (map) {
 			consume(il->Start(), mapConsumed);
@@ -284,7 +284,7 @@ std::optional<DartText> FunctionStatements::writeFieldStore(StoreFieldInstr* sto
 		return std::nullopt;
 	if (values.SetsOwnField(store)) {
 		const auto& argNumbers = storeConsumed.argNumbers;
-		const bool isParameter = argNumbers.size() == 1 && assignment->value == DartText(params.NameOfArg(*argNumbers.begin()));
+		const bool isParameter = argNumbers.size() == 1 && assignment->value == DartText(code.Params().NameOfArg(*argNumbers.begin()));
 		ownFieldStoreAt.insert_or_assign(store->Start(), OwnFieldStore{ (int32_t)store->offset + dart::kHeapObjectTag, *assignment, isParameter ? std::optional(*argNumbers.begin()) : std::nullopt });
 	}
 	return assignment->field + " = " + assignment->value;

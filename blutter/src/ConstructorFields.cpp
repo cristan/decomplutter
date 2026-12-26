@@ -85,8 +85,8 @@ std::vector<FixedFieldValue> fixedFieldValues(const std::vector<DartStatement>& 
 
 }  // namespace
 
-FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements, const FnParams& params) {
-	FieldsOfConstructor fields{ .parameters = takeFieldParameters(statements, functionStatements, params) };
+FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements) {
+	FieldsOfConstructor fields{ .parameters = takeFieldParameters(statements, functionStatements, code.Params()) };
 	fields.fixedValues = fixedFieldValues(statements, code, functionStatements, fields.parameters);
 	for (const auto& store : std::views::values(functionStatements.OwnFieldStoreAt()))
 		fields.assignedOffsets.insert(store.offset);

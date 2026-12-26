@@ -53,9 +53,9 @@ int32_t contextOffset(const dart::Function& closure) {
 
 }  // namespace
 
-FunctionContexts::FunctionContexts(const FunctionInstructions& code, AnalyzedFnData& analyzed, bool isRecovered, const Captures& captures,
+FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captures& captures,
 	const std::set<std::string>& namesInClosures, const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure)
-	: code(code), analyzed(analyzed), isRecovered(isRecovered), captures(captures) {
+	: code(code), captures(captures) {
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::StoreField) {
 			auto* store = static_cast<StoreFieldInstr*>(il.get());
@@ -151,10 +151,11 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::parentOf(SsaValue*
 }
 
 bool FunctionContexts::isTearOff() const {
-	return analyzed.dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(analyzed.dartFn.Ptr()).IsImplicitClosureFunction();
+	return code.Function().HasFunctionObject() && dart::Function::Handle(code.Function().Ptr()).IsImplicitClosureFunction();
 }
 
 bool FunctionContexts::isInClosureContextField(SsaValue* value) const {
+	const auto& analyzed = code.AnalyzedData();
 	if (value->kind == SsaValue::LiveIn)
 		return value->var.slot ? analyzed.closureContextLocalOffset != 0 && value->var.offset == analyzed.closureContextLocalOffset
 			: analyzed.closureContextReg.IsSet() && value->var.reg == (int)analyzed.closureContextReg;
@@ -166,7 +167,7 @@ bool FunctionContexts::isInClosureContextField(SsaValue* value) const {
 bool FunctionContexts::isParam(const std::string& name, SsaValue* value) const {
 	if (value == nullptr || value->kind != SsaValue::Param)
 		return false;
-	const auto render = RenderReturnValue(code, analyzed.params, isRecovered, value);
+	const auto render = RenderReturnValue(code, value);
 	return render.kind == ReturnValueKind::Param && render.text == name;
 }
 
@@ -349,7 +350,7 @@ bool FunctionContexts::mayLeadTo(SsaValue* context, SsaValue* allocation) {
 
 void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosures) {
 	auto takenNames = namesInClosures;
-	takenNames.merge(analyzed.params.KnownNames());
+	takenNames.merge(code.Params().KnownNames());
 	for (const auto& variable : std::views::values(captures.variables))
 		takenNames.insert(variable.name);
 	for (const auto& il : code.All()) {
@@ -372,7 +373,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 			NewVariable variable{ { "", hasOneValue, isDouble }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
 			if (!stores.empty())
 				if (const auto param = parameter(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg))) {
-					if (!param->argNumber && param->text == analyzed.params.implicitParamName)
+					if (!param->argNumber && param->text == code.Params().implicitParamName)
 						continue;
 					variable.isParameter = hasOneValue && !namesInClosures.contains(param->text);
 					if (variable.isParameter)
@@ -394,7 +395,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 std::optional<ReturnValueRender> FunctionContexts::parameter(SsaValue* value) const {
 	if (value == nullptr)
 		return std::nullopt;
-	auto render = RenderReturnValue(code, analyzed.params, isRecovered, code.WithoutIntConversion(value));
+	auto render = RenderReturnValue(code, code.WithoutIntConversion(value));
 	return render.kind == ReturnValueKind::Param ? std::optional(std::move(render)) : std::nullopt;
 }
 

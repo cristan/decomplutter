@@ -546,13 +546,13 @@ struct FoundOperation {
 };
 
 // Typed data holds an int itself, where other lists hold twice a small int.
-FilledArray::Element elementStoredInTypedData(const FunctionInstructions& code, FnParams& params, bool isRecovered, const SsaValue* typedData, ILInstr* store, A64::Register valReg, const std::string& zero) {
+FilledArray::Element elementStoredInTypedData(const FunctionInstructions& code, const SsaValue* typedData, ILInstr* store, A64::Register valReg, const std::string& zero) {
 	const uint64_t storeAddr = store->Start();
 	SsaValue* value = code.ValueReadAt(storeAddr, valReg);
 	const uint32_t size = store->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(store)->arrayOp.size : static_cast<StoreFieldInstr*>(store)->size;
 	const auto number = code.ConstantIntStoredInTypedData(storeAddr, valReg, size, code.ClassIdOfCreatedList(typedData));
 	if (!number && valReg != A64::Register::ZR)
-		return StoredElement(code, params, isRecovered, storeAddr, valReg);
+		return StoredElement(code, storeAddr, valReg);
 	return { storeAddr, valReg, value, { number ? std::to_string(*number) : zero, true, ReturnValueKind::Literal } };
 }
 
@@ -582,7 +582,7 @@ bool leadsToWithoutEffect(const FunctionInstructions& code, uint64_t from, uint6
 
 }  // namespace
 
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FnParams& params, bool isRecovered, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
 	const ListAccessFinder accesses(code, thisClass, contexts);
 	std::vector<FoundOperation> foundOperations;
 	const auto addrsWithCheckOfStoredValue = [&](std::set<uint64_t> instructionAddrs, const SsaValue* list, const FilledArray::Element& stored, uint64_t statementAddr) {
@@ -600,7 +600,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		if (const auto add = accesses.InlinedAddEndingAt(il.get())) {
 			elementStoresOfAdds.insert(il->Start());
 			dataLoads.insert(add->list.dataLoad);
-			const auto added = StoredElement(code, params, isRecovered, il->Start(), static_cast<StoreArrayElementInstr*>(il.get())->valReg);
+			const auto added = StoredElement(code, il->Start(), static_cast<StoreArrayElementInstr*>(il.get())->valReg);
 			foundOperations.push_back({ addrsWithCheckOfStoredValue(add->instructionAddrs, add->list.object, added, add->compare->Start()), add->computedValues, [=](const auto& addrs) { return std::make_unique<ListAdd>(addrs, add->compare->Start(), add->list, added); } });
 		}
 	std::vector<ListAccess> elementAccesses;
@@ -624,7 +624,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		FoundOperation operation{ { accessAddr }, { access.array }, {} };
 		const uint64_t statementAddr = startWithCheck(operation, access.check, accessAddr);
 		if (const auto valReg = storedRegister(access.il)) {
-			const auto stored = access.list.kind == List::Kind::TypedData ? elementStoredInTypedData(code, params, isRecovered, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, params, isRecovered, accessAddr, *valReg);
+			const auto stored = access.list.kind == List::Kind::TypedData ? elementStoredInTypedData(code, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, accessAddr, *valReg);
 			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, statementAddr);
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
 		}
