@@ -82,7 +82,7 @@ void FunctionAnalyzer::handleFixedParameters(AsmIterator& insn, arm64_reg paramC
 	fnInfo->params.numFixedParam = fnInfo->params.NumParam();
 	// TODO:
 	// there is a case a function cannot matching pattern. so num fixed param is 0 even it is not
-	if (!dartFn->IsStatic() && !dartFn->IsClosure() && fnInfo->params.numFixedParam > 0 && (!fnInfo->params[0].position || *fnInfo->params[0].position < 0)) {
+	if (!dartFn->IsStatic() && !dartFn->IsClosure() && fnInfo->params.numFixedParam > 0 && !fnInfo->params[0].paramReg.IsSet() && (!fnInfo->params[0].position || *fnInfo->params[0].position < 0)) {
 		// class method. first parameter is "this"
 		fnInfo->params[0].name = "this";
 		fnInfo->params[0].type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)

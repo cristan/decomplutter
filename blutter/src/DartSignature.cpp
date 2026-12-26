@@ -258,7 +258,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 		return std::nullopt;
 	const auto& params = analyzed->params;
 	const auto declaredFixedCount = DeclaredFixedParameterCount(dartFn);
-	if (!declaredFixedCount && !params.isNamedParam)
+	if (!declaredFixedCount && params.ParamsBeforeOptionalOnes().size() == params.params.size())
 		return std::nullopt;
 	auto fixedArgNumbers = clues.namedArgNumbers;
 	DartCode optional;
@@ -272,9 +272,8 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 	const int knownFixedCount = std::max(params.numFixedParam - (params.implicitParamName ? 1 : 0), fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1);
 	const auto fixed = dynamicParameters(declaredFixedCount.value_or(knownFixedCount), dartFn, clues.fieldParameters);
 	const auto separator = fixed.empty() ? "" : ", ";
-	if (!params.isNamedParam)
-		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
-	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount && !params.mayHaveOtherNamedParams ? "" : commentOnParameters(dartFn, true)), { optional });
+	const auto comment = declaredFixedCount && !params.mayHaveOtherNamedParams ? "" : commentOnParameters(dartFn, true);
+	return dartCodeOf(std::format("{}{}{}{}{}{}", params.isNamedParam ? "" : "[", fixed, separator, params.isNamedParam ? "{" : "", optional.text, params.isNamedParam ? "}" : "]") + comment, { optional });
 }
 
 }  // namespace

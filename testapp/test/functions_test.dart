@@ -34,6 +34,11 @@ void main() {
     expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'right', -3.25, 'headphones', false), 'right -3.25 null');
   });
 
+  test('shows the volume of a channel in dB unless another unit is given', () {
+    expect(callWithDoubleAndOptionalPositional(VolumeMeter(), 'left', -6.5, 'LUFS', true), 'left -6.5 LUFS');
+    expect(callWithDoubleAndOptionalPositional(VolumeMeter(), 'right', -3.25, 'LUFS', false), 'right -3.25 dB');
+  });
+
   test('describes only the name, also when the version is given', () {
     expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'LocalSend', '1.18.1', true), 'LocalSend...');
     expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'Aves', '1.15.14', false), 'Aves...');

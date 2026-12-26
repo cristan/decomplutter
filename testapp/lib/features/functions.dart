@@ -191,6 +191,9 @@ class VolumeMeter {
   String withNamedParameter(String channel, double volume, {String? device}) => '$channel $volume $device';
 
   @neverInline
+  String withOptionalPositional(String channel, double volume, [String unit = 'dB']) => '$channel $volume $unit';
+
+  @neverInline
   String range({int quietest = -60, int loudest = 0}) => '$quietest to $loudest';
 
   // Has the same machine code as range.
@@ -201,6 +204,10 @@ class VolumeMeter {
 @neverInline
 String callWithDoubleAndNamedArgument(VolumeMeter meter, String channel, double volume, String device, bool detailed) =>
     detailed ? meter.withNamedParameter(channel, volume, device: device) : meter.withNamedParameter(channel, volume);
+
+@neverInline
+String callWithDoubleAndOptionalPositional(VolumeMeter meter, String channel, double volume, String unit, bool detailed) =>
+    detailed ? meter.withOptionalPositional(channel, volume, unit) : meter.withOptionalPositional(channel, volume);
 
 @neverInline
 String callThroughInterface(Describer describer, String first, String second) => describer.describeBriefly(first, second: second);
@@ -272,6 +279,7 @@ void exerciseFunctions() {
   use(localFunction(unknown()));
   use(callWithNamedParameterPassedOn(unknown(), unknown(), unknown()));
   use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
+  use(callWithDoubleAndOptionalPositional(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
   use(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), unknown(), unknown(), unknown()));
