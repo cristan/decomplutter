@@ -170,11 +170,14 @@ function getDartArray(ptr, cls, depthLeft, glen = null) {
     return vals;
 }
 
+function getDataArray(ptr, cls) {
+    return decompressPointer(ptr.add(cls.dataOffset).readPointer()).sub(1);
+}
+
 function getDartGrowableArray(ptr, cls, depthLeft) {
     // TODO: type arguments
     const len = ptr.add(cls.lenOffset).readU32() >> 1; // Dart store array length as Smi
-    let arrPtr = ptr.add(cls.dataOffset);
-    return getDartArray(arrPtr, Classes[CidArray], depthLeft, len);
+    return getDartArray(getDataArray(ptr, cls), Classes[CidArray], depthLeft, len);
 }
 
 function getDartTypedArrayValues(ptr, cls, elementSize, readValFn) {
@@ -204,32 +207,30 @@ function getDartClosure(ptr, cls) {
 
 function getDartLinkedHashData(ptr, cls, depthLeft, isMap) {
     const usedData = ptr.add(cls.usedOffset).readU32() >> 1;
-    let arrPtr = ptr.add(cls.dataOffset);
+    let arrPtr = getDataArray(ptr, cls);
     let dataCls = Classes[CidArray];
+    // Dart overwrites a deleted key or set element with a pointer to the array itself.
+    const isDeleted = keyPtr => decompressPointer(keyPtr).sub(1).equals(arrPtr);
 
     if (isMap) {
         let result = {};
         for (let i = 0; i < usedData; i += 2) {
-            try {
-                let keyPtr = arrPtr.add(dataCls.dataOffset + i * CompressedWordSize).readPointer();
-                let valPtr = arrPtr.add(dataCls.dataOffset + (i + 1) * CompressedWordSize).readPointer();
-                const [kTptr, kCls, kVal] = getTaggedObjectValue(keyPtr, depthLeft - 1);
-                const [vTptr, vCls, vVal] = getTaggedObjectValue(valPtr, depthLeft - 1);
-                if (kCls.id === CidNull) continue;
-                let keyStr = (kCls.id === CidString || kCls.id === CidTwoByteString) ? kVal : `${kCls.name}@${kTptr.toString().slice(2)}`;
-                result[keyStr] = vVal;
-            } catch(e) { break; }
+            let keyPtr = arrPtr.add(dataCls.dataOffset + i * CompressedWordSize).readPointer();
+            if (isDeleted(keyPtr)) continue;
+            let valPtr = arrPtr.add(dataCls.dataOffset + (i + 1) * CompressedWordSize).readPointer();
+            const [kTptr, kCls, kVal] = getTaggedObjectValue(keyPtr, depthLeft - 1);
+            const [vTptr, vCls, vVal] = getTaggedObjectValue(valPtr, depthLeft - 1);
+            let keyStr = (kCls.id === CidString || kCls.id === CidTwoByteString) ? kVal : `${kCls.name}@${kTptr.toString().slice(2)}`;
+            result[keyStr] = vVal;
         }
         return result;
     } else {
         let items = [];
         for (let i = 0; i < usedData; i++) {
-            try {
-                let valPtr = arrPtr.add(dataCls.dataOffset + i * CompressedWordSize).readPointer();
-                const [vTptr, vCls, vVal] = getTaggedObjectValue(valPtr, depthLeft - 1);
-                if (vCls.id === CidNull) continue;
-                items.push(vVal);
-            } catch(e) { break; }
+            let valPtr = arrPtr.add(dataCls.dataOffset + i * CompressedWordSize).readPointer();
+            if (isDeleted(valPtr)) continue;
+            const [vTptr, vCls, vVal] = getTaggedObjectValue(valPtr, depthLeft - 1);
+            items.push(vVal);
         }
         return items;
     }
@@ -251,6 +252,10 @@ function isFieldNative(fieldBitmap, offset) {
 // tptr (tagged pointer) is only for tagged object (HeapBit in address except Smi)
 // return format: value
 function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
+    if (depthLeft <= 0 && [CidArray, CidGrowableArray, CidSet, CidMap].includes(cls.id)) {
+        return 'no more recursive';
+    }
+
     switch (cls.id) {
     case CidObject:
         console.error(`Object cid should not reach here`);
