@@ -85,15 +85,18 @@ std::optional<std::map<std::string, KnownArgument>> argumentsFromBits(const std:
 	return arguments;
 }
 
-struct ConstructorFit {
-	SourceConstructorCall call;
-	int parametersWithValue = 0;
+struct MatchedFields {
+	std::map<std::string, KnownArgument> argumentOfParameter;
+	bool hasCalculatedArgument = false;
+	// The offsets of fields that aren't null and whose value the constructor doesn't explain.
+	std::vector<int32_t> unexplainedOffsets;
+	bool isExact = true;
 };
 
-std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
+// Returns nothing when the constructor doesn't fit the class or explains none of the values.
+std::optional<MatchedFields> matchFields(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
 	const FieldValue null{ kNull, nullptr };
-	ConstructorFit fit{ { constructor.name } };
-	std::map<std::string, KnownArgument> knownArguments;
+	MatchedFields matched;
 	std::vector<FieldFromBits> fieldsFromBits;
 	std::set<int32_t> explainedOffsets;
 	size_t index = 0;
@@ -105,7 +108,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 			if (index >= constructor.fieldValues.size())
 				return std::nullopt;
 			if (offsets.empty()) {
-				fit.call.isExact = false;
+				matched.isExact = false;
 				continue;
 			}
 			const auto offset = offsets[i];
@@ -120,11 +123,11 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 				continue;
 			}
 			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
-			if (isFromParameter ? knownArguments.try_emplace(expected.substr(kArgumentPrefix.size()), KnownArgument{ offset, value }).first->second.value.Equals(value)
+			if (isFromParameter ? matched.argumentOfParameter.try_emplace(expected.substr(kArgumentPrefix.size()), KnownArgument{ offset, value }).first->second.value.Equals(value)
 				: !expected.empty() && expected == value.constantText)
 				explainedOffsets.insert(offset);
 			else
-				fit.call.isExact &= value.constantText != kNull;
+				matched.isExact &= value.constantText != kNull;
 		}
 	}
 	if (index != constructor.fieldValues.size() || explainedOffsets.empty())
@@ -132,13 +135,30 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 	const auto calculatedArguments = argumentsFromBits(fieldsFromBits);
 	if (!calculatedArguments)
 		return std::nullopt;
+	matched.hasCalculatedArgument = !calculatedArguments->empty();
 	for (const auto& argument : *calculatedArguments)
-		fit.call.isExact &= knownArguments.insert(argument).second;
+		matched.isExact &= matched.argumentOfParameter.insert(argument).second;
+	for (const auto& [offset, value] : valueOfField)
+		if (!explainedOffsets.contains(offset) && value.constantText != kNull)
+			matched.unexplainedOffsets.push_back(offset);
+	matched.isExact &= matched.unexplainedOffsets.empty();
+	return matched;
+}
 
+struct ConstructorFit {
+	SourceConstructorCall call;
+	int parametersWithValue = 0;
+};
+
+std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
+	const auto matched = matchFields(constructor, cls, valueOfField);
+	if (!matched)
+		return std::nullopt;
+	ConstructorFit fit{ { .constructorName = constructor.name, .isExact = matched->isExact } };
 	std::vector<SourceConstructorCall::Argument> omittedPositional;
 	for (const auto& parameter : constructor.parameters) {
-		const auto known = knownArguments.find(parameter.name);
-		if (known == knownArguments.end()) {
+		const auto known = matched->argumentOfParameter.find(parameter.name);
+		if (known == matched->argumentOfParameter.end()) {
 			if (parameter.isRequired && !parameter.isNamed)
 				return std::nullopt;
 			fit.call.isExact &= !parameter.isRequired;
@@ -156,14 +176,11 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 			std::ranges::move(std::exchange(omittedPositional, {}), std::back_inserter(fit.call.arguments));
 		fit.call.arguments.push_back(argument);
 	}
-	for (const auto& [offset, value] : valueOfField)
-		if (!explainedOffsets.contains(offset) && value.constantText != kNull) {
-			fit.call.isExact = false;
-			fit.call.arguments.push_back({ std::format("field_{:x}", offset), offset });
-		}
 	// A field without an explanation can hold bits that are missing from a calculated argument.
-	if (!calculatedArguments->empty() && !fit.call.isExact)
+	if (matched->hasCalculatedArgument && !fit.call.isExact)
 		return std::nullopt;
+	for (const auto offset : matched->unexplainedOffsets)
+		fit.call.arguments.push_back({ std::format("field_{:x}", offset), offset });
 	return fit;
 }
 
