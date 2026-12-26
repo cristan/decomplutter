@@ -165,10 +165,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	DecompiledBody body;
 	body.namedFunctions = consumed.namedFunctions;
 	body.usesMathLibrary = consumed.usesMathLibrary;
-	for (const auto& [addr, call] : callAt) {
-		if (call.fieldsConstructorCall)
-			body.fieldsConstructorCalls.push_back(*call.fieldsConstructorCall);
-	}
 	body.fieldAccessors = consumed.fieldAccessors;
 	body.fieldValueClasses = consumed.fieldValueClasses;
 	body.aliasedClasses = consumed.aliasedClasses;

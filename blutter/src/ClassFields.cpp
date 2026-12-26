@@ -37,16 +37,16 @@ bool isKnownOnlyFromConstants(const DartField* dartField)
 	return dartField->Ptr() == nullptr && !dartField->IsStatic();
 }
 
-// Returns a field's type. That of a field known only from constant objects is the type of their values,
-// or `dynamic` when one of constructorCalls passes the field, as it can pass a value of another type.
-DartCode dartFieldType(const DartField& dartField, const std::vector<std::set<int32_t>>& constructorCalls, DartTypeDb& typeDb)
+DartCode dartFieldType(const DartField& dartField, const std::vector<ClassesWithFields::ConstructorCall>& constructorCalls, DartTypeDb& typeDb)
 {
 	if (isKnownOnlyFromConstants(&dartField)) {
-		const auto passesField = [&](const auto& passedFields) { return passedFields.contains((int32_t)dartField.Offset()); };
-		if (std::ranges::any_of(constructorCalls, passesField))
+		auto callsOutsideComments = constructorCalls | std::views::filter([](const auto& call) { return !call.isInComment; });
+		const auto passesField = [&](const auto& call) { return call.passedFields.contains((int32_t)dartField.Offset()); };
+		// A call outside a comment must also compile when it passes a value of another type than the constants have.
+		if (std::ranges::any_of(callsOutsideComments, passesField))
 			return DartCode{ "dynamic" };
 		auto type = typeOfConstantValues(dartField);
-		if (!constructorCalls.empty() && !isNullableType(type.text))
+		if (!callsOutsideComments.empty() && !isNullableType(type.text))
 			type.text += "?";
 		return type;
 	}
@@ -248,7 +248,7 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 	const auto superConstructor = superclass != nullptr ? fieldsConstructorDeclaration(*superclass, classes) : std::nullopt;
 
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
-	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& passedFields) { return !passedFields.empty(); });
+	const bool passesFields = std::ranges::any_of(constructorCalls, [](const auto& call) { return !call.passedFields.empty(); });
 	const bool lostConst = lostConstConstructor(dartCls);
 	const bool superRequiresArguments = superConstructor && std::ranges::any_of(superConstructor->parameters, &FieldsConstructorDeclaration::Parameter::isRequired);
 	// A class with only named constructors doesn't have the constructor without a name that a subclass calls.
@@ -257,8 +257,8 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		return std::nullopt;
 
 	std::set<int32_t> offsets;
-	for (const auto& passedFields : constructorCalls)
-		offsets.insert(passedFields.begin(), passedFields.end());
+	for (const auto& call : constructorCalls)
+		offsets.insert(call.passedFields.begin(), call.passedFields.end());
 	if (lostConst) {
 		for (const auto* dartField : dartCls.Fields())
 			if (isKnownOnlyFromConstants(dartField) || (dartCls.IsInternal() && !dartField->IsStatic() && dartCls.FieldParameterName((int32_t)dartField->Offset())))

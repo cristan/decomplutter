@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 
-from runnable_dart import errors, line_indexes_of_unknown_arguments, make_incomplete, write_runnable_copy
+from runnable_dart import errors, line_indexes_of_unknown_arguments, lines_outside_functions, make_incomplete, write_runnable_copy
 
 COMMENT_LINE = re.compile(r'^\s*//.*', re.M)
 TEST_OR_EXPECT = re.compile(r'\b(?:test|expect)\(')
@@ -79,12 +79,15 @@ def make_runnable():
             (runnable / 'test' / source.name).write_text(re.sub(r"^import '\.\./\.\./", "import 'package:", decompiled_test, flags=re.M))
         else:
             shutil.copy(source, runnable / 'test')
+    flaws_outside_functions = []
     for _ in range(10):
         errors_outside_tests = {path: line_indexes for path, line_indexes in errors(runnable).items() if path.parent.name != 'test'}
         if not errors_outside_tests:
             break
         for path, line_indexes in errors_outside_tests.items():
+            flaws_outside_functions += [f'{path.name} has a line outside its functions that does not compile: {line.strip()}' for line in lines_outside_functions(path.read_text(), line_indexes)]
             make_incomplete(path, line_indexes)
+    return flaws_outside_functions
 
 
 def flaws_in_decompiled_tests():
@@ -108,10 +111,10 @@ run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
 compile_app_with_tests()
 decompile()
-make_runnable()
+flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
-flaws = list(flaws_in_decompiled_tests())
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

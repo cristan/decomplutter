@@ -246,8 +246,6 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 
 void addFieldUses(const DecompiledBody& body, ClassesWithFields& classes)
 {
-	for (const auto& call : body.fieldsConstructorCalls)
-		classes.constructorCallsOfClass[call.cls].push_back(call.passedFields);
 	classes.fieldAccessors.insert(body.fieldAccessors.begin(), body.fieldAccessors.end());
 	classes.fieldValueClasses.insert(body.fieldValueClasses.begin(), body.fieldValueClasses.end());
 }
@@ -263,10 +261,10 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 				// A call of a class's FieldsConstructor passes on the fields of its superclass to that one's.
 				if (const auto calls = directConstructorCalls.find(dartCls); calls != directConstructorCalls.end())
 					for (; superclass != nullptr; superclass = classes.DeclaredSuperclass(*superclass))
-						for (const auto& passedFields : calls->second) {
+						for (const auto& [passedFields, isInComment] : calls->second) {
 							std::set<int32_t> superclassFields{ passedFields.begin(), passedFields.lower_bound(superclass->Size()) };
 							if (!superclassFields.empty() || hasUnnamedFieldsConstructor(*superclass))
-								classes.constructorCallsOfClass[superclass].push_back(std::move(superclassFields));
+								classes.constructorCallsOfClass[superclass].push_back({ std::move(superclassFields), isInComment });
 						}
 			}
 	for (auto& dartFile : dartFiles)
@@ -465,6 +463,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	};
 	for (auto* dartFn : functions) {
 		const auto& code = codeOfFunction.at(dartFn);
+		const bool isWrittenAsDart = code.declaration && code.decompiledBody;
+		for (const auto& call : code.fieldsConstructorCalls)
+			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
 		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
 		if (code.declaration) {

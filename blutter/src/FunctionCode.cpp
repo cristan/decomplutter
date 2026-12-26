@@ -6,12 +6,12 @@
 // Lists every member of a struct: leaving one out doesn't compile.
 #define MEMBERS_OF(Struct, ...) static auto membersOf(Struct& value) { auto& [__VA_ARGS__] = value; return std::tie(__VA_ARGS__); }
 MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary)
-MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldsConstructorCalls, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures)
+MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)
 MEMBERS_OF(FieldsConstructorCall, cls, passedFields)
 MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
-MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsWithoutName, declaration, decompiledBody, callsInitAsync, newVariables, stats)
+MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsWithoutName, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, stats)
 
 // The pointers are to objects that have a MadeInFirstProcess.
 template <typename Value>

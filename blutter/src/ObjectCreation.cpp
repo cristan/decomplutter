@@ -28,27 +28,16 @@ public:
 		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
 		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
-	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
+		const auto fields = passedFields();
+		if (!fields)
+			return std::nullopt;
 		DartText arguments;
-		std::set<int32_t> passedFields;
-		const auto addArgument = [&](const std::optional<std::string>& name, int32_t offset) {
+		for (const auto& [name, offset] : *fields) {
 			const auto value = fieldValue(offset, writeValue, consumed);
-			if (!name || !value)
-				return false;
-			arguments += (arguments == "" ? "" : ", ") + *name + (name->empty() ? "" : ": ") + value->text;
-			passedFields.insert(offset);
-			return true;
-		};
-		if (sourceCall) {
-			for (const auto& [name, offset] : sourceCall->arguments)
-				if (!addArgument(name, offset))
-					return std::nullopt;
-		}
-		else {
-			for (const auto& [offset, store] : storeOfField)
-				if (store.reg != A64::NULL_REG && !addArgument(constructor.cls->FieldParameterName(offset), offset))
-					return std::nullopt;
+			if (!value)
+				return std::nullopt;
+			arguments += (arguments == "" ? "" : ", ") + name + (name.empty() ? "" : ": ") + value->text;
 		}
 		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), writeClassName, consumed, constructor.cls->FirstTypeParameterIndex()) : "";
 		if (!typesText)
@@ -60,8 +49,17 @@ public:
 			arguments += (arguments == "" ? "" : ", ") + publicFactory->addedArgument;
 		const auto constructorName = publicFactory != nullptr ? publicFactory->name : sourceCall ? sourceCall->constructorName : "";
 		const auto calledConstructor = sourceCall ? className + *typesText + (constructorName.empty() ? "" : "." + constructorName) : constructor.WithTypeArguments(className, *typesText);
-		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = &cls,
-			.fieldsConstructorCall = FieldsConstructorCall{ constructor.cls, std::move(passedFields) }, .createdType = className + *typesText };
+		return DartCall{ .text = calledConstructor + "(" + arguments + ")", .namedClass = &cls, .createdType = className + *typesText };
+	}
+
+	std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const override {
+		const auto fields = passedFields();
+		if (!fields)
+			return std::nullopt;
+		FieldsConstructorCall call{ constructor.cls };
+		for (const auto& field : *fields)
+			call.passedFields.insert(field.offset);
+		return call;
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
@@ -90,6 +88,22 @@ private:
 	std::map<int32_t, FieldStore> storeOfField;
 	std::optional<SourceConstructorCall> sourceCall;
 	std::string unsetFieldNames;
+
+	// Fields that are null are left out, as the compiler doesn't store most of them: the allocation fills the object with null.
+	std::optional<std::vector<SourceConstructorCall::Argument>> passedFields() const {
+		if (sourceCall)
+			return sourceCall->arguments;
+		std::vector<SourceConstructorCall::Argument> fields;
+		for (const auto& [offset, store] : storeOfField) {
+			if (store.reg == A64::NULL_REG)
+				continue;
+			const auto name = constructor.cls->FieldParameterName(offset);
+			if (!name)
+				return std::nullopt;
+			fields.push_back({ *name, offset });
+		}
+		return fields;
+	}
 
 	static const DartClass::PublicFactory* publicFactoryFor(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
 		return sourceCall && sourceCall->isExact ? constructor.cls->PublicFactoryFor(sourceCall->constructorName) : nullptr;

@@ -84,7 +84,6 @@ struct DecompiledBody {
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	bool usesMathLibrary = false;
-	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;
 	std::set<const DartClass*> aliasedClasses;

@@ -54,6 +54,14 @@ const TypeCheck* Operations::TypeCheckOf(const SsaValue* value) const {
 	return check != typeCheckOfValue.end() ? check->second : nullptr;
 }
 
+std::vector<FieldsConstructorCall> Operations::FieldsConstructorCalls() const {
+	std::vector<FieldsConstructorCall> calls;
+	for (const auto& [addr, operation] : operationsOfInstruction)
+		if (const auto call = addr == operation->StatementAddr() ? operation->CallOfFieldsConstructor() : std::nullopt)
+			calls.push_back(*call);
+	return calls;
+}
+
 Operations FindOperations(const FunctionInstructions& code, FnParams& params, bool isRecovered, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const DartClass* thisClass, FunctionContexts& contexts) {
 	Operations operations;

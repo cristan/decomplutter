@@ -3,6 +3,7 @@ import pathlib
 import re
 import subprocess
 
+STATEMENT_END = re.compile(r';(?: //.*)?$')
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
 UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
 IGNORED_ARGUMENTS = re.compile(r'/\* ignores its arguments and returns \w+ \*/\([^()]*\)')
@@ -15,8 +16,14 @@ def functions(lines):
         if start and not lines[index + 1].lstrip().startswith('//'):
             header = index + 1
             end = start[1] + '}' if lines[header].endswith('{') else ''
-            last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else lines[i].endswith(';'))), header)
+            last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else STATEMENT_END.search(lines[i]))), header)
             yield header, last
+
+
+def lines_outside_functions(dart, line_indexes):
+    lines = dart.split('\n')
+    all_functions = list(functions(lines))
+    return [lines[index] for index in line_indexes if not any(header <= index <= last for header, last in all_functions)]
 
 
 def make_incomplete(path, line_indexes):

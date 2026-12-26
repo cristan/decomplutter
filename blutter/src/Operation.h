@@ -36,6 +36,7 @@ public:
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
+	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 
 	uint64_t StatementAddr() const { return statementAddr; }
@@ -116,6 +117,7 @@ public:
 	std::vector<const Operation*> AllContaining(uint64_t addr) const;
 	// Returns the first check of the value's type, or null.
 	const TypeCheck* TypeCheckOf(const SsaValue* value) const;
+	std::vector<FieldsConstructorCall> FieldsConstructorCalls() const;
 
 private:
 	std::unordered_multimap<uint64_t, std::shared_ptr<const Operation>> operationsOfInstruction;

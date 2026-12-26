@@ -14,8 +14,11 @@ struct VarValue;
 
 // What the FieldsConstructors and fields of the classes of dart/ are written from.
 struct ClassesWithFields {
-	// For each class, the fields that each call of its FieldsConstructor passes.
-	std::unordered_map<const DartClass*, std::vector<std::set<int32_t>>> constructorCallsOfClass;
+	struct ConstructorCall {
+		std::set<int32_t> passedFields;
+		bool isInComment;
+	};
+	std::unordered_map<const DartClass*, std::vector<ConstructorCall>> constructorCallsOfClass;
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;
 	std::unordered_set<const DartClass*> declaredClasses;
@@ -30,8 +33,8 @@ struct ClassesWithFields {
 		const auto superclass = superclassOfClass.find(&dartCls);
 		return superclass != superclassOfClass.end() && declaredClasses.contains(superclass->second) ? superclass->second : nullptr;
 	}
-	const std::vector<std::set<int32_t>>& ConstructorCalls(const DartClass& dartCls) const {
-		static const std::vector<std::set<int32_t>> none;
+	const std::vector<ConstructorCall>& ConstructorCalls(const DartClass& dartCls) const {
+		static const std::vector<ConstructorCall> none;
 		const auto calls = constructorCallsOfClass.find(&dartCls);
 		return calls != constructorCallsOfClass.end() ? calls->second : none;
 	}

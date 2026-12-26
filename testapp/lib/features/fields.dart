@@ -132,6 +132,15 @@ class RetryPolicy {
 @neverInline
 List<int?> intsPassedToConstructor() => RetryPolicy(3, 250).toList();
 
+class ThemeService {
+  final Settings settings;
+
+  ThemeService(this.settings);
+
+  @neverInline
+  String? methodCallOnObjectInField() => settings.valueOf('theme');
+}
+
 @neverInline
 void fieldOfParameterAssignment(Countdown countdown, Object newLabel) {
   countdown.label = newLabel;
@@ -170,6 +179,8 @@ void privateStaticFieldOfOtherLibraryAssignment(PlatformInterface platform) => P
 void exerciseFields() {
   use(RetryPolicy(unknown(), unknown()).toList());
   use(intsPassedToConstructor());
+  final themeService = ThemeService(Settings());
+  use(themeService.methodCallOnObjectInField());
   use(topLevelFinalWithInitializer());
   use(topLevelFinalWithCallInInitializer());
   use(topLevelVariableIncrement());

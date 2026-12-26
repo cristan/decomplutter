@@ -155,8 +155,6 @@ struct DartCall {
 	int precedence = kPrimaryPrecedence;
 	// Set for `==` and `is`, whose opposites are `!=` and `is!`.
 	std::optional<Condition> condition;
-	// Set when it calls a FieldsConstructor.
-	std::optional<FieldsConstructorCall> fieldsConstructorCall;
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.
 	std::optional<std::string> createdType;
 };

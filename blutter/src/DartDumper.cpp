@@ -779,6 +779,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
 			result.addrsOfFunctionsWithoutName = statements.ConsumedByStatements().addrsOfFunctionsWithoutName;
 		}
+		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
 		if (result.decompiledBody)
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 		const FunctionAssembly assembly(*dartFn->GetAnalyzedData(), code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);

@@ -17,6 +17,7 @@ struct FunctionCode {
 	std::optional<DecompiledBody> decompiledBody;
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
+	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	EmitterStats stats;
 };
 
