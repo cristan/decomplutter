@@ -26,6 +26,9 @@ String? nullAwareMethodCall(String? text) => text?.toUpperCase();
 int ifNull(int? value) => value ?? 0;
 
 @neverInline
+String ifNullWithIntInText(Object? size) => 'Size: ${size ?? -1}';
+
+@neverInline
 bool nullableIntEquality(int? a, int? b) => a == b;
 
 @neverInline
@@ -88,6 +91,7 @@ void exerciseNullability() {
   use(nullAwareAccess(unknown()));
   use(nullAwareMethodCall(unknown()));
   use(ifNull(unknown()));
+  use(ifNullWithIntInText(unknown()));
   use(nullableIntEquality(unknown(), unknown()));
   use(nullAwareAccessWithIfNull(unknown()));
   use(ifNullWithParameter(unknown(), unknown()));

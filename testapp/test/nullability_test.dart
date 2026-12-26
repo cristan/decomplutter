@@ -9,6 +9,11 @@ void main() {
     expect(ifNullWithParameter(neverConstant('dark'), neverConstant('light')), 'dark');
   });
 
+  test('shows -1 when the size is missing', () {
+    expect(ifNullWithIntInText(neverConstant(null)), 'Size: -1');
+    expect(ifNullWithIntInText(neverConstant('44620.1 KB')), 'Size: 44620.1 KB');
+  });
+
   test('tells whether two numbers that can be missing are the same', () {
     expect(nullableIntEquality(443, 443), true);
     expect(nullableIntEquality(443, 53317), false);

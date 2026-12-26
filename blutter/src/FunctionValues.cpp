@@ -822,7 +822,11 @@ std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const 
 
 std::optional<int64_t> FunctionValues::AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const {
 	const auto number = Immediate(LoadedConstant(assigned));
-	return !number || HoldsUnboxedInt(code, joinedValue) ? number : returnedValues.contains(joinedValue) ? ReturnedInt(assigned) : std::nullopt;
+	if (!number || HoldsUnboxedInt(code, joinedValue))
+		return number;
+	if (returnedValues.contains(joinedValue))
+		return ReturnedInt(assigned);
+	return HoldsObject(code, joinedValue) ? std::optional(*number >> dart::kSmiTagSize) : std::nullopt;
 }
 
 std::optional<std::string> FunctionValues::NameOfCaughtObject(int catchBlock, int reg) const {
