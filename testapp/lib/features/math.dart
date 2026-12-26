@@ -127,6 +127,58 @@ bool isBlue(Object rgb) => rgb is int && rgb & 0xffffffff == 0x0000ff;
 bool hasAnyFlagOf30(int flags) => flags & 30 != 0;
 
 @neverInline
+int reverseBits24(int x) {
+  final bit0 = x & 1;
+  final bit1 = (x >> 1) & 1;
+  final bit2 = (x >> 2) & 1;
+  final bit3 = (x >> 3) & 1;
+  final bit4 = (x >> 4) & 1;
+  final bit5 = (x >> 5) & 1;
+  final bit6 = (x >> 6) & 1;
+  final bit7 = (x >> 7) & 1;
+  final bit8 = (x >> 8) & 1;
+  final bit9 = (x >> 9) & 1;
+  final bit10 = (x >> 10) & 1;
+  final bit11 = (x >> 11) & 1;
+  final bit12 = (x >> 12) & 1;
+  final bit13 = (x >> 13) & 1;
+  final bit14 = (x >> 14) & 1;
+  final bit15 = (x >> 15) & 1;
+  final bit16 = (x >> 16) & 1;
+  final bit17 = (x >> 17) & 1;
+  final bit18 = (x >> 18) & 1;
+  final bit19 = (x >> 19) & 1;
+  final bit20 = (x >> 20) & 1;
+  final bit21 = (x >> 21) & 1;
+  final bit22 = (x >> 22) & 1;
+  final bit23 = (x >> 23) & 1;
+  return bit0 << 23 |
+      bit1 << 22 |
+      bit2 << 21 |
+      bit3 << 20 |
+      bit4 << 19 |
+      bit5 << 18 |
+      bit6 << 17 |
+      bit7 << 16 |
+      bit8 << 15 |
+      bit9 << 14 |
+      bit10 << 13 |
+      bit11 << 12 |
+      bit12 << 11 |
+      bit13 << 10 |
+      bit14 << 9 |
+      bit15 << 8 |
+      bit16 << 7 |
+      bit17 << 6 |
+      bit18 << 5 |
+      bit19 << 4 |
+      bit20 << 3 |
+      bit21 << 2 |
+      bit22 << 1 |
+      bit23;
+}
+
+@neverInline
 int add32(int x, int y) => (x + y) & 0xffffffff;
 
 @neverInline
@@ -279,6 +331,7 @@ void exerciseMath() {
   use(colorFromRgb(unknown(), unknown(), unknown()));
   use(isBlue(unknown()));
   use(hasAnyFlagOf30(unknown()));
+  use(reverseBits24(unknown()));
   use(add32(unknown(), unknown()));
   use(rotateLeft32By7(unknown()));
   use(combineHashes(unknown(), unknown()));

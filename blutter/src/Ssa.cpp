@@ -31,13 +31,13 @@ bool Var::operator<(const Var& other) const {
 	return offset < other.offset;
 }
 
-// SSA register variables: the caller-saved R0-R14, the four callee-saved R19/R20/R23/R25 and the floating-point V0-V31.
+// SSA register variables: the caller-saved R0-R14, the five callee-saved R19/R20/R23/R24/R25 and the floating-point V0-V31.
 // Everything else Dart reserves to a fixed role (SP, TMP, NULL, THR, PP, HEAP, FP, LR, ZR,
-// DISPATCH_TABLE, CODE_REG, platform R18) and never holds a program value.
+// DISPATCH_TABLE, platform R18) and never holds a program value.
 bool isSsaReg(int reg) {
 	if (reg >= 0 && reg <= 14)
 		return true;
-	return reg == 19 || reg == 20 || reg == 23 || reg == 25 || A64::Register{ (A64::Register::Value)reg }.IsDecimal();
+	return reg == 19 || reg == 20 || (reg >= 23 && reg <= 25) || A64::Register{ (A64::Register::Value)reg }.IsDecimal();
 }
 
 std::string SlotName(int fpOffset) {

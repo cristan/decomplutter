@@ -160,6 +160,11 @@ void main() {
     expect(hasAnyFlagOf30(1), false);
   });
 
+  test('puts the 24 bits of a number in the opposite order', () {
+    expect(reverseBits24(0x864cfb), 0xdf3261);
+    expect(reverseBits24(0xdf3261), 0x864cfb);
+  });
+
   test('starts again from zero when a sum is too large for 32 bits', () {
     expect([add32(443, 53317), add32(0xefcdab89, 0x98badcfe)], [53760, 0x88888887]);
   });
