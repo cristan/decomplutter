@@ -58,7 +58,7 @@ private:
 	FunctionCode functionCode(DartFunction* dartFn, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
-	void writeFunctionsWithoutName(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	const Captures& capturesOf(DartFunction* closure, DecompilationContext& context);
 	const std::unordered_multimap<const DartFnBase*, Captures>& capturesOfCreatedClosures(DartFunction* creator, DecompilationContext& context);

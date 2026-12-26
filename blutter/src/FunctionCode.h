@@ -11,8 +11,9 @@ struct FunctionCode {
 	// The classes that asmComments names by their typedef.
 	std::set<const DartClass*> classesAliasedInComments;
 	std::set<const DartField*> staticFieldsInComments;
-	// The functions that the code calls by their address because no function of dart/ can be the called one.
-	std::set<uint64_t> addrsOfFunctionsWithoutName;
+	// The functions that dart/ needs as `fn_0x...`:
+	// those that the code calls by that name, and those of the SDK or Flutter that may hold arguments of its calls.
+	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::optional<DartCode> declaration;
 	std::optional<DecompiledBody> decompiledBody;
 	bool callsInitAsync = false;

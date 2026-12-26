@@ -14,7 +14,7 @@ MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
 MEMBERS_OF(FieldParameter, argNumber, offset, text)
 MEMBERS_OF(FieldsOfConstructor, parameters, fixedValues, assignedOffsets)
 MEMBERS_OF(FixedFieldValue, offset, text, dependsOnOrder, statementIndexes)
-MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsWithoutName, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, stats)
+MEMBERS_OF(FunctionCode, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, stats)
 
 // The pointers are to objects that have a MadeInFirstProcess.
 template <typename Value>

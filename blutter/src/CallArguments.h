@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+class CallInstr;
 class DynamicCallInstr;
 class GdtCallInstr;
 class DartFunction;
@@ -41,6 +42,8 @@ public:
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
 	static DartText Text(const std::optional<PassedArguments>& passed);
 	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(ArgumentsOf(fn, call, consumed)); }
+	// When all calls pass the same constant, the compiler can move it into the function.
+	bool LacksUsedArguments(DartFunction& fn, CallInstr* call) const;
 	bool MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const;
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);

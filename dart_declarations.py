@@ -57,6 +57,7 @@ class Constructor:
     redirect_name: str | None = None
     redirect_arguments: tuple[list, dict] | None = None
     has_body: bool = False
+    used_names: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -81,6 +82,7 @@ class Function:
     returns_with_null_check: bool
     # The name by which the VM finds the function's native code, such as `DateTime_currentTimeMicros`, if it has any.
     native_name: str | None
+    used_names: set[str]
 
 
 @dataclass
@@ -96,6 +98,7 @@ class Declaration:
     enum_values: list[str] = field(default_factory=list)
     # Without the factories.
     constructors: dict[str, Constructor] = field(default_factory=dict)
+    factories: list[Constructor] = field(default_factory=list)
     functions: list[Function] = field(default_factory=list)
     is_fully_parsed: bool = True
 
@@ -333,6 +336,7 @@ class Parser:
         declared.fields += patch.fields
         declared.constants |= patch.constants
         declared.functions += patch.functions
+        declared.factories += patch.factories
         declared.is_fully_parsed &= patch.is_fully_parsed
         if self.declares_constructor:
             declared.constructors |= patch.constructors
@@ -385,11 +389,27 @@ class Parser:
         if is_generic:
             self.type_arguments()
         parameters = self.parameters() if accessor != 'get' else []
+        body_start = self.at
         returned_variable, returns_with_null_check = self.try_parse(self.body_returning_variable) or (None, False)
         if returned_variable is None:
             self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check, native_name))
+        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_variable, returns_with_null_check, native_name, self.names_since(body_start)))
         return True
+
+    def names_since(self, start: int) -> set[str]:
+        """Returns the names that the code since a token uses, except in asserts, which the compiler leaves out of an app."""
+        names = set()
+        position = start
+        while position < self.at:
+            token = self.tokens[position]
+            if token.text == 'assert':
+                position = self.tokens[position + 1].closing
+            elif token.kind == 'name':
+                names.add(token.text)
+            elif token.kind == 'string' and '$' in token.text:
+                names.update(re.findall(r'\w+', token.text))
+            position += 1
+        return names
 
     def operator_name(self) -> str:
         start = self.at
@@ -455,10 +475,14 @@ class Parser:
         self.declares_constructor = True
         name = self.name() if self.take('.') else ''
         self.position_of_name.setdefault(name, self.at)
-        if is_factory:
-            self.skip_body()
-            return True
         constructor = Constructor(name, is_const, self.parameters())
+        body_start = self.at
+        if is_factory:
+            redirects = self.is_next('=')
+            self.skip_body()
+            constructor.used_names = {parameter.name for parameter in constructor.parameters} if redirects else self.names_since(body_start)
+            declaration.factories.append(constructor)
+            return True
         if self.take(':'):
             while True:
                 self.initializer(constructor)
@@ -474,6 +498,7 @@ class Parser:
                 self.at += 1
             constructor.has_body = self.at != end
             self.at = end + 1
+        constructor.used_names = self.names_since(body_start) | {parameter.name for parameter in constructor.parameters if parameter.target}
         declaration.constructors[constructor.name] = constructor
         return True
 

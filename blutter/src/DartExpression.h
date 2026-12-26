@@ -106,7 +106,7 @@ struct Consumed {
 	std::set<const DartClass*> aliasedClasses;
 	std::set<const DartFnBase*> capturingClosures;
 	std::set<DartFunction*> namedFunctions;
-	std::set<uint64_t> addrsOfFunctionsWithoutName;
+	std::set<uint64_t> addrsOfFunctionsToAdd;
 	bool usesMathLibrary = false;
 	bool readsThis = false;
 	bool readsNamedParameterOrCapturedVariable = false;
@@ -131,7 +131,7 @@ struct Consumed {
 		aliasedClasses.merge(other.aliasedClasses);
 		capturingClosures.merge(other.capturingClosures);
 		namedFunctions.merge(other.namedFunctions);
-		addrsOfFunctionsWithoutName.merge(other.addrsOfFunctionsWithoutName);
+		addrsOfFunctionsToAdd.merge(other.addrsOfFunctionsToAdd);
 		usesMathLibrary |= other.usesMathLibrary;
 		readsThis |= other.readsThis;
 		readsNamedParameterOrCapturedVariable |= other.readsNamedParameterOrCapturedVariable;

@@ -777,7 +777,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
-			result.addrsOfFunctionsWithoutName = statements.ConsumedByStatements().addrsOfFunctionsWithoutName;
+			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
 		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, isGenerativeConstructor ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
@@ -800,7 +800,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			clues.namedArgNumbers.merge(consumedByComments.argNumbers);
 			result.classesAliasedInComments = consumedByComments.aliasedClasses;
 			result.staticFieldsInComments = consumedByComments.staticFields;
-			result.addrsOfFunctionsWithoutName.merge(consumedByComments.addrsOfFunctionsWithoutName);
+			result.addrsOfFunctionsToAdd.merge(consumedByComments.addrsOfFunctionsToAdd);
 			if (dartFn->IsClosure())
 				for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
 					result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
@@ -831,7 +831,7 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			comments = statements.AssemblyComments();
 			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
 			result.staticFieldsInComments = statements.ConsumedByStatements().staticFields;
-			result.addrsOfFunctionsWithoutName.merge(statements.ConsumedByStatements().addrsOfFunctionsWithoutName);
+			result.addrsOfFunctionsToAdd.merge(statements.ConsumedByStatements().addrsOfFunctionsToAdd);
 		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);
 	}

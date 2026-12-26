@@ -87,6 +87,9 @@ public:
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
+	int DirectCallCount() const { return directCallCount; }
+	// The function that this `fn_0x...` is a copy of, if the app has its name.
+	const DartFunction* NamedFunction() const { return namedFunction; }
 
 	// Returns the part of a constructor's name after its class, such as `of` for `List.of`, which is empty for an unnamed one.
 	std::string ConstructorName() const;
@@ -122,6 +125,8 @@ private:
 	IntEvidence evidenceOfReturnedInt;
 	bool mayReturnBoxedDouble = false;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
+	int directCallCount = 0;
+	const DartFunction* namedFunction = nullptr;
 
 	friend class DartApp;
 	friend class DartClass;

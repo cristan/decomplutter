@@ -425,6 +425,30 @@ DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, C
 	return object ? "/* <" + object->text + "> */" : DartText(std::string(UnknownTypeArguments));
 }
 
+bool CallArguments::LacksUsedArguments(DartFunction& fn, CallInstr* call) const {
+	const auto* source = fn.GetAnalyzedData() == nullptr ? fn.Class().SourceMethod(fn.Name()) : nullptr;
+	if (source == nullptr)
+		return false;
+	const auto described = argumentsInDescriptor(call);
+	std::optional<int> count;
+	if (const auto countOnStack = argumentCountIfAllOnStack(fn, call))
+		count = *countOnStack - implicitArgumentCount(fn);
+	else if (described)
+		count = described->count - implicitArgumentCount(fn);
+	else if (const auto registers = explicitArgumentRegisters(fn, call))
+		count = (int)registers->size();
+	else if (const auto stackCount = explicitStackArgumentCount(fn, call))
+		count = stackCount;
+	else if (!code.HasStackArguments(call))
+		count = (int)std::ranges::count_if(fn.ArgumentsFromCallers().PossibleRegisters(), [&](A64::Register reg) {
+			return code.MayHoldValueWrittenSinceCall(reg, call->Start(), code.Reaching().registersWithPossibleArguments.contains((int)reg));
+		}) - implicitArgumentCount(fn);
+	// An optional argument that several calls lack is nearly always one that none of them passes in the source.
+	// A call with an arguments descriptor but no type arguments shows that the function still takes its optional arguments itself.
+	const bool mayLackOptionalArgument = call->GetFunction()->AsFunction()->DirectCallCount() == 1 && (!described || described->typeArgumentCount != 0);
+	return count && (*count < source->usedRequiredParameterCount || (mayLackOptionalArgument && *count < source->usedParameterCount));
+}
+
 bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const {
 	const auto registers = fn.GetAnalyzedData() != nullptr ? explicitArgumentRegisters(fn, call) : std::nullopt;
 	return registers && std::ranges::any_of(*registers, [&](A64::Register reg) { return !fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg) && !code.IsWrittenOnlyFor(call, reg); });

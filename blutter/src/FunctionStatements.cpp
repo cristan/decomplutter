@@ -97,6 +97,9 @@ void FunctionStatements::addAssembly(ILInstr* il) {
 
 void FunctionStatements::writeCalls() {
 	for (ILInstr* il : code.InExecutionOrder()) {
+		if (il->Kind() == ILInstr::Call)
+			if (const auto* fn = calls.FunctionThatMayHoldArguments(static_cast<CallInstr*>(il)))
+				consumed.addrsOfFunctionsToAdd.insert(fn->Address());
 		if (asmWriter.Shows(il->Start())) {
 			addAssembly(il);
 			continue;

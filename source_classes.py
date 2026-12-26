@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import dart_declarations
 import sdk_factories
-from dart_declarations import Constructor, Declaration, Field, Import, Library, Parameter, Parser
+from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser
 from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
 from sdk_factories import vm_library_files
 
@@ -437,6 +437,20 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
+def method_lines(name: str, returned_type: str, is_static: bool, has_fixed_parameters: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
+    used = [parameter for parameter in parameters if parameter.name in used_names]
+    return [('method', name, returned_type, 'static' if is_static else '', 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))] \
+        + [('argument', parameter.name, parameter.type) for parameter in parameters]
+
+
+def function_lines(functions: list[Function]) -> list[tuple]:
+    lines = []
+    for function in functions:
+        has_fixed_parameters = not function.is_generic and all(parameter.is_required and not parameter.is_named for parameter in function.parameters)
+        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, function.is_static, has_fixed_parameters, function.parameters, function.used_names)
+    return lines
+
+
 def native_functions(library: Library) -> list[tuple[str, str, str, str]]:
     """Returns library, native name, class and name of each native function except setters, with an empty class for top-level functions and ambiguous native names."""
     functions = [('', function) for function in library.functions] + [(declaration.name, function) for declaration in library.declarations.values() for function in declaration.functions]
@@ -454,6 +468,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     for library in source.all_libraries():
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
+        lines += [('class', library.uri, ''), *function_lines(library.functions)]
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
@@ -463,10 +478,9 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             for declared in declaration.fields:
                 getter = getters.get(declared.name)
                 lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
-            for method in declaration.functions:
-                has_fixed_parameters = not method.is_generic and all(parameter.is_required and not parameter.is_named for parameter in method.parameters)
-                lines.append(('method', method.name + ('=' if method.accessor == 'set' else ''), method.type, 'static' if method.is_static else '', 'fixed' if has_fixed_parameters else ''))
-                lines += [('argument', parameter.name, parameter.type) for parameter in method.parameters]
+            lines += function_lines(declaration.functions)
+            for constructor in [*declaration.constructors.values(), *declaration.factories]:
+                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
                 + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):

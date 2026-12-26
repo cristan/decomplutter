@@ -106,8 +106,10 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
 			dart->text += " " + sharedCodeComment(*target, values.IsThis(receiver) ? thisClass : values.DeclaredClassOf(receiver));
 		}
-		if (dart)
+		if (dart) {
+			dart->text += movedArgumentsComment(call);
 			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
+		}
 		if (mayRun)
 			return std::nullopt;
 		consumed = {};
@@ -115,8 +117,18 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	const auto name = std::format("fn_{:#x}", target->Address());
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
 	if (target->OnlyReturnedLiteral() != "null" && !mayRunFunctionInDartFolder(call))
-		consumed.addrsOfFunctionsWithoutName.insert(target->Address());
+		consumed.addrsOfFunctionsToAdd.insert(target->Address());
 	return DirectCallText{ DartCall{ name + sharedCodeComment(*target) + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
+}
+
+DartFunction* CallWriter::FunctionThatMayHoldArguments(CallInstr* call) {
+	auto* fn = call->GetFunction() != nullptr && !call->GetFunction()->IsStub() ? calledFunction(call) : nullptr;
+	return fn != nullptr && arguments.LacksUsedArguments(*fn, call) ? fn : nullptr;
+}
+
+std::string CallWriter::movedArgumentsComment(CallInstr* call) {
+	const auto* fn = FunctionThatMayHoldArguments(call);
+	return fn != nullptr ? std::format(" /* constant arguments may be in fn_{:#x} */", fn->Address()) : "";
 }
 
 // Such as `super.fromReference(arg0)`.
@@ -142,7 +154,7 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 	const auto name = constructor->ConstructorName();
 	const auto passed = arguments.ArgumentsOf(*constructor, call, callConsumed);
 	consumed.merge(callConsumed);
-	return DartCall{ "super" + (name.empty() ? "" : "." + name) + CallArguments::Text(passed) };
+	return DartCall{ "super" + (name.empty() ? "" : "." + name) + CallArguments::Text(passed) + movedArgumentsComment(call) };
 }
 
 std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
@@ -170,7 +182,10 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 }
 
 std::optional<DartCall> CallWriter::GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
-	return constructorCall(*call->GetFunction()->AsFunction(), call, code.ConstantReadAt(object->defAddr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }), consumed);
+	auto dart = constructorCall(*call->GetFunction()->AsFunction(), call, code.ConstantReadAt(object->defAddr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }), consumed);
+	if (dart)
+		dart->text += movedArgumentsComment(call);
+	return dart;
 }
 
 std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {

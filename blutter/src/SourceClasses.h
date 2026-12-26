@@ -36,6 +36,8 @@ struct SourceClass {
 		// Whether it has no type parameters, and no parameters that are optional or named.
 		bool hasFixedParameters;
 		std::string returnType;
+		int usedRequiredParameterCount;
+		int usedParameterCount;
 		std::vector<MethodParameter> parameters;
 		// The same for the return type.
 		const DartClass* returnedClass = nullptr;
@@ -56,7 +58,7 @@ struct SourceClass {
 		std::vector<std::string> fieldValues;
 	};
 	std::vector<Field> fields;
-	// The methods, getters and setters, by their name, which ends in `=` for a setter.
+	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
 	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.
 	std::map<std::string, std::string> libraryOfType;

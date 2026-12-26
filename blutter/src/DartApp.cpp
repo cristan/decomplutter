@@ -209,6 +209,7 @@ void DartApp::LoadInfo()
 	loadParameters();
 
 	loadCodeSizesFromInstructionsTable();
+	countDirectCalls();
 
 #ifndef NO_CODE_ANALYSIS
 	if (const auto* table = ig->dispatch_table())
@@ -725,6 +726,20 @@ void DartApp::linkFunctionsThatShareCode()
 	}
 }
 
+void DartApp::countDirectCalls()
+{
+	constexpr uint32_t branchWithLink = 0x25;
+	for (const auto* dartFn : functions | std::views::values) {
+		const auto* instructions = reinterpret_cast<const uint32_t*>(dartFn->MemAddress());
+		for (int64_t i = 0; i < dartFn->Size() / 4; ++i)
+			if (instructions[i] >> 26 == branchWithLink) {
+				const int64_t offset = (int32_t)(instructions[i] << 6) >> 4;
+				if (const auto called = functions.find(dartFn->Address() + i * 4 + offset); called != functions.end())
+					++called->second->directCallCount;
+			}
+	}
+}
+
 void DartApp::findOverridingClasses()
 {
 	for (const auto* dartCls : classes)
@@ -860,6 +875,10 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 		if (const auto sourceClass = sourceClasses.find({ declaring.Library().url, declaring.Name() }); sourceClass != sourceClasses.end())
 			dartCls->SetSourceClass(sourceClass->second);
 	}
+	for (auto* topClass : topClasses)
+		if (topClass != nullptr)
+			if (const auto sourceClass = sourceClasses.find({ topClass->Library().url, "" }); sourceClass != sourceClasses.end())
+				topClass->SetSourceClass(sourceClass->second);
 	for (const auto* dartCls : classes) {
 		if (dartCls == nullptr)
 			continue;
@@ -930,11 +949,13 @@ DartField* DartApp::StaticFieldAt(uint32_t offset) const
 	return field != staticFields.end() ? field->second : nullptr;
 }
 
-DartFunction& DartApp::AddFunctionWithoutName(uint64_t addr)
+DartFunction& DartApp::AddFunctionAt(uint64_t addr)
 {
 	const auto& functionAtAddress = *FunctionStartingAt(addr)->AsFunction();
 	auto& dartFn = *recoveredLibrary().topClass->AddFunction(addr, functionAtAddress.Size());
 	dartFn.argumentsFromCallers = functionAtAddress.argumentsFromCallers;
+	if (functionAtAddress.Ptr() != dart::Function::null())
+		dartFn.namedFunction = &functionAtAddress;
 	return dartFn;
 }
 

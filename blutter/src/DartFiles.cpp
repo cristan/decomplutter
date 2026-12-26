@@ -46,6 +46,18 @@ static std::string casePattern(const std::string& text)
 
 namespace {
 
+// Returns for example `// Same code as Clipboard.getData(String format) of package:flutter/src/services/clipboard.dart`, or nothing when the source isn't known.
+std::string sourceComment(const DartFunction* namedFunction)
+{
+	const auto* method = namedFunction != nullptr ? namedFunction->Class().SourceMethod(namedFunction->Name()) : nullptr;
+	if (method == nullptr)
+		return "";
+	std::string parameters;
+	for (const auto& [name, type] : method->parameters)
+		parameters += (parameters.empty() ? "" : ", ") + type + (type.empty() ? "" : " ") + name;
+	return std::format("// Same code as {}({}) of {}\n", nameWithClass(*namedFunction), parameters, namedFunction->Class().DeclaringClass().Library().url);
+}
+
 std::string dedentedByTwo(const std::string& text)
 {
 	std::istringstream lines(text);
@@ -88,7 +100,7 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
 		namedClasses.insert(decompiledBody->aliasedClasses.begin(), decompiledBody->aliasedClasses.end());
 	}
-	const auto sizeAndAddress = std::format("\n// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
+	const auto sizeAndAddress = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address());
 	std::optional<DartText> declarationWithValue;
 	if (isFieldInitializer && decompiledBody && !HasUnknownArguments(statements) && decompiledBody->statements.size() == 1)
 		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
@@ -400,17 +412,17 @@ void DartDumper::declareVariablesWithoutFieldObject(const std::set<const DartFie
 }
 
 #ifndef NO_CODE_ANALYSIS
-void DartDumper::writeFunctionsWithoutName(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
 {
 	CodeAnalyzer analyzer(app);
 	std::map<uint64_t, DartFunction*> addedFunctionAt;
 	for (size_t i = 0; i < functions.size(); ++i) {
 		auto& code = codeOfFunction.at(functions[i]);
-		for (const auto addr : code.addrsOfFunctionsWithoutName) {
+		for (const auto addr : code.addrsOfFunctionsToAdd) {
 			auto*& dartFn = addedFunctionAt[addr];
 			if (dartFn == nullptr) {
-				dartFn = &app.AddFunctionWithoutName(addr);
+				dartFn = &app.AddFunctionAt(addr);
 				analyzer.Analyze(*dartFn);
 				addRegisterParameters(*dartFn);
 				findTypeArgumentsParameter(*dartFn);
@@ -489,7 +501,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	};
 #ifndef NO_CODE_ANALYSIS
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
-	writeFunctionsWithoutName(functions, codeOfFunction, context, declarationOf);
+	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
 #else
 	std::unordered_map<const DartFunction*, FunctionCode> codeOfFunction;
 	for (auto* dartFn : functions)

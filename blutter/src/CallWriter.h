@@ -33,6 +33,8 @@ public:
 	};
 
 	std::optional<DirectCallText> DirectCall(CallInstr* call, Consumed& consumed);
+	// Returns the called function when it may hold constant arguments that the compiler moved out of the call, or null.
+	DartFunction* FunctionThatMayHoldArguments(CallInstr* call);
 
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
@@ -58,6 +60,8 @@ private:
 	FunctionValues& values;
 	CallArguments& arguments;
 
+	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
+	std::string movedArgumentsComment(CallInstr* call);
 	bool receiverMayRun(CallInstr* call, DartFunction& fn);
 	bool mayRunFunctionInDartFolder(CallInstr* call);
 	// Can return a function that `this` can't run,

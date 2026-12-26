@@ -17,6 +17,7 @@ COMMENT_LINE = re.compile(r'^\s*//.*', re.M)
 TEST_OR_EXPECT = re.compile(r'\b(?:test|expect)\(')
 EXPECT_THAT_ALWAYS_PASSES = re.compile(r'\bexpect\((?:(?:true|false|null|-?[\d.]+|"[^"$]*"), |const |(.+), \1[,)]).*')
 CALL_WITH_UNUSED_RESULT = re.compile(r'[;{}]\s*(\w+)[<(]')
+TEXT_AFTER_OTHER_ARGUMENT = re.compile(r""", '([^'"$\\\n]*)'[,)]""")
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -106,6 +107,16 @@ def flaws_in_decompiled_tests():
                 yield f'{source.name} no longer uses a result of {function} (if the compiler worked out the result, use neverConstant)'
 
 
+def texts_missing_in_decompiled_code():
+    decompiled = '\n'.join(path.read_text() for path in (work / 'decompiled/dart').rglob('*.dart'))
+    for source in sorted((test_app / 'lib/features').glob('*.dart')):
+        if source.name == 'support.dart':
+            continue
+        for text in TEXT_AFTER_OTHER_ARGUMENT.findall(source.read_text()):
+            if f'"{text}"' not in decompiled:
+                yield f'{source.name} passes a text that the decompiled code lacks: {text}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -114,7 +125,7 @@ decompile()
 flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
-flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests()]
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:
