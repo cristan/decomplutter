@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "UnwrittenCode.h"
-#include "DartDispatchTable.h"
+#include "DartApp.h"
 #include "DartFunction.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
@@ -110,7 +110,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	switch (il->Kind()) {
 	case ILInstr::Unknown: return kindOfUnknown(static_cast<UnknownInstr*>(il)->machineInstr);
 	case ILInstr::Call: return kindOfCall(static_cast<CallInstr*>(il)->GetFunction());
-	case ILInstr::GdtCall: return kindOfDispatchCall(dispatchTargetsAt(static_cast<GdtCallInstr*>(il)->Offset()));
+	case ILInstr::GdtCall: return kindOfDispatchCall(code.App().DispatchTable().TargetsAt(static_cast<GdtCallInstr*>(il)->Offset()));
 	case ILInstr::ClosureCall: return "closure call";
 	case ILInstr::DynamicCall: return "dynamic call";
 	case ILInstr::CallLeafRuntime: return "runtime call";

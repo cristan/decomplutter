@@ -165,7 +165,7 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the classes whose constructor the compiler inlined in the function,
 // for the objects it creates and, in a constructor, for `this`.
-std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId);
+std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts);
 
 // Returns the Dart of a map literal when the call creates one.
 // Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.

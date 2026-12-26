@@ -59,6 +59,10 @@ const FnParams& FunctionInstructions::Params() const {
 	return analyzed.params;
 }
 
+const DartApp& FunctionInstructions::App() const {
+	return analyzed.app;
+}
+
 ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
 	const auto il = ilAt.find(addr);
 	return il != ilAt.end() ? il->second : nullptr;

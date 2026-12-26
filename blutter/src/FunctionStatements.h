@@ -9,7 +9,6 @@
 #include "NullChecks.h"
 #include "Operation.h"
 #include <cstdint>
-#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -27,15 +26,9 @@ struct OwnFieldStore {
 
 class FunctionStatements {
 public:
-	// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
-	// where the private names of its own library don't work.
 	// nameOfClosure has the names by which the function can refer to the closures written inside it.
-	FunctionStatements(const FunctionInstructions& code,
-		const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
-		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
-		const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
-		const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
-		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
+	FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
+		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
 
 	const DartNames& Names() const { return names; }
 	FunctionValues& Values() { return values; }
@@ -68,11 +61,11 @@ private:
 	const FunctionInstructions& code;
 	const std::map<CreatedClosure, std::string>& nameOfClosure;
 	FunctionContexts& contexts;
+	const DartNames& names;
 	const Operations& operations;
 	bool describesUnwritableValues;
 	const EvaluationOrder order;
 	NullChecks nullChecks;
-	const DartNames names;
 	FunctionValues values;
 	CallArguments arguments;
 	CallWriter calls;

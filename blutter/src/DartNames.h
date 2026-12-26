@@ -2,7 +2,6 @@
 #include "DartExpression.h"
 #include "SourceClasses.h"
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -17,10 +16,13 @@ struct VarValue;
 // How the Dart of a function names classes, fields and constructors.
 class DartNames {
 public:
-	DartNames(const FnParams& params, const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable)
-		: params(params), libraryOfPrivateNames(libraryOfPrivateNames), isNameable(isNameable) {}
+	// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
+	// where the private names of its own library don't work.
+	DartNames(const FnParams& params, const DartLibrary* libraryOfPrivateNames, bool isObfuscated)
+		: params(params), libraryOfPrivateNames(libraryOfPrivateNames), isObfuscated(isObfuscated) {}
 
-	bool IsNameable(const DartClass& cls) const { return isNameable(cls); }
+	// Classes of the SDK and Flutter that dart/ doesn't declare can be named too, even when dart/ can't import them.
+	bool IsNameable(const DartClass& cls) const;
 	bool AreNameable(const std::set<const DartClass*>& classes) const;
 	bool IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const;
 
@@ -52,5 +54,5 @@ private:
 
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;
-	const std::function<bool(const DartClass&)>& isNameable;
+	bool isObfuscated;
 };

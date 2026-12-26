@@ -2,9 +2,7 @@
 #include "CallArguments.h"
 #include "DartExpression.h"
 #include <cstdint>
-#include <functional>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -16,13 +14,14 @@ class EvaluationOrder;
 class FunctionInstructions;
 class FunctionValues;
 class GdtCallInstr;
+struct DecompilationContext;
 struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
+	CallWriter(const FunctionInstructions& code, const DecompilationContext& decompilationContext,
 		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), dispatchedMembersOf(dispatchedMembersOf),
+		: code(code), decompilationContext(decompilationContext),
 		names(names), order(order), values(values), arguments(arguments) {}
 
 	struct DirectCallText {
@@ -52,7 +51,7 @@ public:
 
 private:
 	const FunctionInstructions& code;
-	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf;
+	const DecompilationContext& decompilationContext;
 	const DartNames& names;
 	const EvaluationOrder& order;
 	FunctionValues& values;

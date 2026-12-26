@@ -2,7 +2,6 @@
 #include "ConstructorFields.h"
 #include "DartText.h"
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -19,7 +18,6 @@ class DartClass;
 class DartField;
 class DartFnBase;
 class DartFunction;
-struct DispatchTargets;
 class DartLibrary;
 class FunctionCfg;
 class FunctionInstructions;
@@ -95,8 +93,7 @@ struct DecompiledBody {
 
 // Returns the Dart statements of one function's body,
 // or nothing when part of the function can't be written as Dart. Adds the outcomes to stats.
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
-	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats);
 
 std::string UnimplementedStatement(uint64_t fnAddr);
 

@@ -132,6 +132,8 @@ set(SRCS
     Ssa.cpp
     Ssa.h
     StackParameters_arm64.cpp
+    StackParams.cpp
+    StackParams.h
     StringInterpolation.cpp
     TryBlocks.cpp
     TryBlocks.h

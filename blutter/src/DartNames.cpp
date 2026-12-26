@@ -2,6 +2,7 @@
 #include "DartNames.h"
 #include "CodeAnalyzer.h"
 #include "DartClass.h"
+#include "DartClassHeader.h"
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
@@ -23,8 +24,12 @@ bool isDeclaredBelow(const std::string& getter, const DartClass& cls, const Dart
 
 }  // namespace
 
+bool DartNames::IsNameable(const DartClass& cls) const {
+	return &cls.Library() == libraryOfPrivateNames || cls.IsInternal() || isNameableOutsideItsLibrary(cls, isObfuscated);
+}
+
 bool DartNames::AreNameable(const std::set<const DartClass*>& classes) const {
-	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return isNameable(*dartCls); });
+	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return IsNameable(*dartCls); });
 }
 
 bool DartNames::IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const {

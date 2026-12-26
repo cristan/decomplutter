@@ -4,6 +4,8 @@
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "DartFunction.h"
+#include "DecompilationContext.h"
+#include "StackParams.h"
 #include "il.h"
 #include <algorithm>
 #include <format>
@@ -54,7 +56,7 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, Consumed& consumed) {
-	const auto& fromCallers = argumentsOfDispatchCall.at(call->Start());
+	const auto& fromCallers = decompilationContext.argumentsOfDispatchCall.at(call->Start());
 	const auto registers = fromCallers.KnownRegisters();
 	Consumed argumentsConsumed;
 	std::string typesText;
@@ -223,7 +225,7 @@ std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegiste
 std::optional<int> CallArguments::explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const {
 	const int implicitCount = implicitArgumentCount(fn);
 	if (kPassesArgumentsInRegisters)
-		return implicitCount == 0 ? stackArgumentCount(fn) : std::nullopt;
+		return implicitCount == 0 && fn.GetAnalyzedData() != nullptr ? stackParams(&fn, decompilationContext).countFromCallers : std::nullopt;
 	const int count = code.SlotOfFirstStackArgument(call).value_or(-1) + 1 - implicitCount;
 	const auto& sig = signatureOf(fn);
 	// The compiler merges functions of equal code, so a call can be meant for one that takes another number of arguments.

@@ -1,11 +1,9 @@
 #pragma once
 #include "CodeAnalyzer.h"
 #include "DartExpression.h"
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 class CallInstr;
@@ -15,6 +13,7 @@ class DartFunction;
 class DartNames;
 class FunctionInstructions;
 class FunctionValues;
+struct DecompilationContext;
 
 // Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
 bool mayHoldDouble(const dart::AbstractType& type);
@@ -35,9 +34,8 @@ public:
 		bool EndsWithUnknownArguments() const;
 	};
 
-	CallArguments(const FunctionInstructions& code, const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount,
-		const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const DartNames& names, FunctionValues& values)
-		: code(code), stackArgumentCount(stackArgumentCount), argumentsOfDispatchCall(argumentsOfDispatchCall), names(names), values(values) {}
+	CallArguments(const FunctionInstructions& code, const DecompilationContext& decompilationContext, const DartNames& names, FunctionValues& values)
+		: code(code), decompilationContext(decompilationContext), names(names), values(values) {}
 
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
 	static DartText Text(const std::optional<PassedArguments>& passed);
@@ -72,8 +70,7 @@ private:
 	};
 
 	const FunctionInstructions& code;
-	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount;
-	const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall;
+	const DecompilationContext& decompilationContext;
 	const DartNames& names;
 	FunctionValues& values;
 

@@ -15,6 +15,7 @@
 #include <vector>
 
 class AnalyzedFnData;
+class DartApp;
 class DartFunction;
 struct FnParams;
 
@@ -71,6 +72,7 @@ public:
 
 	DartFunction& Function() const;
 	const FnParams& Params() const;
+	const DartApp& App() const;
 	const AnalyzedFnData& AnalyzedData() const { return analyzed; }
 
 	const FunctionCfg& Cfg() const { return cfg; }

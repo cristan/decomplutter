@@ -23,6 +23,7 @@
 #include "MixedBody.h"
 #include "Operation.h"
 #include "ProcessResults.h"
+#include "StackParams.h"
 #include "il.h"
 #include "Util.h"
 #include "VarValue.h"
@@ -75,51 +76,6 @@ static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<IL
 }
 
 } // namespace
-
-// The frame offsets of a function's stack parameters by their indexes, and their number when only its callers show it.
-struct StackParams {
-	std::map<int, int> offsetOfParam;
-	std::optional<int> countFromCallers;
-	// Whether there can be more parameters before those in offsetOfParam.
-	bool mayMissFirst = false;
-};
-
-static int stackParameterCountFromReads(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
-{
-	const bool hasFrame = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::EnterFrame; });
-	int count = 0;
-	for (const auto& il : il_insns)
-		if (il->Kind() == ILInstr::LoadFrameSlot)
-			count = std::max(count, static_cast<LoadFrameSlotInstr*>(il.get())->fpOffset / (int)sizeof(void*) - 1);
-		else if (il->Kind() == ILInstr::LoadStackSlot && !hasFrame)
-			count = std::max(count, static_cast<LoadStackSlotInstr*>(il.get())->slot + 1);
-	return count;
-}
-
-static StackParams stackParams(DartFunction* dartFn, const DecompilationContext& context)
-{
-	StackParams result;
-	int count = 0;
-	if (dartFn->NumParam() != 0) {
-		if (dartFn->NumOptionalParam() == 0)
-			count = dartFn->NumParam();
-	}
-	// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
-	// so they are all its parameters only for a function that reads neither.
-	else if (auto& params = dartFn->GetAnalyzedData()->params;
-		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
-		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && counts->second.onStack) {
-			count = *counts->second.onStack;
-			result.countFromCallers = count;
-		}
-		else if (!params.implicitParamName) {
-			count = stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns);
-			result.mayMissFirst = true;
-		}
-	for (int i = 0; i < count; i++)
-		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
-	return result;
-}
 
 static bool onlyReturnsTearOffOfArgument(const std::vector<std::unique_ptr<ILInstr>>& il_insns)
 {
@@ -302,7 +258,7 @@ std::set<DartFunction*> DartDumper::findFunctionsReturningEvenInts(const Decompi
 	return withEvenNumber;
 }
 
-void DartDumper::findWhetherReturnedIntsAreUnboxed(DecompilationContext& context)
+void DartDumper::findWhetherReturnedIntsAreUnboxed(const DecompilationContext& context)
 {
 	const auto withEvenNumber = findFunctionsReturningEvenInts(context);
 	std::unordered_map<int64_t, std::vector<DartFunction*>> functionsAtOffset;
@@ -329,7 +285,7 @@ void DartDumper::findWhetherReturnedIntsAreUnboxed(DecompilationContext& context
 		const auto& code = analysis.code;
 		for (const auto& il : code.All()) {
 			const auto called = code.IsReachable(il->Start()) ? functionsCalledBy(il.get()) : std::vector<DartFunction*>{};
-			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.dispatchedMembers.Of(static_cast<GdtCallInstr*>(il.get()), code, context.argumentsOfDispatchCall).size() != 1))
+			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.MembersCalledBy(static_cast<GdtCallInstr*>(il.get()), code).size() != 1))
 				continue;
 			SsaValue* result = code.ResultOfCallAt(il->Start());
 			for (auto* fn : called) {
@@ -768,12 +724,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			clues.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
-		// Classes of the SDK and Flutter that dart/ doesn't declare are written by their own name, even when dart/ can't import them.
-		const std::function<bool(const DartClass&)> isNameable = [&](const DartClass& dartCls) {
-			return &dartCls.Library() == libraryOfPrivateNames || dartCls.IsInternal() || isNameableOutsideItsLibrary(dartCls, context.isObfuscated);
-		};
+		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
-		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);
+		clues.defaultValueSuffixes = defaultValueSuffixesOf(code.Params(), [&](const DartClass& dartCls) { return names.IsNameable(dartCls); }, writeConstant);
 		auto contexts = contextsOf(code, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		if (const auto closuresInside = context.closures.find(dartFn); closuresInside != context.closures.end()) {
@@ -786,28 +739,22 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		}
 		const auto nameOfClosure = result.NameOfClosure();
 		clues.namedArgNumbers = contexts.CapturedArgNumbers();
-		const std::function<ClassesInIdRanges(const ClassIdRange&)> classesWithIds = [&](const ClassIdRange& range) { return app.ClassesWithIds({ range }); };
-		const std::function<const DartField*(uint32_t)> staticFieldAt = [&](uint32_t offset) { return app.StaticFieldAt(offset); };
-		const std::function<const DispatchTargets&(int64_t)> dispatchTargetsAt = [&](int64_t offset) -> const auto& { return app.DispatchTable().TargetsAt(offset); };
-		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
-		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, context.fieldsConstructorOfClassId, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
-				staticFieldAt, stackArgumentCount, writeConstant, nameOfClosure, contexts, writtenOperations, shownAssembly, describesUnwritableValues);
+			return FunctionStatements(code, context, contexts, names, nameOfClosure, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
 		if (analysis.cfg.IsIrreducible())
 			result.stats.outcomes.push_back(EmitterOutcome::RejectIrreducible);
 		else {
 			auto statements = functionStatements(operations, noAssembly, false);
-			result.decompiledBody = EmitFunctionDart(code, dispatchTargetsAt, operations, statements, result.stats);
+			result.decompiledBody = EmitFunctionDart(code, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
-			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), dispatchedMembersOf, app.IsObfuscated());
+			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), context);
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
-		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, contexts, [&](uint32_t id) { return app.GetClass(id); });
+		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, contexts);
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {
@@ -816,7 +763,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 			}
 		}
-		const FunctionAssembly assembly(code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
+		const FunctionAssembly assembly(code, context, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		const auto writeMixedBody = [&] {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };

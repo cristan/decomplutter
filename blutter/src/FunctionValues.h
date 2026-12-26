@@ -64,9 +64,8 @@ struct NamedResult {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code,
-		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
-		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
+	FunctionValues(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const DartNames& names,
+		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
@@ -158,12 +157,10 @@ private:
 	const SsaReachingDefs& reaching;
 	const dart::FunctionType& signature;
 	std::set<SsaValue*> returnedValues;
-	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds;
-	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
-	const ConstantWriter& writeConstant;
-	const std::map<CreatedClosure, std::string>& nameOfClosure;
+	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId;
 	FunctionContexts& contexts;
 	const DartNames& names;
+	const std::map<CreatedClosure, std::string>& nameOfClosure;
 	const Operations& operations;
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;

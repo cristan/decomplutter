@@ -4,6 +4,7 @@
 #include "CodeAnalyzer.h"
 #include "DartDispatchTable.h"
 #include "DartFunction.h"
+#include "DecompilationContext.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
 #include "Ssa.h"
@@ -114,7 +115,7 @@ std::string FunctionAssembly::methodNamesOf(ILInstr* il) const
 {
 	if (il->Kind() != ILInstr::GdtCall)
 		return {};
-	const auto members = dispatchedMembersOf(static_cast<GdtCallInstr*>(il));
+	const auto members = decompilationContext.MembersCalledBy(static_cast<GdtCallInstr*>(il), code);
 	std::string text;
 	for (const auto& member : members)
 		text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);

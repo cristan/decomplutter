@@ -2,6 +2,8 @@
 #include "FunctionValues.h"
 #include "AsmWriter.h"
 #include "CapturedThis.h"
+#include "ClassFields.h"
+#include "DartApp.h"
 #include "DartNames.h"
 #include "DartSignature.h"
 #include "DartStub.h"
@@ -68,17 +70,16 @@ bool mayBeSmi(const VarValue* value) {
 
 }  // namespace
 
-FunctionValues::FunctionValues(const FunctionInstructions& code,
-	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
-	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
+FunctionValues::FunctionValues(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const DartNames& names,
+	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()),
-	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	fieldsConstructorOfClassId(fieldsConstructorOfClassId), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
 	for (const auto& il : il_insns)
-		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? staticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset)
-				: il->Kind() == ILInstr::LoadStaticField ? staticFieldAt(static_cast<LoadStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
+		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? code.App().StaticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset)
+				: il->Kind() == ILInstr::LoadStaticField ? code.App().StaticFieldAt(static_cast<LoadStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
 			field != nullptr && field->cls.IsTopClass())
 			takenNames.insert(names.WrittenFieldName(*field));
 	// The code of a late field read loads the field's Field object.
@@ -270,7 +271,7 @@ std::optional<Condition> FunctionValues::typeTest(const ClassIdTest& test, Consu
 }
 
 std::optional<Condition> FunctionValues::hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const {
-	auto [types, onlyClass] = classesWithIds({ firstId, lastId });
+	auto [types, onlyClass] = code.App().ClassesWithIds({ { firstId, lastId } });
 	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
 	if (!types.empty()) {
 		const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(type->Name(), type->Library()); });
@@ -468,7 +469,7 @@ bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) co
 }
 
 std::optional<DartText> FunctionValues::StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
-	const auto* field = staticFieldAt(store->fieldOffset);
+	const auto* field = code.App().StaticFieldAt(store->fieldOffset);
 	const auto name = field != nullptr && !field->IsFinal() ? names.StaticFieldName(*field, true, consumed) : std::nullopt;
 	const auto value = storedValue(store->Start(), store->valReg, consumed);
 	return name && value ? std::optional(*name + " = " + *value) : std::nullopt;
@@ -591,7 +592,7 @@ std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* consta
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
 	Consumed constantConsumed;
-	auto expression = constant != nullptr ? writeConstant(*constant, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
+	auto expression = constant != nullptr ? ConstantExpression(*constant, code.App(), fieldsConstructorOfClassId, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
 	if (!expression || !names.AreNameable(constantConsumed.namedClasses))
 		return std::nullopt;
 	consumed.merge(constantConsumed);
@@ -958,7 +959,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 }
 
 std::optional<Expression> FunctionValues::staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const {
-	const auto* field = staticFieldAt(load->fieldOffset);
+	const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 	if (field == nullptr || isComparedWithSentinel(value) || order.MayChangeBeforeRead(value, load, readAddr))
 		return std::nullopt;
 	const auto name = names.StaticFieldName(*field, false, consumed);
@@ -1001,7 +1002,7 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 
 std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {
 	if (const auto* load = code.StaticFieldLoadOf(value)) {
-		const auto* field = staticFieldAt(load->fieldOffset);
+		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr ? std::optional(fromFirstLetter(field->Name()) + (field->Ptr() == nullptr ? "Value" : "")) : std::nullopt;
 	}
 	auto* load = code.FieldLoadOf(value);
@@ -1036,7 +1037,7 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 		return found != params.classOfArg.end() ? found->second : nullptr;
 	}
 	if (const auto* load = code.StaticFieldLoadOf(value)) {
-		const auto* field = staticFieldAt(load->fieldOffset);
+		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr ? field->DeclaredClass() : nullptr;
 	}
 	if (auto* load = code.FieldLoadOf(value)) {
@@ -1052,7 +1053,7 @@ const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) con
 	if (definition == nullptr || !allocatesObject(definition))
 		return nullptr;
 	const int64_t classId = static_cast<CallInstr*>(definition)->GetFunction()->ReturnType();
-	return classesWithIds({ classId, classId }).onlyClass;
+	return code.App().ClassesWithIds({ { classId, classId } }).onlyClass;
 }
 
 const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
@@ -1312,7 +1313,7 @@ bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
 		if (const auto captured = contexts.VariableAt(load))
 			return captured->isDouble;
 	if (const auto* load = code.StaticFieldLoadOf(object)) {
-		const auto* field = staticFieldAt(load->fieldOffset);
+		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr && field->HoldsDouble();
 	}
 	if (const auto argNumber = RenderReturnValue(code, object).argNumber)

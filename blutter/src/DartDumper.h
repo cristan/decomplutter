@@ -71,7 +71,7 @@ private:
 	void findWhatFieldsHold(const DecompilationContext& context);
 	void findStaticFieldsWithDoubles(const DecompilationContext& context);
 	std::set<DartFunction*> findFunctionsReturningEvenInts(const DecompilationContext& context);
-	void findWhetherReturnedIntsAreUnboxed(DecompilationContext& context);
+	void findWhetherReturnedIntsAreUnboxed(const DecompilationContext& context);
 	void findWhereDoublesArePassed(const DecompilationContext& context);
 	static void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);

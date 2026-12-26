@@ -25,4 +25,6 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;
+
+	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call, const FunctionInstructions& code) const { return dispatchedMembers.Of(call, code, argumentsOfDispatchCall); }
 };

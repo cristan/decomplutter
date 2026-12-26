@@ -7,7 +7,6 @@
 #include <string>
 #include <vector>
 
-struct DispatchTargets;
 class FunctionInstructions;
 class ILInstr;
 struct MachineInstr;
@@ -31,10 +30,8 @@ std::string unwrittenCodeText(const UnwrittenCodeCounts& counts);
 // Code that reads an unwritten value has that value's kinds.
 class UnwrittenCode {
 public:
-	UnwrittenCode(const FunctionInstructions& code, const Operations& operations,
-		const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt,
-		std::function<bool(SsaValue*)> isWritable)
-		: code(code), operations(operations), dispatchTargetsAt(dispatchTargetsAt), isWritable(std::move(isWritable)) {}
+	UnwrittenCode(const FunctionInstructions& code, const Operations& operations, std::function<bool(SsaValue*)> isWritable)
+		: code(code), operations(operations), isWritable(std::move(isWritable)) {}
 
 	std::set<std::string> KindsOf(ILInstr* il);
 	const std::set<std::string>& KindsOf(SsaValue* value);
@@ -42,7 +39,6 @@ public:
 private:
 	const FunctionInstructions& code;
 	const Operations& operations;
-	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt;
 	std::function<bool(SsaValue*)> isWritable;
 
 	std::map<SsaValue*, std::set<std::string>> kindsOfValue;

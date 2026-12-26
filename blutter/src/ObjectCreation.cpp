@@ -2,6 +2,7 @@
 #include "CapturedThis.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
+#include "DartApp.h"
 #include "DartClass.h"
 #include "DartFunction.h"
 #include "SourceClasses.h"
@@ -198,7 +199,7 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
 	return object;
 }
 
-std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId) {
+std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts) {
 	const DartClass* classConstructingThis = nullptr;
 	std::unordered_map<const SsaValue*, const DartClass*> classConstructing;
 	for (const auto& il : code.All()) {
@@ -221,7 +222,7 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 	for (const auto& il : code.All())
 		if (code.IsReachable(il->Start()) && allocatesObject(il.get())) {
 			const auto called = classConstructing.find(code.ResultOfCallAt(il->Start()));
-			addUpTo(classWithId(static_cast<CallInstr*>(il.get())->GetFunction()->ReturnType()), called != classConstructing.end() ? called->second : nullptr);
+			addUpTo(code.App().GetClass(static_cast<CallInstr*>(il.get())->GetFunction()->ReturnType()), called != classConstructing.end() ? called->second : nullptr);
 		}
 	return classes;
 }

@@ -14,7 +14,6 @@
 #include "DartField.h"
 #include "DartStatements.h"
 #include <format>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <regex>
@@ -113,8 +112,7 @@ bool isDeclaredAsExtensionGetter(DartFunction& fn) {
 	return sig.IsNull() || sig.NumTypeParameters() == 0;
 }
 
-std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
-	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
+std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code, const Operations& operations, FunctionStatements& functionStatements, EmitterStats& stats) {
 	const auto& cfg = code.Cfg();
 	const auto& il_insns = code.All();
 	const auto& reaching = code.Reaching();
@@ -141,7 +139,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		Consumed ignored;
 		return values.ObjectValue(value, ignored).has_value();
 	};
-	UnwrittenCode unwrittenCode(code, operations, dispatchTargetsAt, isWritable);
+	UnwrittenCode unwrittenCode(code, operations, isWritable);
 	bool storesStackArgument = false;
 	for (const auto& il : il_insns) {
 		const int block = code.BlockOf(il->Start());
