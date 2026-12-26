@@ -20,6 +20,8 @@ class DartNames;
 class FunctionCfg;
 class FunctionContexts;
 struct ClassIdTest;
+struct DecompilationContext;
+struct DispatchedMember;
 struct LateFieldRead;
 struct Loop;
 class NullChecks;
@@ -64,7 +66,7 @@ struct NamedResult {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const DartNames& names,
+	FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
@@ -102,6 +104,8 @@ public:
 	const DartClass* ThisClass() const;
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
+	// Leaves out the members that the receiver's class rules out.
+	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
 	// Returns null unless the function being decompiled creates the object.
 	const DartClass* ClassOfCreatedObject(const SsaValue* value) const;
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
@@ -157,7 +161,7 @@ private:
 	const SsaReachingDefs& reaching;
 	const dart::FunctionType& signature;
 	std::set<SsaValue*> returnedValues;
-	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId;
+	const DecompilationContext& decompilationContext;
 	FunctionContexts& contexts;
 	const DartNames& names;
 	const std::map<CreatedClosure, std::string>& nameOfClosure;
@@ -218,6 +222,9 @@ private:
 	const SourceClass::Field* sourceFieldOf(SsaValue* value);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classWithFieldsOf(SsaValue* object);
+	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
+	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
+	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	bool isKnownClosure(SsaValue* value) const;
 	bool isRecordParameter(SsaValue* value) const;
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);

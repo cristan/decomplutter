@@ -43,6 +43,7 @@ public:
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
 	DartFnBase* FunctionOf(const dart::Function& func) const;
 	std::vector<DartFunction*> AllFunctions() const;
+	const DartClass* ClassOfReturnType(const dart::Function& method) const;
 	bool IsAtTakenAddress(const DartFunction& dartFn) const { return functionsAtTakenAddresses.contains((intptr_t)dartFn.Ptr()); }
 	ClassesInIdRanges ClassesWithIds(const std::vector<ClassIdRange>& ranges) const;
 	// Returns the static field at the offset in the static field table.

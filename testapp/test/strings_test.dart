@@ -28,6 +28,11 @@ void main() {
     expect(codeUnitAt('日本') == 26085, true);
   });
 
+  test('gives the page in an address, or null when the address has none', () {
+    expect(uriQueryParameter('https://api.github.com/repositories/578822531/releases?per_page=5&page=2'), '2');
+    expect(uriQueryParameter('https://api.github.com/repos/localsend/localsend/releases?per_page=5'), null);
+  });
+
   test('tells the null character from an empty text', () {
     expect(equalsNullCharacter('\u0000'), true);
     expect(equalsNullCharacter(''), false);

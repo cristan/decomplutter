@@ -109,6 +109,20 @@ DartFnBase* DartApp::FunctionOf(const dart::Function& func) const
 	return FunctionStartingAt(func.entry_point() - base());
 }
 
+const DartClass* DartApp::ClassOfReturnType(const dart::Function& method) const
+{
+	if (method.IsImplicitGetterFunction()) {
+		const auto& type = dart::AbstractType::Handle(dart::Field::Handle(method.accessor_field()).type());
+		return type.IsType() ? classes.at(type.type_class_id()) : nullptr;
+	}
+	auto* fn = FunctionOf(method);
+	if (fn == nullptr || fn->IsStub())
+		return nullptr;
+	const auto& sharing = fn->AsFunction()->CallableFunctionsWithItsCode();
+	const auto own = std::ranges::find(sharing, method.ptr(), &DartFunction::Ptr);
+	return own != sharing.end() ? (*own)->ClassOfReturnType() : nullptr;
+}
+
 std::vector<DartFunction*> DartApp::AllFunctions() const
 {
 	std::vector<DartFunction*> all;

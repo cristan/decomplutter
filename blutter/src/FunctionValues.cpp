@@ -6,6 +6,7 @@
 #include "DartNames.h"
 #include "DartSignature.h"
 #include "DartStub.h"
+#include "DecompilationContext.h"
 #include "EvaluationOrder.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
@@ -18,6 +19,7 @@
 #include "il.h"
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <ranges>
 #include <utility>
 
@@ -70,10 +72,10 @@ bool mayBeSmi(const VarValue* value) {
 
 }  // namespace
 
-FunctionValues::FunctionValues(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const DartNames& names,
+FunctionValues::FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()),
-	fieldsConstructorOfClassId(fieldsConstructorOfClassId), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -592,7 +594,7 @@ std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* consta
 
 std::optional<Expression> FunctionValues::ConstantObject(const VarValue* constant, Consumed& consumed) const {
 	Consumed constantConsumed;
-	auto expression = constant != nullptr ? ConstantExpression(*constant, code.App(), fieldsConstructorOfClassId, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
+	auto expression = constant != nullptr ? ConstantExpression(*constant, code.App(), decompilationContext.fieldsConstructorOfClassId, names.WriterOfClassNames(), constantConsumed) : std::nullopt;
 	if (!expression || !names.AreNameable(constantConsumed.namedClasses))
 		return std::nullopt;
 	consumed.merge(constantConsumed);
@@ -1044,8 +1046,52 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 		const auto* cls = classWithFieldReadBy(*load);
 		return cls != nullptr ? cls->DeclaredClassOfField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 	}
-	const auto* callee = calledFunction(code.DefinitionOf(value));
+	ILInstr* definition = code.DefinitionOf(value);
+	if (definition != nullptr && definition->Kind() == ILInstr::GdtCall)
+		return declaredClassOfResult(static_cast<const GdtCallInstr*>(definition));
+	const auto* callee = calledFunction(definition);
 	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
+}
+
+const DartClass* FunctionValues::declaredClassOfReceiver(const GdtCallInstr* call) {
+	const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
+	SsaValue* receiver = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	if (receiver == nullptr)
+		return nullptr;
+	const auto* receiverClass = IsThis(receiver) ? contexts.ThisClass() : DeclaredClassOf(receiver);
+	return receiverClass != nullptr && receiverClass->Parent() != nullptr ? receiverClass : nullptr;
+}
+
+std::set<DispatchedMember> FunctionValues::MembersCalledBy(const GdtCallInstr* call) {
+	return membersCalledOn(declaredClassOfReceiver(call), call);
+}
+
+std::set<DispatchedMember> FunctionValues::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const {
+	auto members = decompilationContext.MembersCalledBy(call, code);
+	if (receiverClass == nullptr || members.size() < 2)
+		return members;
+	const auto isOnReceiver = [&](const DispatchedMember& member) { return !code.App().DispatchTable().MethodsOnType(member, *receiverClass, call->Offset()).empty(); };
+	if (std::ranges::any_of(members, isOnReceiver))
+		std::erase_if(members, std::not_fn(isOnReceiver));
+	return members;
+}
+
+const DartClass* FunctionValues::declaredClassOfResult(const GdtCallInstr* call) {
+	const auto* receiverClass = declaredClassOfReceiver(call);
+	const auto members = membersCalledOn(receiverClass, call);
+	if (members.size() != 1)
+		return nullptr;
+	const auto& member = *members.begin();
+	const auto& table = code.App().DispatchTable();
+	std::set<const DartClass*> classes;
+	for (const auto method : receiverClass != nullptr ? table.MethodsOnType(member, *receiverClass, call->Offset()) : table.MethodsOnUnknownType(member, call->Offset()))
+		classes.insert(code.App().ClassOfReturnType(dart::Function::Handle(method)));
+	if (classes.empty() || classes.contains(nullptr))
+		return nullptr;
+	const auto* sharedClass = *classes.begin();
+	while (sharedClass != nullptr && !std::ranges::all_of(classes, [&](const DartClass* cls) { return cls == sharedClass || cls->IsSubclassOf(*sharedClass); }))
+		sharedClass = sharedClass->Parent();
+	return sharedClass;
 }
 
 const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) const {

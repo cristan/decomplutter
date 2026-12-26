@@ -11,7 +11,6 @@
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
-#include "DecompilationContext.h"
 #include "Util.h"
 #include "il.h"
 #include <algorithm>
@@ -266,7 +265,7 @@ std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const
 }
 
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {
-	const auto members = decompilationContext.MembersCalledBy(call, code);
+	const auto members = values.MembersCalledBy(call);
 	if (members.empty())
 		return DispatchedMember{ std::format("method_{}{:x}", call->Offset() < 0 ? "minus_" : "", std::abs(call->Offset())) };
 	return members.size() == 1 ? std::optional(*members.begin()) : std::nullopt;

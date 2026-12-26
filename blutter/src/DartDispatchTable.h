@@ -50,11 +50,19 @@ public:
 	// Returns the methods at the offset by name,
 	// or none when a call with the offset likely reaches one that lost its name.
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& MembersAt(int64_t offset) const;
+	// Returns the methods with this name that a call with the offset can run on a value of the type,
+	// or none when an object of the type may have another member there.
+	std::vector<dart::FunctionPtr> MethodsOnType(const DispatchedMember& member, const DartClass& type, int64_t offset) const;
+	// Like MethodsOnType, for every type that may declare the member.
+	std::vector<dart::FunctionPtr> MethodsOnUnknownType(const DispatchedMember& member, int64_t offset) const;
 
 private:
+	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& membersOnType(const DartClass& type, int64_t offset) const;
+	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls) const;
+	bool isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr method) const;
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
 	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;
-	bool isLikeliestOffset(const DispatchedMember& member, dart::FunctionPtr method, int64_t offset) const;
+	std::optional<int64_t> likeliestOffset(const dart::Function& method) const;
 	std::optional<uint64_t> dispatchEntryAddress(int64_t offset, int64_t cid) const;
 	bool isDispatchTableNullError(uint64_t addr) const;
 
@@ -72,5 +80,6 @@ private:
 	};
 	mutable std::map<DispatchedMember, FittingOffsets> fittingOffsetsOfMember;
 	mutable std::unordered_map<int64_t, DispatchTargets> dispatchTargetsAtOffset;
+	mutable std::map<std::pair<const DartClass*, int64_t>, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> membersOnTypeAtOffset;
 	mutable std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> dispatchedMembersAtOffset;
 };

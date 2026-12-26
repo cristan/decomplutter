@@ -92,6 +92,7 @@ public:
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
 	void SetClassOfReturnType(const DartClass* dartCls) { classOfReturnType = dartCls; }
+	const DartClass* ClassOfReturnType() const { return classOfReturnType; }
 	// Returns null when the return type is unknown, or when functions with this code disagree or may do so.
 	const DartClass* DeclaredClassOfResult() const;
 	bool MakesDirectCallOrCreatesObject() const { return makesDirectCallOrCreatesObject; }

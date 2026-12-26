@@ -58,7 +58,7 @@ std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, Fu
 			const auto* call = static_cast<GdtCallInstr*>(il.get());
 			if (const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0))
 				add(code.ValueReadAt(load->Start(), load->objReg), [&](const DartClass&) {
-					const auto members = decompilationContext.MembersCalledBy(call, code);
+					const auto members = values.MembersCalledBy(call);
 					return members.size() == 1 ? members.begin()->name : "";
 				});
 		}

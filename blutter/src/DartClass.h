@@ -152,6 +152,7 @@ public:
 	// Like MayRun, for a value declared as this type, so it includes classes that implement it.
 	// True when no concrete class is known.
 	bool ValuesOfTypeMayRun(const DartFunction& method) const;
+	const std::vector<const DartClass*>& ConcreteSubtypes() const { return concreteSubtypes; }
 
 	void PrintHead(std::ostream& of);
 

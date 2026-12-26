@@ -21,9 +21,11 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	values(code, decompilationContext.fieldsConstructorOfClassId, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
-	arguments(code, decompilationContext, names, values), calls(code, decompilationContext, names, order, values, arguments),
+	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	arguments(code, decompilationContext, names, values), calls(code, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
+	if (code.Cfg().IsIrreducible())
+		return;
 	writeCalls();
 	writeStores();
 }

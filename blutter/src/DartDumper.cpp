@@ -766,10 +766,10 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			return FunctionStatements(code, context, contexts, names, nameOfClosure, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
+		auto statements = functionStatements(operations, noAssembly, false);
 		if (analysis.cfg.IsIrreducible())
 			result.stats.outcomes.push_back(EmitterOutcome::RejectIrreducible);
 		else {
-			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), context);
@@ -784,7 +784,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 			}
 		}
-		const FunctionAssembly assembly(code, context, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
+		const FunctionAssembly assembly(code, statements.Values(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		const auto writeMixedBody = [&] {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };
