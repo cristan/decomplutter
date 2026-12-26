@@ -27,7 +27,6 @@ std::string kindOfStub(const DartStub& stub) {
 		{ "RangeError", "index check" },
 		{ "Throw", "throw or other call that never returns" },
 		{ "DoubleToInteger", "conversion of a double to an int" },
-		{ "Identical", "call of identical()" },
 		{ "Async", "async or generator function" },
 		{ "SyncStar", "async or generator function" },
 		{ "SuspendState", "async or generator function" },

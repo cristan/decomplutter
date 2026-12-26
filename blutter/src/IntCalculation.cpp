@@ -162,7 +162,7 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 			return argument.second == read && (callKind == ILInstr::ClosureCall || callKind == ILInstr::DynamicCall);
 		});
 	case ILInstr::Call: return classIdOfListCreatedBy(reader) != dart::kIllegalCid;
-	case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull() || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::CompareNullableInts;
+	case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull() || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::CompareNullableInts || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::Identical;
 	default: return false;
 	}
 }

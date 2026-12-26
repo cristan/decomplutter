@@ -67,6 +67,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processDecompressPointerInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processClosureCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDynamicCallInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processIdenticalInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processSaveRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processLoadSavedRegisterInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processInitAsyncInstr,
@@ -810,6 +811,30 @@ std::unique_ptr<CompareInstr> FunctionAnalyzer::processNullableIntComparison(Asm
 	if (insn.ops(0).imm != (branchesWhenEqual ? equalAddr : notEqualAddr) || ((int64_t)next.address() != addrWhenNotBranching && (!next.IsBranch() || next.ops(0).imm != addrWhenNotBranching)))
 		return nullptr;
 	return std::make_unique<CompareInstr>(insn.Wrap(marker.Take()), CompareInstr::Op::CompareNullableInts, (uint8_t)dart::kCompressedWordSize, CompareInstr::Operand::FromReg(left), CompareInstr::Operand::FromReg(right));
+}
+
+std::unique_ptr<CompareInstr> FunctionAnalyzer::processIdenticalInstr(AsmIterator& insn)
+{
+	// From StrictCompareInstr, for objects that may be numbers
+	// 0x2e25a4: stp  x1, x0, [x15, #-0x10]!
+	// 0x2e25a8: ldr  x30, [x27, #0x3d0]
+	// 0x2e25ac: ldur  x30, [x30, #7]
+	// 0x2e25b0: blr  x30  ; OptimizedIdenticalWithNumberCheckStub
+	// 0x2e25b4: ldp  x1, x0, [x15], #0x10
+	InsnMarker marker(insn);
+	const auto saved = insn.id() == ARM64_INS_STP ? processSaveRegisterInstr(insn) : nullptr;
+	if (saved == nullptr)
+		return nullptr;
+	auto call = processCallThroughLrInstr(insn);
+	if (call == nullptr)
+		call = processCallInstr(insn);
+	if (call == nullptr || !IsCallTo(call.get(), "OptimizedIdenticalWithNumberCheckStub"))
+		return nullptr;
+	const auto restored = processLoadSavedRegisterInstr(insn);
+	if (restored == nullptr || restored->dstRegs != saved->srcRegs)
+		return nullptr;
+	fnInfo->MachineInstrAt(call->End() - dart::Instr::kInstrSize).writesFlags = true;
+	return std::make_unique<CompareInstr>(insn.Wrap(marker.Take()), CompareInstr::Op::Identical, (uint8_t)dart::kCompressedWordSize, CompareInstr::Operand::FromReg(saved->srcRegs[1]), CompareInstr::Operand::FromReg(saved->srcRegs[0]));
 }
 
 // A flag-setting compare (cmp/cmn/tst) left over after the guard matchers above. A

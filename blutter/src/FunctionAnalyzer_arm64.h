@@ -125,6 +125,7 @@ public:
 	std::unique_ptr<WriteBarrierInstr> processWriteBarrierInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
 	std::unique_ptr<CompareInstr> processNullableIntComparison(AsmIterator& insn);
+	std::unique_ptr<CompareInstr> processIdenticalInstr(AsmIterator& insn);
 	std::unique_ptr<CompareInstr> processCompareInstr(AsmIterator& insn);
 	std::unique_ptr<ConditionalBranchInstr> processConditionalBranchInstr(AsmIterator& insn);
 	std::unique_ptr<BinaryOpInstr> processBinaryOpInstr(AsmIterator& insn);

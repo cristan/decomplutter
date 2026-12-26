@@ -37,4 +37,12 @@ void main() {
     expect(isConstObject(Object()), false);
     expect(isConstObject(neverConstant(tokenOfUnchanged)()), true);
   });
+
+  test('tells whether two objects are the same, and compares numbers by their type and value', () {
+    final names = ['LocalSend'];
+    expect(identicalCheck(names, names), true);
+    expect(identicalCheck(names, ['LocalSend']), false);
+    expect(identicalCheck(0.1, 0.1), true);
+    expect(identicalCheck(1, 1.0), false);
+  });
 }

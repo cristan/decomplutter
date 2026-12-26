@@ -81,6 +81,7 @@ bool FunctionInstructions::MayThrow(ILInstr* il) const {
 	case ILInstr::AllocateObject:
 	case ILInstr::BoxInt64:
 	case ILInstr::CheckStackOverflow:
+	case ILInstr::Compare:
 	case ILInstr::InitAsync:
 	case ILInstr::StoreArrayElement:
 	case ILInstr::StoreField:
@@ -445,7 +446,7 @@ bool FunctionInstructions::MayReturnValue(ILInstr* il) const {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	return il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall || il->Kind() == ILInstr::InstanceOf || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::FfiCall
 		|| (il->Kind() == ILInstr::CallMathFunction && static_cast<CallMathFunctionInstr*>(il)->clobbersRegisters)
-		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub())) || IsCallTo(il, "OptimizedIdenticalWithNumberCheckStub");
+		|| (il->Kind() == ILInstr::Call && (callee == nullptr || !callee->IsStub()));
 }
 
 bool FunctionInstructions::WritesRegister(ILInstr* il, A64::Register reg) const {

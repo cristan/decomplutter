@@ -765,10 +765,10 @@ public:
 };
 
 // A flag-setting compare (cmp/cmn/tst) that no earlier matcher consumed as part of a guard idiom,
-// or all of a comparison of nullable ints.
+// or all of a comparison of nullable ints or of objects that may be numbers.
 class CompareInstr : public ILInstr {
 public:
-	enum class Op { Cmp, Cmn, Tst, CompareNullableInts };
+	enum class Op { Cmp, Cmn, Tst, CompareNullableInts, Identical };
 
 	struct Operand {
 		enum Kind { Reg, Imm } kind;
@@ -792,7 +792,7 @@ public:
 
 	virtual RegisterEffect ForwardingEffect() const {
 		RegisterEffect effect{ .read = lhs.kind == Operand::Reg ? lhs.reg : A64::Register{} };
-		if (op == Op::CompareNullableInts) {
+		if (op == Op::CompareNullableInts || op == Op::Identical) {
 			effect.written = A64::TMP_REG;
 			effect.clobbered = A64::TMP2_REG;
 		}
@@ -800,7 +800,7 @@ public:
 	}
 
 	virtual std::string ToString() {
-		const char* mnem = op == Op::Cmp ? "cmp" : op == Op::Cmn ? "cmn" : op == Op::Tst ? "tst" : "CompareNullableInts";
+		const char* mnem = op == Op::Cmp ? "cmp" : op == Op::Cmn ? "cmn" : op == Op::Tst ? "tst" : op == Op::CompareNullableInts ? "CompareNullableInts" : "identical";
 		return std::format("{} {}, {}", mnem, lhs.Name(), rhs.Name());
 	}
 
