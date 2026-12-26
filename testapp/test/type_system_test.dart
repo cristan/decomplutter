@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:testapp/features/type_system.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('tells an error of a web request from other errors', () {
@@ -81,7 +81,7 @@ void main() {
   });
 
   test('has a different icon for each kind of file', () {
-    expect([shortMethodsOfSubclasses(hiddenFromCompiler(Medium())), shortMethodsOfSubclasses(hiddenFromCompiler(Photo())), shortMethodsOfSubclasses(hiddenFromCompiler(Panorama()))], ['file', 'image', 'wide image']);
+    expect([shortMethodsOfSubclasses(neverConstant(Medium())), shortMethodsOfSubclasses(neverConstant(Photo())), shortMethodsOfSubclasses(neverConstant(Panorama()))], ['file', 'image', 'wide image']);
   });
 
   test('tells whether a label has more than five letters', () {

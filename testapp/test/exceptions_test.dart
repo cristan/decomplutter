@@ -1,7 +1,7 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/exceptions.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('reads a number, or gives 0 for text that is no number', () {
@@ -9,7 +9,7 @@ void main() {
   });
 
   test('gives "none" when there is no text', () {
-    expect([catchNullCheck('DCIM'), catchNullCheck(hiddenFromCompiler(null))], ['DCIM', 'none']);
+    expect([catchNullCheck('DCIM'), catchNullCheck(neverConstant(null))], ['DCIM', 'none']);
   });
 
   test('gives -1 for text that is no number', () {

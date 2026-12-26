@@ -1,19 +1,19 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/conditions.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('is only true when both sides are true', () {
-    expect(logicalAnd(hiddenFromCompiler(true), hiddenFromCompiler(true)), true);
-    expect(logicalAnd(hiddenFromCompiler(true), hiddenFromCompiler(false)), false);
-    expect(logicalAnd(hiddenFromCompiler(false), hiddenFromCompiler(true)), false);
+    expect(logicalAnd(neverConstant(true), neverConstant(true)), true);
+    expect(logicalAnd(neverConstant(true), neverConstant(false)), false);
+    expect(logicalAnd(neverConstant(false), neverConstant(true)), false);
   });
 
   test('is true when at least one side is true', () {
-    expect(logicalOr(hiddenFromCompiler(false), hiddenFromCompiler(true)), true);
-    expect(logicalOr(hiddenFromCompiler(true), hiddenFromCompiler(false)), true);
-    expect(logicalOr(hiddenFromCompiler(false), hiddenFromCompiler(false)), false);
+    expect(logicalOr(neverConstant(false), neverConstant(true)), true);
+    expect(logicalOr(neverConstant(true), neverConstant(false)), true);
+    expect(logicalOr(neverConstant(false), neverConstant(false)), false);
   });
 
   test('tells whether a flag inside a number is on', () {
@@ -29,16 +29,16 @@ void main() {
   });
 
   test('gives 21 for large and 13 for small', () {
-    expect(choiceBetweenNumbers(hiddenFromCompiler(true)), [21]);
-    expect(choiceBetweenNumbers(hiddenFromCompiler(false)), [13]);
+    expect(choiceBetweenNumbers(neverConstant(true)), [21]);
+    expect(choiceBetweenNumbers(neverConstant(false)), [13]);
   });
 
   test('leaves out the last name once the list has more than one', () {
-    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(true), hiddenFromCompiler(true)), 'first, last, more than one');
-    expect(ifWithCallsAndLogicalOperators(['Documents'], hiddenFromCompiler(true), hiddenFromCompiler(true)), 'Documents, first, more than one');
-    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(true), hiddenFromCompiler(false)), 'first');
-    expect(ifWithCallsAndLogicalOperators([], hiddenFromCompiler(false), hiddenFromCompiler(true)), 'last');
-    expect(ifWithCallsAndLogicalOperators(['Documents'], hiddenFromCompiler(false), hiddenFromCompiler(false)), 'Documents');
+    expect(ifWithCallsAndLogicalOperators([], neverConstant(true), neverConstant(true)), 'first, last, more than one');
+    expect(ifWithCallsAndLogicalOperators(['Documents'], neverConstant(true), neverConstant(true)), 'Documents, first, more than one');
+    expect(ifWithCallsAndLogicalOperators([], neverConstant(true), neverConstant(false)), 'first');
+    expect(ifWithCallsAndLogicalOperators([], neverConstant(false), neverConstant(true)), 'last');
+    expect(ifWithCallsAndLogicalOperators(['Documents'], neverConstant(false), neverConstant(false)), 'Documents');
   });
 
   test('tells whether a number is in a range, including its ends', () {
@@ -52,8 +52,8 @@ void main() {
   });
 
   test('counts the bytes in a unit', () {
-    expect(switchOnString(hiddenFromCompiler('KB')), 1000);
-    expect(switchOnString(hiddenFromCompiler('MB')), 1000000);
+    expect(switchOnString(neverConstant('KB')), 1000);
+    expect(switchOnString(neverConstant('MB')), 1000000);
   });
 
   test('describes a day of the week', () {
@@ -66,8 +66,8 @@ void main() {
   });
 
   test('only adds a name that is new', () {
-    expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(true)), 'true: Pictures, Documents');
-    expect(conditionalExpressionWithCall(['Pictures'], hiddenFromCompiler(false)), 'false: Pictures');
+    expect(conditionalExpressionWithCall(['Pictures'], neverConstant(true)), 'true: Pictures, Documents');
+    expect(conditionalExpressionWithCall(['Pictures'], neverConstant(false)), 'false: Pictures');
   });
 
   test('gives the distance from a number to zero', () {
@@ -75,9 +75,9 @@ void main() {
   });
 
   test('gives a setting as it is, or false when it is not set', () {
-    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(true), hiddenFromCompiler('dark')), 'dark');
-    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(true), hiddenFromCompiler(true)), true);
-    expect(conditionalExpressionTestedAsBool(hiddenFromCompiler(false), hiddenFromCompiler('dark')), false);
+    expect(conditionalExpressionTestedAsBool(neverConstant(true), neverConstant('dark')), 'dark');
+    expect(conditionalExpressionTestedAsBool(neverConstant(true), neverConstant(true)), true);
+    expect(conditionalExpressionTestedAsBool(neverConstant(false), neverConstant('dark')), false);
   });
 
   test('calls a number from 1 to 9 a digit', () {

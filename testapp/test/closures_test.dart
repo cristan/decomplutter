@@ -2,7 +2,7 @@ import 'package:test/test.dart';
 import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/closures.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('builds the address for an upload', () {
@@ -19,7 +19,7 @@ void main() {
   });
 
   test('gives the chosen theme, and the dark one when none is chosen', () {
-    final themeOrDark = hiddenFromCompiler(genericClosureCapturingParameter<String>('dark'));
+    final themeOrDark = neverConstant(genericClosureCapturingParameter<String>('dark'));
     expect(themeOrDark('light'), 'light');
     expect(themeOrDark(null), 'dark');
   });
@@ -35,7 +35,7 @@ void main() {
   });
 
   test('a method that is passed on without calling it still looks up settings', () {
-    final valueOf = hiddenFromCompiler(instanceTearOff());
+    final valueOf = neverConstant(instanceTearOff());
     expect(valueOf('theme'), 'dark');
     expect(valueOf('language'), null);
   });

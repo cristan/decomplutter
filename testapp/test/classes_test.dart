@@ -2,7 +2,7 @@ import 'package:test/test.dart';
 import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/objects.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('describes a dog as an animal and a good dog', () {
@@ -33,14 +33,14 @@ void main() {
 
   test('gives the old name of a theme only when the theme gets another name', () {
     final dark = ThemeDescription()..name = 'dark';
-    expect([replacedName(dark, hiddenFromCompiler(true)), dark.name], ['dark', 'light']);
+    expect([replacedName(dark, neverConstant(true)), dark.name], ['dark', 'light']);
     final blue = ThemeDescription()..name = 'blue';
-    expect([replacedName(blue, hiddenFromCompiler(false)), blue.name], [null, 'blue']);
+    expect([replacedName(blue, neverConstant(false)), blue.name], [null, 'blue']);
   });
 
   test('says none for a theme that keeps its name', () {
-    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', hiddenFromCompiler(true)), 'dark');
-    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', hiddenFromCompiler(false)), 'none');
+    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', neverConstant(true)), 'dark');
+    expect(replacedNameOrNone(ThemeDescription()..name = 'dark', neverConstant(false)), 'none');
   });
 
   test('an upload can get its folder after it is created', () {
@@ -49,7 +49,7 @@ void main() {
 
   test('uses the folder of the upload when no other folder is given', () {
     final upload = Upload('photo.jpg')..saveIn('Download');
-    expect(lateFieldAsFallback(hiddenFromCompiler('Pictures'), upload), 'Pictures');
+    expect(lateFieldAsFallback(neverConstant('Pictures'), upload), 'Pictures');
     expect(lateFieldAsFallback(null, upload), 'Download');
   });
 

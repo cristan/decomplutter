@@ -96,11 +96,11 @@ def flaws_in_decompiled_tests():
         if count_tests_and_expects(decompiled) != count_tests_and_expects(original):
             yield f'{source.name} has lost or gained calls to test or expect'
         for call in EXPECT_THAT_ALWAYS_PASSES.finditer(decompiled):
-            yield f'{source.name} has a check that always passes (if the compiler worked out the result, use hiddenFromCompiler): {call[0]}'
+            yield f'{source.name} has a check that always passes (if the compiler worked out the result, use neverConstant): {call[0]}'
         for function in count_unused_results(decompiled) - count_unused_results(original):
             # Skips variables of the decompiled test that hold a function, such as closureSettingFieldResult.
             if re.search(rf'\b{function}\b', original):
-                yield f'{source.name} no longer uses a result of {function} (if the compiler worked out the result, use hiddenFromCompiler)'
+                yield f'{source.name} no longer uses a result of {function} (if the compiler worked out the result, use neverConstant)'
 
 
 copy_source()

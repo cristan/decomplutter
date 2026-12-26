@@ -1,7 +1,7 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/records_and_patterns.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('says whether both, one or none are true', () {
@@ -17,7 +17,7 @@ void main() {
   });
 
   test('uses the default multicast address when the list is null', () {
-    expect(multicastAddresses(hiddenFromCompiler(null)).toString(), '[(group: 224.0.0.167, port: 53317)]');
+    expect(multicastAddresses(neverConstant(null)).toString(), '[(group: 224.0.0.167, port: 53317)]');
   });
 
   test('greets a stranger when there is no name', () {

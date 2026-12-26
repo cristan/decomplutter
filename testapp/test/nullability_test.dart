@@ -1,12 +1,12 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/nullability.dart';
 
-import 'hidden_from_compiler.dart';
+import 'never_constant.dart';
 
 void main() {
   test('uses the fallback only when there is no value', () {
-    expect(ifNullWithParameter(hiddenFromCompiler(null), hiddenFromCompiler('light')), 'light');
-    expect(ifNullWithParameter(hiddenFromCompiler('dark'), hiddenFromCompiler('light')), 'dark');
+    expect(ifNullWithParameter(neverConstant(null), neverConstant('light')), 'light');
+    expect(ifNullWithParameter(neverConstant('dark'), neverConstant('light')), 'dark');
   });
 
   test('tells whether two numbers that can be missing are the same', () {
@@ -17,7 +17,7 @@ void main() {
   });
 
   test('gives a number only when one is present', () {
-    expect([nullableReturn(hiddenFromCompiler(true)), nullableReturn(hiddenFromCompiler(false))], [1, null]);
+    expect([nullableReturn(neverConstant(true)), nullableReturn(neverConstant(false))], [1, null]);
   });
 
   test('starts a new list only when there is none', () {
@@ -31,14 +31,14 @@ void main() {
   });
 
   test('has no length for a missing name', () {
-    expect(nullAwareAccess(hiddenFromCompiler(null)), null);
-    expect(nullAwareAccess(hiddenFromCompiler('DCIM')), 4);
+    expect(nullAwareAccess(neverConstant(null)), null);
+    expect(nullAwareAccess(neverConstant('DCIM')), 4);
   });
 
   test('gives false for a setting that is turned off or has no value', () {
-    expect(ifNullInConditionalExpression(hiddenFromCompiler(true), hiddenFromCompiler('dark')), 'dark');
-    expect(ifNullInConditionalExpression(hiddenFromCompiler(true), hiddenFromCompiler(null)), false);
-    expect(ifNullInConditionalExpression(hiddenFromCompiler(false), hiddenFromCompiler('dark')), false);
+    expect(ifNullInConditionalExpression(neverConstant(true), neverConstant('dark')), 'dark');
+    expect(ifNullInConditionalExpression(neverConstant(true), neverConstant(null)), false);
+    expect(ifNullInConditionalExpression(neverConstant(false), neverConstant('dark')), false);
   });
 
   test('gives the name before the last one, or "none" without names', () {
