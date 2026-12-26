@@ -6,6 +6,7 @@
 #include "VarValue.h"
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <format>
 #include <fstream>
 #include <ranges>
@@ -16,8 +17,10 @@ namespace {
 
 const std::string kNull = "null";
 const std::string kArgumentPrefix = "argument ";
+const std::string kBitsPrefix = "bits ";
+const std::string kDoublePrefix = "double ";
 
-std::string constantText(double value) { return std::format("double {:016x}", std::bit_cast<uint64_t>(value)); }
+std::string constantText(double value) { return std::format("{}{:016x}", kDoublePrefix, std::bit_cast<uint64_t>(value)); }
 std::string constantText(const std::string& value) { return value.find_first_of("\\$'\"\n\t") == std::string::npos ? "\"" + value + "\"" : ""; }
 
 std::string joined(const std::vector<std::string>& parts) {
@@ -38,6 +41,50 @@ std::vector<const DartClass*> withSuperclasses(const DartClass& cls) {
 	return classes;
 }
 
+// A field that holds `(argument >> shift & mask) / divisor`.
+struct FieldFromBits {
+	int32_t offset;
+	std::string fieldText;
+	std::string parameter;
+	int shift = 0;
+	int64_t mask = 0;
+	int64_t divisor = 0;
+
+	FieldFromBits(int32_t offset, const std::string& fieldText, const std::string& expected) : offset(offset), fieldText(fieldText) {
+		std::istringstream(expected.substr(kBitsPrefix.size())) >> parameter >> shift >> mask >> divisor;
+	}
+
+	int64_t BitsOfArgument() const {
+		const auto fieldValue = std::bit_cast<double>(std::stoull(fieldText.substr(kDoublePrefix.size()), nullptr, 16));
+		return (std::llround(fieldValue * divisor) & mask) << shift;
+	}
+	bool Fits(int64_t argument) const { return constantText((double)(argument >> shift & mask) / divisor) == fieldText; }
+};
+
+struct KnownArgument {
+	int32_t offset;
+	FieldValue value;
+	std::string calculatedText;
+};
+
+// Returns nothing when a field isn't a known double, or when no ints give the fields their values.
+std::optional<std::map<std::string, KnownArgument>> argumentsFromBits(const std::vector<FieldFromBits>& fields) {
+	std::map<std::string, int64_t> ints;
+	for (const auto& field : fields) {
+		if (!field.fieldText.starts_with(kDoublePrefix))
+			return std::nullopt;
+		ints[field.parameter] |= field.BitsOfArgument();
+	}
+	std::map<std::string, KnownArgument> arguments;
+	for (const auto& field : fields) {
+		const auto argument = ints.at(field.parameter);
+		if (!field.Fits(argument))
+			return std::nullopt;
+		arguments.try_emplace(field.parameter, KnownArgument{ field.offset, { std::to_string(argument), nullptr }, std::format("{:#x}", argument) });
+	}
+	return arguments;
+}
+
 struct ConstructorFit {
 	SourceConstructorCall call;
 	int parametersWithValue = 0;
@@ -46,7 +93,8 @@ struct ConstructorFit {
 std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor, const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField) {
 	const FieldValue null{ kNull, nullptr };
 	ConstructorFit fit{ { constructor.name } };
-	std::map<std::string, std::pair<int32_t, const FieldValue*>> fieldOfParameter;
+	std::map<std::string, KnownArgument> knownArguments;
+	std::vector<FieldFromBits> fieldsFromBits;
 	std::set<int32_t> explainedOffsets;
 	size_t index = 0;
 	for (const auto* layer : withSuperclasses(cls)) {
@@ -66,8 +114,13 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 			if (value.constantText == kNull && layer->Source()->fields[i].alwaysHoldsObject)
 				return std::nullopt;
 			const auto& expected = constructor.fieldValues[index];
+			if (expected.starts_with(kBitsPrefix)) {
+				fieldsFromBits.emplace_back(offset, value.constantText, expected);
+				explainedOffsets.insert(offset);
+				continue;
+			}
 			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
-			if (isFromParameter ? fieldOfParameter.try_emplace(expected.substr(kArgumentPrefix.size()), offset, &value).first->second.second->Equals(value)
+			if (isFromParameter ? knownArguments.try_emplace(expected.substr(kArgumentPrefix.size()), KnownArgument{ offset, value }).first->second.value.Equals(value)
 				: !expected.empty() && expected == value.constantText)
 				explainedOffsets.insert(offset);
 			else
@@ -76,20 +129,25 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 	}
 	if (index != constructor.fieldValues.size() || explainedOffsets.empty())
 		return std::nullopt;
+	const auto calculatedArguments = argumentsFromBits(fieldsFromBits);
+	if (!calculatedArguments)
+		return std::nullopt;
+	for (const auto& argument : *calculatedArguments)
+		fit.call.isExact &= knownArguments.insert(argument).second;
 
 	std::vector<SourceConstructorCall::Argument> omittedPositional;
 	for (const auto& parameter : constructor.parameters) {
-		const auto field = fieldOfParameter.find(parameter.name);
-		if (field == fieldOfParameter.end()) {
+		const auto known = knownArguments.find(parameter.name);
+		if (known == knownArguments.end()) {
 			if (parameter.isRequired && !parameter.isNamed)
 				return std::nullopt;
 			fit.call.isExact &= !parameter.isRequired;
 			continue;
 		}
-		const auto& [offset, value] = field->second;
-		fit.parametersWithValue += value->constantText != kNull;
-		const SourceConstructorCall::Argument argument{ parameter.isNamed ? parameter.name : "", offset };
-		if (!parameter.isRequired && !parameter.defaultValue.empty() && value->constantText == parameter.defaultValue) {
+		const auto& [offset, value, calculatedText] = known->second;
+		fit.parametersWithValue += value.constantText != kNull;
+		const SourceConstructorCall::Argument argument{ parameter.isNamed ? parameter.name : "", offset, calculatedText };
+		if (!parameter.isRequired && !parameter.defaultValue.empty() && value.constantText == parameter.defaultValue) {
 			if (!parameter.isNamed)
 				omittedPositional.push_back(argument);
 			continue;
@@ -103,6 +161,9 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 			fit.call.isExact = false;
 			fit.call.arguments.push_back({ std::format("field_{:x}", offset), offset });
 		}
+	// A field without an explanation can hold bits that are missing from a calculated argument.
+	if (!calculatedArguments->empty() && !fit.call.isExact)
+		return std::nullopt;
 	return fit;
 }
 

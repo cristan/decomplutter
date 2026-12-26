@@ -34,8 +34,8 @@ public:
 		if (!fields)
 			return std::nullopt;
 		DartText arguments;
-		for (const auto& [name, offset] : *fields) {
-			const auto value = fieldValue(offset, writeValue, consumed);
+		for (const auto& [name, offset, calculatedText] : *fields) {
+			const auto value = calculatedText.empty() ? fieldValue(offset, writeValue, consumed) : literal(calculatedText);
 			if (!value)
 				return std::nullopt;
 			arguments += (arguments == "" ? "" : ", ") + name + (name.empty() ? "" : ": ") + value->text;
@@ -67,7 +67,7 @@ public:
 		std::vector<SsaValue*> values;
 		if (sourceCall) {
 			for (const auto& argument : sourceCall->arguments)
-				if (const auto store = storeOfField.find(argument.offset); store != storeOfField.end() && store->second.value != nullptr)
+				if (const auto store = storeOfField.find(argument.offset); argument.calculatedText.empty() && store != storeOfField.end() && store->second.value != nullptr)
 					values.push_back(store->second.value);
 			return values;
 		}

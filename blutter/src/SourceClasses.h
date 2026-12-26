@@ -54,7 +54,8 @@ struct SourceClass {
 		// Whether it stands for the calls that pass only these parameters, such as `Duration(microseconds: n)`, whose field also depends on the other parameters.
 		bool hasOnlySomeParameters;
 		std::vector<Parameter> parameters;
-		// What each field of the object gets, those of the superclass first: a constant or, after `argument `, the name of a parameter.
+		// What each field gets, those of the superclass first: a constant, `argument child` for the parameter `child`,
+		// or `bits value 24 255 255` for `(value >> 24 & 255) / 255` with the parameter `value`.
 		std::vector<std::string> fieldValues;
 	};
 	std::vector<Field> fields;
@@ -89,6 +90,8 @@ struct SourceConstructorCall {
 		// Empty for a positional argument.
 		std::string name;
 		int32_t offset;
+		// Empty when the argument is the value of the field at the offset.
+		std::string calculatedText;
 	};
 	std::string constructorName;
 	std::vector<Argument> arguments;

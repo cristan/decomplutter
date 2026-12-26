@@ -189,8 +189,8 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
 	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
-		for (const auto& [name, offset] : sourceCall->arguments) {
-			const auto value = valueAt(offset);
+		for (const auto& [name, offset, calculatedText] : sourceCall->arguments) {
+			const auto value = calculatedText.empty() ? valueAt(offset) : calculatedText;
 			if (!value)
 				return std::nullopt;
 			addArgument(name, *value);

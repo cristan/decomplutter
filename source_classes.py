@@ -37,6 +37,14 @@ class Argument:
 
 
 @dataclass(frozen=True)
+class Calculation:
+    """What operations with known ints make of an int argument, such as `(value >> 24 & 0xff) / 255`."""
+    parameter: str
+    # The operator and the known int of each operation, in the order in which they run.
+    operations: tuple
+
+
+@dataclass(frozen=True)
 class EnumValue:
     enum: str
     name: str
@@ -96,6 +104,10 @@ def text_of(value) -> str:
     """Returns the text by which decomplutter compares a constant with one of the app, or an empty text for a value that isn't known."""
     if isinstance(value, Argument):
         return f'argument {value.parameter}'
+    if isinstance(value, Calculation):
+        operations = value.operations if value.operations[0][0] == '>>' else (('>>', 0), *value.operations)
+        symbols, numbers = zip(*operations)
+        return ' '.join(('bits', value.parameter, *map(str, numbers))) if symbols == ('>>', '&', '/') else ''
     if isinstance(value, EnumValue):
         return f'{value.enum}.{value.name}'
     if isinstance(value, TearOff):
@@ -106,7 +118,7 @@ def text_of(value) -> str:
         return f'"{value}"'
     if isinstance(value, (Instance, tuple)):
         parts = [text_of(part) for part in (value.values if isinstance(value, Instance) else value)]
-        if '' in parts or any(part.startswith('argument ') for part in parts):
+        if '' in parts or any(part.startswith(('argument ', 'bits ')) for part in parts):
             return ''
         return f'{value.declaration.name}({", ".join(parts)})' if isinstance(value, Instance) else f'[{", ".join(parts)}]'
     if value is None:
@@ -406,6 +418,11 @@ class DartSource:
         for value, other in (operands, operands[::-1]) if symbol == '+' else ():
             if isinstance(value, Argument) and value.type == 'int' and value.fallback is None and type(other) is int and other == 0:
                 return value
+        if len(operands) == 2 and type(operands[1]) is int:
+            if isinstance(operands[0], Argument) and operands[0].type == 'int' and operands[0].fallback is None:
+                return Calculation(operands[0].parameter, ((symbol, operands[1]),))
+            if isinstance(operands[0], Calculation):
+                return Calculation(operands[0].parameter, (*operands[0].operations, (symbol, operands[1])))
         if any(type(operand) not in (int, float) for operand in operands):
             if symbol == '!' and type(operands[0]) is bool:
                 return not operands[0]

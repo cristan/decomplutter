@@ -87,6 +87,9 @@ Widget inlinedWidgetConstructor(Widget child) => SizedBox.expand(child: child);
 Color themeColor(BuildContext context) => Theme.of(context).colorScheme.primary;
 
 @neverInline
+MaterialColor materialColor() => Colors.red;
+
+@neverInline
 Future<void> navigation(BuildContext context, String route) => Navigator.of(context).pushNamed(route);
 
 @neverInline
@@ -190,6 +193,7 @@ void exerciseWidgets() {
   use(statefulWidgetConstructor(unknown()));
   use(inlinedWidgetConstructor(unknown()));
   use(themeColor(unknown()));
+  use(materialColor());
   use(navigation(unknown(), unknown()));
   use(screenSize(unknown()));
   use(changeNotifier(unknown()));
