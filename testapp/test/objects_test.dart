@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/objects.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('tells whether a text is empty, also when it was used before', () {
     expect(callAfterCallInBranch('', true), true);
@@ -33,6 +35,6 @@ void main() {
   test('tells the constant object from a new one', () {
     expect(isConstObject(const Object()), true);
     expect(isConstObject(Object()), false);
-    expect(isConstObject(tokenOfUnchanged()), true);
+    expect(isConstObject(hiddenFromCompiler(tokenOfUnchanged)()), true);
   });
 }

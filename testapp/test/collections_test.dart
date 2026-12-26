@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/collections.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('keeps only the numbers above zero', () {
     expect(listWhere([-1, 0, 1]), [1]);
@@ -41,7 +43,7 @@ void main() {
   });
 
   test('lists the waiting times: one second and five minutes', () {
-    expect(constListOfObjects().toString(), '[0:00:01.000000, 0:05:00.000000]');
+    expect(hiddenFromCompiler(constListOfObjects)().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });
 
   test('keeps a name once when it is added twice', () {

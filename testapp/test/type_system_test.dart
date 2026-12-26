@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:testapp/features/type_system.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('tells an error of a web request from other errors', () {
     expect(isHttpError(const HttpException('404')), true);
@@ -79,7 +81,7 @@ void main() {
   });
 
   test('has a different icon for each kind of file', () {
-    expect([shortMethodsOfSubclasses(Medium()), shortMethodsOfSubclasses(Photo()), shortMethodsOfSubclasses(Panorama())], ['file', 'image', 'wide image']);
+    expect([shortMethodsOfSubclasses(hiddenFromCompiler(Medium())), shortMethodsOfSubclasses(hiddenFromCompiler(Photo())), shortMethodsOfSubclasses(hiddenFromCompiler(Panorama()))], ['file', 'image', 'wide image']);
   });
 
   test('tells whether a label has more than five letters', () {

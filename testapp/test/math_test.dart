@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/math.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('tells whether a number is less than another', () {
     expect(intLessThan(443, 53317), true);
@@ -104,11 +106,11 @@ void main() {
   });
 
   test('gives a decimal back, and zero for a text', () {
-    expect([doubleOrZero('LocalSend'), doubleOrZero(-0.1)], [0.0, -0.1]);
+    expect([doubleOrZero(hiddenFromCompiler('LocalSend')), doubleOrZero(-0.1)], [0.0, -0.1]);
   });
 
   test('drops the decimals of a number, and gives zero for a text', () {
-    expect([numToIntOrZero('LocalSend'), numToIntOrZero(360.5)], [0, 360]);
+    expect([numToIntOrZero(hiddenFromCompiler('LocalSend')), numToIntOrZero(360.5)], [0, 360]);
   });
 
   test('accepts a decimal, and refuses a text', () {

@@ -1,13 +1,15 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/exceptions.dart';
 
+import 'hidden_from_compiler.dart';
+
 void main() {
   test('reads a number, or gives 0 for text that is no number', () {
     expect([tryCatch('53317'), tryCatch('1.18.1')], [53317, 0]);
   });
 
   test('gives "none" when there is no text', () {
-    expect([catchNullCheck('DCIM'), catchNullCheck(null)], ['DCIM', 'none']);
+    expect([catchNullCheck('DCIM'), catchNullCheck(hiddenFromCompiler(null))], ['DCIM', 'none']);
   });
 
   test('gives -1 for text that is no number', () {
