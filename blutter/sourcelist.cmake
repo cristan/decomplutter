@@ -79,6 +79,8 @@ set(SRCS
     ElfHelper.h
     EvaluationOrder.cpp
     EvaluationOrder.h
+    FieldStore.cpp
+    FieldStore.h
     FilledArray.cpp
     FilledArray.h
     FridaWriter.cpp

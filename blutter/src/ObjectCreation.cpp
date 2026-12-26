@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "FieldStore.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
@@ -17,14 +18,6 @@ namespace {
 // The object is complete after its last store, and nothing uses it before.
 class ObjectCreation : public Operation {
 public:
-	struct FieldStore {
-		uint64_t addr;
-		A64::Register reg;
-		// Null when the SSA doesn't track the register.
-		SsaValue* value;
-		std::optional<int64_t> constantInt;
-	};
-
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
 		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs)
 		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
@@ -36,7 +29,8 @@ public:
 			return std::nullopt;
 		DartText arguments;
 		for (const auto& [name, offset, calculatedText] : *fields) {
-			const auto value = calculatedText.empty() ? fieldValue(offset, writeValue, consumed) : literal(calculatedText);
+			const auto store = storeOfField.find(offset);
+			const auto value = !calculatedText.empty() ? literal(calculatedText) : store == storeOfField.end() ? literal("null") : storedValue(*constructor.cls, offset, store->second, writeValue, consumed);
 			if (!value)
 				return std::nullopt;
 			arguments += (arguments == "" ? "" : ", ") + name + (name.empty() ? "" : ": ") + value->text;
@@ -117,38 +111,7 @@ private:
 		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
 		return publicFactory != nullptr ? *publicFactory->cls : *constructor.cls;
 	}
-
-	std::optional<Expression> fieldValue(int32_t offset, const ValueWriter& writeValue, Consumed& consumed) const {
-		const auto store = storeOfField.find(offset);
-		if (store == storeOfField.end())
-			return literal("null");
-		if (store->second.constantInt)
-			return literal(std::to_string(*store->second.constantInt));
-		if (store->second.reg != A64::Register::ZR)
-			return writeValue(store->second.addr, store->second.reg, consumed);
-		if (!constructor.cls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
-			return literal("0");
-		// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
-		const auto type = constructor.cls->TypeOfUnboxedField(offset);
-		return type ? std::optional(literal(type == DartClass::UnboxedType::Double ? "0.0" : "0")) : std::nullopt;
-	}
 };
-
-std::optional<SourceConstructorCall> sourceCallOf(const FunctionInstructions& code, const DartClass& cls, const std::map<int32_t, ObjectCreation::FieldStore>& storeOfField,
-	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
-	std::map<int32_t, FieldValue> valueOfField;
-	for (const auto& [offset, store] : storeOfField) {
-		const bool isUnboxedDouble = cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize) && cls.TypeOfUnboxedField(offset) == DartClass::UnboxedType::Double;
-		const VarDouble zero(0);
-		const VarInteger smiZero(0, dart::kSmiCid);
-		const VarNull null;
-		const VarInteger constantInt(store.constantInt.value_or(0), VarValue::NativeInt);
-		const VarValue* constant = store.constantInt ? &constantInt : store.reg == A64::NULL_REG ? &null : store.reg != A64::Register::ZR ? code.ConstantReadAt(store.addr, store.reg)
-			: isUnboxedDouble ? static_cast<const VarValue*>(&zero) : &smiZero;
-		valueOfField.emplace(offset, FieldValue{ sourceConstantText(constant, fieldsConstructorOfClassId), store.value });
-	}
-	return sourceConstructorCall(cls, valueOfField, false);
-}
 
 }  // namespace
 
@@ -164,7 +127,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(il));
 	if (!initialized)
 		return nullptr;
-	std::map<int32_t, ObjectCreation::FieldStore> storeOfField;
+	std::map<int32_t, FieldStore> storeOfField;
 	std::string unsetFieldNames;
 	for (const auto& [offset, store] : initialized->storeOfField) {
 		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
@@ -174,7 +137,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		}
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };
 	}
-	auto sourceCall = sourceCallOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId);
+	auto sourceCall = sourceConstructorCall(*constructor->second.cls, fieldValuesOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId), false);
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
 }
 
