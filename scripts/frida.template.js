@@ -256,7 +256,7 @@ function isFieldNative(fieldBitmap, offset) {
 // tptr (tagged pointer) is only for tagged object (HeapBit in address except Smi)
 // return format: value
 function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
-    if (depthLeft <= 0 && [CidArray, CidGrowableArray, CidSet, CidMap].includes(cls.id)) {
+    if (depthLeft <= 0 && [CidArray, CidImmutableArray, CidGrowableArray, CidSet, CidConstSet, CidMap, CidConstMap].includes(cls.id)) {
         return 'no more recursive';
     }
 
@@ -277,6 +277,7 @@ function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
     case CidDouble:
         return getDartDouble(ptr, cls);
     case CidArray:
+    case CidImmutableArray:
         return getDartArray(ptr, cls, depthLeft);
     case CidGrowableArray:
         return getDartGrowableArray(ptr, cls, depthLeft);
@@ -299,8 +300,10 @@ function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
     case CidClosure:
         return getDartClosure(ptr, cls);
     case CidSet:
+    case CidConstSet:
         return getDartSet(ptr, cls, depthLeft);
     case CidMap:
+    case CidConstMap:
         return getDartMap(ptr, cls, depthLeft);
     }
 

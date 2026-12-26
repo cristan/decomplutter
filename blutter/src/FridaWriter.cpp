@@ -28,9 +28,12 @@ void FridaWriter::Create(const char* filename)
 	of << "const CidString = " << dart::kOneByteStringCid << ";\n";
 	of << "const CidTwoByteString = " << dart::kTwoByteStringCid << ";\n";
 	of << "const CidArray = " << dart::kArrayCid << ";\n";
+	of << "const CidImmutableArray = " << dart::kImmutableArrayCid << ";\n";
 	of << "const CidGrowableArray = " << dart::kGrowableObjectArrayCid << ";\n";
 	of << "const CidSet = " << dart::kSetCid << ";\n";
+	of << "const CidConstSet = " << dart::kConstSetCid << ";\n";
 	of << "const CidMap = " << dart::kMapCid << ";\n";
+	of << "const CidConstMap = " << dart::kConstMapCid << ";\n";
 	of << "const CidClosure = " << dart::kClosureCid << ";\n";
 	of << "const CidUint8Array = " << dart::kTypedDataUint8ArrayCid << ";\n";
 	of << "const CidInt8Array = " << dart::kTypedDataInt8ArrayCid << ";\n";
@@ -82,8 +85,9 @@ void FridaWriter::Create(const char* filename)
 				of << "dataOffset:" << AOT_TwoByteString_data_offset << "},\n";
 				break;
 			case dart::kArrayCid:
+			case dart::kImmutableArrayCid:
 				of << "{id:" << dartCls->Id() << ",";
-				of << "name:\"List\",";
+				of << "name:\"" << (dartCls->Id() == dart::kArrayCid ? "List" : "_ImmutableList") << "\",";
 				//dart::Array::kBytesPerElement is same as a compressed pointer size
 				of << "lenOffset:" << AOT_Array_length_offset << ",";
 				of << "dataOffset:" << AOT_Array_data_offset << ",";
@@ -97,16 +101,18 @@ void FridaWriter::Create(const char* filename)
 				of << "typeOffset:" << AOT_GrowableObjectArray_type_arguments_offset << "},\n";
 				break;
 			case dart::kSetCid:
+			case dart::kConstSetCid:
 				of << "{id:" << dartCls->Id() << ",";
-				of << "name:\"Set\",";
+				of << "name:\"" << (dartCls->Id() == dart::kSetCid ? "Set" : "_ConstSet") << "\",";
 				of << "usedOffset:" << AOT_LinkedHashBase_used_data_offset << ",";
 				of << "delOffset:" << AOT_LinkedHashBase_deleted_keys_offset << ",";
 				of << "dataOffset:" << AOT_LinkedHashBase_data_offset << ",";
 				of << "typeOffset:" << AOT_LinkedHashBase_type_arguments_offset << "},\n";
 				break;
 			case dart::kMapCid:
+			case dart::kConstMapCid:
 				of << "{id:" << dartCls->Id() << ",";
-				of << "name:\"Map\",";
+				of << "name:\"" << (dartCls->Id() == dart::kMapCid ? "Map" : "_ConstMap") << "\",";
 				of << "usedOffset:" << AOT_LinkedHashBase_used_data_offset << ",";
 				of << "delOffset:" << AOT_LinkedHashBase_deleted_keys_offset << ",";
 				of << "dataOffset:" << AOT_LinkedHashBase_data_offset << ",";
