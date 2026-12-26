@@ -109,8 +109,8 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), reaching.registersWithPossibleArguments.contains((int)reg)))
 				return;
 			const auto writers = code.LastWritersBefore(il->Start(), [&](ILInstr* writer) { return code.WritesRegister(writer, reg); });
-			// The code loads an arguments descriptor into r4 as a constant, so a value copied to r4 is something else.
-			if (reg == A64::Register::R4 && std::ranges::all_of(writers, [](const ILInstr* writer) { return writer != nullptr && (writer->Kind() == ILInstr::LoadFrameSlot || writer->Kind() == ILInstr::MoveReg || writer->Kind() == ILInstr::SetupParameters); }))
+			// The code loads an arguments descriptor into r4 as a constant, so any other value in r4 isn't one.
+			if (reg == A64::Register::R4 && std::ranges::any_of(writers, [](const ILInstr* writer) { return writer != nullptr && writer->Kind() != ILInstr::LoadValue; }))
 				return;
 			const auto held = reaching.furtherRegisterAtCall.find({ il->Start(), (int)reg });
 			const bool isLeftByCall = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
