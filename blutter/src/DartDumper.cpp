@@ -815,9 +815,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, dartFn->GetAnalyzedData()->params, isRecovered, isGenerativeConstructor, dispatchTargetsAt, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
+			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), thisClass, dispatchedMembersOf, app.IsObfuscated());
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
-		result.calledMembers = MembersCalledOnTypes(code, dartFn->GetAnalyzedData()->params, thisClass, contexts, dispatchedMembersOf, app);
 		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, isGenerativeConstructor ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());

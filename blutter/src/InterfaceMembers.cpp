@@ -1,8 +1,5 @@
 #include "pch.h"
 #include "InterfaceMembers.h"
-#include "CapturedThis.h"
-#include "CodeAnalyzer.h"
-#include "DartApp.h"
 #include "DartClass.h"
 #include "DartClassHeader.h"
 #include "DartEmitter.h"
@@ -10,78 +7,12 @@
 #include "DartFunction.h"
 #include "FunctionCode.h"
 #include "FunctionInstructions.h"
-#include "LateFieldRead.h"
+#include "FunctionValues.h"
 #include "il.h"
 #include <algorithm>
 #include <ranges>
 
 namespace {
-
-class StaticTypes {
-public:
-	StaticTypes(const FunctionInstructions& code, const FnParams& params, const DartClass* thisClass, FunctionContexts& contexts, const DartApp& app)
-		: code(code), params(params), thisClass(thisClass), contexts(contexts), app(app) {}
-
-	// Returns the class of the type that the source declares for the value, or null when that isn't known.
-	const DartClass* ClassOf(SsaValue* value) const {
-		if (thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{}))
-			return thisClass;
-		if (const auto read = FindLateFieldRead(code, value))
-			return FieldReadBy(code, *read).DeclaredClass();
-		if (value->kind == SsaValue::Param)
-			return classOfParameter(value->paramIndex);
-		if (const auto* load = code.StaticFieldLoadOf(value)) {
-			const auto* field = app.StaticFieldAt(load->fieldOffset);
-			return field != nullptr ? field->DeclaredClass() : nullptr;
-		}
-		if (auto* load = code.FieldLoadOf(value))
-			return classOfField(*load);
-		const auto* callee = calledFunction(code.DefinitionOf(value));
-		return callee != nullptr ? classOfResult(*callee) : nullptr;
-	}
-
-private:
-	const FunctionInstructions& code;
-	const FnParams& params;
-	const DartClass* thisClass;
-	FunctionContexts& contexts;
-	const DartApp& app;
-
-	const DartClass* classOfType(const dart::AbstractType& type) const {
-		return type.IsType() ? app.GetClass(type.type_class_id()) : nullptr;
-	}
-
-	const DartClass* classOfParameter(int index) const {
-		const auto number = params.ArgNumber(index);
-		const auto known = number ? params.classOfArg.find(*number) : params.classOfArg.end();
-		return known != params.classOfArg.end() ? known->second : nullptr;
-	}
-
-	const DartClass* classOfField(const LoadFieldInstr& load) const {
-		SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
-		const auto* cls = object != nullptr ? ClassOf(object) : nullptr;
-		if (cls == nullptr || (cls->IsImplementedByOthers() && cls != thisClass))
-			return nullptr;
-		const int32_t offset = (int32_t)load.offset + dart::kHeapObjectTag;
-		if (const auto* field = cls->SourceField(offset))
-			return field->cls;
-		for (; cls != nullptr; cls = cls->Parent())
-			if (const auto* field = cls->InstanceField(offset))
-				return field->DeclaredClass();
-		return nullptr;
-	}
-
-	const DartClass* classOfResult(const DartFunction& callee) const {
-		const auto resultOf = [&](const DartFunction& fn) -> const DartClass* {
-			if (const auto& type = signatureOf(fn); !type.IsNull())
-				return classOfType(dart::AbstractType::Handle(type.result_type()));
-			const auto* method = fn.Class().SourceMethod(fn.Name());
-			return method != nullptr ? method->returnedClass : nullptr;
-		};
-		const auto* cls = resultOf(callee);
-		return std::ranges::all_of(callee.CallableFunctionsWithItsCode(), [&](const DartFunction* fn) { return resultOf(*fn) == cls; }) ? cls : nullptr;
-	}
-};
 
 bool isInstanceMember(const DartFunction& fn) {
 	const auto& func = dart::Function::Handle(fn.Ptr());
@@ -105,13 +36,15 @@ std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 
 }  // namespace
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, const FnParams& params, const DartClass* thisClass, FunctionContexts& contexts,
-	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const DartApp& app) {
-	const StaticTypes types(code, params, thisClass, contexts, app);
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values, const DartClass* thisClass,
+	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, bool isObfuscated) {
 	std::set<CalledMember> called;
 	const auto add = [&](SsaValue* receiver, const std::function<std::string(const DartClass&)>& nameOfMember) {
-		const auto* type = receiver != nullptr ? types.ClassOf(receiver) : nullptr;
-		const auto name = type != nullptr && isDeclaredInDartFolder(*type, app.IsObfuscated()) && (type->IsAbstract() || !contexts.PathsToThis(receiver).contains(FieldPath{})) ? nameOfMember(*type) : "";
+		if (receiver == nullptr)
+			return;
+		const bool isThis = values.IsThis(receiver);
+		const auto* type = isThis ? thisClass : values.DeclaredClassOf(receiver);
+		const auto name = type != nullptr && isDeclaredInDartFolder(*type, isObfuscated) && (type->IsAbstract() || !isThis) ? nameOfMember(*type) : "";
 		if (!name.empty())
 			called.insert({ type, name });
 	};
