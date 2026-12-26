@@ -8,7 +8,7 @@
 #include <ranges>
 
 static bool isCall(ILInstr* il) {
-	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall
+	return il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall || il->Kind() == ILInstr::DynamicCall || il->Kind() == ILInstr::ThrowRuntimeError
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.id == ARM64_INS_BLR);
 }
 

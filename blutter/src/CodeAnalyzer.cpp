@@ -264,7 +264,10 @@ CallerValueUse UseOfCallerValue(const DartApp& app, const std::vector<MachineIns
 					isKept = isKept && callee->AsStub()->KeepsRegisters();
 					continue;
 				}
-				if (isKept)
+				// A call before a trap is one of the Dart runtime that throws an error.
+				// It takes its arguments on the stack, so it doesn't read the register.
+				const bool throwsRuntimeError = instr.id == ARM64_INS_BLR && index + 1 < code.size() && code[index + 1].id == ARM64_INS_BRK;
+				if (isKept && !throwsRuntimeError)
 					use.callAddrs.push_back(instr.addr);
 				break;
 			}

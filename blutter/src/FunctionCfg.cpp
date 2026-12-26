@@ -253,6 +253,11 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	for (size_t i = 0; i < n; ++i)
 		instrIdxOfAddr[instrs[i].addr] = i;
 
+	std::unordered_set<uint64_t> addrsOfTrapsAfterThrow;
+	for (const auto& il : fnData.il_insns)
+		if (il->Kind() == ILInstr::ThrowRuntimeError)
+			addrsOfTrapsAfterThrow.insert(il->End() - dart::Instr::kInstrSize);
+
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
 	std::map<uint64_t, uint64_t> jumpToSlowPathAt;
 	for (const auto& il : fnData.il_insns) {
@@ -280,7 +285,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	std::vector<TermKind> term(n, TermKind::None);
 	for (size_t i = 0; i < n; ++i)
 		if (!addrsOfBranchesWithoutEdge.contains(instrs[i].addr))
-			term[i] = callsThrowingStub(instrs[i], fnData.app) ? TermKind::ThrowingStubCall : classify(instrs[i]);
+			term[i] = callsThrowingStub(instrs[i], fnData.app) || addrsOfTrapsAfterThrow.contains(instrs[i].addr) ? TermKind::ThrowingStubCall : classify(instrs[i]);
 
 	std::vector<uint64_t> leaders{ firstAddr };
 	std::ranges::copy(jumpToSlowPathAt | std::views::keys, std::back_inserter(leaders));

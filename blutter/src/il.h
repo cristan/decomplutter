@@ -85,6 +85,7 @@ public:
 		CompareDouble,
 		CallMathFunction,
 		DoubleToInt,
+		ThrowRuntimeError,
 	};
 
 	ILInstr(const ILInstr&) = delete;
@@ -434,6 +435,20 @@ public:
 protected:
 	DartFnBase* fnBase;
 	uint64_t addr;
+};
+
+// A call of the Dart runtime to throw an error, such as IntegerDivisionByZeroException.
+class ThrowRuntimeErrorInstr : public ILInstr {
+public:
+	ThrowRuntimeErrorInstr(AddrRange addrRange, std::string runtimeEntry, int argumentCount) : ILInstr(ThrowRuntimeError, addrRange), runtimeEntry(std::move(runtimeEntry)), argumentCount(argumentCount) {}
+
+	virtual std::string ToString() {
+		return "throw " + runtimeEntry;
+	}
+
+	const std::string runtimeEntry;
+	// The code pushes the arguments right before.
+	const int argumentCount;
 };
 
 inline bool IsCallTo(ILInstr* il, const std::string& fullName) {

@@ -59,6 +59,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processAllocateStackInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCheckStackOverflowInstr,
 	&FunctionAnalyzer::processCallLeafRuntime,
+	(AsmMatcherFn) &FunctionAnalyzer::processThrowRuntimeErrorInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallThroughLrInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processTestTypeInstr,
 	&FunctionAnalyzer::processFrameSlotInstr,

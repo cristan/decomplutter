@@ -104,8 +104,13 @@ private:
 	std::vector<std::vector<ILInstr*>> bucket;
 	// The bytes the current block's register pushes have added to the stack, minus what its pops have removed.
 	int pushedBytes = 0;
-	// The value each of those pushes stored, keyed by its slot's depth: pushedBytes counted up to and including that slot.
-	std::map<int, SsaValue*> pushedValues;
+	struct PushedRegister {
+		uint64_t addr;
+		int reg;
+		SsaValue* value;
+	};
+	// What each of those pushes stored, keyed by its slot's depth: pushedBytes counted up to and including that slot.
+	std::map<int, PushedRegister> pushedRegisters;
 	// The (instruction address, register) of each store the current block has made on the stack since its previous call, keyed by slot, counted in words above SP.
 	std::map<int, std::pair<uint64_t, int>> stackArgumentsOfNextCall;
 	std::optional<int> registerArgumentCountOfNextCall;
@@ -762,6 +767,14 @@ private:
 		case ILInstr::RestoreRegister:
 			pop(static_cast<RestoreRegisterInstr*>(il)->dstRegs, block, addr);
 			break;
+		case ILInstr::ThrowRuntimeError:
+			for (int slot = 0; slot < static_cast<ThrowRuntimeErrorInstr*>(il)->argumentCount; ++slot) {
+				const auto& pushed = pushedRegisters.at(pushedBytes - slot * 8);
+				reaching.stackArgumentAtCall[{ addr, slot }] = { pushed.addr, pushed.reg };
+				if (pushed.value != nullptr)
+					reaching.useOf[{ pushed.addr, pushed.reg }] = pushed.value;
+			}
+			break;
 		case ILInstr::Unknown: {
 			const auto& instr = static_cast<UnknownInstr*>(il)->machineInstr;
 			for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg)
@@ -924,7 +937,7 @@ private:
 			SsaValue* value = isSsaReg((int)regs[i]) ? readVariable(RegVar((int)regs[i]), block) : nullptr;
 			if (value != nullptr)
 				recordUse(addr, regName((int)regs[i]), value);
-			pushedValues[pushedBytes - i * 8] = value;
+			pushedRegisters[pushedBytes - i * 8] = { addr, (int)regs[i], value };
 		}
 	}
 
@@ -934,9 +947,9 @@ private:
 		for (int i = 0; i < (int)regs.size(); ++i) {
 			if (!isSsaReg((int)regs[i]))
 				continue;
-			const auto slot = pushedValues.find(pushedBytes - i * 8);
-			if (slot != pushedValues.end() && slot->second != nullptr)
-				writeVariable(RegVar((int)regs[i]), block, slot->second);
+			const auto slot = pushedRegisters.find(pushedBytes - i * 8);
+			if (slot != pushedRegisters.end() && slot->second.value != nullptr)
+				writeVariable(RegVar((int)regs[i]), block, slot->second.value);
 			else
 				defineRegister((int)regs[i], block, addr);
 		}
@@ -970,7 +983,7 @@ private:
 	}
 
 	void fillBlock(int block) {
-		pushedValues.clear();
+		pushedRegisters.clear();
 		pushedBytes = 0;
 		stackArgumentsOfNextCall.clear();
 		registerArgumentCountOfNextCall.reset();

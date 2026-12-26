@@ -431,6 +431,37 @@ std::unique_ptr<CallInstr> FunctionAnalyzer::processCallThroughLrInstr(AsmIterat
 	return std::make_unique<CallInstr>(insn.Wrap(marker.Take()), target, target->Address());
 }
 
+std::unique_ptr<ThrowRuntimeErrorInstr> FunctionAnalyzer::processThrowRuntimeErrorInstr(AsmIterator& insn)
+{
+	// From Assembler::CallRuntime()
+	// 0x45956c: ldr  x5, [x26, #0x4b8]  ; THR::IntegerDivisionByZeroException
+	// 0x459570: mov  x4, #0
+	// 0x459574: ldr  x30, [x26, #0x210]  ; THR::call_to_runtime_entry_point
+	// 0x459578: blr  x30
+	// 0x45957c: brk  #0
+	if (insn.id() != ARM64_INS_LDR || insn.ops(0).reg != ARM64_REG_X5 || insn.ops(1).mem.base != CSREG_DART_THR)
+		return nullptr;
+	const auto& runtimeEntry = GetThreadOffsetName(insn.ops(1).mem.disp);
+	if (runtimeEntry.find("Error") == std::string::npos && runtimeEntry.find("Exception") == std::string::npos)
+		return nullptr;
+	InsnMarker marker(insn);
+	++insn;
+	if (!insn.IsMovz() || insn.ops(0).reg != ARM64_REG_X4)
+		return nullptr;
+	const int argumentCount = (int)insn.ops(1).imm;
+	++insn;
+	if (!isThreadLoad(insn, "call_to_runtime_entry_point") || insn.ops(0).reg != CSREG_DART_LR)
+		return nullptr;
+	++insn;
+	if (insn.id() != ARM64_INS_BLR || insn.ops(0).reg != CSREG_DART_LR)
+		return nullptr;
+	++insn;
+	if (insn.id() != ARM64_INS_BRK)
+		return nullptr;
+	++insn;
+	return std::make_unique<ThrowRuntimeErrorInstr>(insn.Wrap(marker.Take()), runtimeEntry, argumentCount);
+}
+
 std::unique_ptr<GdtCallInstr> FunctionAnalyzer::processGdtCallInstr(AsmIterator& insn)
 {
 	// https://mrale.ph/dartvm/#global-dispatch-table-gdt

@@ -111,6 +111,7 @@ public:
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallInstr(AsmIterator& insn);
 	std::unique_ptr<CallInstr> processCallThroughLrInstr(AsmIterator& insn);
+	std::unique_ptr<ThrowRuntimeErrorInstr> processThrowRuntimeErrorInstr(AsmIterator& insn);
 	std::unique_ptr<GdtCallInstr> processGdtCallInstr(AsmIterator& insn);
 	std::unique_ptr<ReturnInstr> processReturnInstr(AsmIterator& insn);
 	std::unique_ptr<TestTypeInstr> processTestTypeInstr(AsmIterator& insn);

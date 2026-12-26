@@ -113,6 +113,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::ClosureCall: return "closure call";
 	case ILInstr::DynamicCall: return "dynamic call";
 	case ILInstr::CallLeafRuntime: return "runtime call";
+	case ILInstr::ThrowRuntimeError: return "throw or other call that never returns";
 	case ILInstr::FfiCall: return "native call";
 	case ILInstr::LoadValue: return "constant";
 	case ILInstr::LoadField: return "field read";
