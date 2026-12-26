@@ -1,6 +1,7 @@
 // The apps import material.dart, and Flutter versions before 3.47 have nothing to replace it with.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'support.dart';
 
@@ -190,6 +191,11 @@ class _SearchFieldState extends State<SearchField> {
 @neverInline
 Widget textFieldWithController() => const SearchField();
 
+const _channel = MethodChannel('com.example.testapp/battery');
+
+@neverInline
+Future<int?> methodChannelCall(String unit) => _channel.invokeMethod<int>('getBatteryLevel', {'unit': unit});
+
 @entryPoint
 void exerciseWidgets() {
   use(statelessBuild(unknown(), unknown()));
@@ -209,4 +215,5 @@ void exerciseWidgets() {
   use(navigatorPush(unknown(), unknown()));
   use(showConfirmationDialog(unknown(), unknown()));
   use(textFieldWithController());
+  use(methodChannelCall(unknown()));
 }

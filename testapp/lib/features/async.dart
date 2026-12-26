@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:flutter/services.dart';
-
 import 'support.dart';
 
 @neverInline
@@ -112,11 +110,6 @@ Iterable<int> syncGeneratorDelegating(int count) sync* {
   yield* syncGenerator(count);
 }
 
-const _channel = MethodChannel('com.example.testapp/battery');
-
-@neverInline
-Future<int?> methodChannelCall(String unit) => _channel.invokeMethod<int>('getBatteryLevel', {'unit': unit});
-
 @entryPoint
 void exerciseAsync() {
   use(awaitCall(unknown()));
@@ -139,5 +132,4 @@ void exerciseAsync() {
   use(futureCatchError(unknown()));
   use(futureWhenComplete(unknown(), unknown()));
   use(syncGeneratorDelegating(unknown()));
-  use(methodChannelCall(unknown()));
 }
