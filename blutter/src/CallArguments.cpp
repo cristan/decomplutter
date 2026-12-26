@@ -172,8 +172,12 @@ std::optional<std::vector<A64::Register>> CallArguments::argumentRegisters(DartF
 std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const {
 	const auto* analyzed = fn.GetAnalyzedData();
 	const auto& sig = signatureOf(fn);
-	if (sig.IsNull())
+	if (sig.IsNull()) {
+		const auto* sourceMethod = fn.Class().SourceMethod(fn.Name());
+		if (sourceMethod != nullptr && sourceMethod->hasFixedParameters && sourceMethod->parameters.empty())
+			return std::vector<A64::Register>{};
 		return argumentRegisters(fn, call) ? ExplicitParameterRegisters(fn) : std::nullopt;
+	}
 	if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 		return std::nullopt;
 	if (sig.NumParameters() == sig.num_implicit_parameters())

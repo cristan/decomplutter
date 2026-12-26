@@ -5,4 +5,8 @@ void main() {
   test('writes a date as text', () {
     expect(isoString(DateTime.parse('2026-12-04 15:16:04 -0800')), '2026-12-04T23:16:04.000Z');
   });
+
+  test('leaves a time that is already in UTC unchanged', () {
+    expect(isoString(toUtc(DateTime.parse('2026-12-04T23:16:04.000Z'))), '2026-12-04T23:16:04.000Z');
+  });
 }
