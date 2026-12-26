@@ -327,24 +327,24 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 			}
 }
 
-// The functions written as Dart inside a class: its functions, with the closures written inside them.
-// A closure can be written inside more than one function, and closures can create each other, so each is added once.
-std::unordered_set<const DartFunction*> functionsWrittenInClasses(const std::vector<DartFile>& dartFiles, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
-	const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
+// Returns the function's code and that of the closures that dart/ has inside it, at any depth.
+std::vector<const FunctionCode*> withWrittenClosures(const FunctionCode& code)
+{
+	std::vector<const FunctionCode*> written{ &code };
+	for (const auto& closure : code.closures)
+		if (closure.declaration)
+			std::ranges::copy(withWrittenClosures(closure), std::back_inserter(written));
+	return written;
+}
+
+std::unordered_set<const DartFunction*> functionsWrittenInClasses(const std::vector<DartFile>& dartFiles, const std::unordered_map<const DartFunction*, const FunctionCode*>& codeOfFunction)
 {
 	std::unordered_set<const DartFunction*> written;
-	const std::function<void(DartFunction*)> addWithClosures = [&](DartFunction* dartFn) {
-		if (!written.insert(dartFn).second)
-			return;
-		if (const auto it = closures.find(dartFn); it != closures.end())
-			for (const auto closure : it->second)
-				if (dartSources.contains(closure))
-					addWithClosures(closure);
-	};
 	for (const auto& dartFile : dartFiles)
 		for (const auto& dartClass : dartFile.classes)
-			for (const auto dartFn : dartClass.functions)
-				addWithClosures(dartFn);
+			for (const auto* dartFn : dartClass.functions)
+				for (const auto* code : withWrittenClosures(*codeOfFunction.at(dartFn)))
+					written.insert(code->dartFn);
 	return written;
 }
 
@@ -618,7 +618,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			dartClasses.push_back(std::move(aliases));
 	}
 
-	const auto writtenFunctions = functionsWrittenInClasses(dartFiles, closures, dartSources);
+	const auto writtenFunctions = functionsWrittenInClasses(dartFiles, firstCopyOfFunction);
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)
 			std::erase_if(dartClass.functionsWithoutDart, [&](DartFunction* dartFn) { return writtenFunctions.contains(wrappedFunction(*dartFn)); });
@@ -641,15 +641,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::set<uint64_t> writtenAddrs;
 	for (const auto& [path, library, dartClasses] : dartFiles) {
 		std::set<int64_t> offsetsInFile;
-		const std::function<void(const FunctionCode&)> addWritten = [&](const FunctionCode& code) {
-			writtenAddrs.insert(code.dartFn->Address());
-			offsetsInFile.insert(code.offsetsOfUnknownMethods.begin(), code.offsetsOfUnknownMethods.end());
-			std::ranges::for_each(code.closures | std::views::filter([](const FunctionCode& closure) { return closure.declaration.has_value(); }), addWritten);
-		};
 		for (const auto& dartClass : dartClasses)
 			for (const auto& functionsOfClass : { dartClass.functions, dartClass.functionsWithoutDart })
 				for (const auto* dartFn : functionsOfClass)
-					addWritten(*firstCopyOfFunction.at(dartFn));
+					for (const auto* code : withWrittenClosures(*firstCopyOfFunction.at(dartFn))) {
+						writtenAddrs.insert(code->dartFn->Address());
+						offsetsInFile.insert(code->offsetsOfUnknownMethods.begin(), code->offsetsOfUnknownMethods.end());
+					}
 		const auto code = codeOfClasses(dartClasses, sourceOf, commentsAndClosuresOf);
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
