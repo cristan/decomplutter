@@ -46,7 +46,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 {
 	const auto functionName = [](const DartFunction& fn) {
 		if (fn.Ptr() == dart::Function::null())
-			return std::format("fn_{:#x}", fn.Address());
+			return fn.NameFromAddress();
 		const auto member = dart::Function::Handle(fn.Ptr()).is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
 		return member ? member->extension : fn.Name();
 	};

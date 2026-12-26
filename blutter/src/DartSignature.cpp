@@ -416,7 +416,7 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
 // as many as its callers pass on the stack, without the implicit one, and otherwise those parametersWithoutType writes,
 // but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
-// A function without a Function object is named after its address, like `fn_0x451e94`.
+// A function without a Function object gets its NameFromAddress, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
 // A field initializer's first line declares its field, like LocalSend's `late final StateProvider<bool> sleepProvider`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
@@ -435,7 +435,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	if (dartFn.Ptr() == dart::Function::null()) {
 		const int paramCount = clues.argumentCountsFromCallers.onStack.value_or(explicitParameters(dartFn).count);
 		const auto params = parametersWithOptionalOnes(dartFn, clues).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, clues, !clues.argumentCountsFromCallers.onStack) });
-		return dartCodeOf(std::format("{} fn_{:#x}{}({})", returnType.text, dartFn.Address(), namelessTypeParameters(clues.argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
+		return dartCodeOf(std::format("{} {}{}({})", returnType.text, dartFn.NameFromAddress(), namelessTypeParameters(clues.argumentCountsFromCallers.typeArguments), params.text), { returnType, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());

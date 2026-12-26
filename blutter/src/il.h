@@ -431,10 +431,6 @@ public:
 		return fnBase;
 	}
 
-	uint64_t GetCallAddress() {
-		return addr;
-	}
-
 protected:
 	DartFnBase* fnBase;
 	uint64_t addr;

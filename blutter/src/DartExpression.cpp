@@ -163,7 +163,7 @@ std::string callResultName(const std::string& calleeName) {
 
 std::string callResultName(DartFunction& callee) {
 	if (!callee.HasFunctionObject())
-		return callResultName(std::format("fn_{:#x}", callee.Address()));
+		return callResultName(callee.NameFromAddress());
 	const auto& func = dart::Function::Handle(callee.Ptr());
 	if (func.IsFactory()) {
 		const auto* publicFactory = callee.Class().PublicFactoryFor(callee.ConstructorName());

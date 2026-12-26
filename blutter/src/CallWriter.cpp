@@ -121,7 +121,7 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			return std::nullopt;
 		consumed = {};
 	}
-	const auto name = std::format("fn_{:#x}", target->Address());
+	const auto name = target->NameFromAddress();
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
 	if (target->OnlyReturnedLiteral() != "null" && !mayRunFunctionInDartFolder(call))
 		consumed.addrsOfFunctionsToAdd.insert(target->Address());
@@ -135,7 +135,7 @@ DartFunction* CallWriter::FunctionThatMayHoldArguments(CallInstr* call) {
 
 std::string CallWriter::movedArgumentsComment(CallInstr* call) {
 	const auto* fn = FunctionThatMayHoldArguments(call);
-	return fn != nullptr ? std::format(" /* constant arguments may be in fn_{:#x} */", fn->Address()) : "";
+	return fn != nullptr ? " /* constant arguments may be in " + fn->NameFromAddress() + " */" : "";
 }
 
 // Such as `super.fromReference(arg0)`.

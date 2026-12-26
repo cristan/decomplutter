@@ -173,6 +173,11 @@ std::string DartFunction::ConstructorName() const
 	return name.substr(std::min(cls.Name().size() + 1, name.size()));
 }
 
+std::string DartFunction::NameFromAddress() const
+{
+	return std::format("fn_{:#x}", ep_addr);
+}
+
 std::optional<std::string> DartFunction::OnlyReturnedLiteral() const
 {
 	constexpr uint32_t moveNullToR0 = 0xaa0003e0 | (dart::NULL_REG << 16);

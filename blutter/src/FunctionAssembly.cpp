@@ -10,7 +10,6 @@
 #include "Ssa.h"
 #include "VarValue.h"
 #include "il.h"
-#include <optional>
 #include <sstream>
 
 namespace {
@@ -96,17 +95,11 @@ std::string TrackAndHint(ILInstr* il, RegConstMap& regConst)
 	return hint.empty() ? hint : "  ; " + hint;
 }
 
-// The bl target of a call to a recovered function (one with no name of its own), or
-// nothing otherwise. The target is the callee's entry address.
-std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
+// Returns the nameless function that the instruction calls, and null when there is none.
+const DartFunction* calledNamelessFunction(ILInstr* il)
 {
-	if (il->Kind() != ILInstr::Call)
-		return std::nullopt;
-	auto* call = static_cast<CallInstr*>(il);
-	auto* fn = call->GetFunction();
-	if (fn == nullptr || fn->IsStub() || fn->AsFunction()->HasFunctionObject())
-		return std::nullopt;
-	return call->GetCallAddress();
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && !callee->IsStub() && !callee->AsFunction()->HasFunctionObject() ? callee->AsFunction() : nullptr;
 }
 
 } // namespace
@@ -130,8 +123,8 @@ std::string FunctionAssembly::variableOf(ILInstr* il) const
 
 std::string FunctionAssembly::ilBodyOf(ILInstr* il) const
 {
-	if (const auto target = recoveredCallTarget(il))
-		return std::format("r0 = fn_{:#x}()", *target);
+	if (const auto* callee = calledNamelessFunction(il))
+		return "r0 = " + callee->NameFromAddress() + "()";
 	return il->ToString() + methodNamesOf(il) + variableOf(il);
 }
 
@@ -208,10 +201,10 @@ std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotatio
 		return it != ssa.asmHint.end() ? it->second : std::string();
 	};
 	const auto calleeAnchorOf = [&](ILInstr* il) -> std::string {
-		const auto target = recoveredCallTarget(il);
-		if (!target)
+		const auto* callee = calledNamelessFunction(il);
+		if (callee == nullptr)
 			return {};
-		const auto it = anchorsByAddress.find(*target);
+		const auto it = anchorsByAddress.find(callee->Address());
 		return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
 	};
 	auto il_itr = code.All().begin();

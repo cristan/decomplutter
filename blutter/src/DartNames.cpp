@@ -119,7 +119,7 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 	const auto& cls = fn.Class();
 	if (!fn.HasFunctionObject()) {
 		consumed.namedFunctions.insert(&fn);
-		return std::format("fn_{:#x}", fn.Address());
+		return fn.NameFromAddress();
 	}
 	if (!Util::IsDartIdentifier(fn.Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 		return std::nullopt;
