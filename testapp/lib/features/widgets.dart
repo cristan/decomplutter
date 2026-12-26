@@ -95,6 +95,9 @@ Future<void> navigation(BuildContext context, String route) => Navigator.of(cont
 @neverInline
 Size screenSize(BuildContext context) => MediaQuery.of(context).size;
 
+@neverInline
+double widthOfScreen(BuildContext context) => MediaQuery.of(context).size.width;
+
 class CartModel extends ChangeNotifier {
   final List<String> _items = [];
 
@@ -196,6 +199,7 @@ void exerciseWidgets() {
   use(materialColor());
   use(navigation(unknown(), unknown()));
   use(screenSize(unknown()));
+  use(widthOfScreen(unknown()));
   use(changeNotifier(unknown()));
   use(valueNotifier(unknown()));
   use(focusNodeWithLabel(unknown()));

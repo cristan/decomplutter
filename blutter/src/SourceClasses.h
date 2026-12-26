@@ -22,14 +22,16 @@ struct SourceClass {
 		bool alwaysHoldsObject;
 		// Whether its type is a function type, such as `VoidCallback?`.
 		bool holdsFunction;
-		// The getter that only returns the field, if any, such as `widget` for the field `_widget` of State.
-		std::string getter;
-		// Whether that getter returns the field with a null check, such as `T get widget => _widget!;`.
-		bool getterChecksNull;
 		// The app's class for the type, or null when it has none or the type isn't a class of Flutter or the Dart SDK.
 		const DartClass* cls = nullptr;
 		// Whether its type is a class that the app doesn't have. Always false in obfuscated apps, whose class names don't show it.
 		bool isOfMissingClass = false;
+	};
+	// A getter that only returns a field, such as State's `widget` for its field `_widget`.
+	struct Getter {
+		std::string name;
+		// Whether it returns the field with a null check, such as `T get widget => _widget!;`.
+		bool checksNull;
 	};
 	struct MethodParameter {
 		std::string name;
@@ -63,6 +65,8 @@ struct SourceClass {
 		std::vector<std::string> fieldValues;
 	};
 	std::vector<Field> fields;
+	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
+	std::map<std::string, Getter> getterOfField;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
 	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.

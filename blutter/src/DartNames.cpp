@@ -7,6 +7,7 @@
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
+#include "SourceClasses.h"
 #include "Util.h"
 #include "VarValue.h"
 #include <algorithm>
@@ -20,6 +21,23 @@ bool isDeclaredBelow(const std::string& getter, const DartClass& cls, const Dart
 		if (std::ranges::any_of(subclass->Functions(), isNamedLikeGetter) || std::ranges::any_of(subclass->Fields(), isNamedLikeGetter))
 			return true;
 	return false;
+}
+
+bool isOverriddenBySubclass(const std::string& getter, const DartClass& cls) {
+	return std::ranges::any_of(cls.ConcreteSubtypes(), [&](const DartClass* subtype) { return subtype->IsSubclassOf(cls) && isDeclaredBelow(getter, *subtype, cls); });
+}
+
+// Returns the getter by which another library reads a private field, or null when there is none or an override may return something else.
+const SourceClass::Getter* getterReading(const std::string& fieldName, const DartClass& cls, const DartClass& declaring) {
+	if (!fieldName.starts_with('_'))
+		return nullptr;
+	for (const auto* layer = &cls;; layer = layer->Parent()) {
+		if (layer->Source() != nullptr)
+			if (const auto getter = layer->Source()->getterOfField.find(fieldName); getter != layer->Source()->getterOfField.end() && !isDeclaredBelow(getter->second.name, cls, *layer) && !isOverriddenBySubclass(getter->second.name, cls))
+				return &getter->second;
+		if (layer == &declaring)
+			return nullptr;
+	}
 }
 
 }  // namespace
@@ -50,22 +68,22 @@ std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, in
 		const auto* field = declaring->InstanceField(offset);
 		if (field != nullptr && field->Ptr() == dart::IsolateGroup::Current()->object_store()->enum_name_field() && !isDeclaredBelow("name", *cls, *declaring))
 			return "name";
-		if (const auto* sourceField = declaring->OwnSourceField(offset))
-			return !isSetter && IsReadByGetter(*sourceField, *cls, *declaring) ? sourceField->getter : sourceField->name;
+		if (const auto* sourceField = declaring->OwnSourceField(offset)) {
+			const auto* getter = isSetter ? nullptr : getterReading(sourceField->name, *cls, *declaring);
+			return getter != nullptr ? getter->name : sourceField->name;
+		}
 		if (field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
 	}
 	return std::nullopt;
 }
 
-bool DartNames::IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const {
-	return field.name.starts_with('_') && !field.getter.empty() && !isDeclaredBelow(field.getter, cls, declaring);
-}
-
 bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent())
-		if (const auto* field = declaring->OwnSourceField(offset))
-			return field->getterChecksNull && IsReadByGetter(*field, *cls, *declaring);
+		if (const auto* field = declaring->OwnSourceField(offset)) {
+			const auto* getter = getterReading(field->name, *cls, *declaring);
+			return getter != nullptr && getter->checksNull;
+		}
 	return false;
 }
 

@@ -501,9 +501,10 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             # RenderObject declares `parent` before `semanticsParent`, which returns the same field.
             getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
             for declared in declaration.fields:
-                getter = getters.get(declared.name)
                 lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '',
-                              'function' if source.holds_function(declaration, declared) else '', *((getter.name, 'null check' if getter.returns_with_null_check else '') if getter else ('', ''))))
+                              'function' if source.holds_function(declaration, declared) else ''))
+            for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
+                lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
             lines += function_lines(declaration.functions)
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)

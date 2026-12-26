@@ -1,6 +1,5 @@
 #pragma once
 #include "DartExpression.h"
-#include "SourceClasses.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -49,8 +48,6 @@ public:
 
 private:
 	std::optional<std::string> tornOffName(DartFunction& tornOff, const std::string& typeArguments, Consumed& consumed) const;
-	// Another library can only read a private field by its getter, which isn't the same when cls or a class between it and declaring overrides it.
-	bool IsReadByGetter(const SourceClass::Field& field, const DartClass& cls, const DartClass& declaring) const;
 
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;
