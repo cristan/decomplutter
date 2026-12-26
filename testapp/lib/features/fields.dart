@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'classes.dart';
 import 'type_system.dart';
 import 'enums.dart';
@@ -7,6 +9,8 @@ final startTime = DateTime.now();
 
 final defaultThemeSentence = 'The default theme is ${extensionGetter()}';
 
+final logarithmOf10 = log(10);
+
 var counter = 0;
 
 @neverInline
@@ -14,6 +18,9 @@ DateTime topLevelFinalWithInitializer() => startTime;
 
 @neverInline
 String topLevelFinalWithCallInInitializer() => defaultThemeSentence;
+
+@neverInline
+int topLevelFinalDouble(double number) => (log(number) / logarithmOf10).floor();
 
 @neverInline
 int topLevelVariableIncrement() => ++counter;
@@ -183,6 +190,7 @@ void exerciseFields() {
   use(themeService.methodCallOnObjectInField());
   use(topLevelFinalWithInitializer());
   use(topLevelFinalWithCallInInitializer());
+  use(topLevelFinalDouble(unknown()));
   use(topLevelVariableIncrement());
   use(staticFieldAssignment(unknown()));
   use(staticGetter());

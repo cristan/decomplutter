@@ -1113,12 +1113,6 @@ const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) con
 	return code.App().ClassesWithIds({ { classId, classId } }).onlyClass;
 }
 
-const SourceClass::Field* FunctionValues::sourceFieldOf(SsaValue* value) {
-	auto* load = code.FieldLoadOf(value);
-	const auto* cls = load != nullptr ? classWithFieldReadBy(*load) : nullptr;
-	return cls != nullptr ? cls->SourceField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
-}
-
 const DartClass* FunctionValues::classWithFieldReadBy(const LoadFieldInstr& load) {
 	SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
 	return object != nullptr ? classWithFieldsOf(object) : nullptr;
@@ -1373,6 +1367,9 @@ bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
 	if (auto* load = code.FieldLoadOf(object))
 		if (const auto captured = contexts.VariableAt(load))
 			return captured->isDouble;
+	const auto* declaredClass = DeclaredClassOf(object);
+	if (declaredClass != nullptr && declaredClass->Id() == dart::Type::Handle(dart::Type::Double()).type_class_id())
+		return true;
 	if (const auto* load = code.StaticFieldLoadOf(object)) {
 		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr && field->HoldsDouble();
@@ -1380,8 +1377,6 @@ bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
 	if (const auto argNumber = RenderReturnValue(code, object).argNumber)
 		return declaredParameterType(*argNumber).IsDoubleType() || code.Params().doubleArgs.contains(*argNumber);
 	const auto isDoubleInSource = [](const std::string& type) { return type == "double" || type == "double?"; };
-	if (const auto* field = sourceFieldOf(object))
-		return isDoubleInSource(field->type);
 	const auto returnsDouble = [&](const DartFunction* fn) {
 		const auto* method = fn->Class().SourceMethod(fn->Name());
 		const auto& type = signatureOf(*fn);

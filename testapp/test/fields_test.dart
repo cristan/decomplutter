@@ -15,6 +15,10 @@ void main() {
     expect(intsPassedToConstructor(), [3, 250]);
   });
 
+  test('gives the power of 10 below a number', () {
+    expect(topLevelFinalDouble(53317.0), 4);
+  });
+
   test('remembers the flavor of the environment', () {
     AppConfig.setEnvironment('dark');
     expect(staticFieldRead(), Flavor.production);

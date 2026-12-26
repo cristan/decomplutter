@@ -220,7 +220,6 @@ private:
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
-	const SourceClass::Field* sourceFieldOf(SsaValue* value);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
