@@ -2,6 +2,8 @@ import 'package:test/test.dart';
 import 'package:testapp/features/functions.dart';
 import 'package:testapp/features/objects.dart';
 
+import 'never_constant.dart';
+
 void main() {
   test('joins the name and version, without the platform', () {
     expect(unusedNamed(first: 'LocalSend', second: '1.18.1', unused: 'android'), 'LocalSend-1.18.1');
@@ -41,6 +43,12 @@ void main() {
   test('adds the advice to an error when there is any', () {
     expect(errorWithAdvice('Port 53317 is in use', 'Close LocalSend'), 'Port 53317 is in use: Close LocalSend');
     expect(errorWithAdvice('Port 53317 is in use'), 'Port 53317 is in use');
+  });
+
+  test('adds the cause to an error when it is known', () {
+    final describe = neverConstant(errorWithCause);
+    expect(describe('LocalSend cannot start', StateError('Port 53317 is in use')), 'LocalSend cannot start: Port 53317 is in use');
+    expect(describe('LocalSend cannot start'), 'LocalSend cannot start');
   });
 
   test('tells an unchanged alias from a new one and a removed one', () {

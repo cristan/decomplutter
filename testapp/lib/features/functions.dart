@@ -38,6 +38,12 @@ String errorWithAdvice(Object error, [String? advice]) => advice == null ? '$err
 String Function(Object, [String?]) tearOffOfErrorWithAdvice() => errorWithAdvice;
 
 @neverInline
+String errorWithCause(String error, [StateError? cause]) => cause == null ? error : '$error: ${cause.message}';
+
+@neverInline
+String Function(String, [StateError?]) tearOffOfErrorWithCause() => errorWithCause;
+
+@neverInline
 String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = const Duration(seconds: 30)}) => '$flavor, $timeout';
 
 @neverInline
@@ -191,6 +197,8 @@ void exerciseFunctions() {
   use(tearOffWithPositionalDefaults());
   use(errorWithAdvice(unknown(), unknown()));
   use(tearOffOfErrorWithAdvice());
+  use(errorWithCause(unknown(), unknown()));
+  use(tearOffOfErrorWithCause());
   use(namedDefaults());
   use(tearOffWithNamedDefaults());
   use(manyNamedParameters);

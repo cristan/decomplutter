@@ -193,6 +193,9 @@ List<int> listTakeSkip(List<int> numbers) => numbers.skip(1).take(2).toList();
 Map<int, String> mapMap(Map<String, int> counts) => counts.map((key, value) => MapEntry(value, key));
 
 @neverInline
+List<String> mapEntries(Map<String, int> counts) => counts.entries.map((entry) => entry.key).toList();
+
+@neverInline
 Set<String> setLiteral(String item) => {item, 'b'};
 
 @neverInline
@@ -342,6 +345,7 @@ void exerciseCollections() {
   use(listExpand(unknown()));
   use(listTakeSkip(unknown()));
   use(mapMap(unknown()));
+  use(mapEntries(unknown()));
   use(setLiteral(unknown()));
   use(setContains(unknown(), unknown()));
   use(listToSet(unknown()));

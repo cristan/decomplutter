@@ -635,6 +635,19 @@ void DartDumper::nameCheckedParameters(const DecompilationContext& context)
 	}
 }
 
+void DartDumper::findClassesOfParameters()
+{
+	for (auto* dartFn : app.AllFunctions()) {
+		const auto& signature = signatureOf(*dartFn);
+		if (dartFn->GetAnalyzedData() == nullptr || signature.IsNull())
+			continue;
+		const int implicitCount = (int)signature.num_implicit_parameters();
+		for (int i = implicitCount; i < signature.num_fixed_parameters() + signature.NumOptionalPositionalParameters(); ++i)
+			if (const auto& type = dart::AbstractType::Handle(signature.ParameterTypeAt(i)); type.IsType())
+				dartFn->GetAnalyzedData()->params.classOfArg.emplace(i - implicitCount, app.GetClass(type.type_class_id()));
+	}
+}
+
 void DartDumper::nameInheritedParameters(bool isObfuscated)
 {
 	for (auto* dartFn : app.AllFunctions()) {
@@ -906,6 +919,7 @@ void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			nameParametersFromLast(*dartFn, context);
+	findClassesOfParameters();
 	nameInheritedParameters(context.isObfuscated);
 }
 #endif

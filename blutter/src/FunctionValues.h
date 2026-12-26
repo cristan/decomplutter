@@ -99,7 +99,7 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
-	// Returns null unless the value comes from a late field, or the source of Flutter or the Dart SDK gives its type.
+	// Knows the types of late fields, of parameters whose type the app kept, and of what the source of Flutter or the Dart SDK declares.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Returns null unless the function being decompiled creates the object.
 	const DartClass* ClassOfCreatedObject(const SsaValue* value) const;

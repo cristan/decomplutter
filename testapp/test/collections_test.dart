@@ -106,6 +106,10 @@ void main() {
     expect(haveOneElement(), [true, true]);
   });
 
+  test('lists the names of counted folders', () {
+    expect(mapEntries({'DCIM': 3, 'Music': 5}), ['DCIM', 'Music']);
+  });
+
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });
