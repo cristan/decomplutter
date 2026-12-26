@@ -5,6 +5,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -117,7 +118,9 @@ DartText indentedTexts(const std::vector<DartStatement>& statements, int innermo
 
 std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, int innermostHeader) {
 	std::vector<DartText> texts;
-	for (const auto& statement : statements)
+	for (const auto& statement : statements) {
+		if (!statement.note.empty())
+			texts.push_back("// " + statement.note);
 		switch (statement.kind) {
 		case DartStatement::Simple:
 			texts.push_back(statement.text);
@@ -174,6 +177,7 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 			texts.push_back((statement.kind == DartStatement::BreakLoop ? "break" : "continue") + (statement.block == innermostHeader ? "" : std::format(" loop{}", statement.block)) + ";");
 			break;
 		}
+	}
 	return texts;
 }
 
@@ -378,6 +382,37 @@ std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statem
 		written.push_back(std::move(statement));
 	}
 	return written;
+}
+
+static bool addNotesOnUncaughtErrors(std::vector<DartStatement>& statements, std::vector<const DartStatement*>& triesAround) {
+	return std::ranges::all_of(statements, [&](DartStatement& statement) {
+		std::set<size_t> skippedTryCounts;
+		for (const uint64_t addr : statement.instructionAddrs) {
+			const auto innermostFirst = triesAround | std::views::reverse;
+			const auto catching = std::ranges::find_if(innermostFirst, [&](const DartStatement* tryStatement) { return !tryStatement->uncaughtAddrs.contains(addr); });
+			const bool mayThrow = std::ranges::any_of(triesAround, [&](const DartStatement* tryStatement) { return tryStatement->caughtAddrs.contains(addr) || tryStatement->uncaughtAddrs.contains(addr); });
+			if (mayThrow)
+				skippedTryCounts.insert(catching - innermostFirst.begin());
+		}
+		const size_t skippedTries = skippedTryCounts.empty() ? 0 : *skippedTryCounts.begin();
+		if (skippedTryCounts.size() > 1 || (statement.kind == DartStatement::Catch && skippedTries != 0))
+			return false;
+		if (skippedTries != 0)
+			statement.note = std::format("The {} around this statement {} catch {}:", skippedTries > 1 ? std::format("{} innermost `try`s", skippedTries) : triesAround.size() > 1 ? "innermost `try`" : "`try`",
+				skippedTries > 1 ? "don't" : "doesn't", statement.condition ? "errors of the statement's condition" : "its errors");
+		if (statement.kind != DartStatement::Try)
+			return addNotesOnUncaughtErrors(statement.body, triesAround) && addNotesOnUncaughtErrors(statement.elseBody, triesAround);
+		const DartStatement tryAround{ .kind = DartStatement::Try, .caughtAddrs = statement.caughtAddrs, .uncaughtAddrs = statement.uncaughtAddrs };
+		triesAround.push_back(&tryAround);
+		const bool isNoted = addNotesOnUncaughtErrors(statement.body, triesAround);
+		triesAround.pop_back();
+		return isNoted && addNotesOnUncaughtErrors(statement.elseBody, triesAround);
+	});
+}
+
+std::optional<std::vector<DartStatement>> WithNotesOnUncaughtErrors(std::vector<DartStatement> statements) {
+	std::vector<const DartStatement*> triesAround;
+	return addNotesOnUncaughtErrors(statements, triesAround) ? std::optional(std::move(statements)) : std::nullopt;
 }
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header) {

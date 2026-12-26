@@ -293,11 +293,11 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 	// A `try` inside the statement catches what its body throws.
 	const std::function<bool(const DartStatement&)> throwsUncaughtError = [&](const DartStatement& statement) {
 		return std::ranges::any_of(statement.instructionAddrs, [&](uint64_t addr) { return !isCaught(addr) && code.MayThrow(code.InstructionAt(addr)); })
-			|| (statement.kind != DartStatement::Try && std::ranges::any_of(statement.body, throwsUncaughtError)) || std::ranges::any_of(statement.elseBody, throwsUncaughtError);
+			|| (statement.kind == DartStatement::Try ? !std::ranges::all_of(statement.uncaughtAddrs, isCaught) : std::ranges::any_of(statement.body, throwsUncaughtError)) || std::ranges::any_of(statement.elseBody, throwsUncaughtError);
 	};
 	std::vector<DartStatement> statementsOfCatchBlock;
 	writeFrom(catchBlock, statementsOfCatchBlock);
-	DartStatement tryStatement{ .kind = DartStatement::Try, .elseBody = catchClauses(std::move(statementsOfCatchBlock), catchBlock) };
+	DartStatement tryStatement{ .kind = DartStatement::Try, .block = catchBlock, .elseBody = catchClauses(std::move(statementsOfCatchBlock), catchBlock) };
 	const auto first = std::ranges::find_if(statements, hasCaughtCall);
 	if (first == statements.end() || !std::ranges::includes(InstructionAddrsOf(statements), caughtAddrs)) {
 		allTriesWritten = false;
@@ -316,9 +316,14 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 			return read.second == context && !addrsInTry.contains(reader->Start()) && reader->Kind() != ILInstr::MoveReg && reader->Kind() != ILInstr::StoreFrameSlot && !functionStatements.IsStoreWithoutStatement(reader->Start());
 		});
 	};
-	if (std::any_of(first, afterLast, throwsUncaughtError) || std::ranges::any_of(addrsInTry, isUsedElsewhere)) {
+	const bool hasUncaughtCall = std::any_of(first, afterLast, throwsUncaughtError);
+	if ((hasUncaughtCall && !asmWriter.MixesInAssembly()) || std::ranges::any_of(addrsInTry, isUsedElsewhere)) {
 		allTriesWritten = false;
 		return statements;
+	}
+	if (hasUncaughtCall) {
+		tryStatement.caughtAddrs = std::move(caughtAddrs);
+		std::ranges::copy_if(addrsInTry, std::inserter(tryStatement.uncaughtAddrs, tryStatement.uncaughtAddrs.end()), [&](uint64_t addr) { return !tryStatement.caughtAddrs.contains(addr) && code.MayThrow(code.InstructionAt(addr)); });
 	}
 	tryStatement.body.assign(std::make_move_iterator(first), std::make_move_iterator(end));
 	statements.insert(statements.erase(first, end), std::move(tryStatement));

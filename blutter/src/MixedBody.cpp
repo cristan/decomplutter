@@ -12,8 +12,8 @@ namespace {
 
 class MissingInstructions {
 public:
-	MissingInstructions(const FunctionInstructions& code, const Operations& operations, const ShownAssembly& shown, FunctionStatements& statements, const std::set<uint64_t>& written)
-		: code(code), reaching(code.Reaching()), operations(operations), shown(shown), statements(statements), written(written) {
+	MissingInstructions(const FunctionInstructions& code, const Operations& operations, const ShownAssembly& shown, FunctionStatements& statements, std::set<uint64_t> written)
+		: code(code), reaching(code.Reaching()), operations(operations), shown(shown), statements(statements), written(std::move(written)) {
 		for (const auto* values : { &reaching.useOf, &reaching.registerAtCall })
 			for (const auto& [read, value] : *values)
 				addrsReading[value].push_back(read.first);
@@ -26,29 +26,67 @@ public:
 				if (value->kind == SsaValue::Record)
 					addrsReading[operand].push_back(addr);
 		}
-		const auto& blocks = code.Cfg().Blocks();
-		std::vector<RegisterReads> readsFromBlock(blocks.size());
-		// Without loops, an instruction comes after everything that reads its result in this order.
-		for (const int block : code.Cfg().PostOrder()) {
-			auto& laterReads = readsFromBlock[block];
-			for (const int succ : blocks[block].succs) {
-				laterReads.any |= readsFromBlock[succ].any;
-				laterReads.byMissing |= readsFromBlock[succ].byMissing;
-			}
-			for (const auto& il : code.InstructionsIn(block) | std::views::reverse) {
-				if (!isAccountedFor(il.get(), laterReads))
+		for (const int block : code.Cfg().PostOrder())
+			for (const auto& il : code.InstructionsIn(block))
+				if (!this->written.contains(il->Start()) && !statements.IsStoreWithoutStatement(il->Start()) && !isHarmless(il.get()))
 					missing.insert({ il->Start(), il.get() });
-				laterReads = readsFrom(il.get(), laterReads);
-			}
+		// Each pass visits an instruction after everything that reads its result, except in a loop.
+		for (size_t missingBefore = missing.size() + 1; missing.size() < missingBefore; ) {
+			missingBefore = missing.size();
+			eraseShownByReaders();
 		}
 	}
 
 	bool IsEmpty() const { return missing.empty(); }
 
+	std::set<uint64_t> DefinitionsOf(const std::set<SsaValue*>& values) {
+		std::set<uint64_t> addrs;
+		for (SsaValue* value : values)
+			addDefinitions(value, addrs);
+		return addrs;
+	}
+
 	// Showing an instruction names its result, which can make the instructions that read it writable as Dart.
+	// While one call in a `try` can't be written, the whole `try` is missing, including code that has Dart.
 	std::set<uint64_t> NextToShow() {
+		const auto next = nextToShowAmong([&](const ILInstr* il) { return !hasDart(il); });
+		return next.empty() ? nextToShowAmong([](const ILInstr*) { return true; }) : next;
+	}
+
+private:
+	using Registers = std::bitset<A64::Register::kNumberOfRegisters>;
+
+	// The registers that are read before they are written.
+	struct RegisterReads {
+		Registers any;
+		Registers byMissing;
+
+		bool operator==(const RegisterReads&) const = default;
+	};
+
+	struct Readers {
+		bool any;
+		bool allShown;
+	};
+
+	const FunctionInstructions& code;
+	const SsaReachingDefs& reaching;
+	const Operations& operations;
+	const ShownAssembly& shown;
+	FunctionStatements& statements;
+	const std::set<uint64_t> written;
+	std::unordered_map<const SsaValue*, std::vector<uint64_t>> addrsReading;
+	std::set<std::pair<uint64_t, ILInstr*>> missing;
+
+	bool hasDart(const ILInstr* il) const {
+		const auto call = statements.CallAt().find(il->Start());
+		return call != statements.CallAt().end() ? !HasUnknownArguments(call->second.text)
+			: statements.StoreAt().contains(il->Start()) || statements.ConsumedByStatements().instructions.contains(il->Start());
+	}
+
+	std::set<uint64_t> nextToShowAmong(const std::function<bool(const ILInstr*)>& predicate) {
 		std::set<uint64_t> readyAddrs, blockedAllocationAddrs, allocationAddrs, partAddrs, loadAddrs, blockingAddrs;
-		for (ILInstr* il : missing | std::views::values) {
+		for (ILInstr* il : missing | std::views::values | std::views::filter(predicate)) {
 			if (const auto blocking = unwritableValuesReadBy(il); !blocking.empty()) {
 				for (SsaValue* value : blocking)
 					addDefinitions(value, blockingAddrs);
@@ -64,33 +102,44 @@ public:
 		return {};
 	}
 
-private:
-	using Registers = std::bitset<A64::Register::kNumberOfRegisters>;
+	void eraseShownByReaders() {
+		auto readsFromBlock = registerReadsFromBlocks();
+		for (const int block : code.Cfg().PostOrder()) {
+			auto laterReads = readsAfter(block, readsFromBlock);
+			for (const auto& il : code.InstructionsIn(block) | std::views::reverse) {
+				if (missing.contains({ il->Start(), il.get() }) && isShown(il.get(), laterReads))
+					missing.erase({ il->Start(), il.get() });
+				laterReads = readsFrom(il.get(), laterReads);
+			}
+			readsFromBlock[block] = laterReads;
+		}
+	}
 
-	// The registers that are read before they are written.
-	struct RegisterReads {
-		Registers any;
-		Registers byMissing;
-	};
+	std::vector<RegisterReads> registerReadsFromBlocks() const {
+		std::vector<RegisterReads> readsFromBlock(code.Cfg().Blocks().size());
+		for (bool changed = true; changed; ) {
+			changed = false;
+			for (const int block : code.Cfg().PostOrder()) {
+				auto reads = readsAfter(block, readsFromBlock);
+				for (const auto& il : code.InstructionsIn(block) | std::views::reverse)
+					reads = readsFrom(il.get(), reads);
+				changed |= reads != readsFromBlock[block];
+				readsFromBlock[block] = reads;
+			}
+		}
+		return readsFromBlock;
+	}
 
-	struct Readers {
-		bool any;
-		bool allShown;
-	};
+	RegisterReads readsAfter(int block, const std::vector<RegisterReads>& readsFromBlock) const {
+		RegisterReads reads;
+		for (const int succ : code.Cfg().Blocks()[block].succs) {
+			reads.any |= readsFromBlock[succ].any;
+			reads.byMissing |= readsFromBlock[succ].byMissing;
+		}
+		return reads;
+	}
 
-	const FunctionInstructions& code;
-	const SsaReachingDefs& reaching;
-	const Operations& operations;
-	const ShownAssembly& shown;
-	FunctionStatements& statements;
-	const std::set<uint64_t>& written;
-	std::unordered_map<const SsaValue*, std::vector<uint64_t>> addrsReading;
-	std::unordered_map<const SsaValue*, Readers> readersOfValue;
-	std::set<std::pair<uint64_t, ILInstr*>> missing;
-
-	bool isAccountedFor(ILInstr* il, const RegisterReads& laterReads) {
-		if (written.contains(il->Start()) || statements.IsStoreWithoutStatement(il->Start()) || isHarmless(il))
-			return true;
+	bool isShown(ILInstr* il, const RegisterReads& laterReads) const {
 		switch (il->Kind()) {
 		case ILInstr::LoadValue:
 			return il->GetRegisterLoad().reg.IsSet() && isShownByReaders(il, laterReads);
@@ -113,6 +162,10 @@ private:
 		default:
 			return false;
 		}
+	}
+
+	static bool onlySetsStackPointer(const MachineInstr& instr) {
+		return instr.writes[A64::SP_REG] && instr.writes.count() == 1 && instr.reads.count() == 1 && (instr.reads[A64::SP_REG] || instr.reads[dart::FPREG]);
 	}
 
 	bool isHarmless(ILInstr* il) const {
@@ -141,19 +194,20 @@ private:
 			return isSsaReg((int)static_cast<StoreFrameSlotInstr*>(il)->srcReg);
 		case ILInstr::LoadStackSlot:
 			return keepsValues({ static_cast<LoadStackSlotInstr*>(il)->dstReg });
+		case ILInstr::BinaryOp:
+			return std::ranges::all_of(code.MachineInstructionsOf(il), onlySetsStackPointer);
 		case ILInstr::ConditionalBranch:
 			return static_cast<ConditionalBranchInstr*>(il)->trueTarget == static_cast<ConditionalBranchInstr*>(il)->falseTarget;
 		case ILInstr::Unknown: {
 			const auto& instr = static_cast<UnknownInstr*>(il)->machineInstr;
-			const bool onlyMovesStackPointer = instr.writes[A64::SP_REG] && instr.writes.count() == 1 && instr.reads.count() == 1 && instr.reads[A64::SP_REG];
-			return instr.id == ARM64_INS_DMB || onlyMovesStackPointer || (instr.id == ARM64_INS_B && code.Cfg().Blocks()[code.BlockOf(il->Start())].succs.size() == 1);
+			return instr.id == ARM64_INS_DMB || onlySetsStackPointer(instr) || (instr.id == ARM64_INS_B && code.Cfg().Blocks()[code.BlockOf(il->Start())].succs.size() == 1);
 		}
 		default:
 			return false;
 		}
 	}
 
-	bool isShownByReaders(ILInstr* il, const RegisterReads& laterReads) {
+	bool isShownByReaders(ILInstr* il, const RegisterReads& laterReads) const {
 		const auto def = reaching.defOf.lower_bound({ il->Start(), 0 });
 		if (def != reaching.defOf.end() && def->first.first == il->Start() && !(il->Kind() == ILInstr::LoadValue && def->first.second == A64::Register::R4 && !addrsReading.contains(def->second))) {
 			const auto [isRead, isShown] = readersOf(def->second);
@@ -177,24 +231,26 @@ private:
 		return { (laterReads.any & ~writes) | reads, (laterReads.byMissing & ~writes) | (missing.contains({ il->Start(), il }) ? reads : Registers{}) };
 	}
 
-	Readers readersOf(const SsaValue* value) {
-		if (const auto known = readersOfValue.find(value); known != readersOfValue.end())
-			return known->second;
+	Readers readersOf(const SsaValue* value) const {
 		Readers readers{ false, true };
-		if (const auto addrs = addrsReading.find(value); addrs != addrsReading.end())
-			readers = { true, std::ranges::none_of(addrs->second, [&](uint64_t addr) { return missing.contains({ addr, code.InstructionAt(addr) }); }) };
-		for (const SsaValue* user : value->users)
-			if (user->replacedBy == nullptr) {
-				const auto ofUser = readersOf(user);
-				readers = { readers.any || ofUser.any, readers.allShown && ofUser.allShown };
+		std::set<const SsaValue*> visited{ value };
+		for (std::vector<const SsaValue*> pending{ value }; !pending.empty(); ) {
+			const SsaValue* read = pending.back();
+			pending.pop_back();
+			if (const auto addrs = addrsReading.find(read); addrs != addrsReading.end()) {
+				readers.any = true;
+				readers.allShown &= std::ranges::none_of(addrs->second, [&](uint64_t addr) { return missing.contains({ addr, code.InstructionAt(addr) }); });
 			}
-		readersOfValue.emplace(value, readers);
+			for (const SsaValue* user : read->users)
+				if (user->replacedBy == nullptr && visited.insert(user).second)
+					pending.push_back(user);
+		}
 		return readers;
 	}
 
 	bool isResultOfUnwrittenCall(const SsaValue* value) const {
 		ILInstr* definition = code.DefinitionOf(value);
-		return definition != nullptr && code.MayReturnValue(definition) && missing.contains({ definition->Start(), definition });
+		return definition != nullptr && code.MayReturnValue(definition) && missing.contains({ definition->Start(), definition }) && !hasDart(definition);
 	}
 
 	bool isWritable(SsaValue* value) {
@@ -245,8 +301,15 @@ private:
 	}
 
 	void addDefinitions(SsaValue* value, std::set<uint64_t>& addrs) {
+		std::set<const SsaValue*> visited;
+		addDefinitions(value, addrs, visited);
+	}
+
+	void addDefinitions(SsaValue* value, std::set<uint64_t>& addrs, std::set<const SsaValue*>& visited) {
+		if (!visited.insert(value).second)
+			return;
 		if (const auto* store = code.StoreInBoxedDouble(value)) {
-			addDefinitions(code.ValueReadAt(store->Start(), store->valReg), addrs);
+			addDefinitions(code.ValueReadAt(store->Start(), store->valReg), addrs, visited);
 			return;
 		}
 		if (ILInstr* definition = code.DefinitionOf(value); definition != nullptr && unwritableValuesReadBy(definition).empty())
@@ -255,8 +318,8 @@ private:
 		for (size_t i = 0; i < value->operands.size(); ++i) {
 			SsaValue* operand = finalReplacement(value->operands[i]);
 			ILInstr* definition = code.DefinitionOf(operand);
-			if (value->kind != SsaValue::Phi || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
-				addDefinitions(operand, addrs);
+			if (i >= preds.size() || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
+				addDefinitions(operand, addrs, visited);
 		}
 	}
 };
@@ -307,7 +370,8 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code, const Operations& operations,
 	const std::function<std::string(ILInstr*)>& textOf, const std::function<FunctionStatements(const Operations&, const ShownAssembly&)>& statementsShowing, Consumed& consumed) {
 	const auto& cfg = code.Cfg();
-	if (cfg.HasLoop() || cfg.HasCatchBlock())
+	// The SSA has no values for a loop that starts with the function's first instruction.
+	if (cfg.IsLoopHeader(0))
 		return std::nullopt;
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block))
@@ -320,10 +384,11 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		BodyEmitter emitter(code, statements, ignoredStats);
 		const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 		statements.DeclareResults();
-		const auto body = emitter.Statements();
-		const auto written = InstructionAddrsOf(body);
-		MissingInstructions missing(code, otherOperations, shown, statements, written);
-		std::set<uint64_t> next;
+		const auto& unwrittenLoopVariables = emitter.UnwrittenLoopVariables();
+		// The body can only be written when every variable that a loop changes can.
+		const auto body = unwrittenLoopVariables.empty() ? emitter.Statements() : std::vector<DartStatement>{};
+		MissingInstructions missing(code, otherOperations, shown, statements, InstructionAddrsOf(body));
+		std::set<uint64_t> next = missing.DefinitionsOf(unwrittenLoopVariables);
 		for (const uint64_t addr : shown.addrs) {
 			if (IsConditionalBranch(code.InstructionAt(addr)) && !emitter.HasConditionInAssembly(code.BlockOf(addr)))
 				continue;
@@ -331,17 +396,23 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 				if (!shown.addrs.contains(writer->Start()))
 					next.insert(writer->Start());
 		}
-		if (next.empty() && missing.IsEmpty())
+		if (unwrittenLoopVariables.empty() && next.empty() && missing.IsEmpty()) {
 			for (const int block : blocksWithUnwrittenCondition)
 				next.insert(code.InstructionsIn(block).back()->Start());
-		if (next.empty() && missing.IsEmpty()) {
-			consumed = std::move(statements.ConsumedByStatements());
-			auto texts = DartTexts(body);
-			if (texts.back() == ReturnWithoutValue)
-				texts.pop_back();
-			return texts;
+			if (next.empty()) {
+				if (!emitter.WroteAllTries())
+					return std::nullopt;
+				const auto notedBody = WithNotesOnUncaughtErrors(body);
+				if (!notedBody)
+					return std::nullopt;
+				consumed = std::move(statements.ConsumedByStatements());
+				auto texts = DartTexts(*notedBody);
+				if (texts.back() == ReturnWithoutValue)
+					texts.pop_back();
+				return texts;
+			}
 		}
-		if (next.empty())
+		if (unwrittenLoopVariables.empty() && next.empty())
 			next = missing.NextToShow();
 		if (std::ranges::includes(shown.addrs, next) || std::ranges::any_of(next, [&](uint64_t addr) { return readsUnknownInput(code, code.InstructionAt(addr)); }))
 			return std::nullopt;

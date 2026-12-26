@@ -25,7 +25,7 @@ struct DartStatement {
 	size_t timesRead = 0;
 	Expression value = {};
 	std::optional<Condition> condition;
-	// The block of the code after the Labeled statement, or the loop's header.
+	// The block of the code after the Labeled statement, the loop's header, or the catch block of a Try.
 	int block = -1;
 	std::vector<DartStatement> body;
 	std::vector<DartStatement> elseBody;
@@ -34,6 +34,10 @@ struct DartStatement {
 	std::set<std::string> variablesRead = {};
 	// Only calls and stores have one.
 	std::optional<uint64_t> addr = {};
+	// The calls in a Try whose errors it catches, and those whose errors it doesn't. Both are empty if it catches all of them.
+	std::set<uint64_t> caughtAddrs = {};
+	std::set<uint64_t> uncaughtAddrs = {};
+	std::string note = {};
 };
 
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements);
@@ -58,6 +62,10 @@ std::vector<DartStatement> WithDeclarationsBeforeTry(std::vector<DartStatement> 
 
 // Writes if statements that only choose a value as `? :`, and moves values into a next statement that only returns, assigns or tests them.
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);
+
+// Adds a note to each statement whose errors the `try` around it doesn't catch.
+// Returns nothing when notes on statements can't say which errors are caught.
+std::optional<std::vector<DartStatement>> WithNotesOnUncaughtErrors(std::vector<DartStatement> statements);
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header);
 
