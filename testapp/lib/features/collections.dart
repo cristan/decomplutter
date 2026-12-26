@@ -219,6 +219,11 @@ final _flags = Uint8List(4);
 @neverInline
 int typedListXorAssignment(int index) => _flags[index] ^= 16;
 
+final _twoByteFlags = Uint16List(4);
+
+@neverInline
+int uint16ListXorAssignment(int index) => _twoByteFlags[index] ^= 4096;
+
 @neverInline
 Uint8List typedListIndexAssignment(int first) {
   final bytes = Uint8List(4);
@@ -351,5 +356,6 @@ void exerciseCollections() {
   use(typedListInTopLevelVariable(unknown()));
   use(typedListOfFloatsInTopLevelVariable(unknown()));
   use(typedListRead(unknown()));
+  use(uint16ListXorAssignment(unknown()));
   use(byteDataRead(unknown()));
 }

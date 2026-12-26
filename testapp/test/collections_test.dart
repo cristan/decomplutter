@@ -65,6 +65,10 @@ void main() {
     expect(typedListIndexAssignment(137), [137, 80, 78, 71]);
   });
 
+  test('adds 4096 to a number, and removes it again the second time', () {
+    expect([uint16ListXorAssignment(2), uint16ListXorAssignment(2)], [4096, 0]);
+  });
+
   test('swaps two names', () {
     expect(listFilledSwap('DCIM', 'Music'), ['Music', 'DCIM']);
   });
