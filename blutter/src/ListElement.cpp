@@ -24,14 +24,22 @@ struct ListIndex {
 };
 
 // A growable list keeps its elements in an array, which dataLoad loads.
-// For typed data or a list that is an array itself, dataLoad is null.
+// For typed data, a string or a list that is an array itself, dataLoad is null.
 struct List {
+	enum class Kind { List, TypedData, String };
+
 	SsaValue* object;
 	RegisterRead read;
 	LoadFieldInstr* dataLoad;
-	bool isTypedData = false;
+	Kind kind = Kind::List;
 
-	intptr_t LengthOffset() const { return isTypedData ? dart::TypedDataBase::length_offset() : dart::Array::length_offset(); }
+	intptr_t LengthOffset() const {
+		switch (kind) {
+		case Kind::TypedData: return dart::TypedDataBase::length_offset();
+		case Kind::String: return dart::String::length_offset();
+		default: return dart::Array::length_offset();
+		}
+	}
 };
 
 struct TypedDataElement {
@@ -60,10 +68,24 @@ struct ListAccess {
 	std::optional<IndexCheck> check;
 };
 
+// A `text.codeUnitAt(i)` with two loads: one for strings with one byte per character and one for strings with two.
+struct CharacterRead {
+	List string;
+	ListIndex index;
+	std::optional<IndexCheck> check;
+	uint64_t branchAddr;
+	uint64_t oneByteLoadAddr;
+	uint64_t twoByteLoadAddr;
+	SsaValue* character;
+};
+
 std::optional<DartText> listElementText(const List& list, const ListIndex& index, const ValueWriter& writeValue, Consumed& consumed) {
 	const auto listText = writeValue(list.read.addr, list.read.reg, consumed);
 	const auto indexText = index.constant ? std::optional(literal(std::to_string(*index.constant))) : writeValue(index.read->addr, index.read->reg, consumed);
-	return listText && indexText ? std::optional(operandText(*listText, kPrimaryPrecedence) + "[" + indexText->text + "]") : std::nullopt;
+	if (!listText || !indexText)
+		return std::nullopt;
+	const auto text = operandText(*listText, kPrimaryPrecedence);
+	return list.kind == List::Kind::String ? text + ".codeUnitAt(" + indexText->text + ")" : text + "[" + indexText->text + "]";
 }
 
 std::vector<SsaValue*> listAndIndexValues(const List& list, const ListIndex& index) {
@@ -88,7 +110,7 @@ struct InlinedAdd {
 class ListElementRead : public Operation {
 public:
 	ListElementRead(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, SsaValue* element, const List& list, const ListIndex& index)
-		: Operation(instructionAddrs, statementAddr, element, "element"), list(list), index(index) {}
+		: Operation(instructionAddrs, statementAddr, element, list.kind == List::Kind::String ? "codeUnit" : "element"), list(list), index(index) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		auto element = listElementText(list, index, writeValue, consumed);
@@ -213,6 +235,35 @@ public:
 		}
 	}
 
+	std::optional<CharacterRead> CharacterReadAfter(int block) const {
+		const auto branch = code.EqualityBranchAtEndOf(block);
+		const auto& succs = code.Cfg().Blocks()[block].succs;
+		if (!branch || succs.size() != 2)
+			return std::nullopt;
+		const int oneByteBlock = code.BlockOf(branch->targetWhereEqual);
+		const int twoByteBlock = succs[succs[0] == oneByteBlock];
+		const auto* oneByteLoad = onlyCharacterLoadIn(oneByteBlock, block);
+		const auto* twoByteLoad = onlyCharacterLoadIn(twoByteBlock, block);
+		if (oneByteLoad == nullptr || twoByteLoad == nullptr || oneByteLoad->arrayOp.size != 1 || twoByteLoad->arrayOp.size != 2)
+			return std::nullopt;
+		SsaValue* object = code.ValueReadAt(oneByteLoad->Start(), oneByteLoad->arrReg);
+		const auto index = indexOf(oneByteLoad, oneByteLoad->idx, oneByteLoad->arrayOp.hasSmiIndex);
+		if (object == nullptr || object != code.ValueReadAt(twoByteLoad->Start(), twoByteLoad->arrReg) || !(index == indexOf(twoByteLoad, twoByteLoad->idx, twoByteLoad->arrayOp.hasSmiIndex)))
+			return std::nullopt;
+		const auto& defOf = code.Reaching().defOf;
+		const std::set<SsaValue*> loaded{ defOf.at({ oneByteLoad->Start(), (int)oneByteLoad->dstReg }), defOf.at({ twoByteLoad->Start(), (int)twoByteLoad->dstReg }) };
+		std::set<SsaValue*> joinedValues;
+		for (const auto* value : loaded)
+			std::ranges::copy_if(value->users, std::inserter(joinedValues, joinedValues.end()), [](const SsaValue* user) { return user->replacedBy == nullptr; });
+		if (joinedValues.size() != 1)
+			return std::nullopt;
+		SsaValue* character = *joinedValues.begin();
+		if (std::set(character->operands.begin(), character->operands.end()) != loaded)
+			return std::nullopt;
+		const List string{ object, { oneByteLoad->Start(), oneByteLoad->arrReg }, nullptr, List::Kind::String };
+		return CharacterRead{ string, index, checkBefore(oneByteLoad, string, index), code.InstructionsIn(block).back()->Start(), oneByteLoad->Start(), twoByteLoad->Start(), character };
+	}
+
 	std::optional<InlinedAdd> InlinedAddEndingAt(ILInstr* il) const {
 		auto* elementStore = code.InstructionOfKindAt<StoreArrayElementInstr>(il->Start(), ILInstr::StoreArrayElement);
 		if (elementStore == nullptr || !isListElement(elementStore->arrayOp) || elementStore->idx.kind != VarStorage::Register)
@@ -291,12 +342,28 @@ private:
 	// Has no typed data in which the code only stores zeros, as 0 and 0.0 are the same bits.
 	std::unordered_map<const SsaValue*, bool> holdsDoubles;
 
+	// Returns the block's load of a character, or null when the block does more than load and copy it or can follow another block.
+	const LoadArrayElementInstr* onlyCharacterLoadIn(int block, int blockBefore) const {
+		const LoadArrayElementInstr* load = nullptr;
+		const auto copiesCharacter = [&](const ILInstr* il) {
+			return load != nullptr && il->Kind() == ILInstr::MoveReg && static_cast<const MoveRegInstr*>(il)->srcReg == load->dstReg;
+		};
+		for (const auto& il : code.InstructionsIn(block)) {
+			const auto* characterLoad = code.InstructionOfKindAt<LoadArrayElementInstr>(il->Start(), ILInstr::LoadArrayElement);
+			if (characterLoad != nullptr && characterLoad->arrayOp.arrType == ArrayOp::String && load == nullptr)
+				load = characterLoad;
+			else if (!copiesCharacter(il.get()) && !(il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il.get())->machineInstr.id == ARM64_INS_B))
+				return nullptr;
+		}
+		return code.Cfg().Blocks()[block].preds == std::vector{ blockBefore } ? load : nullptr;
+	}
+
 	LoadFieldInstr* lengthLoadOf(SsaValue* length, intptr_t lengthOffset) const {
 		auto* load = code.FieldLoadOf(code.WithoutIntConversion(length));
 		return load != nullptr && offsetInObject(load->offset) == lengthOffset && code.ReadsLength(*load) ? load : nullptr;
 	}
 
-	ListIndex indexOf(ILInstr* il, const VarStorage& index, bool isSmi) const {
+	ListIndex indexOf(const ILInstr* il, const VarStorage& index, bool isSmi) const {
 		if (index.kind != VarStorage::Register)
 			return { {}, nullptr, index.offset };
 		auto found = indexIn(code, il->Start(), index.reg);
@@ -400,13 +467,13 @@ private:
 		if (!typedDataWithCheck.contains(typedData) || (element->reg == A64::Register::ZR && !holdsDoubles.contains(typedData)))
 			return std::nullopt;
 		const auto index = indexOf(il, element->index, element->hasSmiIndex);
-		const List list{ typedData, { il->Start(), element->arrReg }, nullptr, true };
+		const List list{ typedData, { il->Start(), element->arrReg }, nullptr, List::Kind::TypedData };
 		return index.constant || index.value != nullptr ? std::optional(ListAccess{ il, typedData, list, index, checkBefore(il, list, index) }) : std::nullopt;
 	}
 
 	// Returns the check that `list[index]` does itself,
 	// or nothing when there is none or something with an effect runs after it.
-	std::optional<IndexCheck> checkBefore(ILInstr* access, const List& list, const ListIndex& index) const {
+	std::optional<IndexCheck> checkBefore(const ILInstr* access, const List& list, const ListIndex& index) const {
 		const bool isWrite = access->Kind() == ILInstr::StoreArrayElement || access->Kind() == ILInstr::StoreField;
 		// A write is written where its check is, so no element or field may be read in between.
 		const auto preventsMerging = [&](const auto& il) {
@@ -543,20 +610,21 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			dataLoads.insert(access->list.dataLoad);
 		}
 	std::set<const CompareInstr*> usedChecks;
-	for (auto& access : elementAccesses) {
+	const auto startWithCheck = [&](FoundOperation& operation, const std::optional<IndexCheck>& check, uint64_t accessAddr) {
+		if (!check || !usedChecks.insert(check->compare).second)
+			return accessAddr;
+		operation.instructionAddrs.insert({ check->compare->Start(), check->branch->Start(), check->throwingCall->Start() });
+		operation.computedValues.push_back(check->length);
+		return check->compare->Start();
+	};
+	for (const auto& access : elementAccesses) {
 		if (dataLoads.contains(access.il))
 			continue;
-		if (access.check && !usedChecks.insert(access.check->compare).second)
-			access.check.reset();
 		const uint64_t accessAddr = access.il->Start();
 		FoundOperation operation{ { accessAddr }, { access.array }, {} };
-		if (const auto& check = access.check) {
-			operation.instructionAddrs.insert({ check->compare->Start(), check->branch->Start(), check->throwingCall->Start() });
-			operation.computedValues.push_back(check->length);
-		}
-		const uint64_t statementAddr = access.check ? access.check->compare->Start() : accessAddr;
+		const uint64_t statementAddr = startWithCheck(operation, access.check, accessAddr);
 		if (const auto valReg = storedRegister(access.il)) {
-			const auto stored = access.list.isTypedData ? elementStoredInTypedData(code, params, isRecovered, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, params, isRecovered, accessAddr, *valReg);
+			const auto stored = access.list.kind == List::Kind::TypedData ? elementStoredInTypedData(code, params, isRecovered, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, params, isRecovered, accessAddr, *valReg);
 			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, statementAddr);
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
 		}
@@ -573,6 +641,13 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		}
 		foundOperations.push_back(std::move(operation));
 	}
+	for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
+		if (const auto read = code.Cfg().Idom()[block] != -1 ? accesses.CharacterReadAfter(block) : std::nullopt) {
+			FoundOperation operation{ { read->branchAddr, read->oneByteLoadAddr, read->twoByteLoadAddr }, {}, {} };
+			const uint64_t statementAddr = startWithCheck(operation, read->check, read->branchAddr);
+			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, read->character, read->string, read->index); };
+			foundOperations.push_back(std::move(operation));
+		}
 	if (foundOperations.empty())
 		return;
 

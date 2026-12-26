@@ -19,6 +19,11 @@ void main() {
     expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
   });
 
+  test('gives the number of the first character, also of a Japanese one', () {
+    expect(codeUnitAt('LocalSend') == 76, true);
+    expect(codeUnitAt('日本') == 26085, true);
+  });
+
   test('tells the null character from an empty text', () {
     expect(equalsNullCharacter('\u0000'), true);
     expect(equalsNullCharacter(''), false);
