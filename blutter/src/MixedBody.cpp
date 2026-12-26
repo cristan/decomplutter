@@ -28,7 +28,6 @@ bool readsUnknownInput(const FunctionInstructions& code, ILInstr* il) {
 		return std::ranges::any_of(static_cast<RestoreRegisterInstr*>(il)->dstRegs, [](A64::Register reg) { return isSsaReg((int)reg); });
 	case ILInstr::FfiCall:
 	case ILInstr::LoadStackSlot:
-	case ILInstr::LoadFrameSlot:
 		return true;
 	case ILInstr::LoadValue:
 		return !il->GetRegisterLoad().reg.IsSet();

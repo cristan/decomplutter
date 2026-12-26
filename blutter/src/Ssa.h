@@ -54,6 +54,7 @@ struct SsaReachingDefs {
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
 	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
+	std::map<uint64_t, SsaValue*> slotValueAt;             // value in the frame slot that the LoadFrameSlotInstr at this address reads
 	std::map<uint64_t, SsaValue*> returnOf;                // value that the ReturnInstr at this address returns
 	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;

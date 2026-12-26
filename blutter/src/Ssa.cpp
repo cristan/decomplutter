@@ -540,6 +540,7 @@ private:
 
 	void loadSlot(int reg, int fpOffset, int block, uint64_t addr) {
 		SsaValue* value = readVariable(SlotVar(fpOffset), block);
+		reaching.slotValueAt[addr] = value;
 		if (!isSsaReg(reg)) {
 			valueInUntrackedRegister[reg] = value;
 			return;
@@ -1113,6 +1114,8 @@ SsaAnnotations SsaBuilder::Build() {
 	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.furtherRegisterAtCall })
 		for (auto& entry : *values)
 			entry.second = resolve(entry.second);
+	for (auto& entry : reaching.slotValueAt)
+		entry.second = resolve(entry.second);
 	reaching.registersWithPossibleArguments = RegistersWithPossibleArguments(analyzed.dartFn);
 	const auto holdsNoArgument = [&](const auto& atCall) {
 		const auto& [callAndRegister, value] = atCall;

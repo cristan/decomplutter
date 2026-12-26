@@ -77,6 +77,8 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 	const auto valuesAt = [&](const auto& values) { return std::ranges::subrange(values.lower_bound({ il->Start(), 0 }), values.lower_bound({ il->Start() + 1, 0 })); };
 	for (const auto& [read, value] : valuesAt(reaching.useOf))
 		add(A64::Register::Value(read.second), il->Start(), value);
+	if (il->Kind() == ILInstr::LoadFrameSlot)
+		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.slotValueAt.at(il->Start()) });
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
 		add(A64::Register::Value(read.second), il->Start(), value);
 	for (const auto& [read, value] : valuesAt(reaching.furtherRegisterAtCall)) {
