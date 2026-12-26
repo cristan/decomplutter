@@ -102,6 +102,15 @@ class HttpsAddress extends DeviceAddress {
   HttpsAddress(super.ip, super.port);
 }
 
+class Peer {
+  final HttpAddress address;
+
+  Peer(this.address);
+
+  @neverInline
+  int get addressNumber => address.hashCode;
+}
+
 class HttpStatus {
   final int code;
 
@@ -539,6 +548,7 @@ void exerciseClasses() {
   use(objectHashCode(HttpAddress(unknown(), unknown())));
   use(objectHashCode(HttpsAddress(unknown(), unknown())));
   use(objectHashCode(HttpStatus(unknown())));
+  use(Peer(HttpAddress(unknown(), unknown())).addressNumber);
   use(instanceSetter(unknown()));
   use(createWithZeroDouble());
   use(indexOperators(unknown(), unknown()));

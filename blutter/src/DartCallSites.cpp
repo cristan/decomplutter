@@ -414,6 +414,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
 	std::unordered_map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
 	std::vector<HeldArgument> heldSinceEntry;
+	std::set<ArgumentsInRegisters*> passingOnStackWithoutDescriptor;
 	struct Leftovers {
 		int firstIndex;
 		int64_t dispatchOffset;
@@ -492,12 +493,8 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 						(!number ? passed.withObject : *number % 2 == 0 ? passed.withEvenNumber : passed.withUnboxedInt).insert((int)reg);
 				}
 			}
-			// Without an arguments descriptor, the stack holds either all arguments or those that don't fit in the registers.
-			const bool mayFillRegisters = passed.maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || passed.maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
-			if (callee != nullptr && !mayFillRegisters && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null()) {
-				lowerMaxArguments(passed, &ArgumentsInRegisters::maxInCpuRegisters, 0);
-				lowerMaxArguments(passed, &ArgumentsInRegisters::maxInFpuRegisters, 0);
-			}
+			if (callee != nullptr && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null())
+				passingOnStackWithoutDescriptor.insert(&passed);
 		}
 	}
 	const auto removeArgumentsCallersLack = [&] {
@@ -506,11 +503,21 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			for (const auto& held : heldSinceEntry)
 				if (held.ofCaller.*held.maxArguments <= held.index)
 					changed |= lowerMaxArguments(held.passed, held.maxArguments, held.index);
+			// Without an arguments descriptor, the stack holds either all arguments or those that don't fit in the registers.
+			for (auto* passed : passingOnStackWithoutDescriptor) {
+				const bool mayFillRegisters = passed->maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || passed->maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
+				if (!mayFillRegisters) {
+					changed |= lowerMaxArguments(*passed, &ArgumentsInRegisters::maxInCpuRegisters, 0);
+					changed |= lowerMaxArguments(*passed, &ArgumentsInRegisters::maxInFpuRegisters, 0);
+				}
+			}
 		}
 	};
 	removeArgumentsCallersLack();
 	ArgumentCountNarrower narrower(app, argumentsOfDispatchCall);
 	narrower.AddReadArguments();
+	// Removing unread arguments also lowers the maximum of a call that does fill the registers, which would then seem to pass all its arguments on the stack.
+	std::erase_if(passingOnStackWithoutDescriptor, [](const auto* passed) { return passed->MinInCpuRegisters() > 0; });
 	while (narrower.RemoveUnreadArguments())
 		removeArgumentsCallersLack();
 	for (auto* dartFn : app.AllFunctions())

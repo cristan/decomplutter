@@ -27,6 +27,10 @@ void main() {
     expect(objectHashCode(HttpAddress('0.0.0.0', 53317)) == objectHashCode(HttpAddress('0.0.0.0', 443)), false);
   });
 
+  test('a peer has the number of its address', () {
+    expect(Peer(HttpAddress('0.0.0.0', 53317)).addressNumber == objectHashCode(HttpAddress('0.0.0.0', 53317)), true);
+  });
+
   test('gives an HTTP status its code as its number', () {
     expect(objectHashCode(HttpStatus(403)), 403);
   });
