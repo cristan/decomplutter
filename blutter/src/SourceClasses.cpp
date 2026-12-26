@@ -8,6 +8,7 @@
 #include <bit>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -53,14 +54,66 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 		if (layer->Source() == nullptr)
 			return std::nullopt;
 		const auto offsets = layer->OffsetsOfSourceFields();
+		const auto layoutOffsets = offsets.empty() ? layer->DroppedFieldOffsets() : offsets;
+		std::vector<std::optional<int32_t>> mappedOffsets;
+		if (layoutOffsets.size() == layer->Source()->fields.size())
+			mappedOffsets.assign(layoutOffsets.begin(), layoutOffsets.end());
+		else if (layer->Source()->fields.size() == layoutOffsets.size() + 1) {
+			int bestSkip = 0;
+			int bestScore = std::numeric_limits<int>::min();
+			for (size_t skip = 0; skip < layer->Source()->fields.size(); ++skip) {
+				int score = 0;
+				size_t offsetIndex = 0;
+				for (size_t fieldIndex = 0; fieldIndex < layer->Source()->fields.size(); ++fieldIndex) {
+					if (index + fieldIndex >= constructor.fieldValues.size()) {
+						score -= 4;
+						continue;
+					}
+					const auto& expected = constructor.fieldValues[index + fieldIndex];
+					if (fieldIndex == skip) {
+						if (expected.starts_with(kArgumentPrefix)) {
+							const auto parameter = std::ranges::find(constructor.parameters, expected.substr(kArgumentPrefix.size()), &SourceClass::Parameter::name);
+							if (parameter != constructor.parameters.end() && parameter->isRequired)
+								score -= 2;
+						}
+						continue;
+					}
+					const auto found = valueOfField.find(layoutOffsets[offsetIndex++]);
+					const auto& value = found != valueOfField.end() ? found->second : null;
+					if (expected.starts_with(kArgumentPrefix)) {
+						const auto parameter = std::ranges::find(constructor.parameters, expected.substr(kArgumentPrefix.size()), &SourceClass::Parameter::name);
+						if (parameter != constructor.parameters.end() && !parameter->defaultValue.empty() && parameter->defaultValue == value.constantText)
+							score += 3;
+						else if (value.constantText != kNull)
+							score += 1;
+						else if (parameter != constructor.parameters.end() && parameter->isRequired)
+							score -= 2;
+					}
+					else if (!expected.empty() && expected == value.constantText)
+						score += 3;
+				}
+				if (score > bestScore) {
+					bestScore = score;
+					bestSkip = (int)skip;
+				}
+			}
+			for (size_t fieldIndex = 0, offsetIndex = 0; fieldIndex < layer->Source()->fields.size(); ++fieldIndex)
+				mappedOffsets.push_back(fieldIndex == (size_t)bestSkip ? std::nullopt : std::optional(layoutOffsets[offsetIndex++]));
+			fit.call.isExact = false;
+		}
+		else {
+			fit.call.isExact = false;
+			for (const auto& field : layer->Source()->fields) {
+				const auto found = std::ranges::find(layer->Fields(), field.name, &DartField::Name);
+				mappedOffsets.push_back(found == layer->Fields().end() ? std::nullopt : std::optional((*found)->Offset()));
+			}
+		}
 		for (size_t i = 0; i < layer->Source()->fields.size(); ++i, ++index) {
 			if (index >= constructor.fieldValues.size())
 				return std::nullopt;
-			if (offsets.empty()) {
-				fit.call.isExact = false;
+			if (!mappedOffsets[i])
 				continue;
-			}
-			const auto offset = offsets[i];
+			const auto offset = *mappedOffsets[i];
 			const auto found = valueOfField.find(offset);
 			const auto& value = found != valueOfField.end() ? found->second : null;
 			if (value.constantText == kNull && layer->Source()->fields[i].alwaysHoldsObject)
@@ -123,9 +176,16 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 		else if (parts[0] == "field")
 			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), parts[4], !parts[5].empty() });
 		else if (parts[0] == "method")
-			method = &(cls->methods[parts[1]] = { !parts[3].empty(), !parts[4].empty(), parts[2], std::stoi(parts[5]), std::stoi(parts[6]) });
+method = &(cls->methods[parts[1]] = {
+				!parts[3].empty(),
+				parts.size() > 7 && parts[7] == "generic",
+				!parts[4].empty(),
+				parts[2],
+				std::stoi(parts[5]),
+				std::stoi(parts[6])
+			});
 		else if (parts[0] == "argument")
-			method->parameters.push_back({ parts[1], parts[2] });
+			method->parameters.push_back({ parts[1], parts[2], parts.size() > 3 && parts[3] == "named", parts.size() > 4 && parts[4] == "required" });
 		else if (parts[0] == "type")
 			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")

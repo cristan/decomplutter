@@ -3,6 +3,7 @@
 #include "FunctionInstructions.h"
 #include "Operation.h"
 #include "DartClass.h"
+#include "DartLibrary.h"
 #include "DartFunction.h"
 #include "SourceClasses.h"
 #include "VarValue.h"
@@ -30,6 +31,10 @@ public:
 		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
+		if (const auto color = publicColorCall(writeValue, writeClassName, consumed))
+			return color;
+		if (const auto materialColor = publicMaterialColorCall(writeValue, writeClassName, consumed))
+			return materialColor;
 		const auto fields = passedFields();
 		if (!fields)
 			return std::nullopt;
@@ -130,6 +135,104 @@ private:
 			return literal(field->type == "double" ? "0.0" : "0");
 		const auto type = constructor.cls->TypeOfUnboxedField(offset);
 		return type ? std::optional(literal(type == DartClass::UnboxedType::Double ? "0.0" : "0")) : std::nullopt;
+	}
+
+	// Color's public dynamic constructor is Color.from(...). The object stores
+	// the four channel fields directly, so the generic field constructor would
+	// otherwise emit private named parameters such as `alpha:` on Color.new.
+	std::optional<DartCall> publicColorCall(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+		if (constructor.cls->Name() != "Color")
+			return std::nullopt;
+		std::map<std::string, int32_t> offsetOfField;
+		for (const auto& [offset, store] : storeOfField) {
+			const auto* sourceField = constructor.cls->SourceField(offset);
+			if (sourceField != nullptr)
+				offsetOfField.emplace(sourceField->name, offset);
+		}
+		const auto findOffset = [&](std::string_view name) -> std::optional<int32_t> {
+			const auto found = offsetOfField.find(std::string(name));
+			return found == offsetOfField.end() ? std::nullopt : std::optional(found->second);
+		};
+		auto alphaOffset = findOffset("a");
+		auto redOffset = findOffset("r");
+		auto greenOffset = findOffset("g");
+		auto blueOffset = findOffset("b");
+		auto colorSpaceOffset = findOffset("colorSpace");
+		if ((!alphaOffset || !redOffset || !greenOffset || !blueOffset || !colorSpaceOffset) && constructor.cls->IsInternal()) {
+			const auto base = (int32_t)dart::Instance::NextFieldOffset();
+			alphaOffset = base;
+			redOffset = base + (int32_t)sizeof(uint64_t);
+			greenOffset = base + 2 * (int32_t)sizeof(uint64_t);
+			blueOffset = base + 3 * (int32_t)sizeof(uint64_t);
+			colorSpaceOffset = base + 4 * (int32_t)sizeof(uint64_t);
+		}
+		if (!alphaOffset || !redOffset || !greenOffset || !blueOffset || !colorSpaceOffset)
+			return std::nullopt;
+		Consumed trial = consumed;
+		const auto alpha = fieldValue(*alphaOffset, writeValue, trial);
+		const auto red = fieldValue(*redOffset, writeValue, trial);
+		const auto green = fieldValue(*greenOffset, writeValue, trial);
+		const auto blue = fieldValue(*blueOffset, writeValue, trial);
+		const auto colorSpace = fieldValue(*colorSpaceOffset, writeValue, trial);
+		if (!alpha || !red || !green || !blue || !colorSpace)
+			return std::nullopt;
+		// Enum constants rendered from a field value carry their source spelling,
+		// but the value writer cannot infer the import from that spelling alone.
+		// Bind the dart:ui ColorSpace declaration when it is used by Color.from.
+		if (colorSpace->text.Contains("ColorSpace"))
+			for (const auto* cls : constructor.cls->Library().classes)
+				if (cls->Name() == "ColorSpace") {
+					trial.namedClasses.insert(cls);
+					break;
+				}
+		const auto writtenClass = writeClassName(*constructor.cls, trial);
+		DartText text = writtenClass + ".from(alpha: " + alpha->text + ", red: " + red->text + ", green: " + green->text + ", blue: " + blue->text + ", colorSpace: " + colorSpace->text + ")";
+		consumed = std::move(trial);
+		return DartCall{ .text = text, .namedClass = constructor.cls, .createdType = writtenClass };
+	}
+
+	// MaterialColor and MaterialAccentColor store inherited Color channels, while
+	// their public constructors take a packed primary value and a swatch. Project
+	// only when all source fields are present so missing evidence still fails closed.
+	std::optional<DartCall> publicMaterialColorCall(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+		const auto className = constructor.cls->Name();
+		if (className != "MaterialColor" && className != "MaterialAccentColor")
+			return std::nullopt;
+		std::map<std::string, int32_t> offsetOfField;
+		for (const auto& [offset, store] : storeOfField) {
+			const auto* sourceField = constructor.cls->SourceField(offset);
+			if (sourceField != nullptr)
+				offsetOfField.emplace(sourceField->name, offset);
+		}
+		const auto findOffset = [&](std::string_view name) -> std::optional<int32_t> {
+			const auto found = offsetOfField.find(std::string(name));
+			return found == offsetOfField.end() ? std::nullopt : std::optional(found->second);
+		};
+		const auto alphaOffset = findOffset("a");
+		const auto redOffset = findOffset("r");
+		const auto greenOffset = findOffset("g");
+		const auto blueOffset = findOffset("b");
+		const auto swatchOffset = offsetOfField.contains("_swatch") ? std::optional(offsetOfField.at("_swatch")) : findOffset("swatch");
+		if (!alphaOffset || !redOffset || !greenOffset || !blueOffset || !swatchOffset)
+			return std::nullopt;
+
+		Consumed trial = consumed;
+		const auto alpha = fieldValue(*alphaOffset, writeValue, trial);
+		const auto red = fieldValue(*redOffset, writeValue, trial);
+		const auto green = fieldValue(*greenOffset, writeValue, trial);
+		const auto blue = fieldValue(*blueOffset, writeValue, trial);
+		const auto swatch = fieldValue(*swatchOffset, writeValue, trial);
+		if (!alpha || !red || !green || !blue || !swatch)
+			return std::nullopt;
+		DartText packed = "(((" + alpha->text + " * 255.0).round() << 24) | ((" + red->text
+			+ " * 255.0).round() << 16) | ((" + green->text + " * 255.0).round() << 8) | ((" + blue->text + " * 255.0).round()))";
+		const auto writtenClass = writeClassName(*constructor.cls, trial);
+		consumed = std::move(trial);
+		return DartCall{
+			.text = writtenClass + "(" + packed + ", " + swatch->text + ")",
+			.namedClass = constructor.cls,
+			.createdType = writtenClass,
+		};
 	}
 };
 

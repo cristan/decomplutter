@@ -10,6 +10,8 @@
 #include "VarValue.h"
 #include "DartTypes.h"
 #include "DartApp.h"
+#include "DartLibrary.h"
+#include "il.h"
 #include <ranges>
 #include <map>
 #include <set>
@@ -65,6 +67,14 @@ bool extendsOrIs(const DartClass& dartCls, const DartClass& ancestor)
 
 DartCode droppedFieldType(const DartClass& dartCls, int32_t offset, const ClassesWithFields& classes)
 {
+	static const std::unordered_map<std::string, std::string> publicRuntimeTypes{
+		{ "_GrowableList", "List" }, { "_HashMap", "Map" }, { "_HashSet", "Set" },
+		{ "_StringBase", "String" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" },
+		{ "_AsyncCompleter", "Completer" }, { "_BroadcastStreamController", "StreamController" },
+		{ "_BufferingStreamSubscription", "StreamSubscription" }, { "_RandomAccessFile", "RandomAccessFile" },
+		{ "CompactLinkedCustomHashMap", "Map" }, { "_ReceivePortImpl", "ReceivePort" },
+		{ "_CopyingBytesBuilder", "BytesBuilder" }, { "BytesBuilder", "BytesBuilder" },
+	};
 	std::vector<const DartClass*> valueClasses;
 	bool isNullable = false;
 	for (const auto& [cls, fieldOffset, valueClass, isComparedWithNull] : classes.fieldValueClasses)
@@ -76,7 +86,18 @@ DartCode droppedFieldType(const DartClass& dartCls, int32_t offset, const Classe
 		return std::ranges::all_of(valueClasses, [&](const DartClass* other) { return extendsOrIs(*candidate, *other); });
 	};
 	const auto type = std::ranges::find_if(valueClasses, extendsAll);
-	return type != valueClasses.end() ? DartCode{ (*type)->Name() + (isNullable ? "?" : ""), { *type } } : DartCode{ "dynamic" };
+	if (type == valueClasses.end())
+		return DartCode{ "dynamic" };
+	const auto* valueClass = *type;
+	if (valueClass->IsInternal()) {
+		if (const auto publicType = publicRuntimeTypes.find(valueClass->Name()); publicType != publicRuntimeTypes.end()) {
+			const auto publicClass = std::ranges::find(valueClass->Library().classes, publicType->second, &DartClass::Name);
+			return DartCode{ publicType->second + (isNullable ? "?" : ""),
+				publicClass != valueClass->Library().classes.end() ? std::set<const DartClass*>{ *publicClass } : std::set<const DartClass*>{ valueClass } };
+		}
+		return DartCode{ "dynamic" };
+	}
+	return DartCode{ valueClass->Name() + (isNullable ? "?" : ""), { valueClass } };
 }
 
 // Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
@@ -93,8 +114,22 @@ std::optional<DartCode> dartFieldDeclaration(const DartField& dartField, const D
 	if (!Util::IsDartIdentifier(dartField.Name()))
 		return std::nullopt;
 	const auto& field = dart::Field::Handle(dartField.Ptr());
+const auto assignedInConstructor = [&] {
+		if (dartField.IsStatic() || !dartField.IsFinal() || dartField.cls.HasConstConstructor())
+			return false;
+		return std::ranges::any_of(dartField.cls.Functions(), [&](const DartFunction* function) {
+			auto* analyzed = const_cast<DartFunction*>(function)->GetAnalyzedData();
+			if (!isNamedAfterItsClass(*function) || analyzed == nullptr)
+				return false;
+			return std::ranges::any_of(analyzed->il_insns, [&](const auto& il) {
+				return il->Kind() == ILInstr::StoreField
+					&& (int32_t)static_cast<const StoreFieldInstr*>(il.get())->offset + dart::kHeapObjectTag == (int32_t)dartField.Offset();
+			});
+		});
+	};
+	const auto finalPrefix = dartField.IsFinal() ? (assignedInConstructor() && !dartField.IsLate() ? "late final " : "final ") : "";
 	return dartCodeOf(std::format("{}{}{}{} {}{}; // {}", dartField.IsStatic() && !dartField.cls.IsTopClass() ? "static " : "", dartField.IsLate() ? "late " : "",
-		dartField.IsFinal() ? "final " : "", type.text, dartField.Name(), valueSuffix, dartFieldComment(field)), { type });
+		finalPrefix, type.text, dartField.Name(), valueSuffix, dartFieldComment(field)), { type });
 }
 
 struct FieldsConstructorDeclaration {
@@ -175,7 +210,7 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 	auto* dartCls = app.GetClass(obj.GetClassId());
 	const auto constructor = fieldsConstructorOfClassId.find(dartCls->Id());
 	const bool isOfApp = !dartCls->IsInternal();
-	if (constructor == fieldsConstructorOfClassId.end() || isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
+	if (isEnumClass(*dartCls) || (isOfApp && !lostConstConstructor(*dartCls)))
 		return std::nullopt;
 	const auto className = writeClassName(*dartCls, consumed);
 	std::string typesText;
@@ -186,8 +221,154 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 		typesText = *text;
 	}
 	const auto valueAt = [&](int32_t offset) { return constantFieldText(obj, offset, app, fieldsConstructorOfClassId, writeClassName, consumed); };
+	const auto unboxedDoubleAt = [&](int32_t offset) -> std::optional<double> {
+		if (!dartCls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
+			return std::nullopt;
+		const auto bits = dart::LoadUnaligned(reinterpret_cast<uint64_t*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset));
+		return std::bit_cast<double>(bits);
+	};
+	const auto unboxedIntAt = [&](int32_t offset) -> std::optional<int64_t> {
+		if (!dartCls->UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
+			return std::nullopt;
+		return static_cast<int64_t>(dart::LoadUnaligned(reinterpret_cast<uint64_t*>(dart::UntaggedObject::ToAddr(obj.ptr()) + offset)));
+	};
 	std::string arguments;
 	const auto addArgument = [&](const std::string& name, const std::string& value) { arguments += std::format("{}{}{}{}", arguments.empty() ? "" : ", ", name, name.empty() ? "" : ": ", value); };
+	if (dartCls->Name() == "Color") {
+		std::map<std::string, std::string> channelText;
+		const auto fields = fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId);
+		for (const auto& [offset, field] : fields)
+			if (const auto* sourceField = dartCls->SourceField(offset); sourceField != nullptr)
+				channelText[sourceField->name] = field.constantText;
+		// Older Flutter snapshots may not have a matching source cache. The dart:ui
+		// Color layout is still fixed by the public class: a, r, g, b, colorSpace.
+		if (dartCls->IsInternal() && channelText.find("a") == channelText.end()) {
+			const auto base = (int32_t)dart::Instance::NextFieldOffset();
+			const std::array names{ "a", "r", "g", "b", "colorSpace" };
+			bool complete = true;
+			for (size_t i = 0; i < names.size(); ++i) {
+				const auto field = fields.find(base + (int32_t)i * (int32_t)sizeof(uint64_t));
+				if (field == fields.end()) {
+					complete = false;
+					break;
+				}
+				if (i < 4) {
+					const auto value = unboxedDoubleAt(base + (int32_t)i * (int32_t)sizeof(uint64_t));
+					if (!value) {
+						complete = false;
+						break;
+					}
+					channelText.emplace(names[i], "double " + std::format("{:x}", std::bit_cast<uint64_t>(*value)));
+				} else if (field->second.constantText.empty()) {
+					complete = false;
+					break;
+				} else
+					channelText.emplace(names[i], field->second.constantText);
+			}
+			if (!complete)
+				channelText.clear();
+		}
+		const auto doubleText = [&](std::string_view name) -> std::optional<std::string> {
+			const auto found = channelText.find(std::string(name));
+			if (found == channelText.end() || !found->second.starts_with("double "))
+				return std::nullopt;
+			try {
+				const auto value = std::bit_cast<double>(std::stoull(found->second.substr(7), nullptr, 16));
+				return std::format("{:.17g}", value);
+			} catch (const std::exception&) {
+				return std::nullopt;
+			}
+		};
+		const auto alpha = doubleText("a");
+		const auto red = doubleText("r");
+		const auto green = doubleText("g");
+		const auto blue = doubleText("b");
+		const auto colorSpace = channelText.find("colorSpace");
+		if (alpha && red && green && blue && colorSpace != channelText.end() && !colorSpace->second.empty()) {
+			for (const auto* cls : dartCls->Library().classes)
+				if (cls->Name() == "ColorSpace") {
+					consumed.namedClasses.insert(cls);
+					break;
+				}
+			return std::format("{}.from(alpha: {}, red: {}, green: {}, blue: {}, colorSpace: {})", className, *alpha, *red, *green, *blue, colorSpace->second);
+		}
+	}
+	// MaterialColor and MaterialAccentColor store their public `primary` int
+	// through the inherited Color channels.  The SDK source model describes the
+	// channels, while the public constructor requires the packed int.  Rebuild
+	// that one public argument from the AOT-proven channel constants instead of
+	// falling back to private field names.
+	if (dartCls->Name() == "MaterialColor" || dartCls->Name() == "MaterialAccentColor") {
+		const auto fields = fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId);
+		auto channel = [&](std::string_view name) -> std::optional<double> {
+			for (const auto& [offset, field] : fields)
+				if (const auto* sourceField = dartCls->SourceField(offset); sourceField != nullptr && sourceField->name == name
+					&& field.constantText.starts_with("double ")) {
+					try {
+						return std::bit_cast<double>(std::stoull(field.constantText.substr(7), nullptr, 16));
+					} catch (const std::exception&) {
+						return std::nullopt;
+					}
+				}
+			return std::nullopt;
+		};
+		auto alpha = channel("a");
+		auto red = channel("r");
+		auto green = channel("g");
+		auto blue = channel("b");
+		if ((!alpha || !red || !green || !blue) && dartCls->IsInternal()) {
+			const auto base = (int32_t)dart::Instance::NextFieldOffset();
+			const auto doubleAt = [&](int32_t offset) -> std::optional<double> {
+				const auto field = fields.find(offset);
+				if (field == fields.end())
+					return std::nullopt;
+				if (field->second.constantText.empty())
+					return unboxedDoubleAt(offset);
+				if (!field->second.constantText.starts_with("double "))
+					return std::nullopt;
+				try {
+					return std::bit_cast<double>(std::stoull(field->second.constantText.substr(7), nullptr, 16));
+				} catch (const std::exception&) {
+					return std::nullopt;
+				}
+			};
+			alpha = doubleAt(base);
+			red = doubleAt(base + (int32_t)sizeof(uint64_t));
+			green = doubleAt(base + 2 * (int32_t)sizeof(uint64_t));
+			blue = doubleAt(base + 3 * (int32_t)sizeof(uint64_t));
+		}
+		if (alpha && red && green && blue && !fields.empty()) {
+			const auto component = [](double value) { return std::clamp((int)std::lround(value * 255.0), 0, 255); };
+			const uint32_t primary = (uint32_t(component(*alpha)) << 24) | (uint32_t(component(*red)) << 16) | (uint32_t(component(*green)) << 8) | uint32_t(component(*blue));
+			const auto swatch = valueAt(fields.rbegin()->first);
+			if (swatch)
+				return std::format("{}({}, {})", className, primary, *swatch);
+		}
+	}
+	// FontWeight is a dart:ui value class with a private constructor. Its public
+	// constants are selected by the stored `value` field (w100..w900).
+	if (dartCls->Name() == "FontWeight") {
+		const auto fields = fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId);
+		for (const auto& [offset, field] : fields)
+			if (const auto* sourceField = dartCls->SourceField(offset); sourceField != nullptr && sourceField->name == "value")
+				try {
+					const auto value = std::stoi(field.constantText);
+					if (value >= 100 && value <= 900 && value % 100 == 0)
+						return std::format("{}.w{}", className, value);
+				} catch (const std::exception&) {
+				}
+		if (dartCls->IsInternal()) {
+			const auto value = fields.find((int32_t)dart::Instance::NextFieldOffset() + (int32_t)sizeof(uint64_t));
+			if (value != fields.end())
+				try {
+					const auto weight = value->second.constantText.empty() ? std::optional<int64_t>(unboxedIntAt(value->first).value_or(-1))
+						: std::optional<int64_t>(std::stoll(value->second.constantText));
+					if (weight && *weight >= 100 && *weight <= 900 && *weight % 100 == 0)
+						return std::format("{}.w{}", className, *weight);
+				} catch (const std::exception&) {
+				}
+	}
+	}
 	if (const auto sourceCall = sourceConstructorCall(*dartCls, fieldValuesOf(obj, *dartCls, fieldsConstructorOfClassId), true)) {
 		for (const auto& [name, offset] : sourceCall->arguments) {
 			const auto value = valueAt(offset);
@@ -197,6 +378,12 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 		}
 		return std::format("{}{}{}{}({})", className, typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
 	}
+	// SDK and Flutter constants can have a fully described public constructor
+	// even when no FieldsConstructor was retained for the class.  The source
+	// call above is sufficient for those objects.  Keep the raw-field fallback
+	// restricted to classes with a retained constructor record.
+	if (constructor == fieldsConstructorOfClassId.end())
+		return std::nullopt;
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {
 		if (offset == dartCls->TypeArgumentsOffset())
 			continue;
@@ -371,7 +558,8 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 		return std::nullopt;
 	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, writeClassName, consumed);
 	const bool isEnumValue = instance != nullptr && !instance->enumValueName.empty();
-	return text ? std::optional(Expression{ (isEnumValue || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
+	const bool isStaticApiConstant = text && (text->starts_with("FontWeight.w") || text->starts_with("FontWeight.normal") || text->starts_with("FontWeight.bold"));
+	return text ? std::optional(Expression{ (isEnumValue || isStaticApiConstant || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue || isStaticApiConstant }) : std::nullopt;
 }
 
 std::vector<DartFunction*> generativeConstructors(DartClass& dartCls)

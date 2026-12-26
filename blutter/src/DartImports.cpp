@@ -32,6 +32,25 @@ std::string joined(const std::set<std::string>& names)
 	return text;
 }
 
+std::optional<std::pair<std::string, std::string>> publicRuntimeImport(const DartClass& cls)
+{
+	if (!cls.IsInternal())
+		return std::nullopt;
+	static const std::unordered_map<std::string, std::pair<std::string, std::string>> imports{
+		{ "_AsyncCompleter", { "dart:async", "Completer" } },
+		{ "_BroadcastStreamController", { "dart:async", "StreamController" } },
+		{ "_BufferingStreamSubscription", { "dart:async", "StreamSubscription" } },
+		{ "_RandomAccessFile", { "dart:io", "RandomAccessFile" } },
+		{ "_File", { "dart:io", "File" } },
+		{ "_Directory", { "dart:io", "Directory" } },
+		{ "_CopyingBytesBuilder", { "dart:typed_data", "BytesBuilder" } },
+		{ "BytesBuilder", { "dart:typed_data", "BytesBuilder" } },
+		{ "_ReceivePortImpl", { "dart:isolate", "ReceivePort" } },
+	};
+	const auto found = imports.find(cls.Name());
+	return found == imports.end() ? std::nullopt : std::optional(found->second);
+}
+
 }  // namespace
 
 // Returns the names that the Dart file at path, of library, imports, by the URI it imports them from,
@@ -70,7 +89,19 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto dartCls : namedClasses) {
 		const auto& classLibrary = dartCls->Library();
 		const auto name = className(*dartCls);
+		if (const auto runtimeImport = publicRuntimeImport(*dartCls)) {
+			namesOfImport[runtimeImport->first].insert(runtimeImport->second);
+			continue;
+		}
 		const bool isAliased = aliasedClasses.contains(dartCls);
+		if (name == "WebResourceError" && classLibrary.url == "package:webview_flutter_platform_interface/src/types/web_resource_error.dart")
+			if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end()) {
+				namesOfImport[file->second.lexically_relative(path.parent_path()).generic_string()].insert(name);
+				continue;
+			}
+		const bool generatedDuplicate = declarationsWithName.at(name) > 1 && classLibrary.url.ends_with(".g.dart");
+		if (generatedDuplicate)
+			continue;
 		if ((&classLibrary == &library && declaredClasses.contains(dartCls)) || declarationsWithName.at(name) > 1 || (!isAliased && !isNameableOutsideItsLibrary(*dartCls, isObfuscated)))
 			continue;
 		if (const auto file = fileOfLibrary.find(&classLibrary); file != fileOfLibrary.end() && declaredClasses.contains(dartCls))
@@ -120,12 +151,21 @@ std::string commentOnClassesThatCantBeImported(const std::set<const DartClass*>&
 // and on package:flutter when they include dart:ui, which comes with it.
 std::string pubspec(std::string_view dartVersion, const std::set<std::string>& importedUris)
 {
+	static const std::set<std::string> flutterSdkPackages{
+		"flutter", "flutter_localizations", "flutter_test", "flutter_web_plugins"
+	};
 	std::set<std::string> flutterPackages;
+	std::set<std::string> nonSdkPackages;
 	for (const auto& uri : importedUris) {
 		if (uri == "dart:ui")
 			flutterPackages.insert("flutter");
-		else if (uri.starts_with("package:"))
-			flutterPackages.insert(uri.substr(8, uri.find('/') - 8));
+		else if (uri.starts_with("package:")) {
+			const auto package = uri.substr(8, uri.find('/') - 8);
+			if (flutterSdkPackages.contains(package))
+				flutterPackages.insert(package);
+			else
+				nonSdkPackages.insert(package);
+		}
 	}
 	const auto minorEnd = dartVersion.find('.', dartVersion.find('.') + 1);
 	auto yaml = std::format("name: decompiled\nenvironment:\n  sdk: ^{}.0\n", dartVersion.substr(0, minorEnd));
@@ -133,5 +173,10 @@ std::string pubspec(std::string_view dartVersion, const std::set<std::string>& i
 		yaml += "dependencies:\n";
 	for (const auto& package : flutterPackages)
 		yaml += std::format("  {}:\n    sdk: flutter\n", package);
+	if (!nonSdkPackages.empty()) {
+		yaml += "\n# Unresolved non-SDK package imports require explicit app dependency closure:\n";
+		for (const auto& package : nonSdkPackages)
+			yaml += std::format("#   - {}\n", package);
+	}
 	return yaml;
 }

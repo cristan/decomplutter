@@ -32,6 +32,20 @@ bool DartNames::IsPrivateToOtherLibrary(const std::string& name, const DartLibra
 }
 
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
+	static const std::unordered_map<std::string, std::string> publicRuntimeTypes{
+		{ "_GrowableList", "List" }, { "_HashMap", "Map" }, { "_HashSet", "Set" },
+		{ "_StringBase", "String" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" },
+		{ "_AsyncCompleter", "Completer" }, { "_BroadcastStreamController", "StreamController" },
+		{ "_BufferingStreamSubscription", "StreamSubscription" }, { "_RandomAccessFile", "RandomAccessFile" },
+		{ "CompactLinkedCustomHashMap", "Map" }, { "_ReceivePortImpl", "ReceivePort" },
+		{ "_CopyingBytesBuilder", "BytesBuilder" }, { "BytesBuilder", "BytesBuilder" }, { "_File", "File" }, { "_Directory", "Directory" },
+	};
+	if (cls.IsInternal())
+		if (const auto publicType = publicRuntimeTypes.find(cls.Name()); publicType != publicRuntimeTypes.end()) {
+			const auto publicClass = std::ranges::find(cls.Library().classes, publicType->second, &DartClass::Name);
+			consumed.namedClasses.insert(publicClass != cls.Library().classes.end() ? *publicClass : &cls);
+			return publicType->second;
+		}
 	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
 		consumed.namedClasses.insert(&cls);
 		return cls.Name();
@@ -43,10 +57,15 @@ std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
 		const auto* field = declaring->InstanceField(offset);
+		if (!isSetter && field != nullptr && field->Name() == "_overlayKey" && declaring->Name() == "NavigatorState"
+			&& declaring->Library().url == "package:flutter/src/widgets/navigator.dart")
+			return "overlay";
 		if (field != nullptr && field->Ptr() == dart::IsolateGroup::Current()->object_store()->enum_name_field() && !isDeclaredBelow("name", *cls, *declaring))
 			return "name";
 		if (const auto* sourceField = declaring->OwnSourceField(offset))
 			return !isSetter && IsReadByGetter(*sourceField, *cls, *declaring) ? sourceField->getter : sourceField->name;
+		if (!isSetter && declaring->Name() == "_Enum" && declaring->Library().url == "dart:core" && field != nullptr && field->Name() == "_name")
+			return "name";
 		if (field != nullptr && field->Ptr() != nullptr && HasUsableName(*field))
 			return FieldName(*field, isSetter, consumed);
 	}
@@ -93,6 +112,14 @@ std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bo
 
 std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consumed& consumed) const {
 	const auto& cls = fn.Class();
+	// Flutter's public MediaQuery.of delegates to a private _of helper.  AOT
+	// can retain the helper body while the generated app must call the public
+	// API from another library.
+	if (cls.Name() == "MediaQuery" && cls.Library().url == "package:flutter/src/widgets/media_query.dart" && fn.Name() == "_of") {
+		consumed.namedFunctions.insert(&fn);
+		consumed.namedClasses.insert(&cls);
+		return "MediaQuery.of";
+	}
 	if (fn.Name() == "__unknown_function__") {
 		consumed.namedFunctions.insert(&fn);
 		return std::format("fn_{:#x}", fn.Address());

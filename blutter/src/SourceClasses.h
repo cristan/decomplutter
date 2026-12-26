@@ -30,9 +30,15 @@ struct SourceClass {
 	struct MethodParameter {
 		std::string name;
 		std::string type;
+		// Whether the source declaration uses a named parameter.  The old
+		// cache format omitted these flags and is read as an unknown optional
+		// positional parameter for compatibility.
+		bool isNamed = false;
+		bool isRequired = false;
 	};
 	struct Method {
 		bool isStatic;
+		bool isGeneric = false;
 		// Whether it has no type parameters, and no parameters that are optional or named.
 		bool hasFixedParameters;
 		std::string returnType;
