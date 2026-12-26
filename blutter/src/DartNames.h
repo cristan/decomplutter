@@ -25,6 +25,9 @@ public:
 	bool IsNameable(const DartClass& cls) const;
 	bool AreNameable(const std::set<const DartClass*>& classes) const;
 	bool IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const;
+	// Returns whether the code can name the constructor, such as `fromList` of Uint8List, when IsNameable holds for its class.
+	// constructorName is empty for an unnamed one.
+	bool IsNameableConstructor(const DartClass& cls, const std::string& constructorName) const;
 
 	// Returns the name by which the code names the class, which is that of its typedef for a private class of another library.
 	std::string ClassName(const DartClass& cls, Consumed& consumed) const;

@@ -53,6 +53,10 @@ bool DartNames::IsPrivateToOtherLibrary(const std::string& name, const DartLibra
 	return name.starts_with('_') && &library != libraryOfPrivateNames;
 }
 
+bool DartNames::IsNameableConstructor(const DartClass& cls, const std::string& constructorName) const {
+	return Util::IsDartIdentifier(cls.Name()) && (constructorName.empty() || Util::IsDartIdentifier(constructorName)) && !IsPrivateToOtherLibrary(constructorName, cls.Library());
+}
+
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
 	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
 		consumed.namedClasses.insert(&cls);
@@ -157,8 +161,8 @@ std::optional<std::string> DartNames::tornOffName(DartFunction& tornOff, const s
 		return name ? std::optional(*name + typeArguments) : std::nullopt;
 	}
 	const auto& cls = tornOff.Class();
-	const auto constructorName = tornOff.Name().substr(std::min(cls.Name().size() + 1, tornOff.Name().size()));
-	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || IsPrivateToOtherLibrary(constructorName, cls.Library()))
+	const auto constructorName = tornOff.ConstructorName();
+	if (!IsNameableConstructor(cls, constructorName))
 		return std::nullopt;
 	return std::format("{}{}.{}", ClassName(cls, consumed), typeArguments, constructorName.empty() ? "new" : constructorName);
 }

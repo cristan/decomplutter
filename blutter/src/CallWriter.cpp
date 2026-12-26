@@ -343,7 +343,7 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 	const auto* publicFactory = objectCls.PublicFactoryFor(fn.ConstructorName());
 	const auto& cls = publicFactory != nullptr ? *publicFactory->cls : objectCls;
 	const auto constructorName = publicFactory != nullptr ? publicFactory->name : fn.ConstructorName();
-	if (!Util::IsDartIdentifier(cls.Name()) || (!constructorName.empty() && !Util::IsDartIdentifier(constructorName)) || names.IsPrivateToOtherLibrary(constructorName, cls.Library()))
+	if (!names.IsNameableConstructor(cls, constructorName))
 		return std::nullopt;
 	std::string typesText;
 	if (objectCls.NumTypeParameters() != 0) {
