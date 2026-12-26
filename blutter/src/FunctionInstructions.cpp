@@ -288,7 +288,9 @@ SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) con
 }
 
 SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
-	if (kPassesArgumentsInRegisters && call->Kind() != ILInstr::DynamicCall)
+	const auto& descriptor = dart::Array::Handle(ArgumentsDescriptor(call));
+	const bool areAllOnStack = !descriptor.IsNull() && dart::ArgumentsDescriptor(descriptor).Count() == dart::ArgumentsDescriptor(descriptor).Size();
+	if (kPassesArgumentsInRegisters && call->Kind() != ILInstr::DynamicCall && !areAllOnStack)
 		return ArgumentIn(call, A64::Register::R1);
 	const auto slot = SlotOfFirstStackArgument(call);
 	if (!slot)

@@ -21,6 +21,17 @@ int throwException(int balance, int amount) {
 String throwExpression(String message) => message.isEmpty ? throw StateError('No message') : message;
 
 @neverInline
+int throwRangeError(String text, int? start) {
+  if (start == null) {
+    return text.length;
+  }
+  if (start < 0 || start > text.length) {
+    throw RangeError.range(start, 0, text.length);
+  }
+  return text.length - start;
+}
+
+@neverInline
 int tryCatch(String text) {
   try {
     return int.parse(text);
@@ -139,6 +150,7 @@ int multipleCatches(List<int> numbers, int index) {
 void exerciseExceptions() {
   use(throwException(unknown(), unknown()));
   use(throwExpression(unknown()));
+  use(throwRangeError(unknown(), unknown()));
   use(tryCatch(unknown()));
   use(catchSpecificType(unknown()));
   use(catchSeveralTypes(unknown()));

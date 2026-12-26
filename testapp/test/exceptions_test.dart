@@ -8,6 +8,11 @@ void main() {
     expect([tryCatch('53317'), tryCatch('1.18.1')], [53317, 0]);
   });
 
+  test('counts the letters after a position, and throws when it is outside the text', () {
+    expect([throwRangeError('LocalSend', null), throwRangeError('LocalSend', 5)], [9, 4]);
+    expect(() => throwRangeError('LocalSend', 443), throwsA(predicate((error) => '$error' == 'RangeError: Invalid value: Not in inclusive range 0..9: 443')));
+  });
+
   test('gives "none" when there is no text', () {
     expect([catchNullCheck('DCIM'), catchNullCheck(neverConstant(null))], ['DCIM', 'none']);
   });
