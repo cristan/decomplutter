@@ -961,8 +961,54 @@ void DartDumper::addParametersFromCallers(DartFunction& dartFn, const Decompilat
 		data->params.typeArguments = OwnTypeArguments{ data->params[0].paramReg, 0, typeParameterNames(dartFn, context.argumentCountsOfFunction.at(&dartFn)) };
 }
 
+// Changes nothing when the calls contradict each other:
+// the compiler merges functions with equal code, so they can be meant for different ones.
+static void addPassedNames(FnParams& params, const std::vector<dart::ArrayPtr>& argumentsDescriptors)
+{
+	std::set<int> positionalCounts;
+	std::map<int, std::set<std::string>> namesOfParam;
+	std::set<std::string> unreadNames;
+	for (const auto descriptor : argumentsDescriptors) {
+		if (descriptor == dart::Array::null())
+			return;
+		const dart::ArgumentsDescriptor arguments(dart::Array::Handle(descriptor));
+		std::vector<std::string> names;
+		for (intptr_t i = 0; i < arguments.NamedCount(); ++i)
+			names.push_back(dart::String::Handle(arguments.NameAt(i)).ToCString());
+		positionalCounts.insert((int)arguments.PositionalCount());
+		size_t next = 0;
+		for (int i = params.numFixedParam; params.isNamedParam && i < params.NumParam(); ++i) {
+			if (!params[i].isRequired && (next == names.size() || names[next] != params[i].name))
+				continue;
+			namesOfParam[i].insert(names.at(next++));
+		}
+		unreadNames.insert(names.begin() + next, names.end());
+	}
+	if (positionalCounts.size() != 1 || std::ranges::any_of(namesOfParam | std::views::values, [](const auto& names) { return names.size() != 1; }))
+		return;
+	if (!params.isNamedParam && unreadNames.empty())
+		return;
+	for (const auto& [index, names] : namesOfParam)
+		params[index].name = *names.begin();
+	for (const auto& name : unreadNames)
+		params.add(FnParamInfo{ name });
+	params.isNamedParam = true;
+	params.mayHaveOtherNamedParams = !unreadNames.empty();
+	params.numSubtractedFixedParam = *positionalCounts.begin();
+	params.NumberNamedParams();
+}
+
+void DartDumper::nameParametersFromCallers(const DecompilationContext& context)
+{
+	for (auto* dartFn : app.AllFunctions())
+		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && dartFn->GetAnalyzedData() != nullptr
+			&& signatureOf(*dartFn).IsNull())
+			addPassedNames(dartFn->GetAnalyzedData()->params, counts->second.argumentsDescriptors);
+}
+
 void DartDumper::numberAndNameParameters(const DecompilationContext& context)
 {
+	nameParametersFromCallers(context);
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)
 			addParametersFromCallers(*dartFn, context);

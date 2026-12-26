@@ -274,7 +274,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
 		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });
-	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount ? "" : commentOnParameters(dartFn, true)), { optional });
+	return dartCodeOf(std::format("{}{}{{{}}}{}", fixed, separator, optional.text, declaredFixedCount && !params.mayHaveOtherNamedParams ? "" : commentOnParameters(dartFn, true)), { optional });
 }
 
 }  // namespace

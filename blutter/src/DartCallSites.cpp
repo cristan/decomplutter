@@ -567,6 +567,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 	struct Counts {
 		std::set<int> onStack;
 		int typeArguments = 0;
+		std::vector<dart::ArrayPtr> argumentsDescriptors;
 	};
 	std::unordered_map<int64_t, Counts> countsOfSelector;
 	std::unordered_map<const DartFnBase*, Counts> countsOfCallee;
@@ -583,6 +584,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 				auto& counts = il->Kind() == ILInstr::GdtCall ? countsOfSelector[static_cast<GdtCallInstr*>(il.get())->Offset()]
 					: countsOfCallee[static_cast<CallInstr*>(il.get())->GetFunction()];
 				counts.onStack.insert(count);
+				counts.argumentsDescriptors.push_back(r4Descriptor.ptr());
 				if (!r4Descriptor.IsNull())
 					counts.typeArguments = std::max(counts.typeArguments, (int)dart::ArgumentsDescriptor(r4Descriptor).TypeArgsLen());
 			}
@@ -608,7 +610,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			namesOfSelector[*selector].insert(dartFn->Name());
 	std::unordered_map<const DartFunction*, ArgumentCounts> countsOfFunction;
 	for (auto* dartFn : std::views::values(app.functions)) {
-		auto [onStack, typeArguments] = countsOfCallee[dartFn];
+		auto [onStack, typeArguments, argumentsDescriptors] = countsOfCallee[dartFn];
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
 			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
@@ -616,7 +618,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			if (namesOfSelector[*selector].size() == 1)
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)) };
+		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)), argumentsDescriptors };
 	}
 	return countsOfFunction;
 }

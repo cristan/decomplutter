@@ -34,6 +34,11 @@ void main() {
     expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'right', -3.25, 'headphones', false), 'right -3.25 null');
   });
 
+  test('describes only the name, also when the version is given', () {
+    expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'LocalSend', '1.18.1', true), 'LocalSend...');
+    expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'Aves', '1.15.14', false), 'Aves...');
+  });
+
   test('lists the first 36 chemical symbols, with the given one for nitrogen', () {
     expect(manyNamedParameters(nitrogen: 'Az'),
         'H He Li Be B C Az O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr');

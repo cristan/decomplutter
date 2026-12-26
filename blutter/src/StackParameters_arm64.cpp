@@ -346,8 +346,11 @@ void FunctionAnalyzer::handleOptionalNamedParameters(AsmIterator& insn, arm64_re
 				++insn;
 			}
 
-			// weird case. add 1 to currParamPosSmiReg. maybe this named parameter is not used and skip it (might be more than once).
+			// A required named parameter: the function goes on to the next position without comparing the name.
+			// There can be several in a row.
 			while (insn.id() == ARM64_INS_ADD) {
+				fnInfo->params.add(FnParamInfo{});
+				fnInfo->params.back().isRequired = true;
 				INSN_ASSERT(fnInfo->State()->GetValue(insn.ops(1).reg) == &valNameCurrParamPosSmi);
 				INSN_ASSERT(insn.ops(2).imm == 2); // tagged value of 1
 				fnInfo->State()->MoveRegister(insn.ops(0).reg, insn.ops(1).reg);

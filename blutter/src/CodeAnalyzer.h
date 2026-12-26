@@ -208,6 +208,7 @@ struct FnParams {
 	std::optional<OwnTypeArguments> typeArguments;
 	std::optional<uint64_t> typeArgumentCountLoadAddr;
 	bool isNamedParam{ false };
+	bool mayHaveOtherNamedParams{ false };
 	// The names that replace argN, by N.
 	std::map<int, std::string> replacementNameOfArg;
 	// The classes of the parameters' types, by N of argN.

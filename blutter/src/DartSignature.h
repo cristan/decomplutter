@@ -18,6 +18,8 @@ struct ArgumentCounts {
 	// The arguments on the stack, the implicit one included, when each call passes the same number and at least one.
 	std::optional<int> onStack;
 	int typeArguments = 0;
+	// Those of the direct calls, with null for a call without one.
+	std::vector<dart::ArrayPtr> argumentsDescriptors;
 };
 
 struct SignatureClues {

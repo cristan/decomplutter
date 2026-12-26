@@ -90,24 +90,37 @@ String unusedInTearOff(String first, String second, String unused) => '$first-$s
 
 abstract class Describer {
   String describe(String first, String second, String third);
+  String describeBriefly(String first, {String? second});
 }
 
 class DescriberUsingAll implements Describer {
   @override
   @neverInline
   String describe(String first, String second, String third) => '$first-$second-$third';
+
+  @override
+  @neverInline
+  String describeBriefly(String first, {String? second}) => '$first-$second';
 }
 
 class DescriberUsingTwo implements Describer {
   @override
   @neverInline
   String describe(String first, String second, String third) => '$first+$second';
+
+  @override
+  @neverInline
+  String describeBriefly(String first, {String? second}) => '$first+$second';
 }
 
 class DescriberUsingLast implements Describer {
   @override
   @neverInline
   String describe(String first, String second, String third) => '...$third';
+
+  @override
+  @neverInline
+  String describeBriefly(String first, {String? second}) => '$first...';
 }
 
 @neverInline
@@ -183,6 +196,13 @@ String callWithDoubleAndNamedArgument(VolumeMeter meter, String channel, double 
     detailed ? meter.withNamedParameter(channel, volume, device: device) : meter.withNamedParameter(channel, volume);
 
 @neverInline
+String callThroughInterface(Describer describer, String first, String second) => describer.describeBriefly(first, second: second);
+
+@neverInline
+String callOfOverrideIgnoringNamedParameter(DescriberUsingLast describer, String first, String second, bool detailed) =>
+    detailed ? describer.describeBriefly(first, second: second) : describer.describeBriefly(first);
+
+@neverInline
 String arrowFunction(String name) => name.isEmpty ? 'anonymous' : name;
 
 @neverInline
@@ -238,6 +258,9 @@ void exerciseFunctions() {
   use(localFunction(unknown()));
   use(callWithNamedParameterPassedOn(unknown(), unknown(), unknown()));
   use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
+  use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
+  use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
+  use(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), unknown(), unknown(), unknown()));
   use(arrowFunction(unknown()));
   printMessage(unknown());
   voidFunction(unknown(), unknown());
