@@ -75,8 +75,11 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			inputs.push_back({ reg.Name(), reg, readAddr, value });
 	};
 	const auto valuesAt = [&](const auto& values) { return std::ranges::subrange(values.lower_bound({ il->Start(), 0 }), values.lower_bound({ il->Start() + 1, 0 })); };
+	// Besides its result, a call can leave part of a record in r1, but no value in the other registers that it changes.
+	const auto holdsNoValue = [&](int reg, const SsaValue* value) { return takesArgumentsInRegisters(il) && value->kind == SsaValue::Clobbered && reg != A64::Register::R1; };
 	for (const auto& [read, value] : valuesAt(reaching.useOf))
-		add(A64::Register::Value(read.second), il->Start(), value);
+		if (!holdsNoValue(read.second, value))
+			add(A64::Register::Value(read.second), il->Start(), value);
 	if (il->Kind() == ILInstr::LoadFrameSlot)
 		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.slotValueAt.at(il->Start()) });
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
