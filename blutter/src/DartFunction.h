@@ -45,6 +45,8 @@ public:
 	virtual ~DartFunction() {}
 
 	DartClass& Class() const { return cls; }
+	// Returns the class of the function's `this`, or null when it has none or isn't known to have one.
+	DartClass* ClassOfReceiver() const;
 	dart::FunctionPtr Ptr() const { return ptr; }
 	bool HasFunctionObject() const { return ptr != dart::Function::null(); }
 	// The app has no Code object for some functions without a `try`: then it is null, or the SDK's UnknownDartCode.

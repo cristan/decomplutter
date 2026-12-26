@@ -198,7 +198,7 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
 	return object;
 }
 
-std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, const DartClass* constructedClass, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId) {
+std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId) {
 	const DartClass* classConstructingThis = nullptr;
 	std::unordered_map<const SsaValue*, const DartClass*> classConstructing;
 	for (const auto& il : code.All()) {
@@ -206,7 +206,7 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 		SsaValue* object = calledClass != nullptr ? code.FirstArgument(il.get()) : nullptr;
 		if (object == nullptr)
 			continue;
-		if (contexts.PathsToThis(object).contains(FieldPath{}))
+		if (contexts.IsThis(object))
 			classConstructingThis = calledClass;
 		else
 			classConstructing.emplace(object, calledClass);
@@ -216,8 +216,8 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 		for (; cls != nullptr && (calledClass == nullptr || (cls != calledClass && !calledClass->IsSubclassOf(*cls))); cls = cls->Parent())
 			classes.insert(cls);
 	};
-	if (constructedClass != nullptr)
-		addUpTo(constructedClass->Parent(), classConstructingThis);
+	if (code.Function().IsGenerativeConstructor())
+		addUpTo(contexts.ThisClass()->Parent(), classConstructingThis);
 	for (const auto& il : code.All())
 		if (code.IsReachable(il->Start()) && allocatesObject(il.get())) {
 			const auto called = classConstructing.find(code.ResultOfCallAt(il->Start()));

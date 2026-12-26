@@ -55,7 +55,7 @@ int32_t contextOffset(const dart::Function& closure) {
 
 FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captures& captures,
 	const std::set<std::string>& namesInClosures, const std::function<ContextWrites(const DartFnBase*)>& writesOfClosure)
-	: code(code), captures(captures) {
+	: code(code), captures(captures), thisClass(captures.cls != nullptr ? captures.cls : code.Function().ClassOfReceiver()) {
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::StoreField) {
 			auto* store = static_cast<StoreFieldInstr*>(il.get());
@@ -95,7 +95,15 @@ std::optional<std::string> FunctionContexts::TextOfOwnContext(SsaValue* value) {
 	return text;
 }
 
-std::set<FieldPath> FunctionContexts::PathsToThis(SsaValue* value) {
+bool FunctionContexts::IsThis(SsaValue* value) {
+	return thisClass != nullptr && pathsToThis(value).contains(FieldPath{});
+}
+
+Captures FunctionContexts::CapturesIn(SsaValue* context) {
+	return { thisClass, thisClass != nullptr ? pathsToThis(context) : std::set<FieldPath>{}, variablesIn(context) };
+}
+
+std::set<FieldPath> FunctionContexts::pathsToThis(SsaValue* value) {
 	if (value == nullptr)
 		return {};
 	if (const auto known = pathsOfValue.find(value); known != pathsOfValue.end())
@@ -107,7 +115,7 @@ std::set<FieldPath> FunctionContexts::PathsToThis(SsaValue* value) {
 	else if (const auto context = contextOf(value))
 		paths = pathsToThisFrom(*context);
 	else if (auto* load = code.FieldLoadOf(value))
-		for (const auto& path : PathsToThis(code.ValueReadAt(load->Start(), load->objReg)))
+		for (const auto& path : pathsToThis(code.ValueReadAt(load->Start(), load->objReg)))
 			if (!path.empty() && path.front() == fieldOffset(load->offset))
 				paths.emplace(std::next(path.begin()), path.end());
 	pathsOfValue[value] = paths;
@@ -221,7 +229,7 @@ std::set<FieldPath> FunctionContexts::pathsToThisFrom(ContextRef context) {
 	const auto isSetFromTheStart = [&](const StoreFieldInstr* store) { return !runsBetween(context.allocation, store, runsCode); };
 	for (const auto& [offset, stores] : storesOfAllocation[context.allocation])
 		if (!closureWrites.contains(offset) && !writes.offsetsInUnknownContexts.contains(offset) && isSetFromTheStart(stores.front()) && std::ranges::all_of(stores, [&](StoreFieldInstr* store) {
-				return PathsToThis(code.ValueReadAt(store->Start(), store->valReg)).contains(FieldPath{});
+				return pathsToThis(code.ValueReadAt(store->Start(), store->valReg)).contains(FieldPath{});
 			}))
 			paths.insert(FieldPath{ offset });
 	if (const auto parent = parentOf(context.allocation))
@@ -230,7 +238,7 @@ std::set<FieldPath> FunctionContexts::pathsToThisFrom(ContextRef context) {
 	return paths;
 }
 
-std::map<FieldPath, CapturedVariable> FunctionContexts::VariablesIn(SsaValue* context) {
+std::map<FieldPath, CapturedVariable> FunctionContexts::variablesIn(SsaValue* context) {
 	const auto ref = contextOf(context);
 	return ref ? variablesFrom(*ref) : std::map<FieldPath, CapturedVariable>{};
 }
@@ -262,7 +270,7 @@ std::optional<CapturedVariable> FunctionContexts::VariableAt(ILInstr* il) {
 		object = code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg);
 		offset = fieldOffset(static_cast<StoreFieldInstr*>(il)->offset);
 	}
-	const auto variables = VariablesIn(object);
+	const auto variables = variablesIn(object);
 	const auto variable = variables.find(FieldPath{ offset });
 	return variable != variables.end() ? std::optional(variable->second) : std::nullopt;
 }
@@ -361,9 +369,9 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 		storesOfVariable.erase(ContextParentOffset);
 		for (const int32_t offset : closureWritesOfAllocation[allocation])
 			storesOfVariable.try_emplace(offset);
-		const auto pathsToThis = pathsToThisFrom({ allocation, 0 });
+		const auto pathsToThisFromAllocation = pathsToThisFrom({ allocation, 0 });
 		for (const auto& [offset, stores] : storesOfVariable) {
-			if (pathsToThis.contains(FieldPath{ offset }))
+			if (pathsToThisFromAllocation.contains(FieldPath{ offset }))
 				continue;
 			const bool hasOneValue = isFinal(allocation, offset, stores);
 			const auto isDeclaration = [&](const StoreFieldInstr* store) {

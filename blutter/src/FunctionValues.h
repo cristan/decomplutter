@@ -64,7 +64,7 @@ struct NamedResult {
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
-	FunctionValues(const FunctionInstructions& code, const DartClass* thisClass,
+	FunctionValues(const FunctionInstructions& code,
 		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
@@ -100,6 +100,7 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
+	const DartClass* ThisClass() const;
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Returns null unless the function being decompiled creates the object.
@@ -157,7 +158,6 @@ private:
 	const SsaReachingDefs& reaching;
 	const dart::FunctionType& signature;
 	std::set<SsaValue*> returnedValues;
-	const DartClass* thisClass;
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const ConstantWriter& writeConstant;

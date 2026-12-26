@@ -23,7 +23,7 @@ struct CalledMember {
 	auto operator<=>(const CalledMember&) const = default;
 };
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values, const DartClass* thisClass,
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, bool isObfuscated);
 
 // Returns declarations, such as `redux<TypeArg0, TypeArg1>(dynamic arg0);`, of members that code calls on a type while dart/ has them only in classes below it.

@@ -62,8 +62,7 @@ std::vector<FieldsConstructorCall> Operations::FieldsConstructorCalls() const {
 	return calls;
 }
 
-Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const DartClass* thisClass, FunctionContexts& contexts) {
+Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts) {
 	Operations operations;
 	const auto isReachable = [&](const auto& il) {
 		const int block = code.BlockOf(il->Start());
@@ -99,14 +98,14 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(list));
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<InstanceOfInstr>(il->Start(), ILInstr::InstanceOf))
-			if (auto instanceOf = FindInstanceOf(code, test, thisClass, contexts))
+			if (auto instanceOf = FindInstanceOf(code, test, contexts))
 				operations.Add(std::move(instanceOf));
 	std::vector<std::unique_ptr<TypeCheck>> typeChecks;
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
-			if (auto check = FindTypeCheck(code, test, thisClass, contexts))
+			if (auto check = FindTypeCheck(code, test, contexts))
 				typeChecks.push_back(std::move(check));
-	AddListOperations(operations, code, thisClass, contexts, typeChecks);
+	AddListOperations(operations, code, contexts, typeChecks);
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
 			operations.AddTypeCheck(std::move(check));

@@ -196,10 +196,10 @@ std::optional<A64::Register> storedRegister(ILInstr* il) {
 
 class ListAccessFinder {
 public:
-	ListAccessFinder(const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts) : code(code) {
+	ListAccessFinder(const FunctionInstructions& code, FunctionContexts& contexts) : code(code) {
 		for (const auto& il : code.All())
 			if (auto* load = code.InstructionOfKindAt<LoadFieldInstr>(il->Start(), ILInstr::LoadField); load != nullptr && offsetInObject(load->offset) == dart::Array::length_offset())
-				if (SsaValue* object = code.ValueReadAt(load->Start(), load->objReg); object != nullptr && code.ReadsLength(*load) && !(thisClass != nullptr && contexts.PathsToThis(object).contains(FieldPath{})))
+				if (SsaValue* object = code.ValueReadAt(load->Start(), load->objReg); object != nullptr && code.ReadsLength(*load) && !contexts.IsThis(object))
 					objectsWithLength.insert(object);
 		for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
 			if (const auto check = indexCheckAtEndOf(block))
@@ -582,8 +582,8 @@ bool leadsToWithoutEffect(const FunctionInstructions& code, uint64_t from, uint6
 
 }  // namespace
 
-void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
-	const ListAccessFinder accesses(code, thisClass, contexts);
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
+	const ListAccessFinder accesses(code, contexts);
 	std::vector<FoundOperation> foundOperations;
 	const auto addrsWithCheckOfStoredValue = [&](std::set<uint64_t> instructionAddrs, const SsaValue* list, const FilledArray::Element& stored, uint64_t statementAddr) {
 		const auto check = std::ranges::find_if(typeChecks, [&](const auto& typeCheck) { return typeCheck->ChecksElementTypeOf(list) && checksStoredValue(code, *typeCheck, stored) && leadsToWithoutEffect(code, typeCheck->Test()->End(), statementAddr); });

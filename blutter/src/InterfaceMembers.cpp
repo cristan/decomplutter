@@ -36,14 +36,14 @@ std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 
 }  // namespace
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values, const DartClass* thisClass,
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, bool isObfuscated) {
 	std::set<CalledMember> called;
 	const auto add = [&](SsaValue* receiver, const std::function<std::string(const DartClass&)>& nameOfMember) {
 		if (receiver == nullptr)
 			return;
 		const bool isThis = values.IsThis(receiver);
-		const auto* type = isThis ? thisClass : values.DeclaredClassOf(receiver);
+		const auto* type = isThis ? values.ThisClass() : values.DeclaredClassOf(receiver);
 		const auto name = type != nullptr && isDeclaredInDartFolder(*type, isObfuscated) && (type->IsAbstract() || !isThis) ? nameOfMember(*type) : "";
 		if (!name.empty())
 			called.insert({ type, name });

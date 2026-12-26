@@ -134,6 +134,11 @@ DartFunction::DartFunction(DartClass& cls, uint64_t epOffset, uint64_t sz)
 	name = "__unknown_function__";
 }
 
+DartClass* DartFunction::ClassOfReceiver() const
+{
+	return HasFunctionObject() && !is_static && !is_ffi && !dart::Function::Handle(ptr).IsNonImplicitClosureFunction() ? &cls : nullptr;
+}
+
 std::string DartFunction::FullName() const
 {
 	const auto& declaringClass = cls.DeclaringClass();

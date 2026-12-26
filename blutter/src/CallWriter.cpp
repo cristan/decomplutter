@@ -50,7 +50,7 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 	if (receiver == nullptr)
 		return nullptr;
 	if (values.IsThis(receiver))
-		return thisClass->MayRun(fn) ? nullptr : thisClass;
+		return values.ThisClass()->MayRun(fn) ? nullptr : values.ThisClass();
 	if (const auto* created = values.ClassOfCreatedObject(receiver))
 		return created->MayRun(fn) ? nullptr : created;
 	if (const auto* declared = values.DeclaredClassOf(receiver))
@@ -58,7 +58,7 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 	const auto field = droppedFieldOfThis(receiver);
 	if (!field || readsClassOf(*field))
 		return nullptr;
-	const auto storedTypes = thisClass->TypesStoredInField(*field);
+	const auto storedTypes = values.ThisClass()->TypesStoredInField(*field);
 	const auto withoutMethod = std::ranges::find_if(storedTypes, [&](const DartClass* type) { return !type->ValuesOfTypeMayRun(fn); });
 	return withoutMethod != storedTypes.end() ? *withoutMethod : nullptr;
 }
@@ -152,7 +152,7 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 		return constructor != callable.end() ? *constructor : nullptr;
 	};
 	DartFunction* constructor = nullptr;
-	for (const auto* superclass = thisClass->Parent(); constructor == nullptr && superclass != nullptr; superclass = superclass->IsMixinApplication() ? superclass->Parent() : nullptr)
+	for (const auto* superclass = values.ThisClass()->Parent(); constructor == nullptr && superclass != nullptr; superclass = superclass->IsMixinApplication() ? superclass->Parent() : nullptr)
 		constructor = constructorOf(superclass);
 	Consumed callConsumed;
 	const auto receiver = constructor != nullptr ? arguments.InstanceReceiver(*constructor, call, callConsumed) : std::nullopt;
@@ -212,12 +212,12 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	const bool mayRun = receiverMayRun(call, fn);
 	const bool hasUnknownArguments = !mayRun && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
 	const auto passed = isGetter || hasUnknownArguments ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
-	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
+	if (values.ThisClass() != nullptr && receiver->expression.text == DartText("this") && values.ThisClass()->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn.Class();
-	if (field && mayRun && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
-		consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(code, receiver->value) });
+	if (field && mayRun && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &values.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+		consumed.fieldValueClasses.insert({ values.ThisClass(), *field, &calleeClass, isComparedWithNull(code, receiver->value) });
 	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn.Name() } : memberCall(receiver->expression, fn.Name(), passed);
 	if (dart)
 		consumed.merge(receiverConsumed);
@@ -365,7 +365,7 @@ std::optional<int32_t> CallWriter::droppedFieldOfThis(const SsaValue* value) {
 	if (load == nullptr || !values.HoldsThis(load->Start(), load->objReg))
 		return std::nullopt;
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
-	return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
+	return values.ThisClass()->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
 }
 
 bool CallWriter::readsClassOf(int32_t droppedField) {

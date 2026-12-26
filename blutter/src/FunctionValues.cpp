@@ -68,10 +68,10 @@ bool mayBeSmi(const VarValue* value) {
 
 }  // namespace
 
-FunctionValues::FunctionValues(const FunctionInstructions& code, const DartClass* thisClass,
+FunctionValues::FunctionValues(const FunctionInstructions& code,
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
-	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()), thisClass(thisClass),
+	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()),
 	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
@@ -422,8 +422,8 @@ bool FunctionValues::SetsOwnField(StoreFieldInstr* store) {
 	if (object == nullptr || !IsThis(object))
 		return false;
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	const auto* field = thisClass->InstanceField(offset);
-	return field != nullptr ? !field->IsLate() : thisClass->HoldsDroppedField(offset);
+	const auto* field = ThisClass()->InstanceField(offset);
+	return field != nullptr ? !field->IsLate() : ThisClass()->HoldsDroppedField(offset);
 }
 
 bool FunctionValues::mayBeTypedData(SsaValue* object) {
@@ -889,7 +889,7 @@ std::optional<Expression> FunctionValues::tearOff(ILInstr* allocation, const Dar
 	auto receiver = Util::IsDartIdentifier(method.Name()) ? ObjectAt(allocation->Start(), receiverReg, consumed) : std::nullopt;
 	if (!receiver)
 		return std::nullopt;
-	if (HoldsThis(allocation->Start(), receiverReg) && thisClass->HasOwnVersionOf(method))
+	if (HoldsThis(allocation->Start(), receiverReg) && ThisClass()->HasOwnVersionOf(method))
 		receiver = literal("super");
 	consumed.instructions.insert(allocation->Start());
 	const auto classComment = !code.Function().HasFunctionObject() ? " /* " + nameWithClass(method) + " */" : OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
@@ -988,7 +988,7 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 
 std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
 	const bool isOfThis = IsThis(object);
-	if (!describesUnwritableValues && (isOfThis ? offset == thisClass->TypeArgumentsOffset() : isKnownClosure(object)))
+	if (!describesUnwritableValues && (isOfThis ? offset == ThisClass()->TypeArgumentsOffset() : isKnownClosure(object)))
 		return std::nullopt;
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
 	if (!objectText)
@@ -1068,7 +1068,7 @@ const DartClass* FunctionValues::classWithFieldReadBy(const LoadFieldInstr& load
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
 	if (IsThis(object))
-		return thisClass;
+		return ThisClass();
 	const auto* cls = DeclaredClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
 }
@@ -1125,13 +1125,17 @@ bool FunctionValues::HoldsThis(uint64_t addr, A64::Register reg) {
 	return IsThis(code.ValueReadAt(addr, reg));
 }
 
+const DartClass* FunctionValues::ThisClass() const {
+	return contexts.ThisClass();
+}
+
 bool FunctionValues::IsThis(SsaValue* value) {
-	return thisClass != nullptr && contexts.PathsToThis(value).contains(FieldPath{});
+	return contexts.IsThis(value);
 }
 
 std::string FunctionValues::OverriddenMethodComment(SsaValue* receiver, const DartFunction& method) {
 	const bool isThis = receiver != nullptr && IsThis(receiver);
-	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*thisClass); });
+	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*ThisClass()); });
 	return mayBeOverridden ? " /* " + nameWithClass(method) + " */" : "";
 }
 

@@ -395,12 +395,6 @@ void DartDumper::findWhereDoublesArePassed(const DecompilationContext& context)
 	}
 }
 
-// Returns the class of the function's `this`, or null when it has none or isn't known to have one.
-static DartClass* classOfReceiver(const DartFunction& dartFn)
-{
-	return dartFn.HasFunctionObject() && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
-}
-
 struct UnboxedFieldAccess {
 	A64::Register objReg;
 	int32_t offset;
@@ -445,7 +439,7 @@ void DartDumper::findWhatFieldsHold(const DecompilationContext& context)
 		const auto classOf = [&](SsaValue* value) -> DartClass* {
 			if (value == nullptr || value->kind != SsaValue::Param)
 				return value != nullptr ? classOfCreatedObject(value) : nullptr;
-			return RenderReturnValue(code, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
+			return RenderReturnValue(code, value).text == "this" ? dartFn->ClassOfReceiver() : nullptr;
 		};
 		const bool isAsync = std::ranges::any_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		for (const auto* returned : code.ReturnedValues())
@@ -524,14 +518,12 @@ static std::set<std::string> namesInClosures(DartFunction* dartFn, Decompilation
 
 // Returns what each closure to write inside the function captures, with a FunctionCode that has no code yet.
 static std::vector<std::pair<FunctionCode, Captures>> closuresToWrite(const FunctionInstructions& code, const std::vector<DartFunction*>& closuresInside,
-	const std::unordered_map<const DartFnBase*, std::string>& nameOfFirstCreation, const DartClass* thisClass, FunctionContexts& contexts)
+	const std::unordered_map<const DartFnBase*, std::string>& nameOfFirstCreation, FunctionContexts& contexts)
 {
 	std::map<CreatedClosure, Captures> capturesOfClosure;
 	for (const auto& il : code.All())
-		if (const auto closure = code.ClosureCreatedBy(il.get())) {
-			SsaValue* closureContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
-			capturesOfClosure.try_emplace(*closure, Captures{ thisClass, thisClass != nullptr ? contexts.PathsToThis(closureContext) : std::set<FieldPath>{}, contexts.VariablesIn(closureContext) });
-		}
+		if (const auto closure = code.ClosureCreatedBy(il.get()))
+			capturesOfClosure.try_emplace(*closure, contexts.CapturesIn(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg })));
 	std::set<std::string> takenNames;
 	for (const auto& name : std::views::values(nameOfFirstCreation))
 		takenNames.insert(name);
@@ -782,12 +774,11 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		};
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, writeClassName, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(dartFn->GetAnalyzedData()->params, isNameable, writeConstant);
-		const DartClass* thisClass = captures.cls != nullptr ? captures.cls : classOfReceiver(*dartFn);
 		auto contexts = contextsOf(code, captures, context);
 		result.newVariables = contexts.VariablesOfNewContexts();
 		if (const auto closuresInside = context.closures.find(dartFn); closuresInside != context.closures.end()) {
 			enclosing.push_back(dartFn);
-			for (const auto& [closure, capturesInside] : closuresToWrite(code, closuresInside->second, context.closureNamesOfFunction[dartFn], thisClass, contexts))
+			for (const auto& [closure, capturesInside] : closuresToWrite(code, closuresInside->second, context.closureNamesOfFunction[dartFn], contexts))
 				if (std::ranges::find(enclosing, closure.dartFn) == enclosing.end())
 					result.closures.push_back(functionCode(closure, context, declarationOf, capturesInside, enclosing));
 				else if (std::ranges::none_of(code.All(), [&](const auto& il) { const auto created = code.ClosureCreatedBy(il.get()); return created && created->closure == closure.dartFn && code.CapturesContext(il.get()); }))
@@ -801,9 +792,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const std::function<std::set<DispatchedMember>(const GdtCallInstr*)> dispatchedMembersOf = [&](const GdtCallInstr* call) { return context.dispatchedMembers.Of(call, code, context.argumentsOfDispatchCall); };
 		const std::function<std::optional<int>(DartFunction&)> stackArgumentCount = [&](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr ? stackParams(&callee, context).countFromCallers : std::nullopt; };
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
-			: FindOperations(code, context.fieldsConstructorOfClassId, thisClass, contexts);
+			: FindOperations(code, context.fieldsConstructorOfClassId, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, thisClass, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
+			return FunctionStatements(code, libraryOfPrivateNames, isNameable, dispatchedMembersOf, context.argumentsOfDispatchCall, classesWithIds,
 				staticFieldAt, stackArgumentCount, writeConstant, nameOfClosure, contexts, writtenOperations, shownAssembly, describesUnwritableValues);
 		};
 		const ShownAssembly noAssembly;
@@ -813,10 +804,10 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			auto statements = functionStatements(operations, noAssembly, false);
 			result.decompiledBody = EmitFunctionDart(code, dispatchTargetsAt, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
-			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), thisClass, dispatchedMembersOf, app.IsObfuscated());
+			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), dispatchedMembersOf, app.IsObfuscated());
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
-		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, dartFn->IsGenerativeConstructor() ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
+		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, contexts, [&](uint32_t id) { return app.GetClass(id); });
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {

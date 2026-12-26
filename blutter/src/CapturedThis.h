@@ -49,8 +49,10 @@ public:
 
 	const ContextWrites& Writes() const { return writes; }
 
-	// Returns the paths from the value to the `this` of the method around it. The empty path means the value is `this`.
-	std::set<FieldPath> PathsToThis(SsaValue* value);
+	// Returns the class of `this`, or null when there is none or it isn't known. A closure has that of the method around it.
+	const DartClass* ThisClass() const { return thisClass; }
+	// Also returns false for a `this` whose class isn't known, so ThisClass isn't null when this returns true.
+	bool IsThis(SsaValue* value);
 
 	bool IsContext(SsaValue* value) { return contextOf(value).has_value(); }
 
@@ -59,7 +61,8 @@ public:
 	// Code gets a context from a closure, from another context's parent field, or by allocating or cloning one.
 	bool MayBeContext(SsaValue* value) const;
 
-	std::map<FieldPath, CapturedVariable> VariablesIn(SsaValue* context);
+	// Returns the captures of a closure that is created with this context.
+	Captures CapturesIn(SsaValue* context);
 
 	std::optional<CapturedVariable> VariableAt(ILInstr* il);
 
@@ -89,6 +92,9 @@ private:
 		const StoreFieldInstr* declaration;
 	};
 
+	// Returns the paths from the value to the `this` of the method around it. The empty path means the value is `this`.
+	std::set<FieldPath> pathsToThis(SsaValue* value);
+	std::map<FieldPath, CapturedVariable> variablesIn(SsaValue* context);
 	std::optional<ContextRef> contextOf(SsaValue* value);
 	std::optional<ContextRef> parentOf(SsaValue* allocation);
 	bool isTearOff() const;
@@ -106,6 +112,7 @@ private:
 
 	const FunctionInstructions& code;
 	const Captures& captures;
+	const DartClass* thisClass;
 	ContextWrites writes;
 	std::map<SsaValue*, std::optional<ContextRef>> contextOfValue;
 	std::map<SsaValue*, std::map<int32_t, std::vector<StoreFieldInstr*>>> storesOfAllocation;

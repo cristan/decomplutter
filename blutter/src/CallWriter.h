@@ -20,9 +20,9 @@ struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const DartClass* thisClass, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
+	CallWriter(const FunctionInstructions& code, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf,
 		const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), thisClass(thisClass), dispatchedMembersOf(dispatchedMembersOf),
+		: code(code), dispatchedMembersOf(dispatchedMembersOf),
 		names(names), order(order), values(values), arguments(arguments) {}
 
 	struct DirectCallText {
@@ -52,7 +52,6 @@ public:
 
 private:
 	const FunctionInstructions& code;
-	const DartClass* thisClass;
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf;
 	const DartNames& names;
 	const EvaluationOrder& order;

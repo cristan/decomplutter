@@ -60,7 +60,7 @@ private:
 // A type that the code checks a value against.
 class CheckedType {
 public:
-	static std::optional<CheckedType> At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, const DartClass* thisClass, FunctionContexts& contexts);
+	static std::optional<CheckedType> At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, FunctionContexts& contexts);
 
 	std::optional<DartText> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	std::vector<SsaValue*> ReadValues(SsaValue* checkedValue) const;
@@ -149,24 +149,23 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, CallInstr* call);
 
 // Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
-void AddListOperations(Operations& operations, const FunctionInstructions& code, const DartClass* thisClass, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
+void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
 
 // Returns null when the type or value can't be written.
-std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
+std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, FunctionContexts& contexts);
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
-std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts);
+std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, FunctionContexts& contexts);
 
-Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
-	const DartClass* thisClass, FunctionContexts& contexts);
+Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
 // Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
 // The classes differ when the compiler inlined the constructor of a subclass, which leaves the call of the superclass's constructor.
 SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the classes whose constructor the compiler inlined in the function,
-// for the objects it creates and, in a constructor of constructedClass, for `this`.
-std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, const DartClass* constructedClass, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId);
+// for the objects it creates and, in a constructor, for `this`.
+std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId);
 
 // Returns the Dart of a map literal when the call creates one.
 // Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.

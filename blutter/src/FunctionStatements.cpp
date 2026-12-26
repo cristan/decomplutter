@@ -17,15 +17,15 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 	}
 }
 
-FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DartClass* thisClass,
+FunctionStatements::FunctionStatements(const FunctionInstructions& code,
 	const DartLibrary* libraryOfPrivateNames, const std::function<bool(const DartClass&)>& isNameable,
 	const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& dispatchedMembersOf, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsOfDispatchCall, const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds,
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt,
 	const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	names(code.Params(), libraryOfPrivateNames, isNameable), values(code, thisClass, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
-	arguments(code, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, thisClass, dispatchedMembersOf, names, order, values, arguments),
+	names(code.Params(), libraryOfPrivateNames, isNameable), values(code, classesWithIds, staticFieldAt, writeConstant, nameOfClosure, contexts, names, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	arguments(code, stackArgumentCount, argumentsOfDispatchCall, names, values), calls(code, dispatchedMembersOf, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
 	writeCalls();
 	writeStores();

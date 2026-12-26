@@ -8,13 +8,14 @@
 #include "il.h"
 #include <algorithm>
 
-std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, const DartClass* thisClass, FunctionContexts& contexts) {
+std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, FunctionContexts& contexts) {
 	SsaValue* typeArguments = code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg });
 	if (typeArguments == nullptr)
 		return std::nullopt;
 	auto* typeArgumentsLoad = code.FieldLoadOf(typeArguments);
+	const auto* thisClass = contexts.ThisClass();
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
-		&& contexts.PathsToThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg)).contains(FieldPath{});
+		&& contexts.IsThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg));
 	const auto* classOfTypeParameters = usesTypeArgumentsOfThis ? thisClass : nullptr;
 	if (type.ToDartSyntax(DartTypeScope{ classOfTypeParameters }))
 		return CheckedType(type, classOfTypeParameters, nullptr, nullptr);
@@ -138,9 +139,9 @@ static std::set<uint64_t> withLoadOfTypeArguments(const FunctionInstructions& co
 	return instructionAddrs;
 }
 
-std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, const DartClass* thisClass, FunctionContexts& contexts) {
+std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, FunctionContexts& contexts) {
 	SsaValue* value = code.ValueReadAt(test->Start(), TestTypeInstr::instanceReg);
-	const auto type = CheckedType::At(code, test->Start(), test->type, thisClass, contexts);
+	const auto type = CheckedType::At(code, test->Start(), test->type, contexts);
 	if (value == nullptr || !type)
 		return nullptr;
 	uint64_t startAddr = 0;
@@ -189,9 +190,9 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, const DartClass* thisClass, FunctionContexts& contexts) {
+std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, FunctionContexts& contexts) {
 	SsaValue* value = code.ValueReadAt(test->Start(), InstanceOfInstr::instanceReg);
-	const auto type = CheckedType::At(code, test->Start(), test->type, thisClass, contexts);
+	const auto type = CheckedType::At(code, test->Start(), test->type, contexts);
 	if (value == nullptr || !type)
 		return nullptr;
 	return std::make_unique<InstanceOfTest>(withLoadOfTypeArguments(code, { test->Start() }, test->Start(), *type), test->Start(), value, *type, code.ResultOfCallAt(test->Start()));
