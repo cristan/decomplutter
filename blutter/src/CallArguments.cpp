@@ -238,6 +238,8 @@ std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescr
 	DescribedArguments described{ (int)arguments.TypeArgsLen(), (int)arguments.Count(), (int)arguments.Size(), std::vector<std::string>(arguments.Count()) };
 	for (intptr_t i = 0; i < arguments.NamedCount(); ++i)
 		described.names[arguments.PositionAt(i)] = dart::String::Handle(arguments.NameAt(i)).ToCString();
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(described.count - described.stackCount))
+		described.registers.push_back(A64::Register{ reg });
 	return described;
 }
 
@@ -257,13 +259,21 @@ bool CallArguments::mayPassDouble(const ILInstr* call) const {
 
 std::optional<CallArguments::DescribedArguments> CallArguments::writableDescribedArguments(DartFunction& fn, const ILInstr* call) const {
 	const auto& sig = signatureOf(fn);
-	const auto described = argumentsInDescriptor(call);
+	auto described = argumentsInDescriptor(call);
 	if (!described || !mayPassDouble(call))
 		return described;
-	if (sig.IsNull())
-		return fn.ArgumentsFromCallers().maxInFpuRegisters != 0 ? std::nullopt : described;
-	// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
 	const int implicitCount = implicitArgumentCount(fn);
+	if (sig.IsNull()) {
+		if (fn.ArgumentsFromCallers().maxInFpuRegisters == 0)
+			return described;
+		const auto registers = ExplicitParameterRegisters(fn);
+		if (!registers || (int)registers->size() + implicitCount != described->count - described->stackCount)
+			return std::nullopt;
+		described->registers.resize(implicitCount);
+		described->registers.insert(described->registers.end(), registers->begin(), registers->end());
+		return described;
+	}
+	// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
 	for (int i = implicitCount; i < described->count - described->stackCount; ++i)
 		if (mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i - implicitCount + sig.num_implicit_parameters()))))
 			return std::nullopt;
@@ -279,7 +289,7 @@ std::optional<Expression> CallArguments::describedArgument(ILInstr* call, const 
 		const int slot = described.count - 1 - index;
 		return isOptional ? StackObject(call, slot, consumed) : stackArgument(call, slot, consumed);
 	}
-	return registerArgument(call, A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }, consumed);
+	return registerArgument(call, described.registers[index], consumed);
 }
 
 std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed) {

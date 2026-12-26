@@ -10,28 +10,6 @@ static const std::vector<A64::Register>& possibleArgumentRegisters()
 	return registers;
 }
 
-static bool isArgumentRegister(A64::Register reg)
-{
-	return std::ranges::find(possibleArgumentRegisters(), reg) != possibleArgumentRegisters().end();
-}
-
-class RegisterAliases {
-public:
-	void Set(A64::Register copy, A64::Register original) { originalOf[copy] = original; }
-	A64::Register OriginalOf(A64::Register reg) const {
-		for (int i = 0; i < 8; i++) {
-			const auto original = originalOf.find(reg);
-			if (original == originalOf.end() || original->second == reg)
-				break;
-			reg = original->second;
-		}
-		return reg;
-	}
-
-private:
-	std::unordered_map<int, A64::Register> originalOf;
-};
-
 // Returns the parameter registers that a function reads before writing them,
 // following its code from the entry without taking a branch, up to its first call, unconditional jump or return.
 // A direct call reads the registers its callee is passed arguments in.
@@ -82,48 +60,50 @@ void FunctionAnalyzer::handleParameterRegisters(AsmIterator& insn)
 		return param != params.end() ? *param : params.emplace_back(reg, A64::Register{}, 0);
 	};
 
-	RegisterAliases aliases;
+	std::map<int, A64::Register> paramRegHeldIn;
+	for (const auto reg : possibleArgumentRegisters())
+		paramRegHeldIn.emplace(reg, reg);
+	const auto heldParamReg = [&](A64::Register reg) {
+		const auto held = paramRegHeldIn.find(reg);
+		return held != paramRegHeldIn.end() ? held->second : A64::Register{};
+	};
 	while (insn.address() != firstJumpBackTarget) {
 		// Note: no need to check register is not defined before used because this function is called before any register is set
 		if (isRegisterMove(insn)) {
 			const A64::Register srcReg = insn.ops(1).reg;
 			const A64::Register dstReg = insn.ops(0).reg;
-			const auto resolvedSrcReg = aliases.OriginalOf(srcReg);
-			if (!isArgumentRegister(resolvedSrcReg))
+			const auto paramReg = heldParamReg(srcReg);
+			if (!paramReg.IsSet())
 				break;
-
-			auto& param = paramIn(resolvedSrcReg);
-			if (!param.valReg.IsSet())
+			auto& param = paramIn(paramReg);
+			if (!param.valReg.IsSet() || param.valReg == srcReg)
 				param.valReg = dstReg;
-			// TODO: multiple dstReg
-			else if (srcReg != resolvedSrcReg)
-				break;
-			aliases.Set(dstReg, resolvedSrcReg);
+			paramRegHeldIn[dstReg] = paramReg;
 			++insn;
 		}
-		else if (insn.id() == ARM64_INS_STUR && insn.ops(1).mem.base == CSREG_DART_FP) {
-			const auto resolvedSrcReg = aliases.OriginalOf(insn.ops(0).reg);
-			if (!isArgumentRegister(resolvedSrcReg))
+		else {
+			InsnMarker marker(insn);
+			const auto store = handleStoreLocal(insn);
+			const auto paramReg = store ? heldParamReg(store->srcReg) : A64::Register{};
+			if (!paramReg.IsSet())
 				break;
-
-			const int offset = insn.ops(1).mem.disp;
-			auto& param = paramIn(resolvedSrcReg);
+			marker.Take();
+			auto& param = paramIn(paramReg);
 			INSN_ASSERT(param.localOffset == 0);
-			param.localOffset = offset;
-			++insn;
+			param.localOffset = store->fpOffset;
 		}
-		else
-			break;
 	}
 
 	for (const auto reg : parameterRegistersReadAtEntry())
 		paramIn(reg);
+	for (auto& param : params)
+		for (const auto& [reg, paramReg] : paramRegHeldIn)
+			if (paramReg == param.paramReg && reg != param.valReg)
+				param.copyRegs.push_back(A64::Register::Value{ reg });
 
 	addRegisterParameters(std::move(params));
 }
 
-// Adds the register parameters of a function whose prologue has no stack allocation and so no parameter handling,
-// which reads each in the register it arrives in.
 void FunctionAnalyzer::addParametersReadAtEntry()
 {
 	fnInfo->InitVars();

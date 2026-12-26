@@ -163,6 +163,26 @@ int localFunction(int value) {
 }
 
 @neverInline
+String request(String method, String path, String? fingerprint) =>
+    fingerprint == null ? '$method $path' : '$method $path?fingerprint=$fingerprint';
+
+@neverInline
+String namedParameterPassedOn(String path, {String? fingerprint}) => request('GET', path, fingerprint);
+
+@neverInline
+String callWithNamedParameterPassedOn(String path, String fingerprint, bool registered) =>
+    registered ? namedParameterPassedOn(path, fingerprint: fingerprint) : namedParameterPassedOn(path);
+
+class VolumeMeter {
+  @neverInline
+  String withNamedParameter(String channel, double volume, {String? device}) => '$channel $volume $device';
+}
+
+@neverInline
+String callWithDoubleAndNamedArgument(VolumeMeter meter, String channel, double volume, String device, bool detailed) =>
+    detailed ? meter.withNamedParameter(channel, volume, device: device) : meter.withNamedParameter(channel, volume);
+
+@neverInline
 String arrowFunction(String name) => name.isEmpty ? 'anonymous' : name;
 
 @neverInline
@@ -216,6 +236,8 @@ void exerciseFunctions() {
   use(functionCallWithNamedArgument(unknown(), unknown()));
   use(functionCallWithTypeArgument(unknown(), unknown()));
   use(localFunction(unknown()));
+  use(callWithNamedParameterPassedOn(unknown(), unknown(), unknown()));
+  use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(arrowFunction(unknown()));
   printMessage(unknown());
   voidFunction(unknown(), unknown());

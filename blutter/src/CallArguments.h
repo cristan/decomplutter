@@ -67,6 +67,8 @@ private:
 		int count;
 		int stackCount;
 		std::vector<std::string> names;
+		// The registers of the arguments that aren't on the stack, in the order of the arguments.
+		std::vector<A64::Register> registers;
 	};
 
 	const FunctionInstructions& code;

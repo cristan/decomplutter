@@ -101,6 +101,15 @@ std::string FnParamInfo::ToString() const
 	return txt;
 }
 
+void FnParams::NumberNamedParams()
+{
+	const auto lastFixedPosition = numFixedParam > 0 ? params[numFixedParam - 1].position : -1;
+	if (!isNamedParam)
+		return;
+	for (int i = numFixedParam; i < NumParam(); i++)
+		params[i].position = lastFixedPosition ? std::optional(*lastFixedPosition + 1 + i - numFixedParam) : std::nullopt;
+}
+
 std::vector<A64::Register> FnParams::ArgumentRegisters() const
 {
 	std::vector<A64::Register> cpuOrder, fpuOrder;
@@ -182,7 +191,8 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 		return known;
 	}
 	const auto& params = fn.GetAnalyzedData()->params;
-	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
+	const auto fixedParams = params.ParamsBeforeOptionalOnes();
+	if (!std::ranges::all_of(fixedParams, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
 		return std::nullopt;
 	auto registers = params.ArgumentRegisters();
 	if (params.implicitParamName && !registers.empty() && !registers.front().IsDecimal())
@@ -200,7 +210,7 @@ std::optional<std::vector<A64::Register>> ExplicitParameterRegisters(DartFunctio
 		return std::nullopt;
 	const int implicitCount = params.implicitParamName ? 1 : 0;
 	std::vector<A64::Register> inOrder(registers.size());
-	for (const auto& param : params.params) {
+	for (const auto& param : fixedParams) {
 		if (!param.position || *param.position + implicitCount < 0 || *param.position >= (int)inOrder.size())
 			return std::nullopt;
 		if (*param.position >= 0)
@@ -343,7 +353,9 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	if (params.isNamedParam && std::ranges::any_of(params.params | std::views::drop(params.numFixedParam), [](const FnParamInfo& param) { return param.name.empty(); }))
 		return std::nullopt;
 	const auto registers = params.ArgumentRegisters();
-	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && !PossibleFurtherArgumentRegisters(fn).empty()))
+	// Without direct calls, nothing shows whether it has parameters it doesn't read.
+	const bool mayHaveUnreadParams = !PossibleFurtherArgumentRegisters(fn).empty() || (registers.empty() && fn.DirectCallCount() == 0);
+	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && mayHaveUnreadParams))
 		return std::nullopt;
 	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
 	std::vector<std::string> fixedNames;

@@ -59,15 +59,9 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 		fnInfo->AddIL(std::move(ilEnter));
 	}
 
-	{
-		auto ilAlloc = processAllocateStackInstr(insn);
-		if (!ilAlloc) {
-			// no local variable (very rare)
-			addParametersReadAtEntry();
-			return;
-		}
+	// A function without local variables allocates no stack.
+	if (auto ilAlloc = processAllocateStackInstr(insn))
 		fnInfo->AddIL(std::move(ilAlloc));
-	}
 
 	fnInfo->InitVars();
 	fnInfo->InitState();
@@ -441,7 +435,10 @@ void FunctionAnalyzer::setFinalParameterLocations()
 		if (regs[i] && regs[i]->RawTypeId() == VarValue::Parameter) {
 			const auto idx = regs[i]->AsParam()->idx;
 			ensureParamInfoSize(idx);
-			fnInfo->params[idx].valReg = A64::Register::Value{ i };
+			auto& param = fnInfo->params[idx];
+			if (param.valReg.IsSet())
+				param.copyRegs.push_back(param.valReg);
+			param.valReg = A64::Register::Value{ i };
 		}
 	}
 }
@@ -505,7 +502,8 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		handleParameterRegisters(insn);
 
 		if (dartFn->IsClosure()) {
-			handleVariableInitialization(insn);
+			if (insn.address() < endPrologueAddr)
+				handleVariableInitialization(insn);
 
 			// if no saving function arguments (no optional parameter), a first argument MUST be loaded first.
 			if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_FP && insn.ops(1).mem.disp > 0) {
@@ -596,10 +594,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		}
 		else {
 			handleOptionalNamedParameters(insn, paramCntReg);
-			const int numFixedParam = fnInfo->params.numFixedParam;
-			if (const auto lastFixedPosition = numFixedParam > 0 ? fnInfo->params[numFixedParam - 1].position : -1)
-				for (int i = numFixedParam; i < fnInfo->params.NumParam(); i++)
-					fnInfo->params[i].position = *lastFixedPosition + 1 + i - numFixedParam;
+			fnInfo->params.NumberNamedParams();
 		}
 	}
 

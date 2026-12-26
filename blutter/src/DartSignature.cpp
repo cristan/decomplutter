@@ -269,8 +269,8 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 		optional = dartCodeOf(std::format("{}{}{}dynamic {}{}", optional.text, optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "",
 			param.name.empty() ? params.ArgName(i) : param.name, clues.defaultValueSuffixes[i].text), { optional, clues.defaultValueSuffixes[i] });
 	}
-	const int fixedCountUpToLastUsed = fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1;
-	const auto fixed = dynamicParameters(declaredFixedCount.value_or(fixedCountUpToLastUsed), dartFn, clues.fieldParameters);
+	const int knownFixedCount = std::max(params.numFixedParam - (params.implicitParamName ? 1 : 0), fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1);
+	const auto fixed = dynamicParameters(declaredFixedCount.value_or(knownFixedCount), dartFn, clues.fieldParameters);
 	const auto separator = fixed.empty() ? "" : ", ";
 	if (!params.isNamedParam)
 		return dartCodeOf(std::format("[{}{}{}]", fixed, separator, optional.text), { optional });

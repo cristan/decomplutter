@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 
 // forward declaration
 class DartApp;
@@ -64,6 +65,8 @@ private:
 struct FnParamInfo {
 	A64::Register paramReg; // when parameter is passed with register
 	A64::Register valReg;
+	// The registers besides valReg that hold the parameter after the prologue.
+	std::vector<A64::Register> copyRegs;
 	int32_t localOffset{ 0 }; // offset from FP (local variable)
 	DartType* type{ nullptr };
 	std::string name;
@@ -147,6 +150,10 @@ struct OwnTypeArguments {
 struct FnParams {
 	int NumParam() const { return params.size(); }
 	int NumOptionalParam() const { return params.size() - numFixedParam; }
+	std::span<const FnParamInfo> ParamsBeforeOptionalOnes() const {
+		const bool hasOptionalParams = isNamedParam || (NumOptionalParam() > 0 && params.back().position);
+		return std::span(params).first(hasOptionalParams ? numFixedParam : params.size());
+	}
 	bool empty() const { return params.empty(); }
 	void add(FnParamInfo&& param) { params.push_back(std::move(param)); }
 	void addFixedParam(FnParamInfo&& param) { params.push_back(std::move(param)); numFixedParam++; }
@@ -189,6 +196,7 @@ struct FnParams {
 			return index;
 		return index == 0 ? std::nullopt : std::optional(index - 1);
 	}
+	void NumberNamedParams();
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };

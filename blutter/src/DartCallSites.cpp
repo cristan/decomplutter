@@ -137,7 +137,7 @@ const std::array<ArgumentRegisterOrder, 2>& argumentRegisterOrders()
 void DartDumper::addRegisterParameters(DartFunction& dartFn)
 {
 	auto& params = dartFn.GetAnalyzedData()->params;
-	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
+	if (!std::ranges::all_of(params.ParamsBeforeOptionalOnes(), [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
 		return;
 	const auto& arguments = dartFn.ArgumentsFromCallers();
 	const bool takesDoubles = arguments.maxInFpuRegisters != 0 && (!arguments.writtenFpuRegisterIndexes.empty() || std::ranges::any_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal(); }));
@@ -161,6 +161,7 @@ void DartDumper::addRegisterParameters(DartFunction& dartFn)
 	};
 	for (const auto& order : argumentRegisterOrders())
 		addParameters(order);
+	params.NumberNamedParams();
 }
 
 void DartDumper::findTypeArgumentsParameter(DartFunction& dartFn)

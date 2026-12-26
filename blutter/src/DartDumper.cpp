@@ -611,7 +611,7 @@ static bool numberByRegister(FnParams& params, const std::vector<std::optional<b
 		(*parametersAreDoubles[number] ? numbersOfDoubles : numbersOfOthers).push_back(number);
 	}
 	std::vector<int> positions;
-	for (const auto& param : params.params) {
+	for (const auto& param : params.ParamsBeforeOptionalOnes()) {
 		const bool isDouble = param.paramReg.IsDecimal();
 		const auto& numbers = isDouble ? numbersOfDoubles : numbersOfOthers;
 		const auto index = isDouble ? param.paramReg - A64::Register::V0
@@ -622,6 +622,7 @@ static bool numberByRegister(FnParams& params, const std::vector<std::optional<b
 	}
 	for (size_t i = 0; i < positions.size(); ++i)
 		params[(int)i].position = positions[i];
+	params.NumberNamedParams();
 	return true;
 }
 
@@ -637,9 +638,9 @@ void DartDumper::numberParametersOfFunctionsWithDoubles(bool isObfuscated)
 			params.isOrderOfDoublesKnown = numberByRegister(params, areDoubles(signature));
 		else if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
 			params.isOrderOfDoublesKnown = numberByRegister(params, areDoubles(*inherited));
-		else if (std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); })) {
+		else if (const auto fixedParams = params.ParamsBeforeOptionalOnes(); std::ranges::all_of(fixedParams, [](const FnParamInfo& param) { return param.paramReg.IsSet(); })) {
 			std::vector<std::optional<bool>> parametersAreDoubles;
-			for (const auto& param : params.params | std::views::drop(params.implicitParamName ? 1 : 0))
+			for (const auto& param : fixedParams | std::views::drop(params.implicitParamName ? 1 : 0))
 				parametersAreDoubles.push_back(param.paramReg.IsDecimal());
 			numberByRegister(params, parametersAreDoubles);
 			params.isOrderOfDoublesKnown = std::ranges::adjacent_find(parametersAreDoubles, std::not_equal_to{}) == parametersAreDoubles.end();

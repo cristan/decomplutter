@@ -522,6 +522,10 @@ private:
 		for (int i = 0; i < params.NumParam(); ++i)
 			if (params[i].paramReg.IsSet() && isSsaReg((int)params[i].paramReg))
 				seed(RegVar((int)params[i].paramReg), valueOfParam[i]);
+		for (int i = 0; i < params.NumParam(); ++i)
+			for (const auto reg : params[i].copyRegs)
+				if (isSsaReg((int)reg))
+					seed(RegVar((int)reg), valueOfParam[i]);
 		for (int i = 0; i < params.NumParam(); ++i) {
 			const auto& param = params[i];
 			SsaValue* value = valueOfParam[i];

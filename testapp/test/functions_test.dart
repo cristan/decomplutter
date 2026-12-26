@@ -22,6 +22,18 @@ void main() {
     expect(callWithNamedParameters('LocalSend', 'Utrecht', false), 'LocalSend, 30, null');
   });
 
+  test('asks for a path, with the fingerprint only when registered', () {
+    expect(callWithNamedParameterPassedOn('/api/localsend/v2/info', 'A1B2C3', true),
+        'GET /api/localsend/v2/info?fingerprint=A1B2C3');
+    expect(callWithNamedParameterPassedOn('/api/localsend/v2/info', 'A1B2C3', false),
+        'GET /api/localsend/v2/info');
+  });
+
+  test('shows the volume of a channel, with null for the device unless details are asked', () {
+    expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'left', -6.5, 'headphones', true), 'left -6.5 headphones');
+    expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'right', -3.25, 'headphones', false), 'right -3.25 null');
+  });
+
   test('lists the first 36 chemical symbols, with the given one for nitrogen', () {
     expect(manyNamedParameters(nitrogen: 'Az'),
         'H He Li Be B C Az O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr');
