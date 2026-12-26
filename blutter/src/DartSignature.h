@@ -30,6 +30,7 @@ struct SignatureClues {
 	// The parameters that set a field, such as `this.member`, by N of argN.
 	std::map<int, std::string> fieldParameters;
 	bool isOfSuperclass = false;
+	bool omitsReturnType = false;
 };
 
 // What a function whose type the app lost shows of its explicit parameters.

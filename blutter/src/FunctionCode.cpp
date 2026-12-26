@@ -6,6 +6,7 @@
 
 // Lists every member of a struct: leaving one out doesn't compile.
 #define MEMBERS_OF(Struct, ...) static auto membersOf(Struct& value) { auto& [__VA_ARGS__] = value; return std::tie(__VA_ARGS__); }
+MEMBERS_OF(CalledMember, type, name)
 MEMBERS_OF(CreatedClosure, closure, creationNumber)
 MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary)
 MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
@@ -16,7 +17,7 @@ MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
 MEMBERS_OF(FieldParameter, argNumber, offset, text)
 MEMBERS_OF(FieldsOfConstructor, parameters, fixedValues, assignedOffsets)
 MEMBERS_OF(FixedFieldValue, offset, text, dependsOnOrder, statementIndexes)
-MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, stats, closures)
+MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, declarationWithoutReturnType, decompiledBody, callsInitAsync, newVariables, fieldsConstructorCalls, classesWithInlinedConstructor, calledMembers, stats, closures)
 
 std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
 	std::map<CreatedClosure, std::string> nameOfClosure;

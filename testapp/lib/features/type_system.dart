@@ -62,6 +62,39 @@ String interfaceGetter(Named named) => named.name;
 @neverInline
 Named implementsInterface(String name) => Person(name);
 
+abstract interface class Preferences {
+  String read(String key);
+}
+
+class SavedPreferences implements Preferences {
+  final Map<String, String> valueOfKey;
+
+  SavedPreferences(this.valueOfKey);
+
+  @override
+  @neverInline
+  String read(String key) => valueOfKey[key] ?? 'default';
+}
+
+@neverInline
+String Function(Preferences) interfaceMethodWithOneImplementation(String key) => (preferences) => preferences.read(key);
+
+abstract class FolderPath {
+  String get last;
+}
+
+class AlbumPath extends FolderPath with Iterable<String> {
+  final List<String> folders;
+
+  AlbumPath(this.folders);
+
+  @override
+  Iterator<String> get iterator => folders.iterator;
+}
+
+@neverInline
+String Function(FolderPath) getterOfSdkMixin(String prefix) => (path) => prefix + path.last;
+
 mixin Greeter {
   String get name;
 
@@ -86,6 +119,34 @@ String mixinMethod(String name) => Host(name).greet();
 
 @neverInline
 String mixinOnMixin(String name) => Host(name).greetLoudly();
+
+mixin Folder {
+  String get path;
+
+  @neverInline
+  String describe() => 'Folder $path';
+}
+
+mixin HiddenFolder on Folder {
+  @neverInline
+  String describeHidden() => 'Hidden folder $path';
+}
+
+class CacheFolder with Folder, HiddenFolder {
+  final String app;
+
+  CacheFolder(this.app);
+
+  @override
+  @neverInline
+  String get path => '/data/$app/cache';
+}
+
+@neverInline
+String getterCalledByTwoMixins(String app) {
+  final folder = CacheFolder(app);
+  return '${folder.describe()}, ${folder.describeHidden()}';
+}
 
 extension SettingsWithFallbacks on Settings {
   @neverInline
@@ -312,7 +373,7 @@ bool isCheckOfNullableError(Object? error) => error is Error?;
 
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
-List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box('')];
+List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box(''), SavedPreferences({})];
 
 @entryPoint
 void exerciseTypeSystem() {
@@ -322,8 +383,11 @@ void exerciseTypeSystem() {
   use(subclasses(unknown()));
   use(interfaceGetter(unknown()));
   use(implementsInterface(unknown()));
+  use(interfaceMethodWithOneImplementation(unknown()));
+  use(getterOfSdkMixin(unknown())(AlbumPath(unknown())));
   use(mixinMethod(unknown()));
   use(mixinOnMixin(unknown()));
+  use(getterCalledByTwoMixins(unknown()));
   use(extensionGetter());
   use(secondExtensionGetter());
   use(extensionGetterOnInt(unknown()));

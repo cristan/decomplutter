@@ -573,6 +573,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			return std::nullopt;
 		return dartCodeOf(std::format("{}{}({})", func.is_static() ? "factory " : "", name, params.text), { params });
 	}
+	if (clues.omitsReturnType)
+		returnType = DartCode{ "dynamic" };
 	const auto returnTypePrefix = !func.is_static() && returnType.text == "dynamic" ? "" : returnType.text + " ";
 	switch (kind) {
 	case dart::UntaggedFunction::kGetterFunction:

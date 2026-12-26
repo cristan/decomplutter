@@ -1,6 +1,7 @@
 #pragma once
 #include "DartCode.h"
 #include "DartEmitter.h"
+#include "InterfaceMembers.h"
 #include <map>
 #include <optional>
 #include <set>
@@ -20,11 +21,13 @@ struct FunctionCode {
 	// those that the code calls by that name, and those of the SDK or Flutter that may hold arguments of its calls.
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::optional<DartCode> declaration;
+	std::optional<DartCode> declarationWithoutReturnType;
 	std::optional<DecompiledBody> decompiledBody;
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<const DartClass*> classesWithInlinedConstructor;
+	std::set<CalledMember> calledMembers;
 	EmitterStats stats;
 	// The closures written inside the function, one for each CreatedClosure.
 	// If the function is written inside one of them, that one has a name but no code.

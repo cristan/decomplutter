@@ -804,6 +804,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
+		result.calledMembers = MembersCalledOnTypes(code, dartFn->GetAnalyzedData()->params, thisClass, contexts, dispatchedMembersOf, app);
 		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, isGenerativeConstructor ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
@@ -838,6 +839,8 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			writeMixedBody();
 		clues.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
 		result.declaration = declarationOf(*dartFn, clues);
+		clues.omitsReturnType = true;
+		result.declarationWithoutReturnType = declarationOf(*dartFn, clues);
 		if (result.declaration && isFinished)
 			return result;
 		if (isFinished)

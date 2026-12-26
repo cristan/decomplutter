@@ -102,6 +102,8 @@ set(SRCS
     InheritedSignature.h
     IntCalculation.cpp
     IntCalculation.h
+    InterfaceMembers.cpp
+    InterfaceMembers.h
     LateFieldRead.cpp
     LateFieldRead.h
     ListCreation.cpp
