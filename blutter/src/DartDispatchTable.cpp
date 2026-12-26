@@ -104,10 +104,14 @@ std::set<DartFnBase*> DartDispatchTable::EntriesAt(int64_t offset) const
 	return entries;
 }
 
-// The selector at offset 0 is `==`, which every class has.
-bool DartDispatchTable::UnrelatedMethodsOftenShare(int64_t dispatchOffset)
+// Every class has `==`, so no unrelated method shares its offset.
+// Methods that share the code of a `==` make it seem to be at their offsets too.
+bool DartDispatchTable::UnrelatedMethodsOftenShare(int64_t offset) const
 {
-	return dispatchOffset != 0 && dispatchOffset <= dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
+	const auto& methods = TargetsAt(offset).methods;
+	const auto equals = methods.find({ "==" });
+	const bool isOffsetOfEquals = equals != methods.end() && std::ranges::any_of(equals->second, [&](dart::FunctionPtr method) { return likeliestOffset(dart::Function::Handle(method)) == offset; });
+	return !isOffsetOfEquals && offset <= dart::DispatchTable::kLargestSmallOffset - dart::DispatchTable::kOriginElement;
 }
 
 const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTable::MembersAt(int64_t offset) const

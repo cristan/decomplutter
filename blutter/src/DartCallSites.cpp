@@ -543,7 +543,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	};
 	const auto shareCountsAtOffsets = [&] {
 		for (const auto& [offset, calls] : callsAtOffset)
-			if (!DartDispatchTable::UnrelatedMethodsOftenShare(offset) || app.DispatchTable().MembersAt(offset).size() == 1)
+			if (!app.DispatchTable().UnrelatedMethodsOftenShare(offset) || app.DispatchTable().MembersAt(offset).size() == 1)
 				shareArgumentCounts(calls);
 	};
 	shareCountsAtOffsets();
