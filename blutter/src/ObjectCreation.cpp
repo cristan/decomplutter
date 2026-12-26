@@ -103,7 +103,7 @@ private:
 		return fields;
 	}
 
-	static const DartClass::PublicFactory* publicFactoryFor(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
+	static const SourceClass::PublicFactory* publicFactoryFor(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
 		return sourceCall && sourceCall->isExact ? constructor.cls->PublicFactoryFor(sourceCall->constructorName) : nullptr;
 	}
 

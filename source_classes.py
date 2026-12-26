@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import functools
 import hashlib
+import json
 import operator
 import os
 import re
@@ -13,10 +14,8 @@ import tempfile
 from dataclasses import dataclass, field
 
 import dart_declarations
-import sdk_factories
-from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser, is_function_type
+from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser, forwarded, is_function_type
 from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
-from sdk_factories import vm_library_files
 
 FLUTTER_GIT_URL = 'https://github.com/flutter/flutter.git'
 PACKAGE_DIR = 'packages/flutter/lib'
@@ -139,6 +138,25 @@ def text_of(value) -> str:
     if type(value) in (bool, int):
         return str(value).lower()
     return ''
+
+
+def vm_library_files(sdk_lib_dir: str) -> dict[str, list[str]]:
+    """Returns the files of each library that libraries.json lists for the VM, such as dart:core, with its patches and the parts of both."""
+    with open(os.path.join(sdk_lib_dir, 'libraries.json'), encoding='utf-8') as f:
+        targets = json.load(f)
+    libraries = {**targets['vm_common']['libraries'], **targets['vm']['libraries']}
+    files_of_library = {}
+    for name, library in libraries.items():
+        patches = library.get('patches', [])
+        files = []
+        for path in [library['uri']] + ([patches] if isinstance(patches, str) else patches):
+            path = os.path.join(sdk_lib_dir, path)
+            files.append(path)
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for part in re.findall(r'^part\s+["\']([^"\']+)["\']\s*;', f.read(), re.MULTILINE):
+                    files.append(os.path.normpath(os.path.join(os.path.dirname(path), part)))
+        files_of_library['dart:' + name] = files
+    return files_of_library
 
 
 class DartSource:
@@ -523,6 +541,28 @@ def public_members(library: Library) -> dict[str, list[tuple[str, str, str, str,
     return {owner: [member for member in found if [name for name, *_ in found].count(member[0]) == 1] for owner, found in members.items()}
 
 
+def public_factories(library: Library) -> dict[str, list[tuple[str, str, str, str]]]:
+    """Returns, by class, the private constructors that a public factory only calls, such as `('of', 'List', 'of', 'growable: false')` of _List."""
+    factories = collections.defaultdict(list)
+    for declaration in library.declarations.values():
+        for factory in declaration.factories:
+            returned = factory.returned_expression
+            # dart/ can't import the SDK's private libraries.
+            if returned is None or declaration.name.startswith('_') or factory.name.startswith('_') or library.uri.startswith('dart:_'):
+                continue
+            chooser = next((parameter for parameter in factory.parameters if returned[:2] == ('conditional', ('name', parameter.name))), None)
+            arguments = forwarded([parameter for parameter in factory.parameters if parameter is not chooser])
+            for choice, call in ((True, returned[2]), (False, returned[3])) if chooser else ((None, returned),):
+                if call[0] != 'call' or call[2:] != arguments:
+                    continue
+                callee = call[1]
+                class_name, name = (callee[1], '') if callee[0] == 'name' else (callee[1][1], callee[2]) if callee[0] == 'member' and callee[1][0] == 'name' else ('', '')
+                if class_name.startswith('_'):
+                    argument = '' if chooser is None or chooser.default == ('value', choice) else f'{chooser.name}: {str(choice).lower()}'
+                    factories[class_name].append((name, declaration.name, factory.name, argument))
+    return factories
+
+
 def part_lines(source: DartSource, value, depth: int = 0, field_name: str = '') -> list[tuple] | None:
     """Returns the lines for what the code of a value does, or nothing when that isn't known."""
     if isinstance(value, Argument):
@@ -612,6 +652,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
         lines += [('class', library.uri, ''), *function_lines(library.functions)]
         lines += inlined_member_lines(source, library)
         public_members_of_class = public_members(library)
+        public_factories_of_class = public_factories(library)
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
@@ -625,6 +666,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
             lines += function_lines(declaration.functions)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
+            lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
@@ -658,7 +700,7 @@ def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -
 def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
     """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
-    for path in (__file__, dart_declarations.__file__, sdk_factories.__file__):
+    for path in (__file__, dart_declarations.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
     path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}

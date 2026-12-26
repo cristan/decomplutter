@@ -394,10 +394,12 @@ bool DartClass::IsSubclassOf(const DartClass& other) const
 	return false;
 }
 
-const DartClass::PublicFactory* DartClass::PublicFactoryFor(const std::string& constructorName) const
+const SourceClass::PublicFactory* DartClass::PublicFactoryFor(const std::string& constructorName) const
 {
-	const auto factory = publicFactoryOfConstructor.find(constructorName);
-	return factory != publicFactoryOfConstructor.end() ? &factory->second : nullptr;
+	if (sourceClass == nullptr)
+		return nullptr;
+	const auto factory = sourceClass->publicFactories.find(constructorName);
+	return factory != sourceClass->publicFactories.end() && factory->second.cls != nullptr ? &factory->second : nullptr;
 }
 
 bool DartClass::HasOwnVersionOf(const DartFunction& method) const

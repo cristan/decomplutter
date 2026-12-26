@@ -62,7 +62,7 @@ def checkout_dart(info: DartLibInfo):
     if not os.path.exists(clonedir):
         # minimum clone repository at the target branch
         subprocess.run([GIT_CMD, '-c', 'advice.detachedHead=false', 'clone', '-b', info.version, '--depth', '1', '--filter=blob:none', '--sparse', '--progress', DART_GIT_URL, clonedir], check=True)
-        # checkout only needed sources (runtime and tools, and the libraries for sdk_factories.py)
+        # checkout only needed sources (runtime and tools, and the libraries for source_classes.py)
         # since Dart 3.3 "third_party/double-conversion" is moved to outside of "runtime" directory
         subprocess.run([GIT_CMD, 'sparse-checkout', 'set', 'runtime', 'tools', 'third_party/double-conversion', 'sdk/lib'], cwd=clonedir, check=True)
         # delete some unnecessary files

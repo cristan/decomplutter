@@ -26,8 +26,6 @@ public:
 	std::string RestoredName(const std::string& name) const;
 	std::string ObfuscatedName(const std::string& restoredName) const;
 	void LoadInfo();
-	// Links the private constructors of the SDK to the public factories that are the same as them, from the list of sdk_factories.py that blutter.py writes.
-	void LoadSdkFactories(const std::filesystem::path& path);
 	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that source_classes.py writes.
 	void LoadSourceClasses(const std::filesystem::path& path);
 	// Has to come after LoadSourceClasses, because a class that isn't in the source counts as the app's.

@@ -866,28 +866,6 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 	}
 }
 
-void DartApp::LoadSdkFactories(const std::filesystem::path& path)
-{
-	const auto classAndConstructor = [](const std::string& constructor) {
-		const auto dot = constructor.find('.');
-		return std::pair{ constructor.substr(0, dot), dot == std::string::npos ? "" : constructor.substr(dot + 1) };
-	};
-	std::ifstream file(path);
-	for (std::string libraryUrl, privateConstructor, publicFactory, addedArgument;
-		std::getline(file, libraryUrl, '\t') && std::getline(file, privateConstructor, '\t') && std::getline(file, publicFactory, '\t') && std::getline(file, addedArgument);) {
-		const auto library = std::ranges::find(libs, libraryUrl, &DartLibrary::url);
-		// dart/ can't import a public class from the SDK's private libraries.
-		if (library == libs.end() || libraryUrl.starts_with("dart:_"))
-			continue;
-		const auto [privateName, privateConstructorName] = classAndConstructor(privateConstructor);
-		const auto [publicName, factoryName] = classAndConstructor(publicFactory);
-		const auto privateCls = std::ranges::find((*library)->classes, privateName, &DartClass::Name);
-		const auto publicCls = std::ranges::find((*library)->classes, publicName, &DartClass::Name);
-		if (privateCls != (*library)->classes.end() && publicCls != (*library)->classes.end() && (*publicCls)->NumTypeParameters() == (*privateCls)->NumTypeParameters())
-			(*privateCls)->publicFactoryOfConstructor.emplace(privateConstructorName, DartClass::PublicFactory{ *publicCls, factoryName, addedArgument });
-	}
-}
-
 void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 {
 	sourceClasses = readSourceClasses(path);
@@ -933,6 +911,10 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 		}
 		for (auto& member : std::views::values(sourceClass.publicMembers))
 			member.cls = FindClass(libraryAndName.first, member.className);
+		const auto* cls = FindClass(libraryAndName.first, libraryAndName.second);
+		for (auto& factory : std::views::values(sourceClass.publicFactories))
+			if (const auto* publicCls = FindClass(libraryAndName.first, factory.className); cls != nullptr && publicCls != nullptr && publicCls->NumTypeParameters() == cls->NumTypeParameters())
+				factory.cls = publicCls;
 	}
 }
 

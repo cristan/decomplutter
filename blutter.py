@@ -1,7 +1,6 @@
 #!/usr/bin/python3
 import argparse
 import glob
-import hashlib
 import mmap
 import os
 import platform
@@ -10,10 +9,8 @@ import subprocess
 import sys
 import zipfile
 import tempfile
-from pathlib import Path
 
-import sdk_factories
-from dartvm_fetch_build import DartLibInfo, checkout_sdk_lib
+from dartvm_fetch_build import DartLibInfo
 from source_classes import source_classes_file
 
 CMAKE_CMD = "cmake"
@@ -216,15 +213,10 @@ def build_and_run(input: BlutterInput):
             cmake_blutter(input)
             assert os.path.isfile(input.blutter_file), "Build complete but cannot find Blutter binary: " + input.blutter_file
 
-        factories_version = hashlib.sha256(Path(sdk_factories.__file__).read_bytes()).hexdigest()[:8]
-        factories_file = os.path.join(PKG_LIB_DIR, f'{input.dart_info.lib_name}_sdk_factories_{factories_version}.txt')
-        if not os.path.isfile(factories_file):
-            Path(factories_file).write_text(''.join('\t'.join(factory) + '\n' for factory in sdk_factories.sdk_forwarding_factories(checkout_sdk_lib(input.dart_info))), encoding='utf-8')
-
         classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
 
         # execute blutter    
-        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir, '--sdk-factories', factories_file]
+        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
                        + (['--source-classes', classes_file] if classes_file else []), check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):

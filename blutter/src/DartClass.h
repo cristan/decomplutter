@@ -134,15 +134,7 @@ public:
 	bool IsMixinApplication() const { return is_transformed_mixin; }
 	// Whether an object of the type can have its fields elsewhere, because a class that isn't a subclass implements it or mixes it in.
 	bool IsImplementedByOthers() const { return isImplementedByOthers; }
-	// A public factory of the SDK that only passes its parameters to a private constructor, such as `RegExp` for `_RegExp`.
-	struct PublicFactory {
-		const DartClass* cls;
-		// Empty for an unnamed one, like RegExp's.
-		std::string name;
-		// The argument that selects the private constructor, such as `growable: false` for `_List.of`, or empty when it needs none.
-		std::string addedArgument;
-	};
-	const PublicFactory* PublicFactoryFor(const std::string& constructorName) const;
+	const SourceClass::PublicFactory* PublicFactoryFor(const std::string& constructorName) const;
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
 	bool IsSubclassOf(const DartClass& other) const;
@@ -204,7 +196,6 @@ private:
 	bool isImplementedByOthers = false;
 	// The classes that objects of the type can have, which is empty for types such as `dynamic`.
 	std::vector<const DartClass*> concreteSubtypes;
-	std::map<std::string, PublicFactory> publicFactoryOfConstructor;
 	std::vector<DartFunction*> functions;
 	MadeInFirstProcess madeInFirstProcess;
 

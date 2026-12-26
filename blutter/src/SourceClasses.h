@@ -41,6 +41,16 @@ struct SourceClass {
 		int parameterCount;
 		const DartClass* cls = nullptr;
 	};
+	// A public factory that only passes its parameters to a private constructor, such as `RegExp` for `_RegExp`.
+	struct PublicFactory {
+		std::string className;
+		// Empty for an unnamed one, like RegExp's.
+		std::string name;
+		// The argument that selects the private constructor, such as `growable: false` for `_List.of`, or empty when it needs none.
+		std::string addedArgument;
+		// Null when the app doesn't have the class, or has it with other type parameters.
+		const DartClass* cls = nullptr;
+	};
 	struct MethodParameter {
 		std::string name;
 		std::string type;
@@ -79,6 +89,8 @@ struct SourceClass {
 	std::map<std::string, Method> methods;
 	// By the name of the static member that it stands for, such as `MediaQuery.of` for `_of` of MediaQuery.
 	std::map<std::string, PublicMember> publicMembers;
+	// By the name of the private constructor.
+	std::map<std::string, PublicFactory> publicFactories;
 	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.
 	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;

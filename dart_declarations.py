@@ -192,6 +192,11 @@ def tokenize(source: str) -> list[Token]:
     return tokens
 
 
+def forwarded(parameters: list[Parameter]) -> tuple[list, dict]:
+    """Returns the arguments of a call that passes on all of the parameters, in the form in which Parser returns them."""
+    return [('name', parameter.name) for parameter in parameters if not parameter.is_named], {parameter.name: ('name', parameter.name) for parameter in parameters if parameter.is_named}
+
+
 class Parser:
     def __init__(self, source: str, library: Library):
         self.source = source
@@ -466,6 +471,16 @@ class Parser:
             self.expect('}')
         return expression
 
+    def redirection(self, parameters: list[Parameter]) -> tuple:
+        self.expect('=')
+        callee = ('name', self.name())
+        if self.is_next('<'):
+            self.type_arguments()
+        if self.take('.'):
+            callee = ('member', callee, self.name())
+        self.expect(';')
+        return ('call', callee, *forwarded(parameters))
+
     def body_testing_override(self) -> tuple:
         """Returns what is compared with null and what is returned then by a body like `{ final overrides = IOOverrides.current; if (overrides == null) { return _File(path); } return overrides.createFile(path); }`."""
         end = self.token.closing
@@ -535,7 +550,8 @@ class Parser:
         body_start = self.at
         if is_factory:
             redirects = self.is_next('=')
-            constructor.returned_expression = self.try_parse(self.body_returning_expression) or self.try_parse(self.body_testing_override)
+            constructor.returned_expression = self.try_parse(lambda: self.redirection(constructor.parameters)) if redirects \
+                else self.try_parse(self.body_returning_expression) or self.try_parse(self.body_testing_override)
             if constructor.returned_expression is None:
                 self.skip_body()
             constructor.used_names = {parameter.name for parameter in constructor.parameters} if redirects else self.names_since(body_start)
