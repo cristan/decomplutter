@@ -243,9 +243,14 @@ class DartSource:
         """Returns the declaration or constant that a name means in a library, and its library, or nothing when Flutter and the Dart SDK lack it."""
         return self.resolve_in(library.uri, name, prefix)
 
-    def class_named(self, library: Library, type_name: str) -> Declaration | None:
+    def resolve_type(self, library: Library, type_name: str):
+        """Returns the declaration of the class that a type such as `ui.Image?` names in a library, True for a typedef of a function type, or None when Flutter and the Dart SDK lack it."""
         prefix, _, name = type_name.split('<')[0].removesuffix('?').rpartition('.')
         declared, _ = self.resolve(library, name, prefix or None)
+        return declared
+
+    def class_named(self, library: Library, type_name: str) -> Declaration | None:
+        declared = self.resolve_type(library, type_name)
         return declared if isinstance(declared, Declaration) else None
 
     def layers(self, declaration: Declaration) -> list[Declaration] | None:
@@ -271,13 +276,10 @@ class DartSource:
 
     def always_holds_object(self, declaration: Declaration, declared: Field) -> bool:
         # Typedefs and type parameters can stand for nullable types.
-        type_name = declared.type.split('<')[0]
-        return not declared.is_late and self.class_named(declaration.library, type_name) is not None and not declared.type.endswith('?')
+        return not declared.is_late and self.class_named(declaration.library, declared.type) is not None and not declared.type.endswith('?')
 
     def holds_function(self, declaration: Declaration, declared: Field) -> bool:
-        prefix, _, name = declared.type.split('<')[0].removesuffix('?').rpartition('.')
-        _, library = self.resolve(declaration.library, name, prefix or None)
-        return is_function_type(declared.type) or (library is not None and name in library.function_types)
+        return is_function_type(declared.type) or self.resolve_type(declaration.library, declared.type) is True
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
@@ -367,6 +369,12 @@ class DartSource:
         if values is None:
             return UNKNOWN
         return Instance(declaration, tuple(values.get((layer.name, declared.name)) for layer, declared in self.fields(declaration)))
+
+    def instance_passing(self, declaration: Declaration, constructor: Constructor, values: dict[str, object]):
+        """Returns what the constructor creates when a call passes only the given values, by parameter name."""
+        passed = [parameter for parameter in constructor.parameters if parameter.name in values]
+        return self.instance(declaration, constructor.name, [values[parameter.name] for parameter in passed if not parameter.is_named],
+                             {parameter.name.removeprefix('_'): values[parameter.name] for parameter in passed if parameter.is_named})
 
     def constant_of(self, library: Library, declaration: Declaration | None, name: str):
         declared = (declaration or library).constants.get(name)
@@ -490,8 +498,7 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     """Returns the lines for calls that pass only the given parameters, or none when the source doesn't show what the constructor creates."""
     names = {parameter.name: parameter.name.removeprefix('_') if parameter.is_named else parameter.name for parameter in passed}
     arguments = {parameter.name: Argument(names[parameter.name], type=source.type_of_parameter(declaration, constructor, parameter)) for parameter in passed}
-    created = source.instance(declaration, constructor.name, [arguments[parameter.name] for parameter in passed if not parameter.is_named],
-                              {names[parameter.name]: arguments[parameter.name] for parameter in passed if parameter.is_named})
+    created = source.instance_passing(declaration, constructor, arguments)
     if created is UNKNOWN:
         return []
     lines = [('constructor', constructor.name, 'const' if constructor.is_const else '', '' if passed == constructor.parameters else 'some')]
@@ -604,8 +611,7 @@ def created_objects(source: DartSource, library: Library):
             if expression is not None:
                 created = source.evaluate(expression, scope)
             elif declaration.constructors.get(member.name) is member and not declaration.is_abstract:
-                created = source.instance(declaration, member.name, [arguments[parameter.name] for parameter in parameters if not parameter.is_named],
-                                          {parameter.name: arguments[parameter.name] for parameter in parameters if parameter.is_named})
+                created = source.instance_passing(declaration, member, arguments)
             else:
                 continue
             if isinstance(created, Instance):
