@@ -139,7 +139,36 @@ void DartDumper::addRegisterParameters(DartFunction& dartFn)
 	auto& params = dartFn.GetAnalyzedData()->params;
 	if (!std::ranges::all_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
 		return;
-	const auto& arguments = dartFn.ArgumentsFromCallers();
+	auto& arguments = dartFn.ArgumentsFromCallers();
+	// Preserve a live-in register forwarded to a direct SDK/Flutter method
+	// whose source declaration has positional parameters but whose AOT type was
+	// stripped. This supplies a bounded parameter fact for the caller; named,
+	// stack and non-CPU source parameters stay conservative.
+	for (const auto& il : dartFn.GetAnalyzedData()->il_insns) {
+		if (il->Kind() != ILInstr::Call)
+			continue;
+		auto* callee = static_cast<CallInstr*>(il.get())->GetFunction();
+		if (callee == nullptr || callee->IsStub())
+			continue;
+		const auto& calleeFn = *callee->AsFunction();
+		const auto* source = calleeFn.Class().SourceMethod(calleeFn.Name());
+		if (source == nullptr || source->isGeneric || calleeFn.IsStatic() || calleeFn.Ptr() == dart::Function::null())
+			continue;
+		const bool cpuOnly = std::ranges::all_of(source->parameters, [](const auto& parameter) {
+			return !parameter.isNamed && parameter.type.find("double") == std::string::npos && parameter.type.find("num") == std::string::npos
+				&& parameter.type.find("Float32x4") == std::string::npos && parameter.type.find("Float64x2") == std::string::npos
+				&& parameter.type.find("Int32x4") == std::string::npos;
+		});
+		if (cpuOnly) {
+			for (size_t index = 0; index < source->parameters.size(); ++index) {
+				const int registerIndex = 1 + (int)index;
+				if (arguments.registersMaybeRead.contains((int)A64::Register{ (A64::Register::Value)(A64::Register::R0 + registerIndex) })) {
+					arguments.maxInCpuRegisters = std::max(arguments.maxInCpuRegisters, registerIndex + 1);
+					arguments.writtenCpuRegisterIndexes.insert(registerIndex);
+				}
+			}
+		}
+	}
 	const bool takesDoubles = arguments.maxInFpuRegisters != 0 && (!arguments.writtenFpuRegisterIndexes.empty() || std::ranges::any_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsDecimal(); }));
 	const int numImplicit = params.implicitParamName ? 1 : 0;
 	auto next = params.params.begin();
@@ -437,11 +466,35 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			if (!isDartCall || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
 				continue;
 			auto& passed = callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall[il->Start()];
+			bool sourceAritySeeded = false;
 			if (callee == nullptr) {
 				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
 				passed.writtenCpuRegisterIndexes.insert(0);
 				if (code.HasStackArguments(il.get()))
 					passed.maxInCpuRegisters = 0;
+			}
+			// SDK/Flutter source declarations remain available even when the AOT
+			// FunctionType and the callee body were stripped. For direct calls
+			// without an arguments descriptor, use the declaration only to seed
+			// registers that have an actual reaching SSA value at this call.
+			if (callee != nullptr && !code.HasStackArguments(il.get()) && code.ArgumentsDescriptor(il.get()) == dart::Array::null()) {
+				auto& calleeFn = *callee->AsFunction();
+				const auto* source = calleeFn.Class().SourceMethod(calleeFn.Name());
+				if (source != nullptr && !source->isGeneric && !calleeFn.IsStatic() && calleeFn.Ptr() != dart::Function::null()) {
+					for (size_t index = 0; index < source->parameters.size(); ++index) {
+						const auto& parameter = source->parameters[index];
+						if (parameter.isNamed || parameter.type.find("double") != std::string::npos || parameter.type.find("num") != std::string::npos
+							|| parameter.type.find("Float32x4") != std::string::npos || parameter.type.find("Float64x2") != std::string::npos
+							|| parameter.type.find("Int32x4") != std::string::npos)
+							break;
+						const int argumentIndex = 1 + (int)index;
+						const A64::Register reg{ (A64::Register::Value)(A64::Register::R0 + argumentIndex) };
+						if (code.ArgumentIn(il.get(), reg) == nullptr)
+							break;
+						passed.writtenCpuRegisterIndexes.insert(argumentIndex);
+						sourceAritySeeded = true;
+					}
+				}
 			}
 			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments, std::set<int>& writtenIndexes) {
 				for (int index = 0; index < (int)std::size(order); ++index) {
@@ -462,6 +515,8 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			};
 			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
 			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
+			if (sourceAritySeeded)
+				passed.maxInCpuRegisters = std::max(passed.maxInCpuRegisters, passed.MinInCpuRegisters());
 			if (callee == nullptr) {
 				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
 				const auto& members = app.DispatchTable().MembersAt(dispatchOffset);
@@ -611,7 +666,19 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			if (namesOfSelector[*selector].size() == 1)
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)) };
+		std::optional<int> onStackCount;
+		if (onStack.size() == 1) {
+			if (*onStack.begin() != 0)
+				onStackCount = *onStack.begin();
+			else if (dartFn->Ptr() != dart::Function::null()) {
+				// A zero stack count also occurs when explicit arguments remain in
+				// registers. Preserve fail-closed behavior unless an empty explicit
+				// register set independently proves that this call takes no args.
+				if (const auto registers = ExplicitParameterRegisters(*dartFn); registers && registers->empty())
+					onStackCount = 0;
+			}
+		}
+		countsOfFunction[dartFn] = { onStackCount, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)) };
 	}
 	return countsOfFunction;
 }

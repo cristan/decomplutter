@@ -20,6 +20,7 @@ class DartNames;
 class FunctionCfg;
 class FunctionContexts;
 struct ClassIdTest;
+struct DispatchTargets;
 struct LateFieldRead;
 struct Loop;
 class NullChecks;
@@ -65,7 +66,8 @@ struct NamedResult {
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
-		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
+		const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt,
+		const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 		const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
@@ -161,6 +163,7 @@ private:
 	std::set<SsaValue*> returnedValues;
 	const DartClass* thisClass;
 	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds;
+	const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt;
 	const std::function<const DartField*(uint32_t offset)>& staticFieldAt;
 	const ConstantWriter& writeConstant;
 	const std::map<CreatedClosure, std::string>& nameOfClosure;
@@ -221,6 +224,8 @@ private:
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	const SourceClass::Field* sourceFieldOf(SsaValue* value);
+	const DartClass* declaredClassOf(SsaValue* value);
+	const DartClass* declaredClassOf(SsaValue* value, std::set<SsaValue*>& visiting);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	bool isKnownClosure(SsaValue* value) const;
 	bool isRecordParameter(SsaValue* value) const;

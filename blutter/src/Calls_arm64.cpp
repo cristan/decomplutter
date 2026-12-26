@@ -138,6 +138,14 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& i
 		while (true) {
 			auto il = processMoveRegInstr(insn);
 			if (!il) {
+				// The leaf-call prologue may materialize an opaque native argument
+				// before copying FP to TMP2. Consume only the immediate move here.
+				// It is deliberately not added to Dart SSA because this call has no
+				// recoverable Dart-level value semantics.
+				if (insn.id() == ARM64_INS_MOV && insn.ops(1).type == ARM64_OP_IMM) {
+					++insn;
+					continue;
+				}
 				// Dart 3.11+ may emit an unscaled load from the caller frame
 				// (e.g., ldur x2, [x29, #-8]) to reload a parameter before the
 				// leaf runtime call. It is not a register move, so skip it.

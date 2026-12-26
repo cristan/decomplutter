@@ -331,6 +331,40 @@ std::set<int> RegistersWithPossibleArguments(DartFunction& fn)
 		addUpTo(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, fn.ArgumentsFromCallers().maxInCpuRegisters);
 	if (std::ranges::any_of(further, &A64::Register::IsDecimal))
 		addUpTo(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, fn.ArgumentsFromCallers().maxInFpuRegisters);
+	// A direct call to an SDK/Flutter method can forward an optional positional
+	// argument that the caller never writes locally.  Keep the corresponding
+	// live-in register in SSA long enough for call-site argument discovery to
+	// prove the forwarding.  This is bounded by source metadata and applies only
+	// to CPU positional parameters.  It does not make an unknown register an
+	// argument on its own.
+	if (const auto* analyzed = fn.GetAnalyzedData()) {
+		std::set<int> sourceCpuRegisters;
+		for (const auto& il : analyzed->il_insns) {
+			if (il->Kind() != ILInstr::Call)
+				continue;
+			auto* target = const_cast<CallInstr*>(static_cast<const CallInstr*>(il.get()))->GetFunction();
+			if (target == nullptr || target->IsStub())
+				continue;
+			const auto& targetFn = *target->AsFunction();
+			const auto* source = targetFn.Class().SourceMethod(targetFn.Name());
+			if (source == nullptr || source->isGeneric || targetFn.IsStatic() || targetFn.Ptr() == dart::Function::null())
+				continue;
+			const bool cpuOnly = std::ranges::all_of(source->parameters, [](const auto& parameter) {
+				return !parameter.isNamed && parameter.type.find("double") == std::string::npos && parameter.type.find("num") == std::string::npos
+					&& parameter.type.find("Float32x4") == std::string::npos && parameter.type.find("Float64x2") == std::string::npos
+					&& parameter.type.find("Int32x4") == std::string::npos;
+			});
+			if (cpuOnly) {
+				const int registerCount = (int)source->parameters.size() + (targetFn.IsStatic() ? 0 : 1);
+				for (int index = 0; index < registerCount; ++index) {
+					const int registerIndex = 1 + index;
+					if (registerIndex < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs))
+						sourceCpuRegisters.insert((int)A64::Register::R0 + registerIndex);
+				}
+			}
+		}
+		registers.insert(sourceCpuRegisters.begin(), sourceCpuRegisters.end());
+	}
 	return registers;
 }
 

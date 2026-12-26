@@ -10,6 +10,8 @@
 #include "LateFieldRead.h"
 #include "NullChecks.h"
 #include "DartClass.h"
+#include "DartApp.h"
+#include "DartEmitter.h"
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
@@ -61,10 +63,11 @@ bool mayBeSmi(const VarValue* value) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, FnParams& params, const dart::FunctionType& signature, bool isRecovered, std::optional<bool> returnsUnboxedInt, const DartClass* thisClass,
-	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
+	const std::function<ClassesInIdRanges(const ClassIdRange&)>& classesWithIds, const std::function<const DispatchTargets&(int64_t offset)>& dispatchTargetsAt,
+	const std::function<const DartField*(uint32_t offset)>& staticFieldAt, const ConstantWriter& writeConstant,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, FunctionContexts& contexts, const DartNames& names, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), params(params), signature(signature), isRecovered(isRecovered), returnsUnboxedInt(returnsUnboxedInt), returnedValues(code.ReturnedValues()), thisClass(thisClass),
-	classesWithIds(classesWithIds), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	classesWithIds(classesWithIds), dispatchTargetsAt(dispatchTargetsAt), staticFieldAt(staticFieldAt), writeConstant(writeConstant), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(params.KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -123,8 +126,23 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		if (auto negated = negatedBool(binary, consumed))
 			return negated;
 		const auto lhs = operandAt(binary->lhs);
+		if (!lhs)
+			return std::nullopt;
+		if (binary->op == BinaryOpInstr::Op::BitExtract) {
+			if (binary->bitWidth == 0 || binary->bitOffset > 63 || binary->bitWidth > 64 - binary->bitOffset)
+				return std::nullopt;
+			// Dart's unsigned shift has the same zero-fill semantics as UBFX.
+			// Masking is required when the extracted field is narrower than the
+			// source register.  The full-width case is only valid at offset zero.
+			DartText expression = "(" + lhs->text + " >>> " + DartText(std::to_string(binary->bitOffset)) + ")";
+			if (binary->bitWidth < 64) {
+				const uint64_t mask = (uint64_t{ 1 } << binary->bitWidth) - 1;
+				expression += " & " + DartText(std::to_string(mask));
+			}
+			return Expression{ std::move(expression), kPrimaryPrecedence };
+		}
 		const auto rhs = operandAt(binary->rhs);
-		if (!lhs || !rhs)
+		if (!rhs)
 			return std::nullopt;
 		if (binary->op == BinaryOpInstr::Op::UDiv)
 			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
@@ -137,7 +155,15 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	case ILInstr::UnaryOp: {
 		auto* unary = static_cast<UnaryOpInstr*>(il);
 		const auto operand = calculationOperand(il->Start(), unary->srcReg, consumed);
-		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence }) : std::nullopt;
+		if (!operand)
+			return std::nullopt;
+		if (unary->op == UnaryOpInstr::Op::SignExtendWord) {
+			// SXTW consumes the low 32 bits of the W register, then sign-extends
+			// them to 64 bits.  Keep both operations explicit for arbitrary Dart ints.
+			const auto source = operandText(*operand, kPrimaryPrecedence);
+			return Expression{ "((" + source + " & 4294967295) << 32) >> 32", kPrimaryPrecedence };
+		}
+		return Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence };
 	}
 	case ILInstr::Select: {
 		auto* select = static_cast<SelectInstr*>(il);
@@ -350,6 +376,8 @@ std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Regis
 }
 
 std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	if (store->arrayOp.arrType == ArrayOp::String)
+		return std::nullopt;
 	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
 	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
@@ -967,7 +995,30 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
-	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
+	// A typed-data object can be stored in a field before its elements are
+	// accessed. When its class is not available, the length load is still a
+	// stable typed-data fact. Preserve the element access for that case instead
+	// of inventing a field name such as field_18.
+	const auto payloadOffset = (int32_t)dart::UntaggedTypedData::payload_offset();
+	if (size != 0 && mayBeTypedData(object) && offset >= payloadOffset && (offset - payloadOffset) % size == 0)
+		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string((offset - payloadOffset) / size) + "]";
+	const auto fieldClass = classWithFieldsOf(object);
+	if (!isSetter && fieldClass != nullptr && fieldClass->Ptr() != dart::Class::null()
+		&& dart::Class::Handle(fieldClass->Ptr()).is_enum_class())
+		for (auto* declaring = fieldClass; declaring != nullptr; declaring = declaring->Parent())
+			if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Name() == "_name")
+				return operandText(*objectText, kPrimaryPrecedence) + ".name";
+	const auto name = names.InstanceFieldName(fieldClass, offset, isSetter, consumed);
+	if (!isSetter && name && fieldClass != nullptr) {
+		if (*name == "_dx" && fieldClass->Name() == "Size")
+			return operandText(*objectText, kPrimaryPrecedence) + ".width";
+		if (*name == "_dy" && fieldClass->Name() == "Size")
+			return operandText(*objectText, kPrimaryPrecedence) + ".height";
+		if (*name == "_dx" && fieldClass->Name() == "Offset")
+			return operandText(*objectText, kPrimaryPrecedence) + ".dx";
+		if (*name == "_dy" && fieldClass->Name() == "Offset")
+			return operandText(*objectText, kPrimaryPrecedence) + ".dy";
+	}
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
@@ -999,6 +1050,36 @@ std::string FunctionValues::nullCheckOf(const SsaValue* value) {
 }
 
 const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
+	return declaredClassOf(value);
+}
+
+// Returns null unless the source of Flutter or the Dart SDK gives the type of the value.
+const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
+	std::set<SsaValue*> visiting;
+	return declaredClassOf(value, visiting);
+}
+
+const DartClass* FunctionValues::declaredClassOf(SsaValue* value, std::set<SsaValue*>& visiting) {
+	if (value == nullptr)
+		return nullptr;
+	value = finalReplacement(value);
+	if (!visiting.insert(value).second)
+		return nullptr;
+	struct VisitGuard {
+		std::set<SsaValue*>& visiting;
+		SsaValue* value;
+		~VisitGuard() { visiting.erase(value); }
+	} guard{ visiting, value };
+	if (value->kind == SsaValue::Phi) {
+		const DartClass* resolved = nullptr;
+		for (auto* operand : value->operands) {
+			const auto* candidate = declaredClassOf(operand, visiting);
+			if (candidate == nullptr || (resolved != nullptr && resolved != candidate))
+				return nullptr;
+			resolved = candidate;
+		}
+		return resolved;
+	}
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param) {
@@ -1006,8 +1087,72 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
 		return found != params.classOfArg.end() ? found->second : nullptr;
 	}
+	if (value->kind == SsaValue::Def) {
+		const auto* definition = code.DefinitionOf(value);
+		if (definition != nullptr && definition->Kind() == ILInstr::GdtCall) {
+			const auto* call = static_cast<const GdtCallInstr*>(definition);
+			const auto& targets = dispatchTargetsAt(call->Offset());
+			const DartClass* returnedClass = nullptr;
+			bool isClosed = !targets.hasUnknownMethod && !targets.methods.empty();
+			for (const auto& methods : std::views::values(targets.methods)) {
+				for (const auto methodPtr : methods) {
+					const auto& method = dart::Function::Handle(methodPtr);
+					const auto& signature = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
+					const DartClass* methodResultClass = nullptr;
+					if (!signature.IsNull()) {
+						const auto& resultType = dart::AbstractType::Handle(signature.result_type());
+						if (resultType.IsType()) {
+							const auto classes = classesWithIds({ resultType.type_class_id(), resultType.type_class_id() });
+							methodResultClass = classes.onlyClass;
+						}
+					}
+					if (methodResultClass == nullptr) {
+						const auto owner = classesWithIds({ method.Owner().untag()->id(), method.Owner().untag()->id() });
+						const auto* sourceOwner = owner.onlyClass;
+						const auto* sourceMethod = sourceOwner != nullptr ? sourceOwner->SourceMethod(method.UserVisibleNameCString()) : nullptr;
+						methodResultClass = sourceMethod != nullptr ? sourceMethod->returnedClass : nullptr;
+					}
+					if (methodResultClass == nullptr || (returnedClass != nullptr && returnedClass != methodResultClass)) {
+						isClosed = false;
+						break;
+					}
+					returnedClass = methodResultClass;
+				}
+				if (!isClosed)
+					break;
+			}
+			if (isClosed && returnedClass != nullptr)
+				return returnedClass;
+		}
+	}
 	if (const auto* field = sourceFieldOf(value))
 		return field->cls;
+	// A field's source declaration may be unavailable even though its AOT Field
+	// object still retains a concrete declared type.  This is common for an app
+	// field such as `late MobileScannerController _controller`: the next access
+	// through that field otherwise loses the receiver class and is emitted as a
+	// synthetic `field_<offset>` access.  Recover only an exact class type from
+	// the field metadata.  Generic type parameters and dynamic fields remain
+	// unresolved instead of guessing a receiver.
+	if (auto* load = code.FieldLoadOf(value)) {
+		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+		const DartClass* owner = object != nullptr ? (IsThis(object) ? thisClass : declaredClassOf(object)) : nullptr;
+		for (const auto* declaring = owner; declaring != nullptr; declaring = declaring->Parent()) {
+			const auto* dartField = declaring->InstanceField((int32_t)load->offset + dart::kHeapObjectTag);
+			if (dartField == nullptr || dartField->Ptr() == nullptr)
+				continue;
+			const auto& type = dart::AbstractType::Handle(dart::Field::Handle(dartField->Ptr()).type());
+			if (!type.IsType())
+				break;
+			const auto candidates = classesWithIds({ type.type_class_id(), type.type_class_id() }).types;
+			const auto exact = std::ranges::find_if(candidates, [&](const DartClass* candidate) {
+				return candidate != nullptr && candidate->Id() == (uint32_t)type.type_class_id();
+			});
+			if (exact != candidates.end())
+				return *exact;
+			break;
+		}
+	}
 	const auto* callee = calledFunction(code.DefinitionOf(value));
 	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 }
