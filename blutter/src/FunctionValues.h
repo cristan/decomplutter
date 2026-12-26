@@ -25,6 +25,12 @@ struct Loop;
 class NullChecks;
 struct ShownAssembly;
 
+// Such as `this.member` and the value that a store sets it to.
+struct FieldAssignment {
+	DartText field;
+	DartText value;
+};
+
 struct CheckedReadStatement {
 	DartText text;
 	SsaValue* value;
@@ -98,7 +104,10 @@ public:
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
-	std::optional<DartText> FieldStore(StoreFieldInstr* store, Consumed& consumed);
+	std::optional<FieldAssignment> FieldStore(StoreFieldInstr* store, Consumed& consumed);
+	bool HasSignature() const { return !signature.IsNull(); }
+	// Returns whether the store sets a field that the class declares, other than a late one, of `this`.
+	bool SetsOwnField(StoreFieldInstr* store);
 	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
 	std::optional<DartText> CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed);
 	// Returns a comment for a store that leaves a late field unset, empty when the field's declaration already says that it is late.

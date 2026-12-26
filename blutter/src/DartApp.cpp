@@ -1020,6 +1020,7 @@ void DartApp::walkObject(dart::Object& obj)
 
 	auto dartCls = classes[cid];
 	ASSERT(dartCls);
+	dartCls->hasConstantObject = true;
 	typeDb->FindOrAdd(*dartCls, dart::Instance::Cast(obj));
 
 	const auto bitmap = dartCls->unboxed_fields_bitmap;

@@ -448,6 +448,65 @@ class Notifier {
   set state(String value) => _state = value;
 }
 
+class UnparsedFrame {
+  @pragma('vm:entry-point')
+  final Uri uri = Uri(path: 'unparsed');
+  @pragma('vm:entry-point')
+  final String library = 'unparsed';
+  @pragma('vm:entry-point')
+  final String? package = null;
+  @pragma('vm:entry-point')
+  final String member;
+
+  @neverInline
+  UnparsedFrame(this.member);
+
+  @override
+  @neverInline
+  String toString() => '$member ($uri)';
+}
+
+@neverInline
+String fieldsWithFixedValues(String member) => UnparsedFrame(member).toString();
+
+int packedOrders = 0;
+
+@neverInline
+void packOrder() => packedOrders++;
+
+class Order {
+  int itemsToPack;
+
+  @neverInline
+  Order(this.itemsToPack) {
+    packOrder();
+    itemsToPack = 0;
+  }
+}
+
+@neverInline
+int fieldSetByParameterAndAgain(int itemsToPack) => Order(itemsToPack).itemsToPack;
+
+@neverInline
+String? callTitle(String? Function() title) => title();
+
+class Window {
+  String? oldTitle;
+  String? title;
+
+  @neverInline
+  Window(String newTitle) {
+    oldTitle = callTitle(() => title);
+    title = newTitle;
+  }
+}
+
+@neverInline
+List<String?> fieldSetAfterClosureReadsIt(String title) {
+  final window = Window(title);
+  return [window.oldTitle, window.title];
+}
+
 @neverInline
 String staticMethodCall(int cents) => PriceFormatter.formatCents(cents);
 
@@ -513,6 +572,9 @@ void exerciseClasses() {
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));
   use(subclassOfClassWithFactory(unknown()));
+  use(fieldsWithFixedValues(unknown()));
+  use(fieldSetByParameterAndAgain(unknown()));
+  use(fieldSetAfterClosureReadsIt(unknown()));
   use(staticMethodCall(unknown()));
   use(instanceMethodCall(unknown(), unknown()));
   use(instanceMethodIgnoringReceiver(unknown(), unknown(), unknown()));

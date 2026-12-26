@@ -38,7 +38,20 @@ bool FunctionStatements::IsContext(SsaValue* value) {
 void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementConsumed) {
 	instructionsOfStatement[statementAddr].insert(statementConsumed.instructions.begin(), statementConsumed.instructions.end());
 	valuesReadByStatement[statementAddr].merge(statementConsumed.VariablesRead());
+	if (statementConsumed.readsThis)
+		statementsReadingThis.insert(statementAddr);
+	if (!statementConsumed.argNumbers.empty() || statementConsumed.readsNamedParameterOrCapturedVariable)
+		statementsReadingParameters.insert(statementAddr);
 	consumed.merge(statementConsumed);
+}
+
+bool FunctionStatements::ReadsLocals(uint64_t statementAddr) const {
+	const auto valuesRead = valuesReadByStatement.find(statementAddr);
+	return statementsReadingParameters.contains(statementAddr) || (valuesRead != valuesReadByStatement.end() && !valuesRead->second.empty());
+}
+
+size_t FunctionStatements::TimesRead(int argNumber) const {
+	return consumed.argNumbers.count(argNumber) + contexts.CapturedArgNumbers().count(argNumber);
 }
 
 void FunctionStatements::addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence) {
@@ -262,6 +275,18 @@ void FunctionStatements::writeCalls() {
 			consumed.instructions.insert(il_insns[i]->Start());
 }
 
+std::optional<DartText> FunctionStatements::writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed) {
+	const auto assignment = values.FieldStore(store, storeConsumed);
+	if (!assignment)
+		return std::nullopt;
+	if (values.SetsOwnField(store)) {
+		const auto& argNumbers = storeConsumed.argNumbers;
+		const bool isParameter = argNumbers.size() == 1 && assignment->value == DartText(params.NameOfArg(*argNumbers.begin()));
+		ownFieldStoreAt.insert_or_assign(store->Start(), OwnFieldStore{ (int32_t)store->offset + dart::kHeapObjectTag, *assignment, isParameter ? std::optional(*argNumbers.begin()) : std::nullopt });
+	}
+	return assignment->field + " = " + assignment->value;
+}
+
 void FunctionStatements::writeStores() {
 	for (const auto& il : code.All()) {
 		if (!code.IsReachable(il->Start()) || consumed.instructions.contains(il->Start()) || asmWriter.Shows(il->Start()))
@@ -286,12 +311,12 @@ void FunctionStatements::writeStores() {
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
 			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr && arguments.StoresOwnTypeArgumentsInClosure(fieldStore, storeConsumed) ? DartText()
-			: fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
+			: fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
 			: values.VariableDeclarations(il.get());
 		if (describesUnwritableValues && (!store || *store == DartText()))
-			store = fieldStore != nullptr ? values.FieldStore(fieldStore, storeConsumed)
+			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)
 				: std::nullopt;
 		if (!store)

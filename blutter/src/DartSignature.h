@@ -3,6 +3,7 @@
 #include "DartExpression.h"
 #include "InheritedSignature.h"
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -24,6 +25,9 @@ struct SignatureClues {
 	ArgumentCounts argumentCountsFromCallers;
 	std::set<int> namedArgNumbers;
 	std::vector<DartCode> defaultValueSuffixes;
+	// The parameters that set a field, such as `this.member`, by N of argN.
+	std::map<int, std::string> fieldParameters;
+	bool isOfSuperclass = false;
 };
 
 // What a function whose type the app lost shows of its explicit parameters.

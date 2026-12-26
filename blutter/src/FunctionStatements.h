@@ -17,6 +17,14 @@
 #include <unordered_map>
 #include <vector>
 
+// A store to a field of `this` that its class declares, other than a late one.
+struct OwnFieldStore {
+	int32_t offset;
+	FieldAssignment assignment;
+	// N of argN when that is the value.
+	std::optional<int> argNumber;
+};
+
 class FunctionStatements {
 public:
 	// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
@@ -31,6 +39,7 @@ public:
 
 	const DartNames& Names() const { return names; }
 	FunctionValues& Values() { return values; }
+	const FunctionValues& Values() const { return values; }
 	Consumed& ConsumedByStatements() { return consumed; }
 	const std::map<uint64_t, DartCall>& CallAt() const { return callAt; }
 	const std::map<uint64_t, DartText>& StoreAt() const { return storeAt; }
@@ -39,6 +48,12 @@ public:
 	const std::map<uint64_t, std::set<uint64_t>>& InstructionsOfStatement() const { return instructionsOfStatement; }
 	// The values that the statement at the address reads from variables.
 	const std::map<uint64_t, std::set<SsaValue*>>& ValuesReadByStatement() const { return valuesReadByStatement; }
+	const std::map<uint64_t, OwnFieldStore>& OwnFieldStoreAt() const { return ownFieldStoreAt; }
+	bool ReadsThis(uint64_t statementAddr) const { return statementsReadingThis.contains(statementAddr); }
+	// Returns whether the statement reads a parameter other than `this`, or a variable.
+	bool ReadsLocals(uint64_t statementAddr) const;
+	// Counts a parameter that closures capture as one more read.
+	size_t TimesRead(int argNumber) const;
 	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
 	bool IsStoreWithoutStatement(uint64_t addr) const { return storesWithoutStatement.contains(addr); }
 	bool IsContext(SsaValue* value);
@@ -70,11 +85,15 @@ private:
 	std::map<uint64_t, DartText> unsetFieldCommentAt;
 	std::map<uint64_t, std::set<uint64_t>> instructionsOfStatement;
 	std::map<uint64_t, std::set<SsaValue*>> valuesReadByStatement;
+	std::map<uint64_t, OwnFieldStore> ownFieldStoreAt;
+	std::set<uint64_t> statementsReadingThis;
+	std::set<uint64_t> statementsReadingParameters;
 	std::set<uint64_t> storesWithoutStatement;
 	std::set<uint64_t> statementsOnlyForVariables;
 
 	void writeCalls();
 	void writeStores();
+	std::optional<DartText> writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed);
 	void consume(uint64_t statementAddr, Consumed& statementConsumed);
 	void addAssembly(ILInstr* il);
 	void addStatementWithResult(uint64_t addr, DartCall call, SsaValue* result, const std::string& suggestedName, int precedence = kPrimaryPrecedence);

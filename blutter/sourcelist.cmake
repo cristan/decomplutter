@@ -16,6 +16,8 @@ set(SRCS
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp
     Constants_arm64.cpp
+    ConstructorFields.cpp
+    ConstructorFields.h
     DartApp.cpp
     DartApp.h
     DartCallSites.cpp

@@ -18,6 +18,7 @@ struct FunctionCode {
 	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
+	std::set<const DartClass*> classesWithInlinedConstructor;
 	EmitterStats stats;
 };
 

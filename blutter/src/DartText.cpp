@@ -61,6 +61,11 @@ int DartText::UseCount(const DartFnBase* closure) const
 	return (int)std::ranges::count(pieces, Piece{ closure });
 }
 
+bool DartText::UsesClosures() const
+{
+	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<const DartFnBase*>(piece); });
+}
+
 DartText DartText::IndentedByTwo() const
 {
 	DartText indented;

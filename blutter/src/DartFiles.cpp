@@ -80,7 +80,8 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
-	const auto opening = isFieldInitializer ? "= (() { // " + fieldComment : "{";
+	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
+	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
 	const auto marker = func.IsNull() ? (callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
 	auto namedClasses = signature.namedClasses;
 	if (decompiledBody) {
@@ -96,8 +97,8 @@ DartFunctionSource dartFunctionSource(const DartCode& signature, const DartFunct
 	if (!decompiledBody)
 		for (const auto& name : newVariables)
 			declarations += std::format("  dynamic {};\n", name);
-	return { std::format("{}{}{} {}\n{}", sizeAndAddress, signature.text, marker, opening, declarations),
-		body + (isFieldInitializer ? "})();\n" : "}\n"), namedClasses,
+	return { std::format("{}{}{}{}\n{}", sizeAndAddress, signature.text, marker, opening, declarations),
+		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),
 		decompiledBody && decompiledBody->usesMathLibrary,
@@ -250,7 +251,32 @@ void addFieldUses(const DecompiledBody& body, ClassesWithFields& classes)
 	classes.fieldValueClasses.insert(body.fieldValueClasses.begin(), body.fieldValueClasses.end());
 }
 
-void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& classes)
+// Returns what the class's constructors set, or nothing when the Dart of one of them isn't complete.
+std::vector<FieldsOfConstructor> fieldsOfConstructors(const std::vector<DartFunction*>& constructors, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
+{
+	std::vector<FieldsOfConstructor> fields;
+	for (const auto* constructor : constructors) {
+		const auto code = codeOfFunction.find(constructor);
+		if (code == codeOfFunction.end() || !code->second.declaration || !code->second.decompiledBody || !code->second.decompiledBody->fieldsOfConstructor)
+			return {};
+		fields.push_back(*code->second.decompiledBody->fieldsOfConstructor);
+	}
+	return fields;
+}
+
+DecompiledBody withoutFieldValues(DecompiledBody body, const std::map<int32_t, std::string>& valueOfField)
+{
+	std::set<size_t> movedIndexes;
+	for (const auto& fixedValue : body.fieldsOfConstructor->fixedValues)
+		if (valueOfField.contains(fixedValue.offset))
+			movedIndexes.insert(fixedValue.statementIndexes.begin(), fixedValue.statementIndexes.end());
+	for (const auto index : movedIndexes | std::views::reverse)
+		body.statements.erase(body.statements.begin() + index);
+	return body;
+}
+
+void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& classes, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction,
+	std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
 {
 	const auto directConstructorCalls = classes.constructorCallsOfClass;
 	for (const auto& dartFile : dartFiles)
@@ -269,9 +295,17 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 			}
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)
-			if (dartClass.classOfFields != nullptr)
-				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, classes),
+			if (dartClass.classOfFields != nullptr) {
+				const auto constructors = generativeConstructors(*dartClass.classOfFields);
+				const auto valueOfField = fieldValuesOfAllConstructors(*dartClass.classOfFields, fieldsOfConstructors(constructors, codeOfFunction), classes);
+				if (!valueOfField.empty())
+					for (auto* constructor : constructors) {
+						const auto& code = codeOfFunction.at(constructor);
+						dartSources.insert_or_assign(constructor, dartFunctionSource(*code.declaration, *constructor, withoutFieldValues(*code.decompiledBody, valueOfField), code.asmComments, code.callsInitAsync, code.newVariables));
+					}
+				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes),
 					std::back_inserter(dartClass.declarations));
+			}
 }
 
 // The functions written as Dart inside a class: its functions, with the closures written inside them.
@@ -429,6 +463,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dart::Class::Handle(dartCls->Mixin()->Ptr()).is_mixin_class())
 			mixins.insert(dartCls->Mixin());
 
+	for (const DartClass* dartCls : app.classes)
+		if (dartCls != nullptr && dartCls->HasConstantObject())
+			for (; dartCls != nullptr; dartCls = dartCls->Parent())
+				classes.classesWithInlinedConstructor.insert(dartCls);
+
 	const auto headOfClass = classHeads(mixins);
 	std::vector<DartFunction*> functions;
 	for (const auto* dartLib : app.libs)
@@ -466,6 +505,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const bool isWrittenAsDart = code.declaration && code.decompiledBody;
 		for (const auto& call : code.fieldsConstructorCalls)
 			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
+		classes.classesWithInlinedConstructor.insert(code.classesWithInlinedConstructor.begin(), code.classesWithInlinedConstructor.end());
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
 		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
 		if (code.declaration) {
@@ -511,7 +551,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		}
 	}
 
-	addFieldDeclarations(dartFiles, classes);
+	addFieldDeclarations(dartFiles, classes, codeOfFunction, dartSources);
 	for (const auto& dartFile : dartFiles)
 		for (const auto& dartClass : dartFile.classes) {
 			if (dartClass.header)

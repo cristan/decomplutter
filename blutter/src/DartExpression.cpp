@@ -95,6 +95,8 @@ Condition comparison(const DartText& lhs, const std::string& op, const DartText&
 void Consumed::add(const ReturnValueRender& render) {
 	if (render.argNumber)
 		argNumbers.insert(*render.argNumber);
+	else if (render.kind == ReturnValueKind::Param)
+		(render.text == "this" ? readsThis : readsNamedParameterOrCapturedVariable) = true;
 }
 
 std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first,

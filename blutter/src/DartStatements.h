@@ -32,6 +32,8 @@ struct DartStatement {
 	// The addresses of the instructions that its text or condition stands for.
 	std::set<uint64_t> instructionAddrs = {};
 	std::set<std::string> variablesRead = {};
+	// Only calls and stores have one.
+	std::optional<uint64_t> addr = {};
 };
 
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements);

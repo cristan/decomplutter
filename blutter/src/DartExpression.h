@@ -98,7 +98,8 @@ struct Consumed {
 	std::set<SsaValue*> caughtObjects;
 	std::set<const DartField*> staticFields;
 	std::set<const DartClass*> namedClasses;
-	std::set<int> argNumbers;
+	// Has a number for each time the parameter is read.
+	std::multiset<int> argNumbers;
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;
 	// The private classes of other libraries that the expressions name by their typedef.
@@ -107,6 +108,8 @@ struct Consumed {
 	std::set<DartFunction*> namedFunctions;
 	std::set<uint64_t> addrsOfFunctionsWithoutName;
 	bool usesMathLibrary = false;
+	bool readsThis = false;
+	bool readsNamedParameterOrCapturedVariable = false;
 
 	void add(const ReturnValueRender& render);
 	std::set<SsaValue*> VariablesRead() const {
@@ -130,6 +133,8 @@ struct Consumed {
 		namedFunctions.merge(other.namedFunctions);
 		addrsOfFunctionsWithoutName.merge(other.addrsOfFunctionsWithoutName);
 		usesMathLibrary |= other.usesMathLibrary;
+		readsThis |= other.readsThis;
+		readsNamedParameterOrCapturedVariable |= other.readsNamedParameterOrCapturedVariable;
 	}
 };
 

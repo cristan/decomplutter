@@ -51,6 +51,7 @@ public:
 	bool IsTopClass() const;
 	void Rename(const std::string& newName);
 	bool HasConstConstructor() const { return is_const_constructor; }
+	bool HasConstantObject() const { return hasConstantObject; }
 	uint32_t Id() const { return id; }
 	const DartLibrary& Library() const { return lib; }
 	// Whether the Dart SDK or Flutter declares it or, for a class in dart:mixin_deduplication, its mixin.
@@ -181,6 +182,7 @@ private:
 	int32_t size;
 	bool is_const_constructor;
 	bool is_transformed_mixin;
+	bool hasConstantObject = false;
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;
 	std::map<int32_t, std::set<UnboxedType>> accessedTypesOfUnboxedField;

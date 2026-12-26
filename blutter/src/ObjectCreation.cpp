@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "CapturedThis.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
 #include "DartClass.h"
@@ -177,15 +178,50 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
 }
 
-SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
+namespace {
+
+const DartClass* classOfCalledConstructor(CallInstr* call) {
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return nullptr;
-	auto* fn = static_cast<DartFunction*>(call->GetFunction());
-	if (fn->Ptr() == dart::Function::null() || !dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor())
-		return nullptr;
-	SsaValue* object = code.FirstArgument(call);
+	const auto* fn = call->GetFunction()->AsFunction();
+	return fn->Ptr() != dart::Function::null() && dart::Function::Handle(fn->Ptr()).IsGenerativeConstructor() ? &fn->Class() : nullptr;
+}
+
+}  // namespace
+
+SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
+	const auto* constructedClass = classOfCalledConstructor(call);
+	SsaValue* object = constructedClass != nullptr ? code.FirstArgument(call) : nullptr;
 	ILInstr* allocation = object != nullptr ? code.DefinitionOf(object) : nullptr;
-	if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != fn->Class().Id())
+	if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != constructedClass->Id())
 		return nullptr;
 	return object;
+}
+
+std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, const DartClass* constructedClass, FunctionContexts& contexts, const std::function<const DartClass*(uint32_t)>& classWithId) {
+	const DartClass* classConstructingThis = nullptr;
+	std::unordered_map<const SsaValue*, const DartClass*> classConstructing;
+	for (const auto& il : code.All()) {
+		const auto* calledClass = code.IsReachable(il->Start()) && il->Kind() == ILInstr::Call ? classOfCalledConstructor(static_cast<CallInstr*>(il.get())) : nullptr;
+		SsaValue* object = calledClass != nullptr ? code.FirstArgument(il.get()) : nullptr;
+		if (object == nullptr)
+			continue;
+		if (contexts.PathsToThis(object).contains(FieldPath{}))
+			classConstructingThis = calledClass;
+		else
+			classConstructing.emplace(object, calledClass);
+	}
+	std::set<const DartClass*> classes;
+	const auto addUpTo = [&](const DartClass* cls, const DartClass* calledClass) {
+		for (; cls != nullptr && (calledClass == nullptr || (cls != calledClass && !calledClass->IsSubclassOf(*cls))); cls = cls->Parent())
+			classes.insert(cls);
+	};
+	if (constructedClass != nullptr)
+		addUpTo(constructedClass->Parent(), classConstructingThis);
+	for (const auto& il : code.All())
+		if (code.IsReachable(il->Start()) && allocatesObject(il.get())) {
+			const auto called = classConstructing.find(code.ResultOfCallAt(il->Start()));
+			addUpTo(classWithId(static_cast<CallInstr*>(il.get())->GetFunction()->ReturnType()), called != classConstructing.end() ? called->second : nullptr);
+		}
+	return classes;
 }

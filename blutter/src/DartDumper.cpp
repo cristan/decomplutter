@@ -780,8 +780,15 @@ FunctionCode DartDumper::functionCode(DartFunction* dartFn, DecompilationContext
 			result.addrsOfFunctionsWithoutName = statements.ConsumedByStatements().addrsOfFunctionsWithoutName;
 		}
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
-		if (result.decompiledBody)
+		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, isGenerativeConstructor ? thisClass : nullptr, contexts, [&](uint32_t id) { return app.GetClass(id); });
+		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
+			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {
+				for (const auto& parameter : fields->parameters)
+					clues.fieldParameters.emplace(parameter.argNumber, parameter.text);
+				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
+			}
+		}
 		const FunctionAssembly assembly(*dartFn->GetAnalyzedData(), code, contexts, [&](const AsmText& asmText) { return annotationOf(asmText); }, dispatchedMembersOf);
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, HasUnknownArguments);
 		const auto writeMixedBody = [&] {

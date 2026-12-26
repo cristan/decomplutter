@@ -175,7 +175,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	if (!names.AreNameable(consumed.namedClasses))
 		unwrittenKinds.insert("class that dart/ has no name for");
 
-	const auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::vector<DartStatement>{};
+	auto statements = unwrittenKinds.empty() ? emitter.Statements() : std::vector<DartStatement>{};
 	const bool isWritten = unwrittenKinds.empty() && emitter.WroteAllReturns() && emitter.WroteAllTries();
 	if (!isWritten) {
 		for (const auto& [retAddr, returnValue] : reaching.returnOf)
@@ -192,11 +192,13 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		unwrittenKinds.insert("unknown arguments of a call");
 	if (!isWritten)
 		return std::nullopt;
+	if (isGenerativeConstructor && unwrittenKinds.empty())
+		body.fieldsOfConstructor = TakeFieldParameters(statements, code, functionStatements, params);
 	body.statements = DartTexts(statements);
 	if (body.statements.back() == ReturnWithoutValue)
 		body.statements.pop_back();
 	body.namedClasses = consumed.namedClasses;
-	body.argNumbers = consumed.argNumbers;
+	body.argNumbers = { consumed.argNumbers.begin(), consumed.argNumbers.end() };
 	stats.outcomes.push_back(EmitterOutcome::Real);
 	if (!callAt.empty())
 		stats.outcomes.push_back(EmitterOutcome::WithCalls);

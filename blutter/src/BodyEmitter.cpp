@@ -443,6 +443,7 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 		statementAt.emplace(addr, DartStatement{ .kind = DartStatement::Simple, .text = comment });
 	std::vector<DartStatement> statements;
 	for (auto& [addr, statement] : statementAt) {
+		statement.addr = addr;
 		if (!HasUnknownArguments(statement.text) && !HasUnknownArguments(statement.value.text)) {
 			statement.instructionAddrs = { addr };
 			if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())

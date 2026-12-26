@@ -384,7 +384,7 @@ std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consume
 	return object;
 }
 
-std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
+std::optional<FieldAssignment> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
 	// A field holds a number as an object or as 64 bits, so 32 bits of it go to an element of typed data.
 	const auto* stored = code.ValueReadAt(store->Start(), store->valReg);
 	if (const auto* definition = stored != nullptr ? code.DefinitionOf(stored) : nullptr; store->size == 4 && (store->valReg.IsDecimal() || (definition != nullptr && definition->Kind() == ILInstr::LoadInt32)))
@@ -394,7 +394,16 @@ std::optional<DartText> FunctionValues::FieldStore(StoreFieldInstr* store, Consu
 		return std::nullopt;
 	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
 	const auto value = field ? storesZeroDouble(code.ClassIdOfCreatedList(object), store->valReg) ? "0.0" : storedValue(*store, consumed) : std::nullopt;
-	return value ? std::optional(*field + " = " + *value) : std::nullopt;
+	return value ? std::optional(FieldAssignment{ *field, *value }) : std::nullopt;
+}
+
+bool FunctionValues::SetsOwnField(StoreFieldInstr* store) {
+	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+	if (object == nullptr || !IsThis(object))
+		return false;
+	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
+	const auto* field = thisClass->InstanceField(offset);
+	return field != nullptr ? !field->IsLate() : thisClass->HoldsDroppedField(offset);
 }
 
 bool FunctionValues::mayBeTypedData(SsaValue* object) {
@@ -899,6 +908,7 @@ std::optional<std::string> FunctionValues::capturedVariableRead(SsaValue* value,
 	if (!variable || order.MayChangeBeforeRead(value, load, readAddr))
 		return std::nullopt;
 	consumed.instructions.insert(load->Start());
+	consumed.readsNamedParameterOrCapturedVariable = true;
 	return variable->name;
 }
 
@@ -911,6 +921,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	if (IsThis(value)) {
 		consumed.instructions.insert(load->Start());
+		consumed.readsThis = true;
 		return literal("this");
 	}
 	if (const auto variable = capturedVariableRead(value, readAddr, consumed))
@@ -929,6 +940,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	if (!field)
 		return std::nullopt;
 	consumed.instructions.insert(load->Start());
+	consumed.readsThis |= IsThis(object);
 	return Expression{ std::move(*field), kPrimaryPrecedence };
 }
 

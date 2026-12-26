@@ -80,4 +80,16 @@ void main() {
     expect([light.name, light.sentence], ['light', 'light']);
     expect(objectWithDefaultInField('light', 'The theme is light').sentence, 'The theme is light');
   });
+
+  test('a stack trace line that names no code is shown as unparsed', () {
+    expect(fieldsWithFixedValues(neverConstant('<asynchronous suspension>')), '<asynchronous suspension> (unparsed)');
+  });
+
+  test('a new order has no items left to pack', () {
+    expect(fieldSetByParameterAndAgain(3), 0);
+  });
+
+  test('a new window has no old title', () {
+    expect(fieldSetAfterClosureReadsIt('Settings'), [null, 'Settings']);
+  });
 }

@@ -2,6 +2,7 @@
 #include "DartCode.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -26,6 +27,8 @@ struct ClassesWithFields {
 	std::unordered_map<const DartClass*, DartClass*> superclassOfClass;
 	// The classes of declaredClasses that another of them extends.
 	std::unordered_set<const DartClass*> declaredSuperclasses;
+	// Includes those of the constant objects, which the compiler created.
+	std::unordered_set<const DartClass*> classesWithInlinedConstructor;
 	DartTypeDb& typeDb;
 
 	// Returns the superclass that the class's header names, or null when dart/ doesn't declare it.
@@ -52,4 +55,8 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 // Returns the Dart of an enum value, a type or a constant object, list, map, set or record, such as `const EdgeInsets.all(8.0)`.
 std::optional<Expression> ConstantExpression(const VarValue& constant, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
 	const ClassNameWriter& writeClassName, Consumed& consumed);
-std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const ClassesWithFields& classes);
+// Returns the constructors that create an object of the class and that the app kept as a function.
+std::vector<DartFunction*> generativeConstructors(DartClass& dartCls);
+// Returns the Dart of the value that every constructor of the class sets a field to, by the field's offset.
+std::map<int32_t, std::string> fieldValuesOfAllConstructors(DartClass& dartCls, const std::vector<FieldsOfConstructor>& constructors, const ClassesWithFields& classes);
+std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes);

@@ -30,6 +30,7 @@ public:
 	// Returns what follows the Dart of the value, such as `.length` in `arg0.length`, or nothing when the text doesn't start with it.
 	std::optional<DartText> AfterDartOf(const SsaValue* value) const;
 	int UseCount(const DartFnBase* closure) const;
+	bool UsesClosures() const;
 	DartText IndentedByTwo() const;
 	// Returns the code with the Dart of each closure where it is used, its later lines indented like the line it is used on.
 	std::string WithClosures(const std::unordered_map<const DartFnBase*, std::string>& dartOfClosure) const;
