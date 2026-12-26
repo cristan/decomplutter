@@ -8,8 +8,6 @@ set(SRCS
     CallWriter.cpp
     CallWriter.h
     Calls_arm64.cpp
-    CapturedThis.cpp
-    CapturedThis.h
     ClassFields.cpp
     ClassFields.h
     CodeAnalyzer.cpp
@@ -92,6 +90,8 @@ set(SRCS
     FunctionCfg.h
     FunctionCode.cpp
     FunctionCode.h
+    FunctionContexts.cpp
+    FunctionContexts.h
     FunctionInstructions.cpp
     FunctionInstructions.h
     FunctionStatements.cpp

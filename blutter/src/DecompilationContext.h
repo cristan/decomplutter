@@ -1,9 +1,9 @@
 #pragma once
-#include "CapturedThis.h"
 #include "CodeAnalyzer.h"
 #include "DartEmitter.h"
 #include "DartSignature.h"
 #include "DispatchedMembers.h"
+#include "FunctionContexts.h"
 #include "Ssa.h"
 #include <cstdint>
 #include <set>
