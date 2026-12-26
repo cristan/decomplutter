@@ -9,7 +9,6 @@
 #include <array>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
 
 namespace {
 
@@ -62,11 +61,8 @@ std::string encodeDartString(const std::string& bytes) {
 		case '\r': out += "\\r"; break;
 		case '\t': out += "\\t"; break;
 		default:
-			if (ch < 0x20 || ch == 0x7f) {
-				char esc[8];
-				std::snprintf(esc, sizeof(esc), "\\x%02x", ch);
-				out += esc;
-			}
+			if (ch < 0x20 || ch == 0x7f)
+				out += std::format("\\x{:02x}", ch);
 			else
 				out += (char)ch;   // printable ASCII, or a UTF-8 byte
 		}
