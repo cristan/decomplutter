@@ -46,6 +46,7 @@ public:
 
 	DartClass& Class() const { return cls; }
 	dart::FunctionPtr Ptr() const { return ptr; }
+	bool HasFunctionObject() const { return ptr != dart::Function::null(); }
 	// The app has no Code object for some functions without a `try`: then it is null, or the SDK's UnknownDartCode.
 	dart::CodePtr Code() const { return codePtr; }
 	//uint64_t Address() { return ep_addr; }

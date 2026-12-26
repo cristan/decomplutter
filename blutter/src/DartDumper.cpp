@@ -56,7 +56,7 @@ static std::string recoveredFunctionAnchors(const std::vector<std::unique_ptr<IL
 				strings.push_back(RenderConstant(loaded.value).text);
 		}
 		else if (il->Kind() == ILInstr::Call) {
-			if (auto* fn = static_cast<CallInstr*>(il)->GetFunction(); fn != nullptr && !fn->IsStub() && fn->Name() != "__unknown_function__") {
+			if (auto* fn = static_cast<CallInstr*>(il)->GetFunction(); fn != nullptr && !fn->IsStub() && fn->AsFunction()->HasFunctionObject()) {
 				auto name = fn->FullName();
 				if (name.size() <= 60 && calls.size() < 4 && seenCall.insert(name).second)
 					calls.push_back(std::move(name));
@@ -163,7 +163,7 @@ struct FunctionAnalysis {
 		: cfg(FunctionCfg::Build(analyzed)),
 		stackParameters(stackParams(&analyzed.dartFn, context)),
 		ssa(BuildSsaAnnotations(cfg, analyzed.machineInstrs, analyzed.il_insns, analyzed.params, stackParameters.offsetOfParam,
-			analyzed.dartFn.Name() == "__unknown_function__", context.unboxedRecordReturns, context.argumentsOfDispatchCall, &analyzed.dartFn)),
+			!analyzed.dartFn.HasFunctionObject(), context.unboxedRecordReturns, context.argumentsOfDispatchCall, &analyzed.dartFn)),
 		code(cfg, analyzed.il_insns, analyzed.machineInstrs, ssa.reaching) {}
 };
 
@@ -399,7 +399,7 @@ void DartDumper::findWhereDoublesArePassed(const DecompilationContext& context)
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
 static DartClass* classOfReceiver(const DartFunction& dartFn)
 {
-	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
+	return dartFn.HasFunctionObject() && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
 }
 
 struct UnboxedFieldAccess {
@@ -552,7 +552,7 @@ static std::vector<std::pair<FunctionCode, Captures>> closuresToWrite(const Func
 
 FunctionContexts DartDumper::contextsOf(const FunctionInstructions& code, DartFunction* dartFn, const Captures& captures, DecompilationContext& context)
 {
-	return FunctionContexts(code, *dartFn->GetAnalyzedData(), dartFn->Name() == "__unknown_function__", captures, namesInClosures(dartFn, context),
+	return FunctionContexts(code, *dartFn->GetAnalyzedData(), !dartFn->HasFunctionObject(), captures, namesInClosures(dartFn, context),
 		[&](const DartFnBase* closure) { return contextWrites(closure, context); });
 }
 
@@ -771,7 +771,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		result.callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
-		const bool isRecovered = dartFn->Name() == "__unknown_function__";
+		const bool isRecovered = !dartFn->HasFunctionObject();
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		clues.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;

@@ -67,7 +67,7 @@ DartFunction* CallWriter::calledFunction(CallInstr* call) {
 	auto* target = call->GetFunction()->AsFunction();
 	if (target->OnlyReturnedLiteral())
 		return nullptr;
-	if (target->Name() == "__unknown_function__")
+	if (!target->HasFunctionObject())
 		return target;
 	const bool passesDescriptor = code.ArgumentsDescriptor(call) != dart::Array::null();
 	const SsaValue* result = code.ResultOfCallAt(call->Start());
@@ -166,7 +166,7 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 
 std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
 	bool isGetter = false;
-	if (fn.Name() != "__unknown_function__") {
+	if (fn.HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(fn.Ptr());
 		if (func.IsFactory()) {
 			if (IsCallTo(call, "[dart:core] _Double::_Double.fromInteger"))

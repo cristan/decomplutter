@@ -93,7 +93,7 @@ std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bo
 
 std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consumed& consumed) const {
 	const auto& cls = fn.Class();
-	if (fn.Name() == "__unknown_function__") {
+	if (!fn.HasFunctionObject()) {
 		consumed.namedFunctions.insert(&fn);
 		return std::format("fn_{:#x}", fn.Address());
 	}

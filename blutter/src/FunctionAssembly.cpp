@@ -103,7 +103,7 @@ std::optional<uint64_t> recoveredCallTarget(ILInstr* il)
 		return std::nullopt;
 	auto* call = static_cast<CallInstr*>(il);
 	auto* fn = call->GetFunction();
-	if (fn == nullptr || fn->Name() != "__unknown_function__")
+	if (fn == nullptr || fn->IsStub() || fn->AsFunction()->HasFunctionObject())
 		return std::nullopt;
 	return call->GetCallAddress();
 }

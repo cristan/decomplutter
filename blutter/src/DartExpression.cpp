@@ -162,7 +162,7 @@ std::string callResultName(const std::string& calleeName) {
 }
 
 std::string callResultName(DartFunction& callee) {
-	if (callee.Name() == "__unknown_function__")
+	if (!callee.HasFunctionObject())
 		return callResultName(std::format("fn_{:#x}", callee.Address()));
 	const auto& func = dart::Function::Handle(callee.Ptr());
 	if (func.IsFactory()) {
