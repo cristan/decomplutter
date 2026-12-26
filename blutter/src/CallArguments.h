@@ -30,6 +30,8 @@ public:
 	struct PassedArguments {
 		DartText typeArguments;
 		std::vector<Expression> arguments;
+
+		bool EndsWithUnknownArguments() const;
 	};
 
 	CallArguments(const FunctionInstructions& code, const FnParams& params, const std::function<std::optional<int>(DartFunction&)>& stackArgumentCount,

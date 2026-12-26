@@ -41,6 +41,10 @@ static DartText joined(const std::vector<Expression>& arguments) {
 	return text;
 }
 
+bool CallArguments::PassedArguments::EndsWithUnknownArguments() const {
+	return !arguments.empty() && arguments.back().text == DartText(std::string(UnknownArguments));
+}
+
 DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
 	return passed ? passed->typeArguments + "(" + joined(passed->arguments) + ")" : std::format("({})", UnknownArguments);
 }
@@ -63,9 +67,11 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
-	else if (!described && registers && !code.HasStackArguments(call)) {
-		arguments = argumentsInRegisters(call, *registers | std::views::drop(1), argumentsConsumed);
-		if (fromCallers.possibleLeftoverCount != 0)
+	else if (!described && (registers || !mayPassDouble(call)) && !code.HasStackArguments(call)) {
+		arguments = argumentsInRegisters(call, registers.value_or(registersUpToLastWrittenFor(call)) | std::views::drop(1), argumentsConsumed);
+		if (!registers)
+			arguments.push_back(literal(std::string(UnknownArguments)));
+		else if (fromCallers.possibleLeftoverCount != 0)
 			arguments.push_back(possibleLeftovers(call, fromCallers, argumentsConsumed));
 	}
 	else {

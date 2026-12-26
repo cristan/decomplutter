@@ -219,14 +219,16 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {
 	if (Util::IsDartIdentifier(name))
 		return DartCall{ operandText(receiver, kPrimaryPrecedence) + "." + name + CallArguments::Text(passed) };
+	if (!passed || passed->EndsWithUnknownArguments())
+		return std::nullopt;
 	const auto assignedName = name.substr(0, name.size() - 1);
 	if (name.ends_with('=') && Util::IsDartIdentifier(assignedName)) {
-		if (!passed || passed->arguments.size() != 1)
+		if (passed->arguments.size() != 1)
 			return std::nullopt;
 		return DartCall{ operandText(receiver, kPrimaryPrecedence) + "." + assignedName + " = " + passed->arguments[0].text };
 	}
 	const auto known = kOperators.find(name);
-	if (known == kOperators.end() || !passed || (int)passed->arguments.size() != known->second.argumentCount)
+	if (known == kOperators.end() || (int)passed->arguments.size() != known->second.argumentCount)
 		return std::nullopt;
 	if (name == "[]")
 		return DartCall{ operandText(receiver, kPrimaryPrecedence) + "[" + passed->arguments[0].text + "]" };
@@ -328,8 +330,7 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 		if (!passed)
 			passed = CallArguments::PassedArguments{ .arguments = { literal(std::string(UnknownArguments)) } };
 		auto& written = passed->arguments;
-		const bool endsWithUnknown = !written.empty() && HasUnknownArguments(written.back().text);
-		written.insert(written.end() - (endsWithUnknown ? 1 : 0), literal(publicFactory->addedArgument));
+		written.insert(written.end() - (passed->EndsWithUnknownArguments() ? 1 : 0), literal(publicFactory->addedArgument));
 	}
 	const auto className = names.ClassName(cls, consumed);
 	return DartCall{ .text = className + typesText + (constructorName.empty() ? "" : "." + constructorName) + CallArguments::Text(passed), .namedClass = &cls,
