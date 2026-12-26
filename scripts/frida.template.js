@@ -164,7 +164,7 @@ function getDartArray(ptr, cls, depthLeft, glen = null) {
         }
         else {
             const key = `${ocls.name}@${tptr.toString().slice(2)}`;
-            vals.push({key: fieldValue});
+            vals.push({[key]: fieldValue});
         }
     }
     return vals;
