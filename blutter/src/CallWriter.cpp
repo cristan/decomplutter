@@ -53,8 +53,14 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 		return thisClass->MayRun(fn) ? nullptr : thisClass;
 	if (const auto* created = values.ClassOfCreatedObject(receiver))
 		return created->MayRun(fn) ? nullptr : created;
-	const auto* declared = values.DeclaredClassOf(receiver);
-	return declared == nullptr || declared->ValuesOfTypeMayRun(fn) ? nullptr : declared;
+	if (const auto* declared = values.DeclaredClassOf(receiver))
+		return declared->ValuesOfTypeMayRun(fn) ? nullptr : declared;
+	const auto field = droppedFieldOfThis(receiver);
+	if (!field || readsClassOf(*field))
+		return nullptr;
+	const auto storedTypes = thisClass->TypesStoredInField(*field);
+	const auto withoutMethod = std::ranges::find_if(storedTypes, [&](const DartClass* type) { return !type->ValuesOfTypeMayRun(fn); });
+	return withoutMethod != storedTypes.end() ? *withoutMethod : nullptr;
 }
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
@@ -202,13 +208,14 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 		return std::nullopt;
 	// The compiler merges functions with equal code.
 	// The call can be meant for one without the ignored parameter, and then the register holds a leftover.
-	const bool hasUnknownArguments = !receiverMayRun(call, fn) && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
+	const bool mayRun = receiverMayRun(call, fn);
+	const bool hasUnknownArguments = !mayRun && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
 	const auto passed = isGetter || hasUnknownArguments ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
 	if (thisClass != nullptr && receiver->expression.text == DartText("this") && thisClass->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn.Class();
-	if (field && !readsClassIdOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+	if (field && mayRun && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &thisClass->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ thisClass, *field, &calleeClass, isComparedWithNull(code, receiver->value) });
 	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn.Name() } : memberCall(receiver->expression, fn.Name(), passed);
 	if (dart)
@@ -360,9 +367,9 @@ std::optional<int32_t> CallWriter::droppedFieldOfThis(const SsaValue* value) {
 	return thisClass->HoldsDroppedField(offset) ? std::optional(offset) : std::nullopt;
 }
 
-bool CallWriter::readsClassIdOf(int32_t droppedField) {
+bool CallWriter::readsClassOf(int32_t droppedField) {
 	return std::ranges::any_of(code.All(), [&](const auto& il) {
-		const auto* object = il->Kind() == ILInstr::LoadClassId ? code.ValueReadAt(il->Start(), static_cast<LoadClassIdInstr*>(il.get())->objReg) : nullptr;
+		const auto* object = code.ObjectWithClassReadBy(il.get());
 		return object != nullptr && droppedFieldOfThis(object) == droppedField;
 	});
 }

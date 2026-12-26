@@ -173,6 +173,13 @@ std::optional<DartClass::UnboxedType> DartClass::TypeOfUnboxedField(int32_t offs
 	return known != types.end() && known->second.size() == 1 ? std::optional(*known->second.begin()) : std::nullopt;
 }
 
+std::set<const DartClass*> DartClass::TypesStoredInField(int32_t offset) const
+{
+	const auto& classes = classDeclaringFieldAt(*this, offset).typesStoredInFields;
+	const auto stored = classes.find(offset);
+	return stored != classes.end() ? stored->second : std::set<const DartClass*>{};
+}
+
 int32_t DartClass::firstOwnFieldOffset() const
 {
 	return superCls != nullptr ? superCls->Size() : (int32_t)dart::Instance::NextFieldOffset();

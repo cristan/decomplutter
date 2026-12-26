@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/objects.dart';
+import 'package:testapp/features/type_system.dart';
 
 import 'never_constant.dart';
 
@@ -68,6 +69,18 @@ void main() {
 
   test('creates a shown tray icon and an open window', () {
     expect([createShownTrayIcon().isShown, createOpenWindow().isOpen], [true, true]);
+  });
+
+  test('turns off the microphones of a video call', () {
+    final call = VideoCall();
+    expect([call.microphone.gain, call.spareMicrophone.gain], [75, 75]);
+    call.turnOffMicrophones();
+    expect([call.microphone.gain, call.spareMicrophone.gain], [0, 0]);
+  });
+
+  test('accepts a text but not a number as the label of a shared item', () {
+    final call = VideoCall()..sharedItem = Labeled('DCIM');
+    expect([call.isLabelOfSharedItem('Music'), call.isLabelOfSharedItem(599)], [true, false]);
   });
 
   test('gives back the temperature in Fahrenheit that it was set to', () {

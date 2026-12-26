@@ -467,7 +467,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(context);
 	findWhetherEvenNumbersAreSmis(context);
-	findTypesOfUnboxedFields(context);
+	findWhatFieldsHold(context);
 	findStaticFieldsWithDoubles(context);
 	findWhetherReturnedIntsAreUnboxed(context);
 	findWhereDoublesArePassed(context);

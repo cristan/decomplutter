@@ -390,6 +390,42 @@ TrayIcon createShownTrayIcon() => TrayIcon()..show();
 @neverInline
 AppWindow createOpenWindow() => AppWindow()..open();
 
+class Speaker {
+  int volume = 75;
+
+  @neverInline
+  void mute() {
+    volume = 0;
+  }
+}
+
+class Microphone {
+  int gain = 75;
+
+  @neverInline
+  void turnOff() {
+    gain = 0;
+  }
+}
+
+@neverInline
+Microphone createMicrophone() => Microphone();
+
+class VideoCall {
+  final microphone = Microphone();
+  final spareMicrophone = createMicrophone();
+  Object sharedItem = Box('');
+
+  @neverInline
+  void turnOffMicrophones() {
+    microphone.turnOff();
+    spareMicrophone.turnOff();
+  }
+
+  @neverInline
+  bool isLabelOfSharedItem(Object? value) => (sharedItem as Labeled<String>).isLabelOrFuture(value);
+}
+
 class PriceFormatter {
   final String currency;
 
@@ -592,6 +628,16 @@ void exerciseClasses() {
   use(desktop.window.open);
   use(createShownTrayIcon());
   use(createOpenWindow());
+  final videoCall = VideoCall()..turnOffMicrophones();
+  use(videoCall.microphone.gain);
+  use(videoCall.spareMicrophone.gain);
+  videoCall.sharedItem = unknown();
+  use(videoCall.isLabelOfSharedItem(unknown()));
+  final speaker = Speaker();
+  // The app keeps the names of both methods because closures are made of them.
+  use(speaker.mute);
+  use(videoCall.microphone.turnOff);
+  use(speaker.volume);
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));

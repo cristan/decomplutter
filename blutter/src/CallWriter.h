@@ -63,7 +63,7 @@ private:
 	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
 	std::string movedArgumentsComment(CallInstr* call);
 	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
-	// Returns the receiver's class, or its declared type, when that is known and can't run the function. Returns null otherwise.
+	// Returns a class that the receiver has or can have and that can't run the function, or null when none is known.
 	const DartClass* receiverClassWithoutMethod(CallInstr* call, DartFunction& fn);
 	bool mayRunFunctionInDartFolder(CallInstr* call);
 	// Can return a function that `this` can't run,
@@ -87,5 +87,5 @@ private:
 	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const VarValue* typeArguments, Consumed& consumed);
 	std::optional<int32_t> droppedFieldOfThis(const SsaValue* value);
 	// After a check of a field's class, a function can call methods that only some of the field's values have.
-	bool readsClassIdOf(int32_t droppedField);
+	bool readsClassOf(int32_t droppedField);
 };

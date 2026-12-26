@@ -25,11 +25,6 @@ std::string fieldNameFromOffset(int32_t offset) {
 	return std::format("field_{:x}", offset);
 }
 
-DartFunction* calledFunction(ILInstr* il) {
-	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	return callee != nullptr && !callee->IsStub() ? callee->AsFunction() : nullptr;
-}
-
 // Returns the type a variable needs to hold values of these types:
 // their one type, nullable when some are `Null`, or `dynamic` otherwise.
 std::string commonType(const std::vector<std::optional<std::string>>& types) {
@@ -1014,15 +1009,7 @@ const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 	if (const auto* field = sourceFieldOf(value))
 		return field->cls;
 	const auto* callee = calledFunction(code.DefinitionOf(value));
-	if (callee == nullptr)
-		return nullptr;
-	const auto returnedClassOf = [](const DartFunction* fn) {
-		const auto* method = fn->Class().SourceMethod(fn->Name());
-		return method != nullptr ? method->returnedClass : nullptr;
-	};
-	const auto* returnedClass = returnedClassOf(callee);
-	const auto returnsSameClass = [&](const DartFunction* fn) { return returnedClassOf(fn) == returnedClass; };
-	return std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsSameClass) ? returnedClass : nullptr;
+	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 }
 
 const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) const {

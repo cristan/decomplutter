@@ -102,6 +102,9 @@ public:
 	void AddUnboxedFieldAccess(int32_t offset, UnboxedType type) { classDeclaringFieldAt(*this, offset).accessedTypesOfUnboxedField[offset].insert(type); }
 	// Returns nothing unless all known uses of the field agree on its type.
 	std::optional<UnboxedType> TypeOfUnboxedField(int32_t offset) const;
+	void AddTypeStoredInField(int32_t offset, const DartClass& storedType) { classDeclaringFieldAt(*this, offset).typesStoredInFields[offset].insert(&storedType); }
+	// Returns the types of the values that functions are seen to store in the field. It can hold values of other types too.
+	std::set<const DartClass*> TypesStoredInField(int32_t offset) const;
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments or starts an unboxed int or double,
 	// and that no field blutter knows is at.
@@ -186,6 +189,7 @@ private:
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;
 	std::map<int32_t, std::set<UnboxedType>> accessedTypesOfUnboxedField;
+	std::map<int32_t, std::set<const DartClass*>> typesStoredInFields;
 	const SourceClass* sourceClass = nullptr;
 	std::vector<int32_t> offsetsOfSourceFields;
 	bool isImplementedByOthers = false;

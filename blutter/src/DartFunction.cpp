@@ -246,3 +246,14 @@ void DartFunction::PrintHead(std::ostream& of) const
 		of << " async";
 	}
 }
+
+const DartClass* DartFunction::DeclaredClassOfResult() const
+{
+	const auto returnedClassOf = [](const DartFunction* fn) {
+		const auto* method = fn->Class().SourceMethod(fn->Name());
+		return method != nullptr ? method->returnedClass : nullptr;
+	};
+	const auto* returnedClass = returnedClassOf(this);
+	const auto returnsSameClass = [&](const DartFunction* fn) { return returnedClassOf(fn) == returnedClass; };
+	return std::ranges::all_of(callableFunctionsWithItsCode, returnsSameClass) ? returnedClass : nullptr;
+}

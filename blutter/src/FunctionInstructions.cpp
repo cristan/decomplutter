@@ -17,6 +17,11 @@ bool allocatesObject(ILInstr* il) {
 	return callee != nullptr && callee->IsStub() && callee->AsStub()->kind == DartStub::AllocateUserObjectStub;
 }
 
+DartFunction* calledFunction(ILInstr* il) {
+	auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && !callee->IsStub() ? callee->AsFunction() : nullptr;
+}
+
 bool allocatesClosure(ILInstr* il) {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	return callee != nullptr && callee->IsStub() && callee->Name().starts_with("AllocateClosure");
@@ -127,15 +132,17 @@ bool FunctionInstructions::IsBoxedDoubleAt(uint64_t addr, A64::Register reg) con
 	return value != nullptr && IsBoxedDouble(value);
 }
 
+SsaValue* FunctionInstructions::ObjectWithClassReadBy(const ILInstr* il) const {
+	switch (il->Kind()) {
+	case ILInstr::LoadClassId: return ValueReadAt(il->Start(), static_cast<const LoadClassIdInstr*>(il)->objReg);
+	case ILInstr::TestType: return ValueReadAt(il->Start(), TestTypeInstr::instanceReg);
+	case ILInstr::InstanceOf: return ValueReadAt(il->Start(), InstanceOfInstr::instanceReg);
+	default: return nullptr;
+	}
+}
+
 bool FunctionInstructions::ReadsClassOf(const SsaValue* object) const {
-	return std::ranges::any_of(il_insns, [&](const auto& il) {
-		switch (il->Kind()) {
-		case ILInstr::LoadClassId: return ValueReadAt(il->Start(), static_cast<const LoadClassIdInstr*>(il.get())->objReg) == object;
-		case ILInstr::TestType: return ValueReadAt(il->Start(), TestTypeInstr::instanceReg) == object;
-		case ILInstr::InstanceOf: return ValueReadAt(il->Start(), InstanceOfInstr::instanceReg) == object;
-		default: return false;
-		}
-	});
+	return std::ranges::any_of(il_insns, [&](const auto& il) { return ObjectWithClassReadBy(il.get()) == object; });
 }
 
 // The function allocates a boxed double inline, and the one store to it sets its number before anything else reads it.

@@ -18,6 +18,7 @@ class DartFunction;
 
 // Returns whether the instruction calls the stub that allocates an object of a class that the VM doesn't predefine, which only fills it with null.
 bool allocatesObject(ILInstr* il);
+DartFunction* calledFunction(ILInstr* il);
 
 bool allocatesClosure(ILInstr* il);
 
@@ -97,6 +98,7 @@ public:
 	// Returns whether the value is an object that the function makes for a double, or a constant double.
 	bool IsBoxedDouble(const SsaValue* value) const;
 	bool IsBoxedDoubleAt(uint64_t addr, A64::Register reg) const;
+	SsaValue* ObjectWithClassReadBy(const ILInstr* il) const;
 	bool ReadsClassOf(const SsaValue* object) const;
 
 	// Returns the value that the instruction at the address reads from the register, or null when the SSA doesn't track that read.

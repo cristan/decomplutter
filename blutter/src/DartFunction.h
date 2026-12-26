@@ -87,6 +87,8 @@ public:
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
+	// Returns the return type in the source of Flutter or the Dart SDK, or null when it's unknown or functions with this code disagree.
+	const DartClass* DeclaredClassOfResult() const;
 	int DirectCallCount() const { return directCallCount; }
 	// The function that this `fn_0x...` is a copy of, if the app has its name.
 	const DartFunction* NamedFunction() const { return namedFunction; }

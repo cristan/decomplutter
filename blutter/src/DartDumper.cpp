@@ -397,7 +397,7 @@ void DartDumper::findWhereDoublesArePassed(const DecompilationContext& context)
 }
 
 // Returns the class of the function's `this`, or null when it has none or isn't known to have one.
-static const DartClass* classOfReceiver(const DartFunction& dartFn)
+static DartClass* classOfReceiver(const DartFunction& dartFn)
 {
 	return dartFn.Name() != "__unknown_function__" && !dartFn.IsStatic() && !isNonImplicitClosure(dartFn) && !dartFn.IsFfi() ? &dartFn.Class() : nullptr;
 }
@@ -427,25 +427,60 @@ static std::optional<UnboxedFieldAccess> unboxedFieldAccess(ILInstr* il)
 	}
 }
 
-void DartDumper::findTypesOfUnboxedFields(const DecompilationContext& context)
+void DartDumper::findWhatFieldsHold(const DecompilationContext& context)
 {
+	using Field = std::pair<DartClass*, int32_t>;
+	std::unordered_map<const DartFunction*, std::set<const DartClass*>> createdClassesReturnedBy;
+	std::unordered_map<const DartFunction*, std::set<Field>> fieldsHoldingResultOf;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* analyzed = dartFn->GetAnalyzedData();
-		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, [](const auto& il) { return unboxedFieldAccess(il.get()).has_value(); }))
+		const auto mayShowFieldType = [](const auto& il) { return il->Kind() == ILInstr::StoreField || allocatesObject(il.get()) || unboxedFieldAccess(il.get()); };
+		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, mayShowFieldType))
 			continue;
 		const FunctionAnalysis analysis(*analyzed, context);
-		const auto classOf = [&](SsaValue* value) -> const DartClass* {
-			if (value != nullptr && value->kind == SsaValue::Param)
-				return RenderReturnValue(analysis.code, analyzed->params, false, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
-			ILInstr* definition = value != nullptr ? analysis.code.DefinitionOf(value) : nullptr;
+		const auto& code = analysis.code;
+		const auto classOfCreatedObject = [&](const SsaValue* value) -> DartClass* {
+			ILInstr* definition = code.DefinitionOf(value);
 			return definition != nullptr && allocatesObject(definition) ? app.GetClass(static_cast<CallInstr*>(definition)->GetFunction()->ReturnType()) : nullptr;
 		};
+		const auto classOf = [&](SsaValue* value) -> DartClass* {
+			if (value == nullptr || value->kind != SsaValue::Param)
+				return value != nullptr ? classOfCreatedObject(value) : nullptr;
+			return RenderReturnValue(code, analyzed->params, false, value).text == "this" ? classOfReceiver(*dartFn) : nullptr;
+		};
+		const bool isAsync = std::ranges::any_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
+		for (const auto* returned : code.ReturnedValues())
+			if (const auto* created = isAsync ? nullptr : classOfCreatedObject(returned))
+				createdClassesReturnedBy[dartFn].insert(created);
 		for (const auto& il : analyzed->il_insns) {
-			const auto access = unboxedFieldAccess(il.get());
-			const auto* cls = access ? classOf(analysis.code.ValueReadAt(il->Start(), access->objReg)) : nullptr;
-			if (cls != nullptr && access->offset < cls->Size() && cls->UnboxedFieldsBitmap().Get(access->offset / dart::kCompressedWordSize))
-				const_cast<DartClass*>(cls)->AddUnboxedFieldAccess(access->offset, access->type);
+			if (const auto access = unboxedFieldAccess(il.get())) {
+				auto* cls = classOf(code.ValueReadAt(il->Start(), access->objReg));
+				if (cls != nullptr && access->offset < cls->Size() && cls->UnboxedFieldsBitmap().Get(access->offset / dart::kCompressedWordSize))
+					cls->AddUnboxedFieldAccess(access->offset, access->type);
+			}
+			else if (il->Kind() == ILInstr::StoreField) {
+				const auto* store = static_cast<StoreFieldInstr*>(il.get());
+				SsaValue* stored = code.ValueReadAt(store->Start(), store->valReg);
+				auto* cls = stored != nullptr ? classOf(code.ValueReadAt(store->Start(), store->objReg)) : nullptr;
+				if (cls == nullptr)
+					continue;
+				const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
+				for (const SsaValue* possible : PossibleValuesOf({ stored })) {
+					if (const auto* created = classOfCreatedObject(possible))
+						cls->AddTypeStoredInField(offset, *created);
+					else if (const auto* callee = calledFunction(code.DefinitionOf(possible)))
+						fieldsHoldingResultOf[callee].insert({ cls, offset });
+				}
+			}
 		}
+	}
+	for (const auto& [callee, fields] : fieldsHoldingResultOf) {
+		auto types = createdClassesReturnedBy[callee];
+		if (const auto* declared = callee->DeclaredClassOfResult())
+			types.insert(declared);
+		for (const auto& [cls, offset] : fields)
+			for (const auto* type : types)
+				cls->AddTypeStoredInField(offset, *type);
 	}
 }
 
