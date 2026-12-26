@@ -32,6 +32,12 @@ String positionalDefaults(String name, [int count = 2, Object? extra = 5]) => '$
 Function tearOffWithPositionalDefaults() => positionalDefaults;
 
 @neverInline
+String errorWithAdvice(Object error, [String? advice]) => advice == null ? '$error' : '$error: $advice';
+
+@neverInline
+String Function(Object, [String?]) tearOffOfErrorWithAdvice() => errorWithAdvice;
+
+@neverInline
 String namedDefaults({Flavor flavor = Flavor.production, Duration timeout = const Duration(seconds: 30)}) => '$flavor, $timeout';
 
 @neverInline
@@ -183,6 +189,8 @@ void exerciseFunctions() {
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
   use(positionalDefaults(unknown()));
   use(tearOffWithPositionalDefaults());
+  use(errorWithAdvice(unknown(), unknown()));
+  use(tearOffOfErrorWithAdvice());
   use(namedDefaults());
   use(tearOffWithNamedDefaults());
   use(manyNamedParameters);

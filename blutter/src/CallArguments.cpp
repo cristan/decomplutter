@@ -248,10 +248,10 @@ bool CallArguments::mayPassDouble(const ILInstr* call) const {
 std::optional<CallArguments::DescribedArguments> CallArguments::writableDescribedArguments(DartFunction& fn, const ILInstr* call) const {
 	const auto& sig = signatureOf(fn);
 	const auto described = argumentsInDescriptor(call);
-	if (!described)
-		return std::nullopt;
+	if (!described || !mayPassDouble(call))
+		return described;
 	if (sig.IsNull())
-		return fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayPassDouble(call) ? std::nullopt : described;
+		return fn.ArgumentsFromCallers().maxInFpuRegisters != 0 ? std::nullopt : described;
 	// A static function's type taken from its tear-off counts the closure as an implicit parameter, which a call doesn't pass.
 	const int implicitCount = implicitArgumentCount(fn);
 	for (int i = implicitCount; i < described->count - described->stackCount; ++i)

@@ -38,6 +38,11 @@ void main() {
     expect(callWithOptionalPositional('LocalSend', true), 'Good day, LocalSend');
   });
 
+  test('adds the advice to an error when there is any', () {
+    expect(errorWithAdvice('Port 53317 is in use', 'Close LocalSend'), 'Port 53317 is in use: Close LocalSend');
+    expect(errorWithAdvice('Port 53317 is in use'), 'Port 53317 is in use');
+  });
+
   test('tells an unchanged alias from a new one and a removed one', () {
     expect(isUnchanged(unchanged), true);
     expect(isUnchanged('LocalSend'), false);
