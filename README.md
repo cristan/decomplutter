@@ -44,11 +44,10 @@ Found Dart that's wrong? That's a bug, please open an issue.
 
 <!-- MarkdownTOC -->
 
-- [Environment Setup](#environment-setup)
-	- [Debian Unstable \(gcc 13\)](#debian-unstable-gcc-13)
+- [Setup](#setup)
+	- [macOS 13+](#macos-13)
+	- [Debian 13+ and Ubuntu 24.04+](#debian-13-and-ubuntu-2404)
 	- [Windows](#windows)
-	- [macOS Sequoia](#macos-sequoia)
-	- [macOS Ventura and Sonoma \(clang 16\)](#macos-ventura-and-sonoma-clang-16)
 - [Usage](#usage)
 - [Update](#update)
 - [Output files](#output-files)
@@ -61,47 +60,29 @@ Found Dart that's wrong? That's a bug, please open an issue.
 <!-- /MarkdownTOC -->
 
 
-## Environment Setup
-This application uses C++20 Formatting library. It requires very recent C++ compiler such as g++>=13, Clang>=16 or MSVC 17.
+## Setup
 
-I recommend using Linux OS (only tested on Deiban sid/trixie) because it is easy to setup.
-
-### Debian Unstable (gcc 13)
-**_NOTE:_**
-Use ONLY Debian/Ubuntu version that provides gcc>=13 from its own main repository.
-Using ported gcc to old Debian/Ubuntu version does not work.
-
-- Install build tools and depenencies
+### macOS 13+
 ```
-apt install python3-pyelftools python3-requests git cmake ninja-build \
-    build-essential pkg-config libicu-dev libcapstone-dev
+brew install cmake ninja icu4c
+pip3 install pyelftools requests
+```
+On macOS 13, also run `brew install llvm@16`.
+
+### Debian 13+ and Ubuntu 24.04+
+```
+sudo apt install git cmake ninja-build build-essential libicu-dev python3-pyelftools python3-requests
 ```
 
 ### Windows
-- Install git and python 3
-- Install latest Visual Studio with "Desktop development with C++" and "C++ CMake tools"
-- Run init script to install required libraries (libcapstone and libicu4c):
 ```
+winget install Git.Git Python.Python.3.13
+winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+Always run decomplutter in the "x64 Native Tools Command Prompt" from the start menu. The first time, run these there, in decomplutter's folder:
+```
+pip install pyelftools requests
 python scripts\init_env_win.py
-```
-- Install python elf tools `pip install pyelftools`
-- Start "x64 Native Tools Command Prompt"
-- On Windows, keep MSYS/Git `usr\bin` **after** MSVC tools on PATH (or remove it) so CMake uses MSVC `link.exe` instead of MSYS `ld.exe` when building dartvm
-
-### macOS Sequoia
-- Install XCode
-- Install required tools
-```
-brew install cmake ninja pkg-config icu4c capstone
-pip3 install pyelftools requests
-```
-
-### macOS Ventura and Sonoma (clang 16)
-- Install XCode
-- Install clang 16 and required tools
-```
-brew install llvm@16 cmake ninja pkg-config icu4c capstone
-pip3 install pyelftools requests
 ```
 
 ## Usage
