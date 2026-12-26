@@ -9,4 +9,13 @@ void main() {
   test('leaves a time that is already in UTC unchanged', () {
     expect(isoString(toUtc(DateTime.parse('2026-12-04T23:16:04.000Z'))), '2026-12-04T23:16:04.000Z');
   });
+
+  test('tells which of two dates comes first', () {
+    expect(isBefore(DateTime.parse('2026-12-04'), DateTime.parse('2026-12-26')), true);
+    expect(isBefore(DateTime.parse('2026-12-26'), DateTime.parse('2026-12-04')), false);
+  });
+
+  test('counts the days from one date to another', () {
+    expect(daysBetween(DateTime.parse('2026-12-04'), DateTime.parse('2026-12-26')), 22);
+  });
 }

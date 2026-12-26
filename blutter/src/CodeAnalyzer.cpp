@@ -59,12 +59,8 @@ void CodeAnalyzer::Analyze(DartFunction& dartFn)
 
 	// start from PayloadAddress or Address?
 	// the assemblies will be deleted after finish analysis because assembly with details consume too much memory
-	auto asm_insns = disasmer.Disasm((uint8_t*)dartFn.MemAddress(), dartFn.Size(), dartFn.Address());
-
-	std::vector<MachineInstr> machineInstrs;
-	for (size_t i = 0; i < asm_insns.Count(); ++i)
-		machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
-	dartFn.SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, dartFn, convertAsm(asm_insns), std::move(machineInstrs)));
+	auto asm_insns = disassemble(dartFn);
+	dartFn.SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, dartFn, convertAsm(asm_insns), machineCodeOf(asm_insns)));
 
 	dartFn.GetAnalyzedData()->callsInTry = CallsInTry(dartFn, app);
 
@@ -72,6 +68,25 @@ void CodeAnalyzer::Analyze(DartFunction& dartFn)
 }
 
 #endif // NO_CODE_ANALYSIS
+
+AsmInstructions CodeAnalyzer::disassemble(const DartFunction& dartFn)
+{
+	return disasmer.Disasm((uint8_t*)dartFn.MemAddress(), dartFn.Size(), dartFn.Address());
+}
+
+std::vector<MachineInstr> CodeAnalyzer::machineCodeOf(AsmInstructions& asm_insns) const
+{
+	std::vector<MachineInstr> machineInstrs;
+	for (size_t i = 0; i < asm_insns.Count(); ++i)
+		machineInstrs.push_back(disasmer.Decode(*asm_insns.Ptr(i)));
+	return machineInstrs;
+}
+
+std::vector<MachineInstr> CodeAnalyzer::MachineCodeOf(const DartFunction& dartFn)
+{
+	auto asm_insns = disassemble(dartFn);
+	return machineCodeOf(asm_insns);
+}
 
 std::string FnParamInfo::ToString() const
 {
@@ -225,22 +240,20 @@ static bool takesArgumentIn(DartFunction& fn, A64::Register reg)
 	return std::ranges::find(registers, reg) != registers.end();
 }
 
-CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
+CallerValueUse UseOfCallerValue(const DartApp& app, const std::vector<MachineInstr>& code, A64::Register reg)
 {
 	CallerValueUse use;
-	auto& data = *fn.GetAnalyzedData();
-	const auto& instrs = data.machineInstrs;
 	// The places to go on from, and whether the register still holds the caller's value there:
 	// most stubs may change it, which only code that doesn't need it calls.
 	std::set<std::pair<size_t, bool>> visited;
-	const bool mayReturnRegister = reg == A64::Register::V0 && !ReturnsInR0(fn) && std::ranges::any_of(instrs, [](const MachineInstr& instr) { return instr.writes[A64::Register::V0]; });
+	const bool mayReturnRegister = reg == A64::Register::V0 && !ReturnsInR0(code) && std::ranges::any_of(code, [](const MachineInstr& instr) { return instr.writes[A64::Register::V0]; });
 	for (std::vector<std::pair<size_t, bool>> pending{ { 0, true } }; !pending.empty(); ) {
 		auto [index, isKept] = pending.back();
 		pending.pop_back();
-		for (; index < instrs.size() && visited.emplace(index, isKept).second; ++index) {
-			const auto& instr = instrs[index];
+		for (; index < code.size() && visited.emplace(index, isKept).second; ++index) {
+			const auto& instr = code[index];
 			if (instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR) {
-				auto* callee = data.app.FunctionStartingAt(instr.branchTarget);
+				auto* callee = app.FunctionStartingAt(instr.branchTarget);
 				if (callee != nullptr && callee->IsStub()) {
 					const auto registers = callee->AsStub()->ArgumentRegisters();
 					const bool isArgument = isKept && registers && std::ranges::find(*registers, reg) != registers->end();
@@ -264,8 +277,8 @@ CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
 				use.mayBeRead |= isKept && mayReturnRegister;
 			if (instr.writes[reg] || instr.id == ARM64_INS_RET || instr.id == ARM64_INS_BR)
 				break;
-			if (const auto target = std::ranges::lower_bound(instrs, instr.branchTarget, {}, &MachineInstr::addr); target != instrs.end() && target->addr == instr.branchTarget)
-				pending.emplace_back(target - instrs.begin(), isKept);
+			if (const auto target = std::ranges::lower_bound(code, instr.branchTarget, {}, &MachineInstr::addr); target != code.end() && target->addr == instr.branchTarget)
+				pending.emplace_back(target - code.begin(), isKept);
 			if (instr.id == ARM64_INS_B && instr.cc == ARM64_CC_INVALID)
 				break;
 		}
@@ -277,9 +290,9 @@ CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg)
 static bool usesRegisterOfCaller(DartFunction& fn, A64::Register reg, std::set<DartFunction*> callers = {})
 {
 	callers.insert(&fn);
-	const auto use = UseOfCallerValue(fn, reg);
+	auto& data = *fn.GetAnalyzedData();
+	const auto use = UseOfCallerValue(data.app, data.machineInstrs, reg);
 	return use.mayBeRead || std::ranges::any_of(use.callAddrs, [&](uint64_t callAddr) {
-		auto& data = *fn.GetAnalyzedData();
 		auto* callee = data.app.FunctionStartingAt(data.MachineInstrAt(callAddr).branchTarget);
 		if (callee == nullptr || !ArgumentRegistersOf(*callee->AsFunction()))
 			return false;

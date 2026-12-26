@@ -231,7 +231,7 @@ struct CallerValueUse {
 	// The addresses of the calls of Dart code that can still find the value there.
 	std::vector<uint64_t> callAddrs;
 };
-CallerValueUse UseOfCallerValue(DartFunction& fn, A64::Register reg);
+CallerValueUse UseOfCallerValue(const DartApp& app, const std::vector<MachineInstr>& code, A64::Register reg);
 
 // Returns the registers that callers pass the function's arguments in, or nothing when they aren't known.
 std::optional<std::vector<A64::Register>> ArgumentRegistersOf(DartFunction& fn);
@@ -374,7 +374,11 @@ public:
 	// Analyzes a function with code, unless its analysis has started.
 	void Analyze(DartFunction& dartFn);
 
+	std::vector<MachineInstr> MachineCodeOf(const DartFunction& dartFn);
+
 private:
+	AsmInstructions disassemble(const DartFunction& dartFn);
+	std::vector<MachineInstr> machineCodeOf(AsmInstructions& asm_insns) const;
 	static AsmTexts convertAsm(AsmInstructions& asm_insns);
 	
 	// implementation is specific to architecture

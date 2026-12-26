@@ -761,13 +761,10 @@ bool FunctionInstructions::HoldsValueMadeFor(const ILInstr* call, A64::Register 
 }
 
 // Compiled code doesn't set r0 for nothing, so a value that it leaves there without reading it is the result.
-bool ReturnsInR0(DartFunction& dartFn) {
-	const auto* data = dartFn.GetAnalyzedData();
-	if (data == nullptr)
-		return false;
+bool ReturnsInR0(const std::vector<MachineInstr>& code) {
 	bool maySetV0 = false;
 	bool isR0Unread = false;
-	for (const auto& instr : data->machineInstrs) {
+	for (const auto& instr : code) {
 		if (instr.id == ARM64_INS_RET && isR0Unread)
 			return true;
 		const bool mayJumpOrCall = instr.branchTarget != 0 || instr.id == ARM64_INS_BR || instr.id == ARM64_INS_BLR;
@@ -781,6 +778,7 @@ bool ReturnsInR0(DartFunction& dartFn) {
 }
 
 bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const {
+	const auto returnsInR0 = [](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr && ReturnsInR0(callee.GetAnalyzedData()->machineInstrs); };
 	const auto callAt = [&](const MachineInstr& instr) -> ILInstr* {
 		if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
 			return nullptr;
@@ -812,7 +810,7 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
 			if (callee != nullptr && callee->IsStub() && callee->AsStub()->KeepsRegisters())
 				continue;
-			const bool mayReturnDouble = reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || ReturnsInR0(*callee->AsFunction()))) && !readsR0After(index);
+			const bool mayReturnDouble = reg == A64::Register::V0 && isCall(call) && !(callee != nullptr && (callee->IsStub() || returnsInR0(*callee->AsFunction()))) && !readsR0After(index);
 			isClobberedOnSomePath |= !mayReturnDouble;
 			return mayReturnDouble;
 		}

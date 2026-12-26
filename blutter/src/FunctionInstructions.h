@@ -235,4 +235,4 @@ private:
 	const MachineInstr* lastWriteOfRegister(A64::Register reg, int block, size_t endIndex, std::map<int, const MachineInstr*>& writeReachingBlock) const;
 };
 
-bool ReturnsInR0(DartFunction& dartFn);
+bool ReturnsInR0(const std::vector<MachineInstr>& code);
