@@ -50,7 +50,9 @@ std::string kindOfCall(DartFnBase* callee) {
 
 std::string kindOfDispatchCall(const DispatchTargets& targets) {
 	const auto isAnyTarget = [&](const std::function<bool(const dart::Function&)>& predicate) {
-		return std::ranges::any_of(targets.methods | std::views::values | std::views::join, [&](dart::FunctionPtr method) { return predicate(dart::Function::Handle(method)); });
+		return std::ranges::any_of(targets.methods | std::views::values, [&](const auto& methods) {
+			return std::ranges::any_of(methods, [&](dart::FunctionPtr method) { return predicate(dart::Function::Handle(method)); });
+		});
 	};
 	if (isAnyTarget([](const dart::Function& method) { return method.IsSetterFunction() || method.IsImplicitSetterFunction(); }))
 		return "setter call";
