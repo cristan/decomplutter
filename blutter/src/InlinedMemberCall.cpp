@@ -256,7 +256,7 @@ private:
 }  // namespace
 
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts) {
-	const auto* cls = allocatesObject(call) ? code.App().GetClass(call->GetFunction()->ReturnType()) : nullptr;
+	const auto* cls = code.ClassOfObjectCreatedBy(call);
 	if (cls == nullptr)
 		return nullptr;
 	const InlinedMember* member = nullptr;

@@ -115,8 +115,6 @@ public:
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Leaves out the members that the receiver's class rules out.
 	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
-	// Returns null unless the function being decompiled creates the object.
-	const DartClass* ClassOfCreatedObject(const SsaValue* value) const;
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 

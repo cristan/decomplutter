@@ -66,18 +66,14 @@ void findWhatFieldsHold(const DartApp& app, const DecompilationContext& context)
 			continue;
 		const FunctionAnalysis analysis(*analyzed, context);
 		const auto& code = analysis.code;
-		const auto classOfCreatedObject = [&](const SsaValue* value) -> DartClass* {
-			ILInstr* definition = code.DefinitionOf(value);
-			return definition != nullptr && allocatesObject(definition) ? app.GetClass(static_cast<CallInstr*>(definition)->GetFunction()->ReturnType()) : nullptr;
-		};
 		const auto classOf = [&](SsaValue* value) -> DartClass* {
 			if (value == nullptr || value->kind != SsaValue::Param)
-				return value != nullptr ? classOfCreatedObject(value) : nullptr;
+				return value != nullptr ? code.ClassOfObjectCreatedBy(code.DefinitionOf(value)) : nullptr;
 			return RenderReturnValue(code, value).text == "this" ? dartFn->ClassOfReceiver() : nullptr;
 		};
 		const bool isAsync = std::ranges::any_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		for (const auto* returned : code.ReturnedValues())
-			if (const auto* created = isAsync ? nullptr : classOfCreatedObject(returned))
+			if (const auto* created = isAsync ? nullptr : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
 				createdClassesReturnedBy[dartFn].insert(created);
 		for (const auto& il : analyzed->il_insns) {
 			if (const auto access = unboxedFieldAccess(il.get())) {
@@ -95,9 +91,10 @@ void findWhatFieldsHold(const DartApp& app, const DecompilationContext& context)
 				if (const auto* valueClass = app.GetClass(classIdOf(code, stored)))
 					cls->AddClassOfFieldValue(offset, *valueClass);
 				for (const SsaValue* possible : PossibleValuesOf({ stored })) {
-					if (const auto* created = classOfCreatedObject(possible))
+					ILInstr* definition = code.DefinitionOf(possible);
+					if (const auto* created = code.ClassOfObjectCreatedBy(definition))
 						cls->AddTypeStoredInField(offset, *created);
-					else if (const auto* callee = calledFunction(code.DefinitionOf(possible)))
+					else if (const auto* callee = calledFunction(definition))
 						fieldsHoldingResultOf[callee].insert({ cls, offset });
 				}
 			}

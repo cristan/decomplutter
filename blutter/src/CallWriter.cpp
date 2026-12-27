@@ -51,7 +51,7 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 		return nullptr;
 	if (values.IsThis(receiver))
 		return values.ThisClass()->MayRun(fn) ? nullptr : values.ThisClass();
-	if (const auto* created = values.ClassOfCreatedObject(receiver))
+	if (const auto* created = code.ClassOfObjectCreatedBy(code.DefinitionOf(receiver)))
 		return created->MayRun(fn) ? nullptr : created;
 	if (const auto* declared = values.DeclaredClassOf(receiver))
 		return declared->ValuesOfTypeMayRun(fn) ? nullptr : declared;

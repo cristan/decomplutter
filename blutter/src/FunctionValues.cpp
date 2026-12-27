@@ -1150,14 +1150,6 @@ const DartClass* FunctionValues::declaredClassOfResult(const GdtCallInstr* call)
 	return sharedClass;
 }
 
-const DartClass* FunctionValues::ClassOfCreatedObject(const SsaValue* value) const {
-	ILInstr* definition = code.DefinitionOf(value);
-	if (definition == nullptr || !allocatesObject(definition))
-		return nullptr;
-	const int64_t classId = static_cast<CallInstr*>(definition)->GetFunction()->ReturnType();
-	return code.App().ClassesWithIds({ { classId, classId } }).onlyClass;
-}
-
 const DartClass* FunctionValues::classWithFieldReadBy(const LoadFieldInstr& load) {
 	SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
 	return object != nullptr ? classWithFieldsOf(object) : nullptr;

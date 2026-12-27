@@ -16,6 +16,7 @@
 
 class AnalyzedFnData;
 class DartApp;
+class DartClass;
 class DartFunction;
 struct FnParams;
 
@@ -135,6 +136,8 @@ public:
 	SsaValue* WithoutIntConversion(SsaValue* value) const;
 	// For a value that depends on the path, includes what it can be on each path.
 	std::set<SsaValue*> ReturnedValues() const;
+	// Returns null when the instruction creates no object, or one of a class that the VM predefines. The instruction can be null.
+	DartClass* ClassOfObjectCreatedBy(ILInstr* il) const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
 	// Returns false for a store in typed data, where 32 bits can be part of an unboxed int.

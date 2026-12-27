@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionInstructions.h"
+#include "DartApp.h"
 #include "DartEmitter.h"
 #include "DartFunction.h"
 #include "DartStub.h"
@@ -225,6 +226,10 @@ std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> pending) {
 std::set<SsaValue*> FunctionInstructions::ReturnedValues() const {
 	const auto returned = reaching.returnOf | std::views::values;
 	return PossibleValuesOf({ returned.begin(), returned.end() });
+}
+
+DartClass* FunctionInstructions::ClassOfObjectCreatedBy(ILInstr* il) const {
+	return il != nullptr && allocatesObject(il) ? App().GetClass(static_cast<CallInstr*>(il)->GetFunction()->ReturnType()) : nullptr;
 }
 
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {

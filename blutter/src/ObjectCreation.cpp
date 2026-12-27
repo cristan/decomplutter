@@ -182,9 +182,9 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 	if (code.Function().IsGenerativeConstructor())
 		addUpTo(contexts.ThisClass()->Parent(), classConstructingThis);
 	for (const auto& il : code.All())
-		if (code.IsReachable(il->Start()) && allocatesObject(il.get())) {
+		if (const auto* created = code.IsReachable(il->Start()) ? code.ClassOfObjectCreatedBy(il.get()) : nullptr) {
 			const auto called = classConstructing.find(code.ResultOfCallAt(il->Start()));
-			addUpTo(code.App().GetClass(static_cast<CallInstr*>(il.get())->GetFunction()->ReturnType()), called != classConstructing.end() ? called->second : nullptr);
+			addUpTo(created, called != classConstructing.end() ? called->second : nullptr);
 		}
 	return classes;
 }
