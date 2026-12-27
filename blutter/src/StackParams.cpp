@@ -28,7 +28,7 @@ StackParams stackParams(DartFunction* dartFn, const DecompilationContext& contex
 	// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
 	// so they are all its parameters only for a function that reads neither.
 	else if (auto& params = dartFn->GetAnalyzedData()->params;
-		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))
+		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); })) {
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && counts->second.onStack) {
 			count = *counts->second.onStack;
 			result.countFromCallers = count;
@@ -37,6 +37,7 @@ StackParams stackParams(DartFunction* dartFn, const DecompilationContext& contex
 			count = stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns);
 			result.mayMissFirst = true;
 		}
+	}
 	for (int i = 0; i < count; i++)
 		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
 	return result;
