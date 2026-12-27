@@ -426,6 +426,47 @@ class VideoCall {
   bool isLabelOfSharedItem(Object? value) => (sharedItem as Labeled<String>).isLabelOrFuture(value);
 }
 
+class Lamp {
+  int brightness = 2;
+
+  @neverInline
+  void brighten() {
+    brightness = 3;
+  }
+}
+
+@neverInline
+Lamp createBrightLamp() => Lamp()..brighten();
+
+class Fan {
+  int speed = 1;
+
+  // Has the same machine code as Lamp.brighten.
+  @neverInline
+  void speedUp() {
+    speed = 3;
+  }
+}
+
+@neverInline
+Fan createFastFan() => Fan()..speedUp();
+
+class Room {
+  Room(this.fan, this.lamp);
+
+  final Fan fan;
+  final Lamp lamp;
+
+  @neverInline
+  void coolDown() => fan.speedUp();
+
+  @neverInline
+  void lightUp() => lamp.brighten();
+}
+
+@neverInline
+Room createRoom(Fan fan, Lamp lamp) => Room(fan, lamp);
+
 class PriceFormatter {
   final String currency;
 
@@ -633,6 +674,11 @@ void exerciseClasses() {
   use(videoCall.spareMicrophone.gain);
   videoCall.sharedItem = unknown();
   use(videoCall.isLabelOfSharedItem(unknown()));
+  use(createBrightLamp());
+  use(createFastFan());
+  final room = createRoom(unknown(), unknown())..coolDown()..lightUp();
+  use(room.fan.speed);
+  use(room.lamp.brightness);
   final speaker = Speaker();
   // The app keeps the names of both methods because closures are made of them.
   use(speaker.mute);

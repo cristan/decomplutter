@@ -110,6 +110,8 @@ public:
 	bool IsContext(SsaValue* value);
 	const DartClass* ThisClass() const;
 	const DartClass* ClassOfThisOrCreatedObject(SsaValue* value);
+	// Returns the object's class or one of its supertypes, or null when none is known.
+	const DartClass* ClassOf(SsaValue* value);
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	// Leaves out the members that the receiver's class rules out.

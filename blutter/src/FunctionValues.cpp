@@ -1065,6 +1065,11 @@ const DartClass* FunctionValues::ClassOfThisOrCreatedObject(SsaValue* value) {
 	return IsThis(value) ? ThisClass() : code.ClassOfObjectCreatedBy(code.DefinitionOf(value));
 }
 
+const DartClass* FunctionValues::ClassOf(SsaValue* value) {
+	const auto* cls = ClassOfThisOrCreatedObject(value);
+	return cls != nullptr ? cls : DeclaredClassOf(value);
+}
+
 const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();

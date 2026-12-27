@@ -60,6 +60,8 @@ private:
 		const Captures& captures, std::vector<DartFunction*> enclosing);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+	void rewriteCallersOfLostMethods(const std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	FunctionContexts contextsOf(const FunctionInstructions& code, const Captures& captures, DecompilationContext& context);

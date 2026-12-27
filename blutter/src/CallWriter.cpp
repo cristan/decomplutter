@@ -28,7 +28,15 @@ bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value)
 	});
 }
 
-std::string sharedCodeComment(const DartFunction& target, const DartClass* classWithoutMethod = nullptr) {
+bool mayDeclare(const DartClass& type, const DartFunction& method) {
+	return type.Parent() != nullptr && method.Class().IsSubtypeOf(type) && (type.Source() == nullptr || type.SourceMethod(method.Name()) != nullptr);
+}
+
+bool mayHaveMethod(const DartClass& cls, const DartFunction& method) {
+	return cls.ValuesOfTypeMayRun(method) || std::ranges::any_of(cls.TypesOfObjects(), [&](const DartClass* type) { return mayDeclare(*type, method); });
+}
+
+std::string sharedCodeComment(const DartFunction& target, bool mayBeAnotherMethod = false, const DartClass* classWithoutMethod = nullptr) {
 	if (const auto literal = target.OnlyReturnedLiteral())
 		return "/* ignores its arguments and returns " + *literal + " */";
 	std::set<std::string> sharingNames;
@@ -39,7 +47,7 @@ std::string sharedCodeComment(const DartFunction& target, const DartClass* class
 	std::string text;
 	for (const auto& name : sharingNames)
 		text += (text.empty() ? "/* same code as " : ", ") + name;
-	return text.empty() ? "" : text + (classWithoutMethod != nullptr ? ", maybe another name */" : " */");
+	return text.empty() ? "" : text + (mayBeAnotherMethod ? ", maybe another name */" : " */");
 }
 
 }  // namespace
@@ -60,6 +68,23 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 	const auto storedTypes = values.ThisClass()->TypesStoredInField(*field);
 	const auto withoutMethod = std::ranges::find_if(storedTypes, [&](const DartClass* type) { return !type->ValuesOfTypeMayRun(fn); });
 	return withoutMethod != storedTypes.end() ? *withoutMethod : nullptr;
+}
+
+bool CallWriter::mayRunFunctionWithLostName(CallInstr* call, DartFunction& fn) {
+	if (receiverClassWithoutMethod(call, fn) != nullptr)
+		return true;
+	const auto& classes = call->GetFunction()->AsFunction()->ClassesWithLostMethod();
+	if (classes.empty() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
+		return false;
+	SsaValue* receiver = code.FirstArgument(call);
+	const auto* cls = receiver != nullptr ? values.ClassOf(receiver) : nullptr;
+	return cls == nullptr || (!cls->HasOrInherits(fn) && std::ranges::any_of(classes, [&](const DartClass* other) { return other->IsSubtypeOf(*cls) || cls->IsSubtypeOf(*other); }));
+}
+
+const DartClass* CallWriter::receiverClassWithLostMethod(CallInstr* call, DartFunction& fn) {
+	const auto* cls = receiverClassWithoutMethod(call, fn) != nullptr ? values.ClassOfThisOrCreatedObject(code.ArgumentIn(call, A64::Register::R1)) : nullptr;
+	const auto mayBeCalled = [&](const DartFunction* sharingFn) { return sharingFn->IsStatic() || mayHaveMethod(*cls, *sharingFn); };
+	return cls == nullptr || std::ranges::any_of(call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode(), mayBeCalled) ? nullptr : cls;
 }
 
 DartFunction* CallWriter::calledFunction(CallInstr* call) {
@@ -108,15 +133,17 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			consumed = {};
 			dart = instanceCall(*fn, call, consumed);
 		}
-		const auto* classWithoutMethod = receiverClassWithoutMethod(call, *fn);
-		if (dart && classWithoutMethod != nullptr)
-			dart->text += " " + sharedCodeComment(*target, classWithoutMethod);
+		const bool mayBeAnotherMethod = mayRunFunctionWithLostName(call, *fn);
+		if (dart && mayBeAnotherMethod)
+			dart->text += " " + sharedCodeComment(*target, true, receiverClassWithoutMethod(call, *fn));
 		if (dart) {
+			if (const auto* receiverClass = receiverClassWithLostMethod(call, *fn))
+				consumed.lostMethods.insert({ target, receiverClass });
 			dart->text += movedArgumentsComment(call);
 			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
 		}
 		const auto hasSameName = [&](const DartFunction* sharingFn) { return sharingFn->Name() == fn->Name(); };
-		if (classWithoutMethod == nullptr && std::ranges::all_of(target->CallableFunctionsWithItsCode(), hasSameName))
+		if (!mayBeAnotherMethod && std::ranges::all_of(target->CallableFunctionsWithItsCode(), hasSameName))
 			return std::nullopt;
 		consumed = {};
 	}

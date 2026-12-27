@@ -60,6 +60,9 @@ private:
 	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
 	// Returns a class that the receiver has or can have and that can't run the function, or null when none is known.
 	const DartClass* receiverClassWithoutMethod(CallInstr* call, DartFunction& fn);
+	bool mayRunFunctionWithLostName(CallInstr* call, DartFunction& fn);
+	// Returns the class of a receiver that is `this` or was just created, or null when the call can be meant for a function that the app still knows with this code.
+	const DartClass* receiverClassWithLostMethod(CallInstr* call, DartFunction& fn);
 	bool mayRunFunctionInDartFolder(CallInstr* call);
 	// Can return a function that `this` can't run,
 	// when the app has lost the name of the one that is called.

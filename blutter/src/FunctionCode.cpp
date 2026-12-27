@@ -18,7 +18,8 @@ MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
 MEMBERS_OF(FieldParameter, argNumber, offset, text)
 MEMBERS_OF(FieldsOfConstructor, parameters, fixedValues, assignedOffsets)
 MEMBERS_OF(FixedFieldValue, offset, text, dependsOnOrder, statementIndexes)
-MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, declarationWithoutReturnType, decompiledBody, declarationsAboveClosures, fieldsConstructorCalls, classesWithInlinedConstructor, calledMembers, offsetsOfUnknownMethods, stats, closures)
+MEMBERS_OF(LostMethod, functionWithItsCode, receiverClass)
+MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, declaration, declarationWithoutReturnType, decompiledBody, declarationsAboveClosures, fieldsConstructorCalls, classesWithInlinedConstructor, calledMembers, lostMethods, offsetsOfUnknownMethods, stats, closures)
 
 std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
 	std::map<CreatedClosure, std::string> nameOfClosure;

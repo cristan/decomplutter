@@ -3,6 +3,7 @@
 #include "CodeAnalyzer.h"
 #include <map>
 #include <optional>
+#include <set>
 
 class DartClass;
 class DartApp;
@@ -93,6 +94,9 @@ public:
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
+	// Returns classes whose objects run this code as a method whose name the app has lost.
+	const std::set<const DartClass*>& ClassesWithLostMethod() const { return classesWithLostMethod; }
+	void AddClassWithLostMethod(const DartClass& receiverClass) { classesWithLostMethod.insert(&receiverClass); }
 	void SetClassOfReturnType(const DartClass* dartCls) { classOfReturnType = dartCls; }
 	const DartClass* ClassOfReturnType() const { return classOfReturnType; }
 	// Returns null when the return type is unknown, or when functions with this code disagree or may do so.
@@ -138,6 +142,7 @@ private:
 	IntEvidence evidenceOfReturnedInt;
 	bool mayReturnBoxedDouble = false;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
+	std::set<const DartClass*> classesWithLostMethod;
 	const DartClass* classOfReturnType = nullptr;
 	int directCallCount = 0;
 	bool makesDirectCallOrCreatesObject = false;

@@ -108,6 +108,7 @@ struct Consumed {
 	std::set<CreatedClosure> capturingClosures;
 	std::set<DartFunction*> namedFunctions;
 	std::set<uint64_t> addrsOfFunctionsToAdd;
+	std::set<LostMethod> lostMethods;
 	bool usesMathLibrary = false;
 	bool readsThis = false;
 	bool readsNamedParameterOrCapturedVariable = false;
@@ -133,6 +134,7 @@ struct Consumed {
 		capturingClosures.merge(other.capturingClosures);
 		namedFunctions.merge(other.namedFunctions);
 		addrsOfFunctionsToAdd.merge(other.addrsOfFunctionsToAdd);
+		lostMethods.merge(other.lostMethods);
 		usesMathLibrary |= other.usesMathLibrary;
 		readsThis |= other.readsThis;
 		readsNamedParameterOrCapturedVariable |= other.readsNamedParameterOrCapturedVariable;

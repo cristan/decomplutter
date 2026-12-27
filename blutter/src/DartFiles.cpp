@@ -515,6 +515,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	};
 #ifndef NO_CODE_ANALYSIS
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
+	rewriteCallersOfLostMethods(functions, codeOfFunction, context, declarationOf);
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
 #else
 	const std::function<FunctionCode(DartFunction*, std::vector<DartFunction*>)> codeWithoutAnalysis = [&](DartFunction* dartFn, std::vector<DartFunction*> enclosing) {

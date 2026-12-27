@@ -221,6 +221,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		else {
 			result.decompiledBody = EmitFunctionDart(code, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
+			result.lostMethods = statements.ConsumedByStatements().lostMethods;
 			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), context);
 		}
 		if (!result.decompiledBody && declarationOf(*dartFn, clues))
@@ -251,6 +252,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.classesAliasedInComments = consumedByComments.aliasedClasses;
 			result.staticFieldsInComments = consumedByComments.staticFields;
 			result.addrsOfFunctionsToAdd.merge(consumedByComments.addrsOfFunctionsToAdd);
+			result.lostMethods.merge(consumedByComments.lostMethods);
 			if (dartFn->IsClosure())
 				for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
 					result.asmComments += "    // asm(\"" + il->ToString() + "\")\n";
@@ -284,6 +286,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
 			result.staticFieldsInComments = statements.ConsumedByStatements().staticFields;
 			result.addrsOfFunctionsToAdd.merge(statements.ConsumedByStatements().addrsOfFunctionsToAdd);
+			result.lostMethods.merge(statements.ConsumedByStatements().lostMethods);
 		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);
 	}
@@ -307,6 +310,29 @@ std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByP
 			result.emplace(functions[i], codes.Next());
 	}
 	return result;
+}
+
+void DartDumper::rewriteCallersOfLostMethods(const std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
+	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
+{
+	const std::function<void(const FunctionCode&)> addLostMethods = [&](const FunctionCode& code) {
+		for (const auto& [functionWithItsCode, receiverClass] : code.lostMethods)
+			functionWithItsCode->AddClassWithLostMethod(*receiverClass);
+		std::ranges::for_each(code.closures, addLostMethods);
+	};
+	std::ranges::for_each(codeOfFunction | std::views::values, addLostMethods);
+	const auto mayBeCallOfLostMethod = [](const auto& il) {
+		const auto* callee = calledFunction(il.get());
+		return callee != nullptr && !callee->ClassesWithLostMethod().empty();
+	};
+	const std::function<bool(const FunctionCode&)> mayContainCallOfLostMethod = [&](const FunctionCode& code) {
+		const auto* analyzed = code.dartFn->GetAnalyzedData();
+		return (analyzed != nullptr && std::ranges::any_of(analyzed->il_insns, mayBeCallOfLostMethod)) || std::ranges::any_of(code.closures, mayContainCallOfLostMethod);
+	};
+	std::vector<DartFunction*> callers;
+	std::ranges::copy_if(functions, std::back_inserter(callers), [&](const DartFunction* dartFn) { return mayContainCallOfLostMethod(codeOfFunction.at(dartFn)); });
+	for (auto& [caller, code] : codeWrittenByProcesses(callers, context, declarationOf))
+		codeOfFunction.at(caller) = std::move(code);
 }
 
 DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,

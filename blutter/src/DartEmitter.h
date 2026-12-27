@@ -68,6 +68,14 @@ struct FieldValueClass {
 	auto operator<=>(const FieldValueClass&) const = default;
 };
 
+// A method whose name the app has lost, because the compiler merged it with a function that has the same code.
+struct LostMethod {
+	DartFunction* functionWithItsCode;
+	const DartClass* receiverClass;
+
+	auto operator<=>(const LostMethod&) const = default;
+};
+
 // The Dart statements of a function's body, and the classes, top-level functions and top-level variables they name.
 struct DecompiledBody {
 	std::vector<DartText> statements;
