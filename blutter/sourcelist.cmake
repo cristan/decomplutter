@@ -3,6 +3,8 @@ set(SRCS
     AsmWriter.h
     BodyEmitter.cpp
     BodyEmitter.h
+    BoxedDoubles.cpp
+    BoxedDoubles.h
     CallArguments.cpp
     CallArguments.h
     CallWriter.cpp

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartDumper.h"
+#include "BoxedDoubles.h"
 #include "ClassFields.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
@@ -470,9 +471,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	numberAndNameParameters(context);
 	findWhetherEvenNumbersAreSmis(app, context);
 	findWhatFieldsHold(context);
-	findStaticFieldsWithDoubles(context);
+	findStaticFieldsWithDoubles(app, context);
 	findWhetherReturnedIntsAreUnboxed(app, context);
-	findWhereDoublesArePassed(context);
+	findWhereDoublesArePassed(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);
 #endif
