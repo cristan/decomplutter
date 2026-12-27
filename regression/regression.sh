@@ -2,7 +2,7 @@
 # Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
 # with those of its working tree (after), for the apps below that the apps folder has.
 # It also counts the functions that missing-code.py lists.
-# For the test app, it also lists the features whose status in dart/ changed, and those that behave differently from their source,
+# For the test app, it also lists the features whose status in dart/ changed, those that behave differently from their source, and which of those didn't before,
 # and runs its unit tests on the decompiled code, before and after.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
 # It keeps the output of HEAD and of the working tree until their source changes or the app's APK is rebuilt.
@@ -105,8 +105,15 @@ compare() {
 		[ -n "$features" ] && printf 'features whose status changed:\n%s\n' "$features"
 	fi
 	if [ "$name" = testapp ]; then
+		local side
+		for side in before after; do
+			python3 "$(dirname "$0")/run-features.py" "$checkout/testapp/lib/features" "$workDir/$side/$name/dart" > "$comparison.features-$side" 2>&1 &
+		done
+		wait
 		echo "features that behave differently from their source:"
-		python3 "$(dirname "$0")/run-features.py" "$checkout/testapp/lib/features" "$after/dart" 2>&1
+		cat "$comparison.features-after"
+		features=$(awk -F: '/^  / {if (NR == FNR) isBefore[$1]; else if (!($1 in isBefore)) print $1}' "$comparison.features-before" "$comparison.features-after")
+		[ -n "$features" ] && printf "those that didn't before:\n%s\n" "$features"
 	fi
 }
 if [ -f "$appsDir/testapp/testapp.apk" ]; then
