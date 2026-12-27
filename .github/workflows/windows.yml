@@ -1,0 +1,22 @@
+name: Decompile LocalSend on Windows
+
+on: [push, pull_request]
+
+jobs:
+  windows:
+    runs-on: windows-2025-vs2026
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: packages
+          key: windows-${{ hashFiles('.github/workflows/windows.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
+      - run: pip install pyelftools requests
+      - run: python scripts\init_env_win.py
+      - run: curl -fL -o localsend.apk https://github.com/localsend/localsend/releases/download/v1.18.1/LocalSend-1.18.1-android-arm64v8.apk
+      - run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python blutter.py localsend.apk out
