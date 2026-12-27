@@ -249,19 +249,22 @@ std::string commentOnParameters(DartFunction& dartFn, bool mayHaveMoreParameters
 	return mayHaveMoreParameters ? " /* order and other parameters unknown */" : " /* order unknown */";
 }
 
-// Returns the parameters of a function whose type the app lost: those known to come in registers, and those that its Dart or its closures name.
-std::string parametersWithoutType(DartFunction& dartFn, int registerParamCount, const SignatureClues& clues, bool mayHaveMoreParameters)
+// Returns the parameters of a function whose type the app lost.
+std::string parametersWithoutType(DartFunction& dartFn, int implicitCount, const ParametersInRegisters& inRegisters, const SignatureClues& clues)
 {
-	int paramCount = registerParamCount;
+	if (clues.parameterCountFromCallers)
+		return dynamicParameters(*clues.parameterCountFromCallers - implicitCount, dartFn, clues.fieldParameters);
+	int paramCount = inRegisters.count;
 	if (!clues.namedArgNumbers.empty())
 		paramCount = std::max(paramCount, *clues.namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
-		return "/* unknown parameters */";
+		return inRegisters.mayHaveMore ? "/* unknown parameters */" : "";
+	const int fieldCount = clues.fieldParameters.empty() ? 0 : clues.fieldParameters.rbegin()->first + 1;
 	// The constructors of a subclass don't pass the arguments that a required parameter needs.
-	const int requiredCount = clues.fieldParameters.empty() || clues.isOfSuperclass ? 0 : clues.fieldParameters.rbegin()->first + 1;
+	const int requiredCount = clues.isOfSuperclass ? 0 : inRegisters.mayHaveMore ? fieldCount : paramCount;
 	const auto required = dynamicParameters(requiredCount, dartFn, clues.fieldParameters);
 	const auto optional = dynamicParameters(paramCount, dartFn, clues.fieldParameters, requiredCount);
-	return required + (required.empty() || optional.empty() ? "" : ", ") + (optional.empty() ? "" : "[" + optional + "]") + commentOnParameters(dartFn, mayHaveMoreParameters);
+	return required + (required.empty() || optional.empty() ? "" : ", ") + (optional.empty() ? "" : "[" + optional + "]") + commentOnParameters(dartFn, inRegisters.mayHaveMore);
 }
 
 std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const SignatureClues& clues)
@@ -391,7 +394,11 @@ std::string closureName(const DartFunction& closure, const std::unordered_map<co
 ParametersInRegisters explicitParameters(DartFunction& dartFn)
 {
 	const auto registers = ExplicitParameterRegisters(dartFn);
-	return registers ? ParametersInRegisters{ (int)registers->size(), !PossibleFurtherArgumentRegisters(dartFn).empty() } : ParametersInRegisters{ 0, true };
+	if (!registers)
+		return {};
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	const bool isStatic = !func.IsNull() && func.IsRegularFunction() && func.is_static();
+	return { (int)registers->size(), !dartFn.ArgumentsFromCallers().areAllKnown && !(isStatic && PossibleFurtherArgumentRegisters(dartFn).empty()) };
 }
 
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn)
@@ -430,8 +437,7 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 // The first line of a generic function declares its type parameters when canDeclareTypeParameters says it can,
 // like `static Iterable<R> mapIndexed<E, R>(List<E> arg0, R Function(int, E) arg1)` for package:collection's mapIndexed.
 // When the app lost all of a function's types, and its tear-off doesn't have them either, its parameters are dynamic:
-// as many as its callers pass on the stack, without the implicit one, and otherwise those parametersWithoutType writes,
-// but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
+// those parametersWithoutType writes, except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object gets its NameFromAddress, like `fn_0x451e94`.
 // A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`,
 // or that of a function expression, like `(int arg0)`, when clues.omitsReturnType.
@@ -445,14 +451,13 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 // which keeps a generic extension's getter a static method.
 // For now, it returns nothing for names that aren't Dart, for extension members whose names lost their extension, as in obfuscated apps,
 // and for a function declaring type parameters with a bound that ToDartSyntax returns nothing for.
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, int numParamsOfSelector,
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
 {
 	DartCode returnType = clues.inferredType.value_or(DartCode{ "dynamic" });
 	if (dartFn.Ptr() == dart::Function::null()) {
 		const int implicitCount = dartFn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0;
-		const int paramCount = clues.parameterCountFromCallers ? *clues.parameterCountFromCallers - implicitCount : explicitParameters(dartFn).count;
-		const auto params = parametersWithOptionalOnes(dartFn, clues).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, clues, !clues.parameterCountFromCallers) });
+		const auto params = parametersWithOptionalOnes(dartFn, clues).value_or(DartCode{ parametersWithoutType(dartFn, implicitCount, explicitParameters(dartFn), clues) });
 		const auto typeParameters = namelessTypeParameters(clues);
 		return dartCodeOf(std::format("{} {}{}({})", returnType.text, dartFn.NameFromAddress(), typeParameters.text, params.text), { returnType, typeParameters, params });
 	}
@@ -509,11 +514,11 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	else if (canDeclareTypeParameters(dartFn) && sig.IsNull())
 		typeParamList = namelessTypeParameters(clues);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
-	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
+	inRegisters.count = std::max(inRegisters.count, parametersOfSelector.count);
+	inRegisters.mayHaveMore &= parametersOfSelector.mayHaveMore;
 	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, clues) : std::nullopt;
 	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
-		: clues.parameterCountFromCallers ? dynamicParameters(*clues.parameterCountFromCallers - (int)func.NumImplicitParameters(), dartFn, clues.fieldParameters)
-		: parametersWithoutType(dartFn, inRegisters.count, clues, inRegisters.mayHaveMore || !(kind == dart::UntaggedFunction::kRegularFunction && func.is_static())) };
+		: parametersWithoutType(dartFn, (int)func.NumImplicitParameters(), inRegisters, clues) };
 	bool usesInheritedSignature = false;
 	if (sig.IsNull() && inherited && !withOptionalOnes) {
 		const int knownCount = std::max({ inRegisters.count, clues.parameterCountFromCallers.value_or(0) - (int)func.NumImplicitParameters(), clues.namedArgNumbers.empty() ? 0 : *clues.namedArgNumbers.rbegin() + 1 });

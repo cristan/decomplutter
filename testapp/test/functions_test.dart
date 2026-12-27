@@ -59,6 +59,10 @@ void main() {
     expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'Aves', '1.15.14', false), 'Aves...');
   });
 
+  test('describes only the name when the version is left out', () {
+    expect(callOmittingIgnoredParameter(BriefDescriber(), 'LocalSend'), 'only LocalSend');
+  });
+
   test('lists the first 36 chemical symbols, with the given one for nitrogen', () {
     expect(manyNamedParameters(nitrogen: 'Az'),
         'H He Li Be B C Az O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr');

@@ -43,8 +43,8 @@ struct SignatureClues {
 
 // What a function whose type the app lost shows of its explicit parameters.
 struct ParametersInRegisters {
-	int count;
-	bool mayHaveMore;
+	int count = 0;
+	bool mayHaveMore = true;
 };
 
 std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb);
@@ -57,5 +57,5 @@ std::string closureName(const DartFunction& closure, const std::unordered_map<co
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers, bool isObfuscated);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn);
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, int numParamsOfSelector,
+std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);

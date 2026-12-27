@@ -123,6 +123,16 @@ class DescriberUsingLast implements Describer {
   String describeBriefly(String first, {String? second}) => '$first...';
 }
 
+class BriefDescriber implements Describer {
+  @override
+  @neverInline
+  String describe(String first, String second, String third) => 'only $second';
+
+  @override
+  @neverInline
+  String describeBriefly(String first, {String? second}) => 'only $first';
+}
+
 class DescriberPassingOn implements Describer {
   final Describer next;
   DescriberPassingOn(this.next);
@@ -245,6 +255,9 @@ String callOfOverrideIgnoringNamedParameter(DescriberUsingLast describer, String
     detailed ? describer.describeBriefly(first, second: second) : describer.describeBriefly(first);
 
 @neverInline
+String callOmittingIgnoredParameter(BriefDescriber describer, String first) => describer.describeBriefly(first);
+
+@neverInline
 String callsOfMergedStaticAndInstanceMethod(VolumeMeter meter, int quietest, int loudest) =>
     [
       VolumeMeter.defaultRange(), VolumeMeter.defaultRange(quietest: quietest, loudest: loudest),
@@ -339,6 +352,8 @@ void exerciseFunctions() {
   use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
   use(callOfOverridePassingArgumentsOn(DescriberPassingOn(unknown()), unknown(), unknown()));
   use(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), unknown(), unknown(), unknown()));
+  use(callOmittingIgnoredParameter(BriefDescriber(), unknown()));
+  use(callThroughInterface(BriefDescriber(), unknown(), unknown()));
   use(callsOfMergedStaticAndInstanceMethod(VolumeMeter(), unknown(), unknown()));
   use(arrowFunction(unknown()));
   printMessage(unknown());

@@ -28,6 +28,8 @@ CAPTURED_VARIABLE_WITHOUT_NAME = re.compile(
 CALL_WITH_CONTEXT = re.compile(r'^ *// (.*asm\("r0 = GDT.*contextWith\(.*)', re.M)
 UNUSED_LOAD_FROM_CLOSURE = re.compile(r'^ *// (asm\("ldur .*: closure\);)', re.M)
 CONTEXT_WITHOUT_CAPTURED_PARAMETER = re.compile(r'^dynamic closuresCapturingLoopVariableAndParameter\(.*\n(?:(?!}).*\n)*?.*(contextWith\((?!arg1).*?\))', re.M)
+FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n(]*>)?\([^\[{)]*\)', re.M)
+DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -170,6 +172,20 @@ def captured_variables_without_name():
             yield f'{path.name} has a captured variable without its name: {line}'
 
 
+def required_parameters_not_declared_as_such():
+    source = (test_app / 'lib/features/functions.dart').read_text()
+    decompiled = (work / 'decompiled/dart/testapp/features/functions.dart').read_text()
+    for function in sorted(set(FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS.findall(source))):
+        for declaration in re.findall(rf'^\w.* {function}(?:<.*>)?\((?:\[|.*unknown parameters|.*other parameters unknown).*', decompiled, re.M):
+            yield f'functions.dart does not declare all parameters as required: {declaration}'
+
+
+def optional_parameters_left_out():
+    functions = (work / 'decompiled/dart/testapp/features/functions.dart').read_text()
+    for declaration in DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER.findall(functions):
+        yield f'functions.dart does not say that there can be another parameter: {declaration}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -178,7 +194,8 @@ decompile()
 flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
-flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name()]
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
+         *required_parameters_not_declared_as_such(), *optional_parameters_left_out()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

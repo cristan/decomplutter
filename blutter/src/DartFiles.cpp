@@ -478,7 +478,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		if (dartCls != nullptr)
 			dartCls->FindSourceFields();
 
-	const auto paramCountOfSelector = dispatchParameterCounts();
+	const auto parametersOfSelector = parametersOfSelectors();
 
 	std::unordered_set<const DartClass*> mixins;
 	for (const auto* dartCls : app.classes)
@@ -510,7 +510,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			&& std::ranges::none_of(dartFn.Class().Functions(),
 				[&](DartFunction* fn) { return !fn->IsClosure() && !isMethodExtractor(*fn) && fn->Name() == dartFn.Name(); });
 		const auto selector = app.DispatchTable().SelectorOffset(dartFn);
-		return dartSignature(dartFn, onlyExistsAsTearOff, clues, selector ? paramCountOfSelector.at({ *selector, dartFn.Name() }) : 0,
+		return dartSignature(dartFn, onlyExistsAsTearOff, clues, selector ? parametersOfSelector.at({ *selector, dartFn.Name() }) : ParametersInRegisters{},
 			!clues.closureName.empty() ? clues.closureName : closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
 #ifndef NO_CODE_ANALYSIS

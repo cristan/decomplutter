@@ -11,6 +11,7 @@ struct ArgumentCounts;
 struct ClassHead;
 struct DartCode;
 struct FieldsConstructor;
+struct ParametersInRegisters;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct AsmText;
@@ -44,7 +45,7 @@ private:
 	static void addRegisterParameters(DartFunction& dartFn);
 	static void findTypeArgumentsParameter(DartFunction& dartFn);
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
-	std::map<std::pair<int64_t, std::string>, int> dispatchParameterCounts();
+	std::map<std::pair<int64_t, std::string>, ParametersInRegisters> parametersOfSelectors();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();

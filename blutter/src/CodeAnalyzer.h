@@ -115,6 +115,11 @@ struct ArgumentsInRegisters {
 	// How many registers after the first maxInCpuRegisters hold either further arguments or leftovers.
 	int possibleLeftoverCount = 0;
 	bool hasArgumentInUnknownRegister = false;
+	// The most arguments that direct calls can pass, including those that the function ignores.
+	int maxPassedInCpuRegisters = 0;
+	int maxPassedInFpuRegisters = 0;
+	// Whether the direct calls show that the function takes no more arguments than those known to come in registers.
+	bool areAllKnown = false;
 
 	// The registers in which some call passes an even number except 0: the int itself, or a Smi, which is twice the int.
 	std::set<int> withEvenNumber;

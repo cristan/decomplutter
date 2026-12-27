@@ -185,6 +185,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 {
 	auto* dartFn = result.dartFn;
 	SignatureClues clues{ .closureName = result.name };
+	clues.isOfSuperclass = dartFn->IsGenerativeConstructor() && std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 	// use as app is loaded at zero
 	if (dartFn->GetAnalyzedData() != nullptr) {
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
@@ -233,7 +234,6 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {
 				for (const auto& parameter : fields->parameters)
 					clues.fieldParameters.emplace(parameter.argNumber, parameter.text);
-				clues.isOfSuperclass = std::ranges::any_of(app.classes, [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->ExtendedClass() == &dartFn->Class(); });
 			}
 		}
 		for (const auto& il : il_insns)

@@ -559,6 +559,11 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		}
 	};
 	removeArgumentsCallersLack();
+	for (auto* dartFn : app.AllFunctions()) {
+		auto& arguments = dartFn->ArgumentsFromCallers();
+		arguments.maxPassedInCpuRegisters = arguments.maxInCpuRegisters;
+		arguments.maxPassedInFpuRegisters = arguments.maxInFpuRegisters;
+	}
 	ArgumentCountNarrower narrower(app, calledFunctionsWithoutAnalysis, argumentsOfDispatchCall);
 	narrower.AddReadArguments();
 	narrower.AddDescribedArguments(registerCountsInDescriptors);
@@ -651,9 +656,18 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 	for (const auto* dartFn : std::views::values(app.functions))
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn))
 			namesOfSelector[*selector].insert(dartFn->Name());
+	const auto mayLackOptionalArgument = [](dart::ArrayPtr descriptor) { return descriptor != dart::Array::null() && dart::ArgumentsDescriptor(dart::Array::Handle(descriptor)).TypeArgsLen() == 0; };
+	const auto areAllWritten = [](const std::set<int>& writtenIndexes, int count) {
+		return std::ranges::all_of(std::views::iota(0, count), [&](int index) { return writtenIndexes.contains(index); });
+	};
 	std::unordered_map<const DartFunction*, ArgumentCounts> countsOfFunction;
 	for (auto* dartFn : std::views::values(app.functions)) {
 		auto [onStack, typeArguments, argumentsDescriptors] = countsOfCallee[dartFn];
+		auto& inRegisters = dartFn->ArgumentsFromCallers();
+		// A direct call of merged code can be meant for a function that takes fewer parameters.
+		inRegisters.areAllKnown = onStack == std::set{ 0 } && dartFn->CallableFunctionsWithItsCode().size() <= 1 && !inRegisters.hasArgumentInUnknownRegister
+			&& std::ranges::none_of(argumentsDescriptors, mayLackOptionalArgument)
+			&& areAllWritten(inRegisters.writtenCpuRegisterIndexes, inRegisters.maxPassedInCpuRegisters) && areAllWritten(inRegisters.writtenFpuRegisterIndexes, inRegisters.maxPassedInFpuRegisters);
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
 			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
@@ -661,23 +675,24 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			if (namesOfSelector[*selector].size() == 1)
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 		}
-		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, dartFn->ArgumentsFromCallers().typeArgumentCount.value_or(0)), argumentsDescriptors };
+		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, inRegisters.typeArgumentCount.value_or(0)), argumentsDescriptors };
 	}
 	return countsOfFunction;
 }
 
-// Returns the highest number of explicit parameters that any method is seen to take in registers,
-// by the offset of its selector in the dispatch table and its name.
+// Returns what is known of a method's explicit parameters, by the offset of its selector in the dispatch table and its name.
 // Methods with the same selector override each other or the same method, like the `build` of two widgets,
 // so their callers pass them the same arguments in registers, also when one of them doesn't read them.
 // Selectors of unrelated classes can have the same offset, so the name is part of the key. Unrelated methods that share both are counted together.
-std::map<std::pair<int64_t, std::string>, int> DartDumper::dispatchParameterCounts()
+std::map<std::pair<int64_t, std::string>, ParametersInRegisters> DartDumper::parametersOfSelectors()
 {
-	std::map<std::pair<int64_t, std::string>, int> counts;
+	std::map<std::pair<int64_t, std::string>, ParametersInRegisters> parametersOfSelector;
 	for (auto* dartFn : std::views::values(app.functions))
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
-			auto& count = counts[{ *selector, dartFn->Name() }];
-			count = std::max(count, explicitParameters(*dartFn).count);
+			auto& parameters = parametersOfSelector[{ *selector, dartFn->Name() }];
+			const auto ofMethod = explicitParameters(*dartFn);
+			parameters.count = std::max(parameters.count, ofMethod.count);
+			parameters.mayHaveMore &= ofMethod.mayHaveMore;
 		}
-	return counts;
+	return parametersOfSelector;
 }
