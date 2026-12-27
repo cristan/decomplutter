@@ -123,6 +123,19 @@ class DescriberUsingLast implements Describer {
   String describeBriefly(String first, {String? second}) => '$first...';
 }
 
+class DescriberPassingOn implements Describer {
+  final Describer next;
+  DescriberPassingOn(this.next);
+
+  @override
+  @neverInline
+  String describe(String first, String second, String third) => next.describe(first, second, third);
+
+  @override
+  @neverInline
+  String describeBriefly(String first, {String? second}) => next.describeBriefly(first, second: second);
+}
+
 @neverInline
 String argumentOfUnusedParameter(DescriberUsingLast describer, String second) => describer.describe('first', second, 'third');
 
@@ -211,6 +224,9 @@ String callWithDoubleAndOptionalPositional(VolumeMeter meter, String channel, do
 
 @neverInline
 String callThroughInterface(Describer describer, String first, String second) => describer.describeBriefly(first, second: second);
+
+@neverInline
+String callOfOverridePassingArgumentsOn(DescriberPassingOn describer, String first, String second) => describer.describeBriefly(first, second: second);
 
 @neverInline
 String callOfOverrideIgnoringNamedParameter(DescriberUsingLast describer, String first, String second, bool detailed) =>
@@ -307,6 +323,7 @@ void exerciseFunctions() {
   use(callWithDoubleAndOptionalPositional(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
+  use(callOfOverridePassingArgumentsOn(DescriberPassingOn(unknown()), unknown(), unknown()));
   use(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), unknown(), unknown(), unknown()));
   use(callsOfMergedStaticAndInstanceMethod(VolumeMeter(), unknown(), unknown()));
   use(arrowFunction(unknown()));

@@ -469,6 +469,8 @@ bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const IL
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
+	if (fn.ArgumentsFromCallers().hasArgumentInUnknownRegister)
+		return std::nullopt;
 	Consumed argumentsConsumed;
 	DartText typesText;
 	std::vector<std::optional<Expression>> arguments;

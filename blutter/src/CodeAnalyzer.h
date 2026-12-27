@@ -114,6 +114,7 @@ struct ArgumentsInRegisters {
 	int maxInFpuRegisters{ (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs) };
 	// How many registers after the first maxInCpuRegisters hold either further arguments or leftovers.
 	int possibleLeftoverCount = 0;
+	bool hasArgumentInUnknownRegister = false;
 
 	// The registers in which some call passes an even number except 0: the int itself, or a Smi, which is twice the int.
 	std::set<int> withEvenNumber;

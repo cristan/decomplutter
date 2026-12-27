@@ -222,6 +222,8 @@ public:
 	// Counts each register that a function reads, or passes on untouched in a direct call to one that reads it,
 	// and all registers before it.
 	void AddReadArguments();
+	// Adds the arguments that a function ignores, which only the arguments descriptors of its calls count.
+	static void AddDescribedArguments(const std::map<DartFunction*, int>& registerCountsInDescriptors);
 	// Lowers the highest possible counts, for registers that no called code reads. Returns whether any changed.
 	bool RemoveUnreadArguments();
 
@@ -368,6 +370,19 @@ void ArgumentCountNarrower::AddReadArguments()
 	}
 }
 
+void ArgumentCountNarrower::AddDescribedArguments(const std::map<DartFunction*, int>& registerCountsInDescriptors)
+{
+	for (const auto& [fn, describedCount] : registerCountsInDescriptors) {
+		auto& arguments = fn->ArgumentsFromCallers();
+		const int countInCpuRegisters = describedCount - arguments.MinInFpuRegisters();
+		if (countInCpuRegisters <= arguments.MinInCpuRegisters())
+			continue;
+		arguments.hasArgumentInUnknownRegister = arguments.MinInFpuRegisters() < arguments.maxInFpuRegisters;
+		if (!arguments.hasArgumentInUnknownRegister && countInCpuRegisters <= arguments.maxInCpuRegisters)
+			arguments.writtenCpuRegisterIndexes.insert(countInCpuRegisters - 1);
+	}
+}
+
 bool ArgumentCountNarrower::RemoveUnreadArguments()
 {
 	for (auto* fn : functions)
@@ -435,6 +450,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	std::vector<HeldArgument> heldSinceEntry;
 	std::set<ArgumentsInRegisters*> passingOnStackWithoutDescriptor;
 	std::set<DartFunction*> calledFunctionsWithoutAnalysis;
+	std::map<DartFunction*, int> registerCountsInDescriptors;
 	struct Leftovers {
 		int firstIndex;
 		int64_t dispatchOffset;
@@ -459,6 +475,11 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			auto& passed = callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall[il->Start()];
 			if (callee != nullptr && callee->AsFunction()->GetAnalyzedData() == nullptr)
 				calledFunctionsWithoutAnalysis.insert(callee->AsFunction());
+			if (const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(il.get())); callee != nullptr && !descriptor.IsNull()) {
+				const dart::ArgumentsDescriptor described(descriptor);
+				auto& count = registerCountsInDescriptors[callee->AsFunction()];
+				count = std::max(count, (int)(described.Count() - described.Size()));
+			}
 			if (callee == nullptr) {
 				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
 				passed.writtenCpuRegisterIndexes.insert(0);
@@ -540,6 +561,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	removeArgumentsCallersLack();
 	ArgumentCountNarrower narrower(app, calledFunctionsWithoutAnalysis, argumentsOfDispatchCall);
 	narrower.AddReadArguments();
+	narrower.AddDescribedArguments(registerCountsInDescriptors);
 	// Removing unread arguments also lowers the maximum of a call that does fill the registers, which would then seem to pass all its arguments on the stack.
 	std::erase_if(passingOnStackWithoutDescriptor, [](const auto* passed) { return passed->MinInCpuRegisters() > 0; });
 	while (narrower.RemoveUnreadArguments())

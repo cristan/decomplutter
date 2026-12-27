@@ -39,6 +39,10 @@ void main() {
     expect(callWithDoubleAndOptionalPositional(VolumeMeter(), 'right', -3.25, 'LUFS', false), 'right -3.25 dB');
   });
 
+  test('describes an app with its version when another describer does the work', () {
+    expect(callOfOverridePassingArgumentsOn(DescriberPassingOn(DescriberUsingAll()), 'LocalSend', '1.18.1'), 'LocalSend-1.18.1');
+  });
+
   test('describes only the name, also when the version is given', () {
     expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'LocalSend', '1.18.1', true), 'LocalSend...');
     expect(callOfOverrideIgnoringNamedParameter(DescriberUsingLast(), 'Aves', '1.15.14', false), 'Aves...');
