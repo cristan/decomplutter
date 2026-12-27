@@ -589,7 +589,7 @@ private:
 };
 
 // An operation whose loads and calculations aren't added yet.
-// Each is part of it when only operations read the result.
+// Each is part of it when only the code of operations reads the result, and not their Dart.
 struct FoundOperation {
 	std::set<uint64_t> instructionAddrs;
 	std::vector<SsaValue*> computedValues;
@@ -711,8 +711,12 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			readAddrsOf[value].push_back(read.first);
 	for (const auto& [addr, value] : code.Reaching().returnOf)
 		readAddrsOf[value].push_back(addr);
+	std::unordered_set<const SsaValue*> valuesInDart;
+	for (const auto& operation : foundOperations)
+		for (const SsaValue* value : operation.create({})->ReadValues())
+			valuesInDart.insert(value);
 	const auto isReadOnlyByOperations = [&](const SsaValue* value) {
-		return std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrsOfOperations.contains(addr); }) && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0;
+		return !valuesInDart.contains(value) && std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrsOfOperations.contains(addr); }) && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0;
 	};
 	for (auto& operation : foundOperations) {
 		// The loop also visits the values that it adds.
