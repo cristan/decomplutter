@@ -47,6 +47,11 @@ void main() {
     expect(copiedListIndexAssignment(['Documents', 'DCIM', 'Music'], 1, 'Pictures'), ['Documents', 'Pictures', 'Music']);
   });
 
+  test('replaces both folders when the second has no name', () {
+    expect(constantIndexAssignments(['Pictures', '']), ['Documents', 'DCIM']);
+    expect(constantIndexAssignments(['Pictures', 'Music']), ['Pictures', 'Music']);
+  });
+
   test('lists the waiting times: one second and five minutes', () {
     expect(neverConstant(constListOfObjects)().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });

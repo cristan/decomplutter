@@ -175,11 +175,15 @@ bool isListElement(const ArrayOp& arrayOp) {
 	return arrayOp.arrType == ArrayOp::List && arrayOp.size == dart::kCompressedWordSize;
 }
 
-bool mayResizeGrowableList(ILInstr* il) {
+bool storesField(const FunctionInstructions& code, const ILInstr* il, const SsaValue* object, intptr_t offset) {
+	const auto* store = il->Kind() == ILInstr::StoreField ? static_cast<const StoreFieldInstr*>(il) : nullptr;
+	return store != nullptr && offsetInObject(store->offset) == offset && code.ValueReadAt(store->Start(), store->objReg) == object;
+}
+
+bool mayResizeList(const FunctionInstructions& code, const SsaValue* list, ILInstr* il) {
 	if (il->Kind() != ILInstr::StoreField)
 		return callsOrStoresField(il);
-	const auto offset = offsetInObject(static_cast<StoreFieldInstr*>(il)->offset);
-	return offset == dart::GrowableObjectArray::length_offset() || offset == dart::GrowableObjectArray::data_offset();
+	return storesField(code, il, list, dart::GrowableObjectArray::length_offset()) || storesField(code, il, list, dart::GrowableObjectArray::data_offset());
 }
 
 // Returns the register that the instruction stores, or nothing when it loads something.
@@ -294,10 +298,7 @@ public:
 			return std::nullopt;
 
 		const auto afterGrowth = code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, il->Start());
-		const auto lengthStore = std::ranges::find_if(afterGrowth, [&](const auto& other) {
-			auto* store = code.InstructionOfKindAt<StoreFieldInstr>(other->Start(), ILInstr::StoreField);
-			return store != nullptr && offsetInObject(store->offset) == dart::GrowableObjectArray::length_offset() && code.ValueReadAt(store->Start(), store->objReg) == list.object;
-		});
+		const auto lengthStore = std::ranges::find_if(afterGrowth, [&](const auto& other) { return storesField(code, other.get(), list.object, dart::GrowableObjectArray::length_offset()); });
 		if (lengthStore == afterGrowth.end())
 			return std::nullopt;
 		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(lengthStore->get())->valReg);
@@ -512,7 +513,7 @@ private:
 	}
 
 	bool isUnchangedBetween(const List& list, uint64_t from, uint64_t to) const {
-		return list.dataLoad == nullptr || !code.AnyInstructionBetween(from, to, mayResizeGrowableList);
+		return list.dataLoad == nullptr || !code.AnyInstructionBetween(from, to, [&](ILInstr* il) { return mayResizeList(code, list.object, il); });
 	}
 
 	// Returns whether the value is the length that the list has at the address.
@@ -522,7 +523,7 @@ private:
 			value = finalReplacement(value);
 			if (value->kind == SsaValue::Phi) {
 				ILInstr* firstInstruction = code.InstructionsIn(value->block).front().get();
-				if ((list.dataLoad != nullptr && mayResizeGrowableList(firstInstruction)) || !isUnchangedBetween(list, firstInstruction->Start(), readAddr))
+				if ((list.dataLoad != nullptr && mayResizeList(code, list.object, firstInstruction)) || !isUnchangedBetween(list, firstInstruction->Start(), readAddr))
 					return false;
 				const auto ends = code.Cfg().EndsOfPathsInto(value->block);
 				return !visited.insert(value).second || std::ranges::all_of(std::views::iota(size_t{ 0 }, ends.size()), [&](size_t i) { return isLengthAt(value->operands[i], ends[i]); });

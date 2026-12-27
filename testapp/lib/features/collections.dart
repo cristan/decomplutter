@@ -44,6 +44,16 @@ List<String> copiedListIndexAssignment(List<String> names, int index, String nam
 }
 
 @neverInline
+List<String> constantIndexAssignments(List<String> names) {
+  final copy = [...names];
+  if (copy[1].isEmpty) {
+    copy[0] = 'Documents';
+    copy[1] = 'DCIM';
+  }
+  return copy;
+}
+
+@neverInline
 List<int> listAdd(List<int> numbers, int value) {
   numbers.add(value);
   return numbers;
@@ -342,6 +352,7 @@ void exerciseCollections() {
   use(listIndexAssignment(unknown(), unknown()));
   use(constListIndex(unknown()));
   use(copiedListIndexAssignment(unknown(), unknown(), unknown()));
+  use(constantIndexAssignments(unknown()));
   use(listAdd(unknown(), unknown()));
   use(listLength(unknown()));
   use(listFirst(unknown()));
