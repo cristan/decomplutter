@@ -7,7 +7,8 @@ namespace {
 
 // A list literal, such as `<String>["-Command", script]`.
 // The code fills an array with the elements, and then creates a growable list and stores the array and the length in it.
-// For an empty list it calls the factory of the growable list with length 0 instead.
+// For an empty list it calls the factory of the growable list with length 0 instead,
+// or stores a constant empty array.
 class ListLiteral : public Operation {
 public:
 	ListLiteral(SsaValue* list, const std::set<uint64_t>& instructionAddrs, const VarValue& typeArguments, std::vector<FilledArray::Element> elements)
@@ -64,6 +65,9 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, Cal
 	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
+	const auto* constantData = data != nullptr ? code.LoadedConstant(data) : nullptr;
+	if (lengthStore->second->valReg == A64::Register::ZR && LengthOfConstantList(constantData) == 0)
+		return std::make_unique<ListLiteral>(list->object, list->instructionAddrs, *typeArguments, std::vector<FilledArray::Element>{});
 	const auto isHiddenFromDart = [&](uint64_t addr) {
 		return isInOperation(addr) && std::ranges::none_of(operations.AllContaining(addr), [&](const Operation* operation) { return std::ranges::count(operation->ReadValues(), data) != 0; });
 	};

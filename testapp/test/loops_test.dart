@@ -37,6 +37,14 @@ void main() {
     expect(addInSomeIterations(80), [1, 2, 4, 5, 8, 10, 16, 20, 40, 80]);
   });
 
+  test('gives each row one number more than the row before', () {
+    expect(newListInLoop(3), [
+      [1],
+      [1, 2],
+      [1, 2, 3],
+    ]);
+  });
+
   test('keeps a list without negative numbers as it is', () {
     expect(listChangedDuringForIn([]), []);
     expect(listChangedDuringForIn([443, 53317]), [443, 53317]);

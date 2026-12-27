@@ -26,6 +26,15 @@ std::optional<int64_t> Immediate(const VarValue* constant)
 	return integer != nullptr && integer->intTypeId == VarValue::NativeInt ? std::optional(integer->val) : std::nullopt;
 }
 
+std::optional<int64_t> LengthOfConstantList(const VarValue* constant)
+{
+	if (constant == nullptr)
+		return std::nullopt;
+	if (constant->RawTypeId() == dart::kArrayCid)
+		return dart::Array::Handle(static_cast<const VarArray*>(constant)->ptr).Length();
+	return constant->RawTypeId() == VarValue::Collection ? static_cast<const VarCollection*>(constant)->ListLength() : std::nullopt;
+}
+
 std::string VarDouble::ToString() const
 {
 	return renderDartDouble(val);

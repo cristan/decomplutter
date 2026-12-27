@@ -138,6 +138,19 @@ List<int> addInSomeIterations(int number) {
 }
 
 @neverInline
+List<List<int>> newListInLoop(int count) {
+  final rows = <List<int>>[];
+  for (var length = 1; length <= count; length++) {
+    final row = <int>[];
+    for (var number = 1; number <= length; number++) {
+      row.add(number);
+    }
+    rows.add(row);
+  }
+  return rows;
+}
+
+@neverInline
 List<int> listChangedDuringForIn(List<int> numbers) {
   final remaining = [...numbers];
   for (final number in remaining) {
@@ -275,6 +288,7 @@ void exerciseLoops() {
   use(elementsChangedInLoop(unknown()));
   use(addInLoopUntilBreak(unknown()));
   use(addInSomeIterations(unknown()));
+  use(newListInLoop(unknown()));
   use(listChangedDuringForIn(unknown()));
   use(forEachWithClosure(unknown()));
   use(loopOverMap(unknown()));

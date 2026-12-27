@@ -605,7 +605,10 @@ private:
 	bool isStoredAt(const List& list, intptr_t offset, SsaValue* value, uint64_t addr) const {
 		return std::ranges::any_of(code.All(), [&](const auto& il) {
 			SsaValue* stored = storesField(code, il.get(), list.object, offset) ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il.get())->valReg) : nullptr;
-			return stored != nullptr && code.WithoutIntConversion(stored) == code.WithoutIntConversion(value) && code.AlwaysRunsBefore(il->Start(), addr) && isUnchangedBetween(list, offset, il->Start(), addr);
+			// The code can load the empty array again instead of reading it from the list.
+			const auto isEmptyArray = [&](const SsaValue* array) { return LengthOfConstantList(code.LoadedConstant(array)) == 0; };
+			const bool isSame = stored != nullptr && (code.WithoutIntConversion(stored) == code.WithoutIntConversion(value) || (isEmptyArray(stored) && isEmptyArray(value)));
+			return isSame && code.AlwaysRunsBefore(il->Start(), addr) && isUnchangedBetween(list, offset, il->Start(), addr);
 		});
 	}
 
@@ -632,11 +635,14 @@ private:
 	}
 
 	bool hasConstantLengthAt(const List& list, int64_t length, uint64_t addr) const {
-		if (const auto* constant = code.LoadedConstant(list.object); constant != nullptr && constant->RawTypeId() == VarValue::Collection)
-			return static_cast<const VarCollection*>(constant)->ListLength() == length;
+		if (const auto constantLength = LengthOfConstantList(code.LoadedConstant(list.object)))
+			return constantLength == length;
 		const auto writers = code.LastWritersBefore(addr, [&](ILInstr* il) { return mayStoreField(code, il, list.object, list.LengthOffset()); });
 		return list.dataLoad != nullptr && std::ranges::all_of(writers, [&](const ILInstr* writer) {
-			return writer != nullptr && storesField(code, writer, list.object, list.LengthOffset()) && code.ConstantIntStoredBy(*static_cast<const StoreFieldInstr*>(writer)) == length;
+			if (writer == nullptr || !storesField(code, writer, list.object, list.LengthOffset()))
+				return false;
+			const auto& store = *static_cast<const StoreFieldInstr*>(writer);
+			return (store.valReg == A64::Register::ZR ? 0 : code.ConstantIntStoredBy(store)) == length;
 		});
 	}
 
