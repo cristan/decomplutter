@@ -67,6 +67,16 @@ List<String> listAddConstant(List<String> names) {
 }
 
 @neverInline
+List<String> listAddAfterClear(List<String> names, String name) {
+  final copy = [...names];
+  if (copy.length > 1) {
+    copy.clear();
+    copy.add(name);
+  }
+  return copy;
+}
+
+@neverInline
 int listLength(List<int> numbers) => numbers.length;
 
 @neverInline
@@ -377,6 +387,7 @@ void exerciseCollections() {
   use(constantIndexAssignments(unknown()));
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
+  use(listAddAfterClear(unknown(), unknown()));
   use(listLength(unknown()));
   use(listLengthBeforeLastAdd(unknown(), unknown()));
   use(listFirst(unknown()));

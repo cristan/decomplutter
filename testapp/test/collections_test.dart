@@ -56,6 +56,11 @@ void main() {
     expect(listAddConstant(['Documents', 'DCIM']), ['Documents', 'DCIM', 'Music']);
   });
 
+  test('replaces two or more folders with another one', () {
+    expect(listAddAfterClear(['Documents'], 'Music'), ['Documents']);
+    expect(listAddAfterClear(['Documents', 'DCIM'], 'Music'), ['Music']);
+  });
+
   test('lists the waiting times: one second and five minutes', () {
     expect(neverConstant(constListOfObjects)().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });

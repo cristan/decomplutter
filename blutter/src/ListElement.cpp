@@ -280,12 +280,17 @@ public:
 		const List list{ code.ValueReadAt(dataLoad->Start(), dataLoad->objReg), { dataLoad->Start(), dataLoad->objReg }, dataLoad };
 		const int block = code.BlockOf(il->Start());
 		const auto preds = code.Cfg().ReachablePreds(block);
-		const auto growBlock = std::ranges::find_if(preds, [&](int pred) { return growCallIn(pred, list.object) != nullptr; });
-		if (list.object == nullptr || code.BlockOf(dataLoad->Start()) != block || preds.size() != 2 || growBlock == preds.end())
+		if (list.object == nullptr || code.BlockOf(dataLoad->Start()) != block || preds.size() != 2)
+			return std::nullopt;
+		const auto growBlock = std::ranges::find_if(preds, [&](int pred) {
+			const int otherPred = preds[pred == preds[0]];
+			return growCallIn(pred, list.object) != nullptr && code.Cfg().ReachablePreds(pred) == std::vector{ otherPred };
+		});
+		if (growBlock == preds.end())
 			return std::nullopt;
 		const int blockBefore = preds[growBlock == preds.begin()];
 		const auto branch = code.EqualityBranchAtEndOf(blockBefore);
-		if (!branch || code.Cfg().ReachablePreds(*growBlock) != std::vector{ blockBefore } || code.BlockOf(branch->targetWhereEqual) != *growBlock || !isLengthOf(list, length, branch->compare->Start()))
+		if (!branch || code.BlockOf(branch->targetWhereEqual) != *growBlock || !isLengthOf(list, length, branch->compare->Start()))
 			return std::nullopt;
 		SsaValue* compared = code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg);
 		SsaValue* capacity = branch->compare->rhs.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(branch->compare->Start(), branch->compare->rhs.reg) : nullptr;
