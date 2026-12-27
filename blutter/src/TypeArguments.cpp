@@ -1,11 +1,11 @@
 #include "pch.h"
 #include "TypeArguments.h"
 #include "CodeAnalyzer.h"
+#include "DartApp.h"
 #include "DartClass.h"
 #include "DartClassHeader.h"
 #include "DartStub.h"
 #include "FunctionContexts.h"
-#include "FunctionInstructions.h"
 #include "il.h"
 #include <algorithm>
 #include <format>
@@ -167,7 +167,12 @@ std::optional<std::string> OwnTypeArgumentsText(const FunctionInstructions& code
 	return names.empty() ? "typeArguments" : inAngleBrackets(names);
 }
 
-std::optional<std::string> NameableTypeArgumentsText(const FunctionInstructions& code, FunctionContexts& contexts, SsaValue* value, size_t count, bool isObfuscated, const ClassNameWriter& writeClassName, Consumed& consumed) {
+PassedTypeArguments::PassedTypeArguments(const FunctionInstructions& code, FunctionContexts& contexts, const RegisterRead& read, size_t count)
+	: code(code), contexts(contexts), read(read), count(count), value(code.ValueOf(read)), constant(code.ConstantOf(read)) {}
+
+std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	if (constant != nullptr)
+		return TypeArgumentsText(*constant, count, writeClassName, consumed);
 	if (value == nullptr)
 		return std::nullopt;
 	const auto textOfNames = [&](const std::vector<std::string>& names) {
@@ -178,7 +183,7 @@ std::optional<std::string> NameableTypeArgumentsText(const FunctionInstructions&
 	if (HoldsOwnTypeArguments(code, value, addrs))
 		return textOfNames(code.Params().typeArguments->parameterNames);
 	const auto* thisClass = contexts.ThisClass();
-	const bool isThisClassCommented = thisClass != nullptr && isCommentedInDartFolder(*thisClass, isObfuscated);
+	const bool isThisClassCommented = thisClass != nullptr && isCommentedInDartFolder(*thisClass, code.App().IsObfuscated());
 	const auto holdsTypeArgumentsOfThis = [&](const SsaValue* held) {
 		const auto* load = held != nullptr && thisClass != nullptr ? code.FieldLoadOf(held) : nullptr;
 		if (load == nullptr || (int32_t)load->offset + dart::kHeapObjectTag != thisClass->TypeArgumentsOffset() || !contexts.IsThis(code.ValueReadAt(load->Start(), load->objReg)))
@@ -194,13 +199,12 @@ std::optional<std::string> NameableTypeArgumentsText(const FunctionInstructions&
 			names.push_back(isThisClassCommented ? std::format("X{}", i) : TypeParameterName(parameters, i));
 		return textOfNames(names);
 	}
-	if (const auto instantiated = instantiationSkippedForNull(code, value)) {
-		value = instantiated->value;
-		addrs.insert(instantiated->instructionAddrs.begin(), instantiated->instructionAddrs.end());
-	}
-	const auto* call = instantiationOf(code, value);
-	const auto* constant = call != nullptr ? code.ConstantReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }) : nullptr;
-	if (constant == nullptr)
+	const auto chosen = instantiationSkippedForNull(code, value);
+	if (chosen)
+		addrs.insert(chosen->instructionAddrs.begin(), chosen->instructionAddrs.end());
+	const auto* call = instantiationOf(code, chosen ? chosen->value : value);
+	const auto* uninstantiated = call != nullptr ? code.ConstantReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }) : nullptr;
+	if (uninstantiated == nullptr)
 		return std::nullopt;
 	addrs.insert(call->Start());
 	DartTypeScope scope;
@@ -210,5 +214,10 @@ std::optional<std::string> NameableTypeArgumentsText(const FunctionInstructions&
 	}
 	if (HoldsOwnTypeArguments(code, code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), addrs))
 		scope.functionTypeParams = code.Params().typeArguments->parameterNames;
-	return TypeArgumentsText(*constant, count, writeClassName, consumed, 0, scope);
+	return TypeArgumentsText(*uninstantiated, count, writeClassName, consumed, 0, scope);
+}
+
+std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, Consumed& consumed) const {
+	const auto object = writeValue(read.addr, read.reg, consumed);
+	return object ? std::optional("/* <" + object->text + "> */") : std::nullopt;
 }

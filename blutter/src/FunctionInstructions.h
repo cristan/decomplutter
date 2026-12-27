@@ -83,6 +83,12 @@ struct InitializedObject {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// An instruction that reads a register, such as a call or the store that puts an argument on the stack.
+struct RegisterRead {
+	uint64_t addr;
+	A64::Register reg;
+};
+
 // Returns the values and, for each that depends on the path, what it can be on each path.
 std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> values);
 
@@ -161,7 +167,8 @@ public:
 	// Returns nothing when the instruction creates no closure or when the closure isn't known.
 	std::optional<CreatedClosure> ClosureCreatedBy(ILInstr* il) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
-	SsaValue* ArgumentIn(ILInstr* call, A64::Register reg) const;
+	SsaValue* ArgumentIn(const ILInstr* call, A64::Register reg) const { return ValueOf({ call->Start(), reg }); }
+	SsaValue* ValueOf(const RegisterRead& read) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.
 	SsaValue* FirstArgument(ILInstr* call) const;
 	// Returns null when they aren't constant.
@@ -174,6 +181,10 @@ public:
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;
+	// Like ConstantReadAt, but also returns null and 0 from the registers that always hold them.
+	const VarValue* ConstantOf(const RegisterRead& read) const;
+	// Returns the store of the call's stack argument in the slot, counted in words above SP.
+	std::optional<RegisterRead> ReadOfStackArgument(const ILInstr* call, int slot) const;
 	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
 	const VarValue* StackArgumentConstant(const ILInstr* call, int slot) const;
 	std::optional<int64_t> ImmediateReadAt(uint64_t addr, const CompareInstr::Operand& operand) const;

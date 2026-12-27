@@ -14,6 +14,7 @@ class DartNames;
 class FunctionContexts;
 class FunctionInstructions;
 class FunctionValues;
+class PassedTypeArguments;
 struct DecompilationContext;
 
 // Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
@@ -96,7 +97,7 @@ private:
 	std::optional<Expression> argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed);
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
 	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for type arguments that the calling function has no names for.
-	DartText typeArgumentText(SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const;
+	DartText typeArgumentText(const PassedTypeArguments& typeArguments, Consumed& consumed) const;
 	DartText typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
-	DartText typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) const;
+	DartText typeArgumentsInFirstRegister(const ILInstr* call, int count, Consumed& consumed) const;
 };

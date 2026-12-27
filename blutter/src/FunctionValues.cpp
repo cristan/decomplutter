@@ -625,7 +625,7 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 		return literal("null");
 	if (reg == A64::Register::ZR)
 		return literal("0");
-	if (SsaValue* value = code.ValueReadAt(addr, reg))
+	if (SsaValue* value = code.ValueOf({ addr, reg }))
 		return ObjectValue(value, consumed);
 	// The code often loads a constant into a scratch register, which the SSA doesn't track.
 	VarValue* constant = code.ConstantReadAt(addr, reg);

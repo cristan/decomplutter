@@ -327,10 +327,10 @@ std::optional<CreatedClosure> FunctionInstructions::ClosureCreatedBy(ILInstr* il
 	return CreatedClosure{ closure, (int)std::ranges::count_if(All(), createsItEarlier) };
 }
 
-SsaValue* FunctionInstructions::ArgumentIn(ILInstr* call, A64::Register reg) const {
-	if (SsaValue* value = ValueReadAt(call->Start(), reg))
+SsaValue* FunctionInstructions::ValueOf(const RegisterRead& read) const {
+	if (SsaValue* value = ValueReadAt(read.addr, read.reg))
 		return value;
-	const auto held = reaching.registerAtCall.find({ call->Start(), (int)reg });
+	const auto held = reaching.registerAtCall.find({ read.addr, (int)read.reg });
 	return held != reaching.registerAtCall.end() ? held->second : nullptr;
 }
 
@@ -434,16 +434,22 @@ VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg)
 	return load.reg == reg ? load.value : nullptr;
 }
 
-const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call, int slot) const {
-	const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
-	if (store == reaching.stackArgumentAtCall.end())
-		return nullptr;
-	const auto [storeAddr, reg] = store->second;
+const VarValue* FunctionInstructions::ConstantOf(const RegisterRead& read) const {
 	static const VarNull null;
 	static const VarInteger zero(0, VarValue::NativeInt);
-	if (A64::Register::Value{ reg } == A64::Register::ZR)
+	if (read.reg == A64::Register::ZR)
 		return &zero;
-	return A64::Register::Value{ reg } == A64::NULL_REG ? &null : ConstantReadAt(storeAddr, A64::Register::Value{ reg });
+	return read.reg == A64::NULL_REG ? &null : ConstantReadAt(read.addr, read.reg);
+}
+
+std::optional<RegisterRead> FunctionInstructions::ReadOfStackArgument(const ILInstr* call, int slot) const {
+	const auto store = reaching.stackArgumentAtCall.find({ call->Start(), slot });
+	return store != reaching.stackArgumentAtCall.end() ? std::optional(RegisterRead{ store->second.first, A64::Register::Value{ store->second.second } }) : std::nullopt;
+}
+
+const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call, int slot) const {
+	const auto read = ReadOfStackArgument(call, slot);
+	return read ? ConstantOf(*read) : nullptr;
 }
 
 std::span<const std::unique_ptr<ILInstr>> FunctionInstructions::InstructionsBetween(uint64_t start, uint64_t end) const {
