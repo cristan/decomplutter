@@ -73,9 +73,9 @@ bool mayBeSmi(const VarValue* value) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
+	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()),
-	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
+	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), describesUnwritableValues(describesUnwritableValues), capturedVariableDeclarations(capturedVariableDeclarations), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -492,17 +492,25 @@ std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* s
 		return std::nullopt;
 	if (*value == DartText(variable->name))
 		return DartText();
-	const std::string declaration = !contexts.IsDeclaration(store) ? "" : variable->isFinal ? "final " : "dynamic ";
+	const std::string declaration = capturedVariableDeclarations == CapturedVariableDeclarations::AboveClosures || !contexts.IsDeclaration(store) ? "" : variable->isFinal ? "final " : "dynamic ";
 	return declaration + variable->name + " = " + *value;
 }
 
-std::optional<DartText> FunctionValues::VariableDeclarations(ILInstr* il) const {
+std::optional<DartText> FunctionValues::VariablesStartingAsNull(ILInstr* il) const {
 	if (!IsCallTo(il, "AllocateContextStub"))
 		return std::nullopt;
-	DartText declarations;
-	for (const auto& name : contexts.UndeclaredVariables(code.ResultOfCallAt(il->Start())))
-		declarations += (declarations == "" ? "dynamic " : ", ") + name;
-	return declarations;
+	SsaValue* allocation = code.ResultOfCallAt(il->Start());
+	const auto variables = contexts.UndeclaredVariables(allocation);
+	DartText text;
+	if (capturedVariableDeclarations == CapturedVariableDeclarations::InBody)
+		for (const auto& variable : variables)
+			text += (text == "" ? "dynamic " : ", ") + variable;
+	else if (!variables.empty() && contexts.IsAllocatedInLoop(allocation)) {
+		for (const auto& variable : variables)
+			text += variable + " = ";
+		text += "null";
+	}
+	return text;
 }
 
 bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) const {

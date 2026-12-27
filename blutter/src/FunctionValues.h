@@ -70,12 +70,14 @@ struct NamedResult {
 	std::optional<std::string> variable;
 };
 
+enum class CapturedVariableDeclarations { InBody, AboveClosures };
+
 // Writes values a function computes as Dart expressions,
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
+		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
@@ -130,7 +132,7 @@ public:
 	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
 	std::optional<DartText> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed);
-	std::optional<DartText> VariableDeclarations(ILInstr* il) const;
+	std::optional<DartText> VariablesStartingAsNull(ILInstr* il) const;
 	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
 	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
 	// Returns the read of a field whose type the code checks, or that something may change before the code uses the value, if that read can be written.
@@ -177,6 +179,7 @@ private:
 	NullChecks& nullChecks;
 	const ShownAssembly& shown;
 	bool describesUnwritableValues;
+	CapturedVariableDeclarations capturedVariableDeclarations;
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;

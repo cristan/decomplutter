@@ -28,7 +28,7 @@ class FunctionStatements {
 public:
 	// nameOfClosure has the names by which the function can refer to the closures written inside it.
 	FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues);
+		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations);
 
 	const DartNames& Names() const { return names; }
 	FunctionValues& Values() { return values; }

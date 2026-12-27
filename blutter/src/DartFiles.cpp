@@ -112,15 +112,11 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	if (isFieldInitializer && decompiledBody && !HasUnknownArguments(statements) && decompiledBody->statements.size() == 1)
 		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
 			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
-	std::string declarations;
-	if (!decompiledBody)
-		for (const auto& name : code.newVariables)
-			declarations += std::format("  dynamic {};\n", name);
 	std::vector<DartFunctionSource> closures;
 	for (const auto& closure : code.closures)
 		if (closure.declaration)
 			closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
-	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}{}\n{}", sizeAndAddress, signature.text, marker.empty() ? "" : " ", marker, opening, declarations),
+	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}{}\n{}", sizeAndAddress, signature.text, marker.empty() ? "" : " ", marker, opening, Util::IndentedByTwo(code.declarationsAboveClosures)),
 		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),

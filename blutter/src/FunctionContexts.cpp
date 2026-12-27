@@ -298,13 +298,21 @@ std::vector<std::string> FunctionContexts::UndeclaredVariables(SsaValue* allocat
 	return names;
 }
 
-std::set<std::string> FunctionContexts::VariablesOfNewContexts() const {
-	std::set<std::string> names;
-	for (const auto& variables : std::views::values(newVariables))
+std::string FunctionContexts::DeclarationsOfNewVariables() const {
+	std::map<std::string, std::string> declarationOfVariable;
+	for (const auto& [allocation, variables] : newVariables) {
 		for (const auto& variable : std::views::values(variables))
 			if (!variable.isParameter)
-				names.insert(variable.name);
-	return names;
+				declarationOfVariable.emplace(variable.name, std::format("dynamic {};{}\n", variable.name, IsAllocatedInLoop(allocation) ? " // each loop iteration has its own" : ""));
+	}
+	std::string declarations;
+	for (const auto& declaration : std::views::values(declarationOfVariable))
+		declarations += declaration;
+	return declarations;
+}
+
+bool FunctionContexts::IsAllocatedInLoop(const SsaValue* allocation) const {
+	return code.AllLoops().InnermostAround(code.BlockOf(allocation->defAddr)) != nullptr;
 }
 
 std::set<int> FunctionContexts::CapturedArgNumbers() const {
@@ -317,7 +325,11 @@ std::set<int> FunctionContexts::CapturedArgNumbers() const {
 }
 
 std::set<std::string> FunctionContexts::VariableNames() const {
-	auto names = VariablesOfNewContexts();
+	std::set<std::string> names;
+	for (const auto& variables : std::views::values(newVariables))
+		for (const auto& variable : std::views::values(variables))
+			if (!variable.isParameter)
+				names.insert(variable.name);
 	for (const auto& variable : std::views::values(captures.variables))
 		names.insert(variable.name);
 	return names;

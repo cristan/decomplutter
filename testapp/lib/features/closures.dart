@@ -106,6 +106,26 @@ List<int Function()> closuresCapturingLoopVariable(int count) {
   return closures;
 }
 
+@neverInline
+Map<String, String> loopElementCapturedByClosure(Map<String, String> settings) {
+  final trimmedSettings = <String, String>{};
+  for (final setting in settings.entries) {
+    trimmedSettings.putIfAbsent(setting.key, () => setting.value.trim());
+  }
+  return trimmedSettings;
+}
+
+@neverInline
+List<String?> loopVariableOnlySetByClosure(Map<String, List<String>> filesOfFolder) {
+  final lastFiles = <String?>[];
+  for (final folder in filesOfFolder.entries) {
+    String? lastFile;
+    folder.value.forEach((file) => lastFile = file);
+    lastFiles.add(lastFile);
+  }
+  return lastFiles;
+}
+
 @preferInline
 bool Function(String) _isTheme(String theme) => (String name) => name == theme;
 
@@ -217,6 +237,8 @@ void exerciseClosures() {
   use(fieldOfCapturedObjectReadBeforeChange(HttpAddress(unknown(), unknown())));
   use(capturedVariableReadBeforeAnotherIsSet(unknown(), unknown()));
   use(closuresCapturingLoopVariable(unknown()));
+  use(loopElementCapturedByClosure(unknown()));
+  use(loopVariableOnlySetByClosure(unknown()));
   use(closureCapturingInlinedParameter(unknown()));
   use(closureCapturingInlinedText(unknown()));
   use(closuresCapturingInlinedParameters(unknown(), unknown()));

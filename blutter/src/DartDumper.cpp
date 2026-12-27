@@ -198,7 +198,6 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(code.Params(), [&](const DartClass& dartCls) { return names.IsNameable(dartCls); }, writeConstant);
 		auto contexts = contextsOf(code, captures, context);
-		result.newVariables = contexts.VariablesOfNewContexts();
 		if (const auto closuresInside = context.closures.find(dartFn); closuresInside != context.closures.end()) {
 			enclosing.push_back(dartFn);
 			for (const auto& [closure, capturesInside] : closuresToWrite(code, closuresInside->second, context.closureNamesOfFunction[dartFn], contexts))
@@ -212,7 +211,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const auto operations = analysis.cfg.IsIrreducible() ? Operations()
 			: FindOperations(code, context.fieldsConstructorOfClassId, contexts);
 		const auto functionStatements = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly, bool describesUnwritableValues) {
-			return FunctionStatements(code, context, contexts, names, nameOfClosure, writtenOperations, shownAssembly, describesUnwritableValues);
+			return FunctionStatements(code, context, contexts, names, nameOfClosure, writtenOperations, shownAssembly, describesUnwritableValues, result.declarationsAboveClosures.empty() ? CapturedVariableDeclarations::InBody : CapturedVariableDeclarations::AboveClosures);
 		};
 		const ShownAssembly noAssembly;
 		auto statements = functionStatements(operations, noAssembly, false);
@@ -223,6 +222,8 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 			result.calledMembers = MembersCalledOnTypes(code, statements.Values(), context);
 		}
+		if (!result.decompiledBody && declarationOf(*dartFn, clues))
+			result.declarationsAboveClosures = contexts.DeclarationsOfNewVariables();
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
 		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, contexts);
 		if (result.decompiledBody) {

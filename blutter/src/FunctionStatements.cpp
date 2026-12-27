@@ -19,9 +19,9 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 }
 
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues)
+	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues),
+	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues, capturedVariableDeclarations),
 	arguments(code, decompilationContext, names, values), calls(code, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
@@ -326,7 +326,7 @@ void FunctionStatements::writeStores() {
 			: fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
 			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
-			: values.VariableDeclarations(il.get());
+			: values.VariablesStartingAsNull(il.get());
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)

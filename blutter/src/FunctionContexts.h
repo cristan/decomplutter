@@ -72,7 +72,9 @@ public:
 
 	std::vector<std::string> UndeclaredVariables(SsaValue* allocation) const;
 
-	std::set<std::string> VariablesOfNewContexts() const;
+	std::string DeclarationsOfNewVariables() const;
+
+	bool IsAllocatedInLoop(const SsaValue* allocation) const;
 
 	std::set<int> CapturedArgNumbers() const;
 
