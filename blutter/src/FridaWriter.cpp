@@ -36,6 +36,34 @@ static std::string argumentPlaces(DartFunction& fn)
 }
 #endif
 
+static std::string fieldName(const DartClass& dartCls, int32_t offset)
+{
+	if (const auto* sourceField = dartCls.OwnSourceField(offset))
+		return sourceField->name;
+	const auto* field = dartCls.InstanceField(offset);
+	return field != nullptr && field->Ptr() != nullptr ? field->Name() : std::format("field_{:x}", offset);
+}
+
+// Returns JavaScript such as `[8,"_name"],[16,"width","double"],`, with "raw" when it is unknown whether the field holds an int or a double.
+static std::string fieldsOf(const DartClass& dartCls)
+{
+	std::string fields;
+	const auto unboxedFields = dartCls.UnboxedFieldsBitmap();
+	for (int32_t offset = dartCls.Parent()->Size(); offset < dartCls.Size(); ) {
+		const bool isUnboxed = unboxedFields.Get(offset / dart::kCompressedWordSize);
+		if (offset != dartCls.TypeArgumentsOffset()) {
+			std::string typeOfNumber;
+			if (isUnboxed) {
+				const auto type = dartCls.TypeOfUnboxedField(offset);
+				typeOfNumber = !type ? ",\"raw\"" : *type == DartClass::UnboxedType::Double ? ",\"double\"" : ",\"int\"";
+			}
+			fields += std::format("[{},{}{}],", offset, Util::Quote(fieldName(dartCls, offset)), typeOfNumber);
+		}
+		offset += isUnboxed ? (int32_t)sizeof(int64_t) : (int32_t)dart::kCompressedWordSize;
+	}
+	return fields;
+}
+
 void FridaWriter::Create(const char* filename)
 {
 	std::filesystem::copy_file(FRIDA_TEMPLATE_DIR "/frida.template.js", filename, std::filesystem::copy_options::overwrite_existing);
@@ -173,8 +201,7 @@ void FridaWriter::Create(const char* filename)
 				break;
 			case dart::kInstanceCid:
 				of << "{id:" << dartCls->Id() << ",";
-				of << "name:\"Object\",";
-				of << "size:" << AOT_Instance_InstanceSize << "},\n";
+				of << "name:\"Object\"},\n";
 				break;
 			default:
 				of << "{id:" << dartCls->Id() << ",";
@@ -186,10 +213,8 @@ void FridaWriter::Create(const char* filename)
 			of << "{";
 			of << "id:" << dartCls->Id() << ",";
 			of << "name:" << Util::Quote(dartCls->Name()) << ",";
-			of << "fbitmap:" << dartCls->FieldBitmap() << ",";
 			of << "sid:" << dartCls->Parent()->Id() << ",";
-			of << "size:" << dartCls->Size() << ",";
-			of << "argOffset:" << dartCls->TypeArgumentsOffset();// << ",";
+			of << "fields:[" << fieldsOf(*dartCls) << "]";
 			of << "},\n";
 		}
 	}

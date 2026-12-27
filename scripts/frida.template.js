@@ -161,6 +161,11 @@ function hasSimpleValue(cls) {
     return [CidNull, CidSmi, CidMint, CidDouble, CidBool, CidString, CidTwoByteString].includes(cls.id);
 }
 
+// Adds the class and the address of the object to the name, unless its value is a number, bool, String or null.
+function addValue(values, name, [tptr, cls, value]) {
+    values[hasSimpleValue(cls) ? name : `${name}!${cls.name}@${tptr.toString().slice(2)}`] = value;
+}
+
 function getDartArray(ptr, cls, depthLeft, glen = null) {
     // TODO: type arguments
     // Dart store array length as Smi
@@ -255,11 +260,6 @@ function getDartSet(ptr, cls, depthLeft) {
     return getDartLinkedHashData(ptr, cls, depthLeft, false);
 }
 
-function isFieldNative(fieldBitmap, offset) {
-    const idx = offset / CompressedWordSize;
-    return (fieldBitmap & (1 << idx)) !== 0;
-}
-
 // tptr (tagged pointer) is only for tagged object (HeapBit in address except Smi)
 // return format: value
 function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
@@ -334,60 +334,29 @@ function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
     // get value from top parent to bottom parent
     let values = {};
     while (parents.length > 0) {
-        const sscls = scls;
-        scls = parents.pop();
-        const parentValue = getInstanceValue(ptr, scls, sscls, depthLeft);
-        values[`parent!${scls.name}`] = parentValue;
+        const parent = parents.pop();
+        if (parent.fields.length > 0)
+            values[`parent!${parent.name}`] = getInstanceValue(ptr, parent, depthLeft);
     }
-    const myValue = getInstanceValue(ptr, cls, scls, depthLeft);
+    const myValue = getInstanceValue(ptr, cls, depthLeft);
     Object.assign(values, myValue);
     return values;
 }
 
-function getInstanceValue(ptr, cls, scls, depthLeft = MaxDepth) {
-    let values = {};
-    let offset = scls.size;
-    while (offset < cls.size) {
-        if (offset == cls.argOffset) {
-            // TODO: type arguments
-            offset += CompressedWordSize;
-        }
-        else if (isFieldNative(cls.fbitmap, offset)) {
-            if (PointerCompressedEnabled && !isFieldNative(cls.fbitmap, offset + CompressedWordSize))
-                console.error("Native type but use only 4 bytes");
-            
-            let val = ptr.add(offset).readU64();
-            // TODO: this might not work on javascript because all number are floating pointer (except BigInt)
-            // it is rare to find integer that larger than 0x1000_0000_0000_0000
-            //   while double is very common because of exponent value
-            // to know exact type (int or double), we have to check from register type in assembly
-            if (val <= 0x1000000000000000n || val >= 0xffffffffffff0000n) {
-                // it should be integer
-                values[`off_${offset.toString(16)}`] = val;
-            }
-            else {
-                val = ptr.add(offset).readDouble();
-                values[`off_${offset.toString(16)}`] = val;
-            }
-            offset += CompressedWordSize * 2;
+function getInstanceValue(ptr, cls, depthLeft) {
+    const values = {};
+    for (const [offset, name, type] of cls.fields) {
+        const fieldPtr = ptr.add(offset);
+        if (type === undefined) {
+            const object = getTaggedObjectValue(fieldPtr.readPointer(), depthLeft - 1);
+            if (object[1].id !== CidNull || ShowNullField)
+                addValue(values, name, object);
         }
         else {
-            // object
-            let dptr = ptr.add(offset).readPointer();
-            const [tptr, ocls, fieldValue] = getTaggedObjectValue(dptr, depthLeft - 1);
-            if (ocls.id === CidSmi) {
-                values[`off_${offset.toString(16)}!Smi`] = fieldValue;
-            }
-            else if (ocls.id !== CidNull) {
-                values[`off_${offset.toString(16)}!${ocls.name}@${tptr.toString().slice(2)}`] = fieldValue;
-            }
-            else if (ShowNullField) {
-                values[`off_${offset.toString(16)}`] = fieldValue;
-            }
-            offset += CompressedWordSize;
+            const isDouble = type === 'raw' ? isProbablyDouble(fieldPtr) : type === 'double';
+            values[name] = isDouble ? fieldPtr.readDouble() : getInt64(fieldPtr);
         }
     }
-
     return values;
 }
 
@@ -423,8 +392,7 @@ function getArguments(context, address, maxDepth) {
             result[name] = getUntaggedValue();
             return;
         }
-        const [tptr, cls, objectValue] = getTaggedObjectValue(value, maxDepth);
-        result[hasSimpleValue(cls) ? name : `${name}!${cls.name}@${tptr.toString().slice(2)}`] = objectValue;
+        addValue(result, name, getTaggedObjectValue(value, maxDepth));
     };
     for (const [name, register, kind] of places.registers) {
         const value = context[register];

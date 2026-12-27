@@ -88,7 +88,6 @@ public:
 	int32_t TypeArgumentsOffset() const { return type_argument_offset; }
 
 	int32_t Size() const { return size; }
-	uint64_t FieldBitmap() const { return unboxed_fields_bitmap.Value(); }
 	dart::UnboxedFieldBitmap UnboxedFieldsBitmap() const { return unboxed_fields_bitmap; }
 
 	std::vector<DartField*>& Fields() { return fields; }
