@@ -9,8 +9,8 @@
 #include <set>
 #include <vector>
 
-// Finds the parameters and results that are doubles in some call.
-void findWhereDoublesArePassed(const DartApp& app, const DecompilationContext& context)
+// Finds the parameters and results that are doubles in some call, and the static fields that some function sets to a double.
+void findBoxedDoubles(const DartApp& app, const DecompilationContext& context)
 {
 	// A parameter, by its index, or the result of the function.
 	using ParameterOrResult = std::pair<DartFunction*, std::optional<int>>;
@@ -36,6 +36,11 @@ void findWhereDoublesArePassed(const DartApp& app, const DecompilationContext& c
 		};
 		addValues(code.ReturnedValues(), { dartFn, std::nullopt });
 		for (const auto& il : code.All()) {
+			if (il->Kind() == ILInstr::StoreStaticField) {
+				const auto* store = static_cast<const StoreStaticFieldInstr*>(il.get());
+				if (auto* field = app.StaticFieldAt(store->fieldOffset); field != nullptr && code.IsBoxedDoubleAt(store->Start(), store->valReg))
+					field->SetHoldsDouble();
+			}
 			auto* callee = code.IsReachable(il->Start()) ? calledFunction(il.get()) : nullptr;
 			if (callee == nullptr || callee->GetAnalyzedData() == nullptr)
 				continue;
@@ -57,22 +62,5 @@ void findWhereDoublesArePassed(const DartApp& app, const DecompilationContext& c
 		else if (const auto number = dartFn->GetAnalyzedData()->params.ArgNumber(*parameterIndex))
 			dartFn->GetAnalyzedData()->params.doubleArgs.insert(*number);
 		std::ranges::copy(passedOnTo[holder], std::back_inserter(pending));
-	}
-}
-
-void findStaticFieldsWithDoubles(const DartApp& app, const DecompilationContext& context)
-{
-	for (auto* dartFn : app.AllFunctions()) {
-		auto* analyzed = dartFn->GetAnalyzedData();
-		if (analyzed == nullptr || std::ranges::none_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::StoreStaticField; }))
-			continue;
-		const FunctionAnalysis analysis(*analyzed, context);
-		for (const auto& il : analyzed->il_insns) {
-			if (il->Kind() != ILInstr::StoreStaticField)
-				continue;
-			const auto* store = static_cast<StoreStaticFieldInstr*>(il.get());
-			if (auto* field = app.StaticFieldAt(store->fieldOffset); field != nullptr && analysis.code.IsBoxedDoubleAt(store->Start(), store->valReg))
-				field->SetHoldsDouble();
-		}
 	}
 }

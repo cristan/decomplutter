@@ -473,9 +473,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	numberAndNameParameters(app, context);
 	findWhetherEvenNumbersAreSmis(app, context);
 	findWhatFieldsHold(app, context);
-	findStaticFieldsWithDoubles(app, context);
 	findWhetherReturnedIntsAreUnboxed(app, context);
-	findWhereDoublesArePassed(app, context);
+	findBoxedDoubles(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);
 #endif
