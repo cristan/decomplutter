@@ -195,7 +195,7 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 
 }  // namespace
 
-bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
+bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value, bool ignoresBoolTests) {
 	const auto isReadUnboxed = [&](const SsaValue* number, const auto& read) {
 		const ILInstr* reader = read.second == number ? code.InstructionAt(read.first.first) : nullptr;
 		if (reader == nullptr)
@@ -207,7 +207,11 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value) {
 			return (MayMakeSmi(reader) && static_cast<const BinaryOpInstr*>(reader)->width == sizeof(int64_t)) || CalculatedInt(code, reader) != nullptr;
 		case ILInstr::StoreField:
 			return static_cast<const StoreFieldInstr*>(reader)->size > dart::kCompressedWordSize && read.first.second == (int)static_cast<const StoreFieldInstr*>(reader)->valReg;
-		case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->width == sizeof(int64_t);
+		case ILInstr::Compare: {
+			const auto* compare = static_cast<const CompareInstr*>(reader);
+			const bool testsBool = compare->op == CompareInstr::Op::Tst && compare->rhs.kind == CompareInstr::Operand::Imm && compare->rhs.imm == dart::kBoolValueMask;
+			return compare->width == sizeof(int64_t) && !(ignoresBoolTests && testsBool);
+		}
 		case ILInstr::LoadArrayElement: {
 			const auto* load = static_cast<const LoadArrayElementInstr*>(reader);
 			return (int)load->arrReg != read.first.second && !load->arrayOp.hasSmiIndex;

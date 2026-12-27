@@ -20,6 +20,10 @@ void main() {
     expect([ifFlagIsSet(17), ifFlagIsSet(15), ifFlagIsSet(-1), ifFlagIsSet(-17)], ['set', 'not set', 'set', 'not set']);
   });
 
+  test('takes away the right of the group to write to a file, and keeps the rest of its mode', () {
+    expect([fileModeWithoutGroupWrite('100775'), fileModeWithoutGroupWrite('100755')], [33261, 33261]);
+  });
+
   test('says "not found" for the index -1', () {
     expect([ifIndexIsFound(-1), ifIndexIsFound(1), ifIndexIsFound(-3)], ['not found', 'found', 'found']);
   });

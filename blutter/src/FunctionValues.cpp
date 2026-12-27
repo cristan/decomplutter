@@ -240,7 +240,7 @@ std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register re
 	if (value == nullptr)
 		return std::nullopt;
 	// The bit in which the addresses of `true` and `false` differ, which is set for `false`.
-	if (mask == int64_t{ 1 } << dart::kBoolValueBitPosition && !isKnownInt(value)) {
+	if (mask == int64_t{ 1 } << dart::kBoolValueBitPosition && !isKnownInt(value) && !HoldsUnboxedInt(code, value, true)) {
 		const auto isTrue = BoolAt(addr, reg, consumed);
 		return isTrue ? std::optional(isTrue->Negated()) : std::nullopt;
 	}

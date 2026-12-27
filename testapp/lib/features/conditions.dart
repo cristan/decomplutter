@@ -53,6 +53,12 @@ String ifFlagIsSet(int flags) {
 }
 
 @neverInline
+int fileModeWithoutGroupWrite(String octalFileMode) {
+  final fileMode = int.parse(octalFileMode, radix: 8);
+  return fileMode & 16 != 0 ? fileMode - 16 : fileMode;
+}
+
+@neverInline
 String ifIndexIsFound(int index) {
   if (index == -1) {
     return 'not found';
@@ -177,6 +183,7 @@ void exerciseConditions() {
   use(ifElseChain(unknown()));
   use(ifWithoutElse(unknown()));
   use(ifFlagIsSet(unknown()));
+  use(fileModeWithoutGroupWrite(unknown()));
   use(ifIndexIsFound(unknown()));
   use(ifBelowNegativeNumber(unknown()));
   use(choiceBetweenNumbers(unknown()));

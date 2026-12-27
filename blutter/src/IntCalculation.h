@@ -36,7 +36,7 @@ bool MayBeBool(const FunctionInstructions& code, const SsaValue* value);
 bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary);
 
 // Returns whether the code uses or sets the value as an int itself, rather than as an object, which holds twice a small int.
-bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value);
+bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value, bool ignoresBoolTests = false);
 
 // Returns whether the code uses the value as an object, rather than as an unboxed int.
 bool HoldsObject(const FunctionInstructions& code, SsaValue* value);
