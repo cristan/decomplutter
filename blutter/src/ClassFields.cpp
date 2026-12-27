@@ -6,6 +6,7 @@
 #include "DartLiterals.h"
 #include "DartEmitter.h"
 #include "DartExpression.h"
+#include "FieldStore.h"
 #include "SourceClasses.h"
 #include "Util.h"
 #include "VarValue.h"
@@ -160,7 +161,9 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 		const auto type = dartField != nullptr ? typeOfConstantValues(*dartField).text : "";
 		if (type == "double")
 			return renderDartDouble(std::bit_cast<double>(bits));
-		return type == "int" || type == "num" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
+		if (type == "num")
+			return zeroInUnboxedField(&dartCls, offset);
+		return type == "int" ? std::optional(std::to_string((int64_t)bits)) : std::nullopt;
 	}
 	return constantText(dart::Object::Handle(constantFieldValue(obj, offset, app.heap_base())), app, fieldsConstructorOfClassId, writers, consumed);
 }

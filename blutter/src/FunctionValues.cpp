@@ -8,6 +8,7 @@
 #include "DartStub.h"
 #include "DecompilationContext.h"
 #include "EvaluationOrder.h"
+#include "FieldStore.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "LateFieldRead.h"
@@ -457,8 +458,16 @@ std::optional<FieldAssignment> FunctionValues::FieldStore(StoreFieldInstr* store
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
 	if (object != nullptr && store->size == 4 && (int32_t)store->offset + dart::kHeapObjectTag >= dart::UntaggedTypedData::payload_offset() && (store->valReg == A64::Register::ZR || code.ConstantIntStoredBy(*store)) && mayBeTypedData(object))
 		return std::nullopt;
-	const auto field = object != nullptr ? fieldAccessText(object, (int32_t)store->offset + dart::kHeapObjectTag, store->size, true, consumed) : std::nullopt;
-	const auto value = field ? storesZeroDouble(code.ClassIdOfCreatedList(object), store->valReg) ? "0.0" : storedValue(*store, consumed) : std::nullopt;
+	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
+	const auto field = object != nullptr ? fieldAccessText(object, offset, store->size, true, consumed) : std::nullopt;
+	if (!field)
+		return std::nullopt;
+	const auto cid = code.ClassIdOfCreatedList(object);
+	if (storesZeroDouble(cid, store->valReg))
+		return FieldAssignment{ *field, "0.0" };
+	if (store->valReg == A64::Register::ZR && store->size > dart::kCompressedWordSize && !dart::IsTypedDataClassId(cid))
+		return FieldAssignment{ *field, zeroInUnboxedField(classWithFieldsOf(object), offset) };
+	const auto value = storedValue(*store, consumed);
 	return value ? std::optional(FieldAssignment{ *field, *value }) : std::nullopt;
 }
 

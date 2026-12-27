@@ -31,6 +31,7 @@ CONTEXT_WITHOUT_CAPTURED_PARAMETER = re.compile(r'^dynamic closuresCapturingLoop
 FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n(]*>)?\([^\[{)]*\)', re.M)
 DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
+FUNCTION_WITHOUT_ZERO_NOTE = re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -193,6 +194,12 @@ def undeclared_stack_parameters():
             yield f'{path.name} reads a parameter that its function does not declare: {line}'
 
 
+def functions_without_zero_note():
+    fields = (work / 'decompiled/dart/testapp/features/fields.dart').read_text()
+    for function in FUNCTION_WITHOUT_ZERO_NOTE.findall(fields):
+        yield f'fields.dart does not say that a zero can also be a double: {function}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -202,7 +209,7 @@ flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
 flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
-         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters()]
+         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *functions_without_zero_note()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

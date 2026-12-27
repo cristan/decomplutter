@@ -4,16 +4,18 @@
 #include "FunctionInstructions.h"
 #include "VarValue.h"
 
+// The zero bits don't show whether the field's type is int or double.
+std::string zeroInUnboxedField(const DartClass* cls, int32_t offset) {
+	const auto type = cls != nullptr ? cls->TypeOfUnboxedField(offset) : std::nullopt;
+	return !type ? "0 /* or 0.0 */" : type == DartClass::UnboxedType::Double ? "0.0" : "0";
+}
+
 std::optional<Expression> storedValue(const DartClass& cls, int32_t offset, const FieldStore& store, const ValueWriter& writeValue, Consumed& consumed) {
 	if (store.constantInt)
 		return literal(std::to_string(*store.constantInt));
 	if (store.reg != A64::Register::ZR)
 		return writeValue(store.addr, store.reg, consumed);
-	if (!cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize))
-		return literal("0");
-	// The zero bits that the compiler stores in an unboxed field don't show whether its type is int or double.
-	const auto type = cls.TypeOfUnboxedField(offset);
-	return type ? std::optional(literal(type == DartClass::UnboxedType::Double ? "0.0" : "0")) : std::nullopt;
+	return literal(cls.UnboxedFieldsBitmap().Get(offset / dart::kCompressedWordSize) ? zeroInUnboxedField(&cls, offset) : "0");
 }
 
 std::map<int32_t, FieldValue> fieldValuesOf(const FunctionInstructions& code, const DartClass& cls, const std::map<int32_t, FieldStore>& storeOfField,

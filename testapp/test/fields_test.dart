@@ -48,6 +48,14 @@ void main() {
     expect(file.path, '/Music');
   });
 
+  test('the progress of a transfer starts at zero and can be set back to zero', () {
+    final transfer = createWithZeroInFieldOfUnknownType();
+    expect(addToProgress(transfer, 0.25), 0.25);
+    expect(addToProgress(transfer, 0.5), 0.75);
+    assignZeroToFieldOfUnknownType(transfer);
+    expect(addToProgress(transfer, 0.25), 0.25);
+  });
+
   test('the margin is 2% of the width of the screen', () {
     setScreenWidth(360.0);
     expect(marginOfScreen(), 7.2);

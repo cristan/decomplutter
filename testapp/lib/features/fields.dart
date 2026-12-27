@@ -194,6 +194,19 @@ class ReceivedFile {
   List<Object?> toList() => [name, size, sender, path];
 }
 
+class FileTransfer {
+  double progress = 0;
+}
+
+@neverInline
+FileTransfer createWithZeroInFieldOfUnknownType() => FileTransfer();
+
+@neverInline
+void assignZeroToFieldOfUnknownType(FileTransfer transfer) => transfer.progress = 0;
+
+@neverInline
+double addToProgress(FileTransfer transfer, double part) => transfer.progress += part;
+
 class Installation {
   Installation(this.app, this.step, this.file);
 
@@ -247,6 +260,10 @@ void exerciseFields() {
   final file = ReceivedFile(unknown(), unknown(), unknown(), unknown());
   fieldsAssignedAroundCall(Installation(unknown(), unknown(), file), unknown());
   use(file.toList());
+  final transfer = createWithZeroInFieldOfUnknownType();
+  use(addToProgress(transfer, unknown()));
+  assignZeroToFieldOfUnknownType(transfer);
+  use(addToProgress(transfer, unknown()));
   use(topLevelFinalsReadInARow());
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
