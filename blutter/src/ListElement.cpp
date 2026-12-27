@@ -711,28 +711,50 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			readAddrsOf[value].push_back(read.first);
 	for (const auto& [addr, value] : code.Reaching().returnOf)
 		readAddrsOf[value].push_back(addr);
-	std::unordered_set<const SsaValue*> valuesInDart;
+	const auto sourcesAndPhis = [&](SsaValue* value) {
+		std::vector<SsaValue*> found;
+		if (SsaValue* source = code.WithoutIntConversion(value); source != value)
+			found.push_back(source);
+		std::ranges::transform(value->operands, std::back_inserter(found), finalReplacement);
+		std::ranges::copy_if(value->users, std::back_inserter(found), [](const SsaValue* user) { return user->replacedBy == nullptr; });
+		return found;
+	};
+	std::unordered_set<const SsaValue*> hideableValues;
+	for (const auto& operation : foundOperations)
+		hideableValues.insert(operation.computedValues.begin(), operation.computedValues.end());
+	for (auto& operation : foundOperations)
+		// The loop also visits the values that it adds.
+		for (size_t i = 0; i < operation.computedValues.size(); ++i)
+			for (SsaValue* value : sourcesAndPhis(operation.computedValues[i]))
+				if (hideableValues.insert(value).second)
+					operation.computedValues.push_back(value);
+	const auto canBePartOfOperation = [&](const SsaValue* value) {
+		ILInstr* definition = code.DefinitionOf(value);
+		return value->kind == SsaValue::Phi || (definition != nullptr
+			&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition)));
+	};
+	std::erase_if(hideableValues, [&](const SsaValue* value) { return !canBePartOfOperation(value); });
 	for (const auto& operation : foundOperations)
 		for (const SsaValue* value : operation.create({})->ReadValues())
-			valuesInDart.insert(value);
-	const auto isReadOnlyByOperations = [&](const SsaValue* value) {
-		return !valuesInDart.contains(value) && std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrsOfOperations.contains(addr); }) && std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0;
-	};
-	for (auto& operation : foundOperations) {
-		// The loop also visits the values that it adds.
-		for (size_t i = 0; i < operation.computedValues.size(); ++i) {
-			const SsaValue* value = operation.computedValues[i];
-			ILInstr* definition = code.DefinitionOf(value);
-			const bool isPart = definition != nullptr && isReadOnlyByOperations(value)
-				&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition));
-			if (!isPart)
-				continue;
-			operation.instructionAddrs.insert(definition->Start());
-			addrsOfOperations.insert(definition->Start());
-			if (definition->Kind() == ILInstr::LoadInt32)
-				operation.computedValues.insert(operation.computedValues.begin() + i + 1, code.ValueReadAt(definition->Start(), static_cast<LoadInt32Instr*>(definition)->srcObjReg));
-		}
-	}
+			hideableValues.erase(value);
+	std::vector<const SsaValue*> readElsewhere;
+	do {
+		std::set<uint64_t> addrs = addrsOfOperations;
+		for (const auto* value : hideableValues)
+			if (value->kind != SsaValue::Phi)
+				addrs.insert(value->defAddr);
+		readElsewhere.clear();
+		std::ranges::copy_if(hideableValues, std::back_inserter(readElsewhere), [&](const SsaValue* value) {
+			return !std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrs.contains(addr); })
+				|| std::ranges::any_of(value->users, [&](const SsaValue* user) { return user->replacedBy == nullptr && !hideableValues.contains(user); });
+		});
+		for (const auto* value : readElsewhere)
+			hideableValues.erase(value);
+	} while (!readElsewhere.empty());
+	for (auto& operation : foundOperations)
+		for (const SsaValue* value : operation.computedValues)
+			if (hideableValues.contains(value) && value->kind != SsaValue::Phi)
+				operation.instructionAddrs.insert(value->defAddr);
 	for (const auto& operation : foundOperations)
 		operations.Add(operation.create(operation.instructionAddrs));
 }
