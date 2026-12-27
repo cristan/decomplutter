@@ -430,27 +430,27 @@ std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* 
 	return text;
 }
 
+std::optional<std::string> CallArguments::typeArgumentText(const SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const {
+	if (auto own = values.OwnTypeArguments(value, count, consumed))
+		return own;
+	if (auto instantiated = instantiatedTypeArguments(value, count, consumed))
+		return instantiated;
+	return constantTypeArguments(constant, count, consumed);
+}
+
 DartText CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
 	if (described.typeArgumentCount == 0)
 		return "";
 	const auto* passed = code.Reaching().stackArgumentAtCall.contains({ call->Start(), described.stackCount }) ? valueInStackSlot(call, described.stackCount) : nullptr;
-	if (const auto own = values.OwnTypeArguments(passed, described.typeArgumentCount, consumed))
-		return *own;
-	if (const auto instantiated = instantiatedTypeArguments(passed, described.typeArgumentCount, consumed))
-		return *instantiated;
-	const auto constant = constantTypeArguments(code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed);
-	return constant ? *constant : DartText(UnknownPart::TypeArguments);
+	const auto text = typeArgumentText(passed, code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed);
+	return text ? *text : DartText(UnknownPart::TypeArguments);
 }
 
 DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) {
 	const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[0] };
 	SsaValue* value = code.ArgumentIn(call, reg);
-	if (const auto own = values.OwnTypeArguments(value, count, consumed))
-		return *own;
-	if (const auto instantiated = instantiatedTypeArguments(value, count, consumed))
-		return *instantiated;
-	if (const auto constant = constantTypeArguments(code.ConstantReadAt(call->Start(), reg), count, consumed))
-		return *constant;
+	if (const auto text = typeArgumentText(value, code.ConstantReadAt(call->Start(), reg), count, consumed))
+		return *text;
 	const auto object = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
 	return object ? "/* <" + object->text + "> */" : DartText(UnknownPart::TypeArguments);
 }
