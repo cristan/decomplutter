@@ -990,7 +990,7 @@ std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterato
 	return std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), op, width, dstReg, CompareInstr::Operand::FromReg(lhsReg), rhs);
 }
 
-// A unary integer ALU op (neg/mvn) left over after the guard matchers above. A shifted or
+// A unary integer ALU op (neg/mvn/sxtw) left over after the guard matchers above. A shifted or
 // extended source is left unmatched, as for the binary ops.
 std::unique_ptr<UnaryOpInstr> FunctionAnalyzer::processUnaryOpInstr(AsmIterator& insn)
 {
@@ -998,6 +998,7 @@ std::unique_ptr<UnaryOpInstr> FunctionAnalyzer::processUnaryOpInstr(AsmIterator&
 	switch (insn.id()) {
 	case ARM64_INS_NEG: op = UnaryOpInstr::Op::Neg; break;
 	case ARM64_INS_MVN: op = UnaryOpInstr::Op::Not; break;
+	case ARM64_INS_SXTW: op = UnaryOpInstr::Op::SignExtendInt32; break;
 	default: return nullptr;
 	}
 	if (insn.op_count() != 2 || insn.ops(0).type != ARM64_OP_REG || insn.ops(1).type != ARM64_OP_REG)

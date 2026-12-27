@@ -930,11 +930,11 @@ public:
 	CompareInstr::Operand rhs;
 };
 
-// A unary integer ALU op (neg/mvn) left over after the guard matchers above. Writes only its
+// A unary integer ALU op (neg/mvn/sxtw) left over after the guard matchers above. Writes only its
 // destination register.
 class UnaryOpInstr : public ILInstr {
 public:
-	enum class Op { Neg, Not };
+	enum class Op { Neg, Not, SignExtendInt32 };
 
 	UnaryOpInstr(AddrRange addrRange, Op op, uint8_t width, A64::Register dstReg, A64::Register srcReg)
 		: ILInstr(UnaryOp, addrRange), op(op), width(width), dstReg(dstReg), srcReg(srcReg) {}
@@ -944,6 +944,8 @@ public:
 	}
 
 	virtual std::string ToString() {
+		if (op == Op::SignExtendInt32)
+			return std::format("{} = SignExtendInt32({})", dstReg.Name(), srcReg.Name());
 		return std::format("{} = ({}{})", dstReg.Name(), op == Op::Neg ? "-" : "~", srcReg.Name());
 	}
 

@@ -44,6 +44,8 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 }
 
 bool EvaluationOrder::isWrittenAsOperand(const ILInstr* il) const {
+	if (il->Kind() == ILInstr::UnaryOp && static_cast<const UnaryOpInstr*>(il)->op == UnaryOpInstr::Op::SignExtendInt32)
+		return WritableCalculatedInt(il) != nullptr;
 	const auto* calculation = il->Kind() == ILInstr::BinaryOp && WritableCalculatedInt(il) != nullptr ? static_cast<const BinaryOpInstr*>(il) : nullptr;
 	return calculation != nullptr && uint32Calculations.OnlyClearsHigherBits(calculation) && !uint32Calculations.NeedsMask(calculation);
 }
@@ -193,6 +195,10 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 	case ILInstr::StoreField:
 		if (const SsaValue* object = code.ValueReadAt(readAddr, static_cast<StoreFieldInstr*>(il)->objReg); object != nullptr && code.StoreInBoxedDouble(object) == il)
 			computed.push_back(object);
+		break;
+	case ILInstr::UnaryOp:
+		if (isWrittenAsOperand(il))
+			add(readAddr, static_cast<UnaryOpInstr*>(il)->dstReg);
 		break;
 	case ILInstr::BinaryOp:
 		if (NegatesBool(code, static_cast<BinaryOpInstr*>(il)) || SelectedSmiFrom(code, il) || isWrittenAsOperand(il)) {

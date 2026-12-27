@@ -151,6 +151,8 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 	case ILInstr::UnaryOp: {
 		auto* unary = static_cast<UnaryOpInstr*>(il);
+		if (unary->op == UnaryOpInstr::Op::SignExtendInt32)
+			return order.WritableCalculatedInt(il) != nullptr ? calculationOperand(il->Start(), unary->srcReg, consumed) : std::nullopt;
 		const auto operand = calculationOperand(il->Start(), unary->srcReg, consumed);
 		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence }) : std::nullopt;
 	}

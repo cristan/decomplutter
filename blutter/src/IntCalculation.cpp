@@ -119,14 +119,35 @@ bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary) 
 	return operand == nullptr || std::ranges::all_of(PossibleValuesOf({ operand }), [&](const SsaValue* possible) { return MayBeBool(code, possible); });
 }
 
+static bool isReadFromSignedIntList(const FunctionInstructions& code, const SsaValue* value) {
+	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	return definition != nullptr && definition->Kind() == ILInstr::LoadArrayElement && static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.arrType == ArrayOp::TypedSigned;
+}
+
+static bool isOnlyStoredIn32Bits(const FunctionInstructions& code, const SsaValue* value) {
+	const auto& reaching = code.Reaching();
+	const auto isValue = [&](const auto& read) { return read.second == value; };
+	if (std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0 || std::ranges::any_of(reaching.registerAtCall, isValue) || std::ranges::any_of(reaching.returnOf, isValue))
+		return false;
+	return std::ranges::all_of(reaching.useOf | std::views::filter(isValue), [&](const auto& read) {
+		const auto* store = code.InstructionOfKindAt<StoreArrayElementInstr>(read.first.first, ILInstr::StoreArrayElement);
+		return store != nullptr && read.first.second == (int)store->valReg && store->arrayOp.size == sizeof(int32_t);
+	});
+}
+
 SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il) {
 	A64::Register dstReg;
-	if (il->Kind() == ILInstr::UnaryOp && static_cast<const UnaryOpInstr*>(il)->width == sizeof(int64_t))
-		dstReg = static_cast<const UnaryOpInstr*>(il)->dstReg;
+	const auto* unary = il->Kind() == ILInstr::UnaryOp ? static_cast<const UnaryOpInstr*>(il) : nullptr;
+	if (unary != nullptr && unary->width == sizeof(int64_t))
+		dstReg = unary->dstReg;
 	else if (il->Kind() == ILInstr::BinaryOp && isIntOperator(code, static_cast<const BinaryOpInstr*>(il)))
 		dstReg = static_cast<const BinaryOpInstr*>(il)->dstReg;
 	const auto result = code.Reaching().defOf.find({ il->Start(), (int)dstReg });
-	return result != code.Reaching().defOf.end() ? result->second : nullptr;
+	if (result == code.Reaching().defOf.end())
+		return nullptr;
+	const bool needsSignExtension = unary != nullptr && unary->op == UnaryOpInstr::Op::SignExtendInt32
+		&& !isReadFromSignedIntList(code, code.ValueReadAt(il->Start(), unary->srcReg)) && !isOnlyStoredIn32Bits(code, result->second);
+	return needsSignExtension ? nullptr : result->second;
 }
 
 namespace {

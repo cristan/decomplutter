@@ -80,6 +80,14 @@ void main() {
     expect([uint16ListXorAssignment(2), uint16ListXorAssignment(2)], [4096, 0]);
   });
 
+  test('turns a number that is 1 too high for an Int32List into the lowest one', () {
+    expect(storedInInt32List(2147483648, 0), -2147483648);
+  });
+
+  test('lowers a number in a list below zero', () {
+    expect([int32ListDecrement(2), int32ListDecrement(2)], [-1, -2]);
+  });
+
   test('swaps two names', () {
     expect(listFilledSwap('DCIM', 'Music'), ['Music', 'DCIM']);
   });
