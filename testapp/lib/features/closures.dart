@@ -36,6 +36,18 @@ int Function() closureCapturingLocal(int start) {
 }
 
 @neverInline
+String Function() closureChangingCapturedIntInLoop(int separator, String text) {
+  var index = 0;
+  return () {
+    final start = index;
+    while (index < text.length && text.codeUnitAt(index) != separator) {
+      index++;
+    }
+    return text.substring(start, index++);
+  };
+}
+
+@neverInline
 String capturedIntReadBeforeChange() {
   var count = unknown<int>();
   use(() => count);
@@ -183,6 +195,7 @@ void exerciseClosures() {
   use(closureSettingField(ThemeDescription()));
   use(closureCallingOptionalCallback(unknown()));
   use(closureCapturingLocal(unknown()));
+  use(closureChangingCapturedIntInLoop(unknown(), unknown()));
   use(capturedIntReadBeforeChange());
   use(capturedTextReadBeforeChange(unknown()));
   use(capturedTextInterpolatedBeforeChange(unknown()));

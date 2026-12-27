@@ -18,6 +18,11 @@ void main() {
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);
   });
 
+  test('reads the numbers of an IP address one after the other', () {
+    final nextNumber = neverConstant<dynamic Function()>(closureChangingCapturedIntInLoop(46, '224.0.0.167'));
+    expect([nextNumber(), nextNumber(), nextNumber(), nextNumber()], ['224', '0', '0', '167']);
+  });
+
   test('recognizes the theme it was asked to look for', () {
     final isDark = neverConstant(closureCapturingInlinedParameter('dark'));
     expect(isDark('dark'), true);

@@ -245,7 +245,7 @@ bool FunctionInstructions::StoresObject(const StoreFieldInstr& store) const {
 bool FunctionInstructions::ReadsLengthOfTypedData(const SsaValue* object) const {
 	return std::ranges::any_of(il_insns, [&](const auto& il) {
 		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
-		return load != nullptr && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && ValueReadAt(load->Start(), load->objReg) == object;
+		return load != nullptr && load->isKnownSmi && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && ValueReadAt(load->Start(), load->objReg) == object;
 	});
 }
 
