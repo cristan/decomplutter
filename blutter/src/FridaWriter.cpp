@@ -4,9 +4,36 @@
 #include <filesystem>
 #include "Util.h"
 #include "DartDumper.h"
+#include "StackParams.h"
 
 #ifndef FRIDA_TEMPLATE_DIR
 #define FRIDA_TEMPLATE_DIR "scripts"
+#endif
+
+#ifndef NO_CODE_ANALYSIS
+// Returns such as `{registers:[["this","x1"],["arg0","x2","int"]],implicitName:"this",names:{},isDescribed:false,stackCount:0}`.
+static std::string argumentPlaces(DartFunction& fn)
+{
+	const auto& params = fn.GetAnalyzedData()->params;
+	std::string registers;
+	for (int i = 0; i < params.NumParam(); ++i) {
+		const auto reg = params[i].paramReg;
+		if (!reg.IsSet())
+			continue;
+		if (reg.IsDecimal()) {
+			registers += std::format("[\"{}\",\"d{}\"],", params.ArgName(i), (int)reg - (int)A64::Register::V0);
+			continue;
+		}
+		const auto isInt = fn.ArgumentsFromCallers().HoldsUnboxedInt(reg);
+		registers += std::format("[\"{}\",\"x{}\"{}],", params.ArgName(i), (int)reg, !isInt ? "" : *isInt ? ",\"int\"" : ",\"object\"");
+	}
+	std::string names;
+	for (const auto& [number, name] : params.replacementNameOfArg)
+		names += std::format("{}:\"{}\",", number, name);
+	return std::format("{{registers:[{}],implicitName:{},names:{{{}}},isDescribed:{},stackCount:{}}}",
+		registers, params.implicitParamName ? Util::Quote(*params.implicitParamName) : "null", names, ReadsArgumentsDescriptor(fn),
+		registers.empty() ? params.stackParamCount : stackParameterCountFromReads(fn.GetAnalyzedData()->il_insns));
+}
 #endif
 
 void FridaWriter::Create(const char* filename)
@@ -183,4 +210,11 @@ void FridaWriter::Create(const char* filename)
 	}
 	of << "]);\n}\n";
 
+	of << "const ArgumentPlaces = new Map([\n";
+#ifndef NO_CODE_ANALYSIS
+	for (auto* fn : app.AllFunctions())
+		if (fn->GetAnalyzedData() != nullptr && !app.IsAtTakenAddress(*fn))
+			of << std::format("[{:#x},{}],\n", fn->Address(), argumentPlaces(*fn));
+#endif
+	of << "]);\n";
 }

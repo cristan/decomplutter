@@ -63,9 +63,7 @@ class BlutterOpts {
                 if (WriteFuncNameBeforeTrace && fullName)
                     console.log(`${fullName}..`);
                 init(this.context);
-                let objPtr = getArg(this.context, 0);
-                const [tptr, cls, values] = getTaggedObjectValue(objPtr,maxDepth);
-                console.log(`${fullName} ${cls.name}@${tptr.toString().slice(2)} =`, JSON.stringify(values, null, 2));
+                console.log(fullName, JSON.stringify(getArguments(this.context, spy.address, maxDepth), nonFiniteNumberAsText, 2));
             }
         });
         console.log(`Blutter Intercept #${++this.spyCount}: ${fullName} (${spy.address})`);
@@ -400,10 +398,71 @@ function getTaggedObjectValue(tptr, depthLeft = MaxDepth) {
     return [tptr, cls, values];
 }
 
-function getArg(context, idx) {
-    // Note: argument pointer is never compressed
-    let stack = context[StackReg];
-    return stack.add(8 * idx).readPointer();
+// JSON has no infinity or NaN.
+function nonFiniteNumberAsText(key, value) {
+    return typeof value === 'number' && !Number.isFinite(value) ? `${value}` : value;
+}
+
+// Returns the arguments under the names they have in dart/. Those that the function doesn't use can be missing.
+function getArguments(context, address, maxDepth) {
+    const places = ArgumentPlaces.get(address);
+    if (places === undefined)
+        return 'unknown arguments';
+    const result = {};
+    const add = (name, value, getUntaggedValue) => {
+        if (!isTagged(value)) {
+            result[name] = getUntaggedValue();
+            return;
+        }
+        const [tptr, cls, objectValue] = getTaggedObjectValue(value, maxDepth);
+        result[hasSimpleValue(cls) ? name : `${name}!${cls.name}@${tptr.toString().slice(2)}`] = objectValue;
+    };
+    for (const [name, register, kind] of places.registers) {
+        const value = context[register];
+        if (register.startsWith('d'))
+            result[name] = value;
+        else
+            add(name, value, () => kind === 'object' ? value.toInt32() >> 1 : getIntOrSmi(value, kind === 'int'));
+    }
+    const { names, count, stackCount } = places.isDescribed ? getDescribedArguments(context)
+        : { names: [], count: places.stackCount, stackCount: places.stackCount };
+    for (let i = count - stackCount; i < count; i++) {
+        const number = places.implicitName === null ? i : i - 1;
+        const isAfterRegisters = !places.isDescribed && places.registers.length !== 0;
+        const name = names[i] ?? (isAfterRegisters ? `stackArg${i}` : number < 0 ? places.implicitName : places.names[number] ?? `arg${number}`);
+        const slot = context[StackReg].add(8 * (count - 1 - i));
+        const value = slot.readPointer();
+        add(name, value, () => names[i] !== undefined ? value.toInt32() >> 1 : isProbablyDouble(slot) ? slot.readDouble() : getIntOrSmi(value, false));
+    }
+    return result;
+}
+
+// Whether the value has the upper half that Dart gives pointers to objects.
+function isTagged(value) {
+    return value.shr(32).equals(HeapAddress.shr(32));
+}
+
+function isProbablyDouble(ptr) {
+    const number = BigInt(ptr.readS64().toString());
+    return number > 0x1000000000000000n || number < -0x1000000000000000n;
+}
+
+// An even number of 32 bits is the int itself, or a Smi, which is twice the int.
+function getIntOrSmi(value, isInt) {
+    const number = BigInt.asIntN(64, BigInt(value.toString()));
+    const int = Number.isSafeInteger(Number(number)) ? Number(number) : `${number}`;
+    const canBeSmi = !isInt && number !== 0n && number % 2n === 0n && number >= -0x80000000n && number <= 0xffffffffn;
+    return canBeSmi ? `${int} or ${value.toInt32() >> 1}` : int;
+}
+
+// Reads the arguments descriptor, which a call passes to a function with optional or type parameters.
+function getDescribedArguments(context) {
+    const entries = getDartArray(decompressPointer(context.x4).sub(1), Classes[CidArray], 1);
+    const [, count, stackCount] = entries;
+    const names = [];
+    for (let i = 4; entries[i] !== null; i += 2)
+        names[entries[i + 1]] = entries[i];
+    return { names, stackCount, count };
 }
 
 function isHeapObject(ptr) {

@@ -910,8 +910,9 @@ static std::optional<OwnTypeArguments> typeArgumentsOfOuterFunction(const DartFu
 void DartDumper::addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
 {
 	auto* data = dartFn.GetAnalyzedData();
-	if (const auto paramCount = stackParams(&dartFn, context).offsetOfParam.size())
-		setPositionsFromStackSlots(data->params, (int)paramCount);
+	data->params.stackParamCount = (int)stackParams(&dartFn, context).offsetOfParam.size();
+	if (data->params.stackParamCount != 0)
+		setPositionsFromStackSlots(data->params, data->params.stackParamCount);
 	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };

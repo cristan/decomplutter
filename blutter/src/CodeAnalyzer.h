@@ -197,6 +197,8 @@ struct FnParams {
 	std::string ToString() const;
 
 	uint8_t numFixedParam{ 0 };
+	// Is 0 when there are none, or when their number isn't known.
+	int stackParamCount{ 0 };
 	// Unlike numFixedParam, it counts the fixed parameters that neither the function nor its callers show.
 	int numSubtractedFixedParam{ 0 };
 	// The name of the implicit parameter, when the function has one.
