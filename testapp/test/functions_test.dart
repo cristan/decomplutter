@@ -57,6 +57,10 @@ void main() {
     expect(localFunction(443), 1774);
   });
 
+  test('lists two port numbers from low to high', () {
+    expect(cascade(53317, 443), [443, 53317]);
+  });
+
   test('writes "files" after the number', () {
     expect(functionCallWithNamedArgument((count, {other}) => '$count $other', 443), '443 files');
   });

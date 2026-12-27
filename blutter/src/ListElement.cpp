@@ -516,11 +516,20 @@ private:
 		return list.dataLoad == nullptr || !code.AnyInstructionBetween(from, to, [&](ILInstr* il) { return mayResizeList(code, list.object, il); });
 	}
 
+	bool isStoredLengthAt(const List& list, SsaValue* value, uint64_t addr) const {
+		return std::ranges::any_of(code.All(), [&](const auto& il) {
+			SsaValue* stored = storesField(code, il.get(), list.object, dart::GrowableObjectArray::length_offset()) ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il.get())->valReg) : nullptr;
+			return stored != nullptr && code.WithoutIntConversion(stored) == code.WithoutIntConversion(value) && code.AlwaysRunsBefore(il->Start(), addr) && isUnchangedBetween(list, il->Start(), addr);
+		});
+	}
+
 	// Returns whether the value is the length that the list has at the address.
 	bool isLengthOf(const List& list, SsaValue* length, uint64_t addr) const {
 		std::set<const SsaValue*> visited;
 		const std::function<bool(SsaValue*, uint64_t)> isLengthAt = [&](SsaValue* value, uint64_t readAddr) {
 			value = finalReplacement(value);
+			if (isStoredLengthAt(list, value, readAddr))
+				return true;
 			if (value->kind == SsaValue::Phi) {
 				ILInstr* firstInstruction = code.InstructionsIn(value->block).front().get();
 				if ((list.dataLoad != nullptr && mayResizeList(code, list.object, firstInstruction)) || !isUnchangedBetween(list, firstInstruction->Start(), readAddr))
