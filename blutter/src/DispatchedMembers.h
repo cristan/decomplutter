@@ -19,6 +19,7 @@ struct MethodArguments {
 	std::optional<bool> areOnStack;
 	bool isRegularMethodOutsideSdk;
 	std::optional<int> count;
+	std::optional<int> highestCount;
 	std::vector<A64::Register> readRegisters;
 	bool isKnownToReturnVoid;
 };

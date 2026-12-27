@@ -59,6 +59,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 		.mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed),
 		.isRegularMethodOutsideSdk = method.IsRegularFunction() && !declaring.Library().url.starts_with("dart:"),
 		.count = argumentCountFromKind(method),
+		.highestCount = HighestArgumentCount(methodPtr, app),
 		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
 	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
@@ -68,7 +69,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 	else if (analyzed != nullptr && arguments.mayReadDescriptor)
 		arguments.haveNoOptionalOrTypeParameters = false;
 	if (!arguments.count && !type.IsNull() && *arguments.haveNoOptionalOrTypeParameters)
-		arguments.count = 1 + (int)(type.NumParameters() - type.num_implicit_parameters());
+		arguments.count = arguments.highestCount;
 	if (!kPassesArgumentsInRegisters || method.IsMethodExtractor())
 		arguments.areOnStack = true;
 	else if ((method.IsGetterFunction() || method.IsImplicitGetterFunction()) && !cls.IsInternal())
@@ -79,7 +80,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 }
 
 bool mayTake(const MethodArguments& method, const PassedArgumentCounts& passed) {
-	if ((!passed.haveDescriptor && method.haveNoOptionalOrTypeParameters == false) || (method.count && (*method.count < passed.minCount || *method.count > passed.maxCount)))
+	if ((!passed.haveDescriptor && method.haveNoOptionalOrTypeParameters == false) || (method.count && *method.count > passed.maxCount) || (method.highestCount && *method.highestCount < passed.minCount))
 		return false;
 	if (method.areOnStack && *method.areOnStack != (passed.maxInCpuRegisters == 0))
 		return false;
@@ -102,7 +103,7 @@ bool anyMayTake(const std::vector<MethodArguments>& methods, const PassedArgumen
 		return false;
 	const auto takes = [&](const MethodArguments& method) { return mayTake(method, passed); };
 	return std::ranges::all_of(methods, takes) || std::ranges::any_of(methods, [&](const MethodArguments& method) {
-		return (method.haveNoOptionalOrTypeParameters || method.areOnStack || !method.readRegisters.empty()) && takes(method);
+		return (method.haveNoOptionalOrTypeParameters || method.areOnStack || method.highestCount || !method.readRegisters.empty()) && takes(method);
 	});
 }
 
