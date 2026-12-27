@@ -174,10 +174,11 @@ std::set<const DartClass*> DartRecordType::NamedClasses() const
 std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& scope) const
 {
 	const auto suffix = IsNullable() ? "?" : "";
+	const auto& functionNames = scope.functionTypeParams;
 	if (!isClassTypeParam) {
-		if (index >= scope.functionTypeParams.size() || scope.functionTypeParams[index].empty())
+		if (scope.functionTypeParamsOnlyHide || index >= functionNames.size() || functionNames[index].empty() || std::find(functionNames.begin() + index + 1, functionNames.end(), functionNames[index]) != functionNames.end())
 			return std::nullopt;
-		return scope.functionTypeParams[index] + suffix;
+		return functionNames[index] + suffix;
 	}
 	if (scope.classTypeArguments != nullptr) {
 		if (scope.classTypeArguments == &DartTypeArguments::Null)
@@ -194,7 +195,8 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	if (cls == nullptr || base != cls->FirstTypeParameterIndex() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
 	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle((scope.classWithNames != nullptr ? scope.classWithNames : cls)->Ptr()).type_parameters());
-	return TypeParameterName(names, index - base) + suffix;
+	const auto name = TypeParameterName(names, index - base);
+	return std::ranges::find(functionNames, name) == functionNames.end() ? std::optional(name + suffix) : std::nullopt;
 }
 
 std::set<const DartClass*> DartTypeParameter::NamedClasses() const

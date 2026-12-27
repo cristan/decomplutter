@@ -77,6 +77,11 @@ void main() {
     expect(isCheckOfListOfInt(2), false);
   });
 
+  test('tells whether a value has the type that is asked for', () {
+    expect(isCheckOfTypeArgument<String>('LocalSend'), true);
+    expect(isCheckOfTypeArgument<int>('LocalSend'), false);
+  });
+
   test('takes a text as a text label, now or in the future, but not a number', () {
     expect(Labeled('DCIM').isLabelOrFuture('Music'), true);
     expect(Labeled('DCIM').isLabelOrFuture((() async => 'Music')()), true);

@@ -393,6 +393,9 @@ bool isCheckOfGeneric(Object value) => value is List<String>;
 bool isCheckOfListOfInt(Object value) => value is List<int>;
 
 @neverInline
+bool isCheckOfTypeArgument<T>(Object? value) => value is T;
+
+@neverInline
 String asCast(Object value) => value as String;
 
 @neverInline
@@ -473,6 +476,8 @@ void exerciseTypeSystem() {
   use(isCheckOfClass(unknown()));
   use(isCheckOfGeneric(unknown()));
   use(isCheckOfListOfInt(unknown()));
+  use(isCheckOfTypeArgument<String>(unknown()));
+  use(isCheckOfTypeArgument<int>(unknown()));
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
   use(squareOrSide(unknown(), unknown()));

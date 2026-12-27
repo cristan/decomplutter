@@ -27,6 +27,8 @@ struct DartTypeScope {
 	const DartTypeArguments* classTypeArguments{ nullptr };
 	// Returns the name the code uses for a class, unless that only depends on which library the code is in.
 	std::function<std::string(const DartClass&)> className{};
+	// Whether functionTypeParams can't be written, but still hide type parameters of cls with the same name.
+	bool functionTypeParamsOnlyHide{ false };
 
 	std::string NameOf(const DartClass& named) const;
 };

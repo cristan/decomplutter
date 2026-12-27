@@ -3,7 +3,7 @@
 #include "FunctionInstructions.h"
 #include "Operation.h"
 #include "DartClass.h"
-#include "DartTypes.h"
+#include "TypeArguments.h"
 #include "Util.h"
 #include "il.h"
 #include <algorithm>
@@ -16,21 +16,26 @@ std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uin
 	const auto* thisClass = contexts.ThisClass();
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
 		&& contexts.IsThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg));
-	const auto* classOfTypeParameters = usesTypeArgumentsOfThis ? thisClass : nullptr;
-	if (type.ToDartSyntax(DartTypeScope{ classOfTypeParameters }))
-		return CheckedType(type, classOfTypeParameters, nullptr, nullptr);
-	if (typeArgumentsLoad == nullptr || usesTypeArgumentsOfThis || !type.ToDartSyntax(DartTypeScope{ .namesByIndex = true }))
+	DartTypeScope scope{ .cls = usesTypeArgumentsOfThis ? thisClass : nullptr };
+	std::set<uint64_t> functionTypeArgumentAddrs;
+	AddTypeParametersOfFunction(scope, code, code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kFunctionTypeArgumentsReg }), functionTypeArgumentAddrs);
+	if (type.ToDartSyntax(scope))
+		return CheckedType(type, scope, functionTypeArgumentAddrs, nullptr, nullptr);
+	scope.namesByIndex = true;
+	if (typeArgumentsLoad == nullptr || usesTypeArgumentsOfThis || !type.ToDartSyntax(scope))
 		return std::nullopt;
 	SsaValue* typeArgumentsOwner = code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg);
-	return typeArgumentsOwner != nullptr ? std::optional(CheckedType(type, nullptr, typeArgumentsLoad, typeArgumentsOwner)) : std::nullopt;
+	return typeArgumentsOwner != nullptr ? std::optional(CheckedType(type, scope, functionTypeArgumentAddrs, typeArgumentsLoad, typeArgumentsOwner)) : std::nullopt;
 }
 
 std::optional<DartText> CheckedType::Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto owner = typeArgumentsLoad != nullptr ? writeValue(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg, consumed) : std::nullopt;
 	if (typeArgumentsLoad != nullptr && !owner)
 		return std::nullopt;
-	const DartTypeScope scope{ .cls = classOfTypeParameters, .namesByIndex = owner.has_value(), .className = [&](const DartClass& cls) { return writeClassName(cls, consumed); } };
-	const DartText text = type.ToDartSyntax(scope).value();
+	consumed.instructions.insert(functionTypeArgumentAddrs.begin(), functionTypeArgumentAddrs.end());
+	auto scopeWithClassNames = scope;
+	scopeWithClassNames.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
+	const DartText text = type.ToDartSyntax(scopeWithClassNames).value();
 	return owner ? text + " /* of " + owner->text + " */" : text;
 }
 

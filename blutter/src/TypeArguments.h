@@ -47,6 +47,9 @@ std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const Functi
 // Adds the instructions that read them to `instructionAddrs`.
 bool HoldsOwnTypeArguments(const FunctionInstructions& code, const SsaValue* value, std::set<uint64_t>& instructionAddrs);
 
+// They can only be written when `typeArguments` holds the function's own type arguments. Otherwise they only hide those of the class.
+void AddTypeParametersOfFunction(DartTypeScope& scope, const FunctionInstructions& code, const SsaValue* typeArguments, std::set<uint64_t>& instructionAddrs);
+
 // Returns the bounds that the function uses when it is called without type arguments, or null when its code has none.
 const VarTypeArgument* DefaultTypeArguments(const FunctionInstructions& code);
 

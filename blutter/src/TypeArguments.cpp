@@ -176,6 +176,13 @@ bool HoldsOwnTypeArguments(const FunctionInstructions& code, const SsaValue* val
 	return value->kind == SsaValue::LiveIn && (value->var.slot ? value->var.offset == params.typeArguments->localOffset : value->var.reg == (int)params.typeArguments->reg);
 }
 
+void AddTypeParametersOfFunction(DartTypeScope& scope, const FunctionInstructions& code, const SsaValue* typeArguments, std::set<uint64_t>& instructionAddrs) {
+	if (!code.Params().typeArguments)
+		return;
+	scope.functionTypeParams = code.Params().typeArguments->parameterNames;
+	scope.functionTypeParamsOnlyHide = !HoldsOwnTypeArguments(code, typeArguments, instructionAddrs);
+}
+
 const VarTypeArgument* DefaultTypeArguments(const FunctionInstructions& code) {
 	if (code.Params().defaultTypeArguments)
 		return static_cast<const VarTypeArgument*>(code.Params().defaultTypeArguments.get());
@@ -243,8 +250,7 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 		scope.classTypeArguments = code.App().TypeDb()->FindOrAdd(dart::Instance::Handle(object->Instance()).GetTypeArguments());
 		addrs.insert(instantiated->loadFromObject->Start());
 	}
-	if (HoldsOwnTypeArguments(code, instantiated->ofFunction, addrs))
-		scope.functionTypeParams = code.Params().typeArguments->parameterNames;
+	AddTypeParametersOfFunction(scope, code, instantiated->ofFunction, addrs);
 	return TypeArgumentsText(instantiated->constant, count, writeClassName, consumed, first, scope);
 }
 
@@ -253,8 +259,7 @@ std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeVal
 	if (instantiated && instantiated->loadFromObject != nullptr) {
 		auto addrs = instantiated->instructionAddrs;
 		DartTypeScope scope{ .namesByIndex = true };
-		if (HoldsOwnTypeArguments(code, instantiated->ofFunction, addrs))
-			scope.functionTypeParams = code.Params().typeArguments->parameterNames;
+		AddTypeParametersOfFunction(scope, code, instantiated->ofFunction, addrs);
 		Consumed typesConsumed;
 		const auto types = TypeArgumentsText(instantiated->constant, count, writeClassName, typesConsumed, first, scope);
 		if (const auto object = types ? writeValue(instantiated->loadFromObject->Start(), instantiated->loadFromObject->objReg, consumed) : std::nullopt) {

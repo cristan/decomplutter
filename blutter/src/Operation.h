@@ -1,5 +1,6 @@
 #pragma once
 #include "DartExpression.h"
+#include "DartTypes.h"
 #include "FilledArray.h"
 #include <cstdint>
 #include <functional>
@@ -13,7 +14,6 @@
 
 class BinaryOpInstr;
 class CallInstr;
-class DartAbstractType;
 class FunctionInstructions;
 class ILInstr;
 class InstanceOfInstr;
@@ -74,11 +74,12 @@ public:
 	SsaValue* TypeArgumentsOwner() const { return typeArgumentsOwner; }
 
 private:
-	CheckedType(const DartAbstractType& type, const DartClass* classOfTypeParameters, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
-		: type(type), classOfTypeParameters(classOfTypeParameters), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
+	CheckedType(const DartAbstractType& type, DartTypeScope scope, std::set<uint64_t> functionTypeArgumentAddrs, const LoadFieldInstr* typeArgumentsLoad, SsaValue* typeArgumentsOwner)
+		: type(type), scope(std::move(scope)), functionTypeArgumentAddrs(std::move(functionTypeArgumentAddrs)), typeArgumentsLoad(typeArgumentsLoad), typeArgumentsOwner(typeArgumentsOwner) {}
 
 	const DartAbstractType& type;
-	const DartClass* classOfTypeParameters;
+	DartTypeScope scope;
+	std::set<uint64_t> functionTypeArgumentAddrs;
 	// The load of the type arguments and the object that has them, when a comment must name that object.
 	// Otherwise null.
 	const LoadFieldInstr* typeArgumentsLoad;
