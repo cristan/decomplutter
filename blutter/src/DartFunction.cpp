@@ -2,6 +2,7 @@
 #include "DartFunction.h"
 #include "DartClass.h"
 #include "DartLibrary.h"
+#include "DartStub.h"
 #include "CodeAnalyzer.h"
 #include "il.h"
 #include <regex>
@@ -271,13 +272,33 @@ bool DartFunction::IsKnownToReturnNothing() const
 	return returnsNothing(this) && std::ranges::all_of(callableFunctionsWithItsCode, returnsNothing);
 }
 
+static std::string asyncMarkerShownBy(ILInstr* il)
+{
+	if (il->Kind() == ILInstr::InitAsync)
+		return "async";
+	// A call of InitAsync stays a Call when the type of the Future isn't a constant.
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	if (callee == nullptr || !callee->IsStub())
+		return "";
+	switch (callee->AsStub()->kind) {
+	case DartStub::InitAsyncStub: return "async";
+	case DartStub::InitAsyncStarStub: return "async*";
+	case DartStub::InitSyncStarStub: return "sync*";
+	default: return "";
+	}
+}
+
 std::string DartFunction::AsyncMarker() const
 {
 	if (HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(ptr);
 		return func.IsAsyncFunction() ? "async" : func.IsAsyncGenerator() ? "async*" : func.IsSyncGenerator() ? "sync*" : "";
 	}
-	return analyzedData != nullptr && std::ranges::any_of(analyzedData->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; }) ? "async" : "";
+	if (analyzedData != nullptr)
+		for (const auto& il : analyzedData->il_insns)
+			if (const auto marker = asyncMarkerShownBy(il.get()); !marker.empty())
+				return marker;
+	return "";
 }
 
 dart::FunctionPtr functionWithType(const dart::Function& func) {

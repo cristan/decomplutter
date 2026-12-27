@@ -278,21 +278,19 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 // or for an async function, the Future type that its InitAsync sets up.
 std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
 {
-	static const std::set<std::string> suspensionInits{ "InitAsync", "InitAsyncStar", "InitSyncStar" };
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : code.All()) {
-		auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 		if (il->Kind() == ILInstr::InitAsync) {
 			const auto& future = static_cast<InitAsyncInstr*>(il.get())->ReturnType();
 			const auto text = future.ToDartSyntax(DartTypeScope{});
 			return text ? std::optional(DartCode{ *text, future.NamedClasses() }) : std::nullopt;
 		}
-		// An async or generator function's returns hand values to its suspension instead of its caller.
-		if (callee != nullptr && callee->IsStub() && suspensionInits.contains(callee->Name()))
-			return std::nullopt;
 		if (il->Kind() == ILInstr::Call)
 			callAddrs.insert(il->Start());
 	}
+	// An async or generator function's returns hand values to its suspension instead of its caller.
+	if (!code.Function().AsyncMarker().empty())
+		return std::nullopt;
 	// A call made by a jump returns the callee's result straight to this function's caller.
 	for (const auto& instr : machineInstrs)
 		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))

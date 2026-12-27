@@ -20,6 +20,9 @@ Future<int> awaitTwice(int a, int b) async {
 }
 
 @neverInline
+Future<T> awaitGenericResult<T>(Future<T> Function() callback) async => await callback();
+
+@neverInline
 Future<void> asyncWithoutResult(List<int> log, int value) async {
   log.add(await fetchNumber(value));
 }
@@ -114,6 +117,8 @@ Iterable<int> syncGeneratorDelegating(int count) sync* {
 void exerciseAsync() {
   use(awaitCall(unknown()));
   use(awaitTwice(unknown(), unknown()));
+  use(awaitGenericResult<int>(unknown()));
+  use(awaitGenericResult<String>(unknown()));
   use(asyncWithoutResult(unknown(), unknown()));
   use(returnFutureWithoutAwait(unknown()));
   use(awaitInTryCatch(unknown()));
