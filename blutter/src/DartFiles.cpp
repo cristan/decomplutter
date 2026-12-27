@@ -14,6 +14,7 @@
 #include "DispatchTableText.h"
 #include "FieldTypes.h"
 #include "FunctionCode.h"
+#include "ParameterNames.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
@@ -469,7 +470,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
-	numberAndNameParameters(context);
+	numberAndNameParameters(app, context);
 	findWhetherEvenNumbersAreSmis(app, context);
 	findWhatFieldsHold(app, context);
 	findStaticFieldsWithDoubles(app, context);

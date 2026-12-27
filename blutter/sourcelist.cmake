@@ -138,6 +138,8 @@ set(SRCS
     ObjectCreation.cpp
     Operation.cpp
     Operation.h
+    ParameterNames.cpp
+    ParameterNames.h
     Parameters_arm64.cpp
     ProcessResults.cpp
     ProcessResults.h

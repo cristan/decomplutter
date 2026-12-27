@@ -63,14 +63,6 @@ private:
 	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	FunctionContexts contextsOf(const FunctionInstructions& code, const Captures& captures, DecompilationContext& context);
-	static void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context);
-	static void nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context);
-	void nameParametersFromCallers(const DecompilationContext& context);
-	void numberAndNameParameters(const DecompilationContext& context);
-	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
-	void nameCheckedParameters(const DecompilationContext& context);
-	void findClassesInSignatures();
-	void nameInheritedParameters(bool isObfuscated);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
 	DartCode enumFieldValue(const dart::Instance& enumValue, int32_t offset, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
