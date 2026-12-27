@@ -96,6 +96,8 @@ struct SourceClass {
 	std::vector<Constructor> constructors;
 };
 
+bool isDoubleInSource(const std::string& type);
+
 // Reads the file that source_classes.py writes. The key is the library and name of a class.
 std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path);
 

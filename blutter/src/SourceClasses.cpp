@@ -213,6 +213,10 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 
 }  // namespace
 
+bool isDoubleInSource(const std::string& type) {
+	return type == "double" || type == "double?";
+}
+
 std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path) {
 	std::map<std::pair<std::string, std::string>, SourceClass> classes;
 	SourceClass* cls = nullptr;

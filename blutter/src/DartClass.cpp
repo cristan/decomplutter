@@ -169,7 +169,7 @@ const DartField* DartClass::InstanceField(int32_t offset) const
 std::optional<DartClass::UnboxedType> DartClass::TypeOfUnboxedField(int32_t offset) const
 {
 	const auto* sourceField = SourceField(offset);
-	if (sourceField != nullptr && (sourceField->type == "double" || sourceField->type == "double?"))
+	if (sourceField != nullptr && isDoubleInSource(sourceField->type))
 		return UnboxedType::Double;
 	if (sourceField != nullptr && (sourceField->type == "int" || sourceField->type == "int?"))
 		return UnboxedType::Int;

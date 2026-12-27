@@ -5,6 +5,7 @@
 #include "DartSignature.h"
 #include "FunctionAnalysis.h"
 #include "InheritedSignature.h"
+#include "SourceClasses.h"
 #include "Util.h"
 #include "il.h"
 #include <algorithm>
@@ -193,7 +194,7 @@ static void nameInheritedParameters(const DartApp& app, bool isObfuscated)
 				params.replacementNameOfArg.try_emplace(number, name);
 			if (type && type->namedClasses.size() == 1)
 				params.classOfArg.emplace(number, *type->namedClasses.begin());
-			if (type && (type->text == "double" || type->text == "double?"))
+			if (type && isDoubleInSource(type->text))
 				params.doubleArgs.insert(number);
 		}
 	}

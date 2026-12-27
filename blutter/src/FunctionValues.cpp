@@ -1413,7 +1413,6 @@ bool FunctionValues::isDoubleInSomeCall(SsaValue* object) {
 	}
 	if (const auto argNumber = RenderReturnValue(code, object).argNumber)
 		return declaredParameterType(*argNumber).IsDoubleType() || code.Params().doubleArgs.contains(*argNumber);
-	const auto isDoubleInSource = [](const std::string& type) { return type == "double" || type == "double?"; };
 	const auto returnsDouble = [&](const DartFunction* fn) {
 		const auto* method = fn->Class().SourceMethod(fn->Name());
 		const auto& type = signatureOf(*fn);
