@@ -13,34 +13,39 @@ IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:|\w+\.dart|\.\./recovere
 
 def functions(lines):
     for index, line in enumerate(lines[:-1]):
-        start = FUNCTION_START.match(line)
-        if start and not lines[index + 1].lstrip().startswith('//'):
-            header = index + 1
-            end = start[1] + '}' if BODY_START.search(lines[header]) else ''
-            last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else STATEMENT_END.search(lines[i]))), header)
-            yield header, last
+        if not FUNCTION_START.match(line):
+            continue
+        is_closure = BODY_START.search(lines[index - 1])
+        if not is_closure and lines[index + 1].lstrip().startswith('//'):
+            continue
+        header = index - 1 if is_closure else index + 1
+        has_body = BODY_START.search(lines[header])
+        end = re.match(r'\s*', lines[header])[0] + '}' if has_body else ''
+        last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else STATEMENT_END.search(lines[i]))), header)
+        body = range(index + 1 if is_closure else header + 1, last if has_body else header + 1)
+        function = body if is_closure else range(header, last + 1)
+        yield function, body
 
 
 def lines_outside_functions(dart, line_indexes):
     lines = dart.split('\n')
     all_functions = list(functions(lines))
-    return [lines[index] for index in line_indexes if not any(header <= index <= last for header, last in all_functions)]
+    return [lines[index] for index in line_indexes if not any(index in function for function, _ in all_functions)]
 
 
 def make_incomplete(path, line_indexes):
     lines = path.read_text().split('\n')
     all_functions = list(functions(lines))
-    for index in line_indexes:
-        around = [(last - header, header, last) for header, last in all_functions if header <= index <= last]
+    for index in sorted(line_indexes, reverse=True):
+        around = [(function, body) for function, body in all_functions if index in function]
         if not around:
             lines[index] = ''
             continue
-        _, header, last = min(around)
-        is_body_replaceable = index != header and BODY_START.search(lines[header])
-        for i in range(header + 1 if is_body_replaceable else header, last if is_body_replaceable else last + 1):
+        function, body = min(around, key=lambda ranges: len(ranges[0]))
+        for i in body if index in body else function:
             lines[i] = ''
-        if is_body_replaceable:
-            lines[header + 1] = 'incomplete();'
+        if index in body:
+            lines[body[0]] = 'incomplete();'
     path.write_text('\n'.join(lines))
 
 
