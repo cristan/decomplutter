@@ -52,7 +52,6 @@ Found Dart that's wrong? That's a bug, please open an issue.
 - [Frida](#frida)
 - [Directories](#directories)
 - [Development](#development)
-	- [Generating Visual Studio Solution](#generating-visual-studio-solution)
 
 <!-- /MarkdownTOC -->
 
@@ -111,8 +110,18 @@ Running decomplutter creates these folders in the repo:
 
 ## Development
 
-### Generating Visual Studio Solution
-I use Visual Studio to delevlop Blutter on Windows. ```--vs-sln``` options can be used to generate a Visual Studio solution.
+### Unit tests
+With Flutter installed:
 ```
-python blutter.py path\to\lib\arm64-v8a build\vs --vs-sln
+python3 regression/run-unit-tests.py testapp . out_dir
 ```
+This decompiles the test app and runs its unit tests on the decompiled code.
+
+### Visual Studio
+To create a Visual Studio project of decomplutter's C++ code:
+```
+python blutter.py path\to\app.apk build\vs --vs-sln
+```
+When you run the project, it decompiles that app.
+
+Built on [Blutter](https://github.com/worawit/blutter) by worawit.
