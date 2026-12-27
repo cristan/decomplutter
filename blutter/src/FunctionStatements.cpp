@@ -254,14 +254,14 @@ void FunctionStatements::writeCalls() {
 			continue;
 		}
 		Consumed mapConsumed;
-		auto map = MapLiteral(code, call, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
+		auto map = MapLiteral(code, call, contexts, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
 		if (!map && describesUnwritableValues) {
 			const ValueWriter writeSsaName = [&](uint64_t addr, A64::Register reg, Consumed&) {
 				SsaValue* value = code.ValueReadAt(addr, reg);
 				return value != nullptr ? std::optional(literal(SsaName(value, code.AnalyzedData()))) : std::nullopt;
 			};
 			mapConsumed = {};
-			map = MapLiteral(code, call, writeSsaName, names.WriterOfClassNames(), mapConsumed);
+			map = MapLiteral(code, call, contexts, writeSsaName, names.WriterOfClassNames(), mapConsumed);
 		}
 		if (map) {
 			consume(il->Start(), mapConsumed);

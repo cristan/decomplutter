@@ -92,7 +92,7 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				constructedAllocations.insert(object->defAddr);
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
-			if (auto emptyMapOrSet = FindEmptyMapOrSet(code, call)) {
+			if (auto emptyMapOrSet = FindEmptyMapOrSet(code, call, contexts)) {
 				constructedAllocations.insert(call->Start());
 				operations.Add(std::move(emptyMapOrSet));
 			}
@@ -126,7 +126,7 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 	AddListOperations(operations, code, contexts, typeChecks);
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
-			if (auto list = FindListLiteral(code, call, operations))
+			if (auto list = FindListLiteral(code, call, operations, contexts))
 				operations.Add(std::move(list));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)

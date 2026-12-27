@@ -187,4 +187,19 @@ void main() {
     expect(listCopyWithTypeArgument<String>(['Music', 'Documents']), ['Music', 'Documents']);
     expect(listCopyWithTypeArgument<String>(['Music', 'Documents']) is List<int>, false);
   });
+
+  test('makes lists of texts, but not lists of numbers', () {
+    expect(listLiteralWithTypeArgument<String>('Music', 'Documents'), ['Music', 'Documents']);
+    expect(listLiteralWithTypeArgument<String>('Music', 'Documents') is List<int>, false);
+  });
+
+  test('makes a set of texts, but not a set of numbers', () {
+    expect(setLiteralWithTypeArgument<String>('Music'), {'Music'});
+    expect(setLiteralWithTypeArgument<String>('Music') is Set<int>, false);
+  });
+
+  test('makes a map with numbers, but not one with texts', () {
+    expect(mapLiteralWithTypeArgument<int>('port', 53317), {'port': 53317});
+    expect(mapLiteralWithTypeArgument<int>('port', 53317) is Map<String, String>, false);
+  });
 }

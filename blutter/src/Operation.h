@@ -146,17 +146,17 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
-// or null when the call doesn't create a list, or when its type argument or elements aren't known.
+// or null when the call doesn't create a list, or when its elements aren't known.
 // Operations, such as an inlined `add`, may also read the array if their Dart doesn't.
-std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call, const Operations& operations);
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call, const Operations& operations, FunctionContexts& contexts);
 
 // Returns the creation of typed data or of a list filled with null, such as `Float64List(16)`,
 // or null when that can't be written.
 std::unique_ptr<Operation> FindListCreation(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 
-// Finds the creation of an empty map or set with constant type arguments, which the compiler inlines.
+// Finds the creation of an empty map or set, which the compiler inlines.
 // Returns null for other calls.
-std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, CallInstr* call);
+std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts);
 
 // Returns the string interpolation that the call computes, such as `"Hello, ${arg0}!"`,
 // or null when it computes none or its parts aren't known.
@@ -187,4 +187,4 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 
 // Returns the Dart of a map literal when the call creates one.
 // Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);
+std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);
