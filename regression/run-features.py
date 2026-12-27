@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # usage: run-features.py <testapp lib/features dir> <dart/ dir of the decompiled testapp.apk> [--all]
 # Runs the test app's features that dart/ writes as Dart, and their source, with the same inputs.
-# Prints the features that return, print or throw something else, change the inputs they are given differently, or don't finish.
+# Prints the features that return, print or throw something else, wait longer or shorter, change the inputs they are given differently, or don't finish.
 # With --all, prints the result of every feature:
 # "incomplete": it needs a function that is assembly, has unknown arguments or doesn't compile.
 # "partly the same": it is incomplete with some inputs, and the same with the others.
@@ -55,6 +55,7 @@ String show(Object? value) => switch (value) {
 
 Future<String> outcome(Object? Function() feature) async {
   final printed = <String>[];
+  final waits = <Duration>[];
   used.clear();
   String result;
   try {
@@ -64,11 +65,17 @@ Future<String> outcome(Object? Function() feature) async {
         returned = await (returned is Object? Function(int) ? returned(7) : (returned as Object? Function())());
       }
       return show(returned);
-    }, zoneSpecification: ZoneSpecification(print: (_, _, _, line) => printed.add(line)));
+    }, zoneSpecification: ZoneSpecification(
+      print: (_, _, _, line) => printed.add(line),
+      createTimer: (_, parent, zone, duration, callback) {
+        waits.add(duration);
+        return parent.createTimer(zone, Duration.zero, callback);
+      },
+    ));
   } catch (error) {
     result = 'throws ${error.runtimeType}';
   }
-  return [result, if (printed.isNotEmpty) 'printed ${show(printed)}', if (used.isNotEmpty) 'used ${show(used)}'].join(', ');
+  return [result, if (printed.isNotEmpty) 'printed ${show(printed)}', if (waits.isNotEmpty) 'waited $waits', if (used.isNotEmpty) 'used ${show(used)}'].join(', ');
 }
 
 List<Object?> createdOrIncomplete(List<Object?> Function() create, int length) {
