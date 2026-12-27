@@ -50,7 +50,8 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, Cal
 	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(takesLengthInRegister ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
 	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
 		return nullptr;
-	const auto* typeArguments = isEmpty ? code.FactoryTypeArguments(call) : code.ConstantReadAt(call->Start(), A64::Register::R1);
+	const auto read = isEmpty ? code.ReadOfFactoryTypeArguments(call) : RegisterRead{ (uint64_t)call->Start(), A64::Register::R1 };
+	const auto* typeArguments = read ? code.ConstantOf(*read) : nullptr;
 	if (typeArguments == nullptr)
 		return nullptr;
 	if (isEmpty)

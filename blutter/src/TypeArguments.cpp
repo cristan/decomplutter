@@ -167,16 +167,16 @@ std::optional<std::string> OwnTypeArgumentsText(const FunctionInstructions& code
 	return names.empty() ? "typeArguments" : inAngleBrackets(names);
 }
 
-PassedTypeArguments::PassedTypeArguments(const FunctionInstructions& code, FunctionContexts& contexts, const RegisterRead& read, size_t count)
-	: code(code), contexts(contexts), read(read), count(count), value(code.ValueOf(read)), constant(code.ConstantOf(read)) {}
+PassedTypeArguments::PassedTypeArguments(const FunctionInstructions& code, FunctionContexts& contexts, const RegisterRead& read, size_t first, size_t count)
+	: code(code), contexts(contexts), read(read), first(first), count(count), value(code.ValueOf(read)), constant(code.ConstantOf(read)) {}
 
 std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	if (constant != nullptr)
-		return TypeArgumentsText(*constant, count, writeClassName, consumed);
+		return TypeArgumentsText(*constant, count, writeClassName, consumed, first);
 	if (value == nullptr)
 		return std::nullopt;
 	const auto textOfNames = [&](const std::vector<std::string>& names) {
-		const auto written = names | std::views::take(count);
+		const auto written = names | std::views::drop(first) | std::views::take(count);
 		return written.size() == count && std::ranges::none_of(written, &std::string::empty) ? std::optional(inAngleBrackets(written)) : std::nullopt;
 	};
 	auto& addrs = consumed.instructions;
@@ -214,10 +214,31 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 	}
 	if (HoldsOwnTypeArguments(code, code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), addrs))
 		scope.functionTypeParams = code.Params().typeArguments->parameterNames;
-	return TypeArgumentsText(*uninstantiated, count, writeClassName, consumed, 0, scope);
+	return TypeArgumentsText(*uninstantiated, count, writeClassName, consumed, first, scope);
 }
 
 std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, Consumed& consumed) const {
 	const auto object = writeValue(read.addr, read.reg, consumed);
 	return object ? std::optional("/* <" + object->text + "> */") : std::nullopt;
+}
+
+std::optional<std::string> PassedTypeArguments::WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	Consumed namesConsumed;
+	if (auto text = Names(writeClassName, namesConsumed)) {
+		consumed.merge(namesConsumed);
+		return text;
+	}
+	const auto comment = Comment(writeValue, consumed);
+	return comment ? (*TypeArgumentsText(VarNull(), count, writeClassName, consumed) + *comment).String() : std::nullopt;
+}
+
+std::vector<SsaValue*> PassedTypeArguments::ReadValues() const {
+	Consumed ignored;
+	const auto nameOf = [](const DartClass& cls, Consumed&) { return cls.Name(); };
+	return value == nullptr || Names(nameOf, ignored) ? std::vector<SsaValue*>{} : std::vector{ value };
+}
+
+std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
+	const RegisterRead read{ addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
+	return cls.NumTypeParameters() != 0 ? std::optional(PassedTypeArguments(code, contexts, read, cls.FirstTypeParameterIndex(), cls.NumTypeParameters())) : std::nullopt;
 }

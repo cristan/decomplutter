@@ -316,6 +316,9 @@ List<String> mapEntries(Map<String, int> counts) => counts.entries.map((entry) =
 Set<String> setLiteral(String item) => {item, 'b'};
 
 @neverInline
+List<T> listCopyWithTypeArgument<T>(Iterable<T> items) => List.of(items);
+
+@neverInline
 bool setContains(Set<String> names, String name) => names.contains(name);
 
 @neverInline
@@ -492,6 +495,7 @@ void exerciseCollections() {
   use(mapValues(unknown(), unknown()));
   use(mapEntries(unknown()));
   use(setLiteral(unknown()));
+  use(listCopyWithTypeArgument<String>(unknown()));
   use(setContains(unknown(), unknown()));
   use(listToSet(unknown()));
   use(typedList(unknown()));

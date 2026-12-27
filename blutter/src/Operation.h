@@ -140,7 +140,7 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
 // or null when that can't be written as one expression.
-std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
 // Returns the inlined constructor or getter of Flutter or the Dart SDK that creates the object that `call` allocates, such as `File(path)`, or null.
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);

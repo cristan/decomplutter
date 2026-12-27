@@ -26,6 +26,13 @@ bool DartText::HasUnknownArguments() const
 	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<UnknownPart>(piece); });
 }
 
+std::optional<std::string> DartText::String() const
+{
+	if (UsesClosures() || HasUnknownArguments())
+		return std::nullopt;
+	return WithClosures({});
+}
+
 std::optional<DartText> DartText::WithoutPrefix(std::string_view prefix) const
 {
 	const auto* start = pieces.empty() ? nullptr : std::get_if<std::string>(&pieces.front());

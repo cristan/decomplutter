@@ -57,6 +57,9 @@ public:
 	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
 	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
 	std::optional<Expression> StackObject(ILInstr* call, int slot, Consumed& consumed);
+	// Returns the type arguments that a constructor gives the new object, such as `<int>`.
+	DartText TypeArgumentsOfConstructedObject(const SsaValue* object, const DartClass& cls, Consumed& consumed) const;
+	DartText TypeArgumentsForFactory(const ILInstr* call, const DartClass& cls, Consumed& consumed) const;
 	// Dart code doesn't mention these stores: a closure has access to the type arguments of the function around it.
 	bool StoresOwnTypeArgumentsInClosure(const StoreFieldInstr* store, Consumed& consumed) const;
 
@@ -98,6 +101,7 @@ private:
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
 	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for type arguments that the calling function has no names for.
 	DartText typeArgumentText(const PassedTypeArguments& typeArguments, Consumed& consumed) const;
+	DartText typeArgumentsOfNewObject(const PassedTypeArguments& typeArguments, Consumed& consumed) const;
 	DartText typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
 	DartText typeArgumentsInFirstRegister(const ILInstr* call, int count, Consumed& consumed) const;
 };

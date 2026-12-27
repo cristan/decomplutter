@@ -420,12 +420,30 @@ DartText CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArg
 	if (described.typeArgumentCount == 0)
 		return "";
 	const auto read = code.ReadOfStackArgument(call, described.stackCount);
-	return read ? typeArgumentText({ code, contexts, *read, (size_t)described.typeArgumentCount }, consumed) : UnknownPart::TypeArguments;
+	return read ? typeArgumentText({ code, contexts, *read, 0, (size_t)described.typeArgumentCount }, consumed) : UnknownPart::TypeArguments;
 }
 
 DartText CallArguments::typeArgumentsInFirstRegister(const ILInstr* call, int count, Consumed& consumed) const {
 	const RegisterRead read{ (uint64_t)call->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] } };
-	return typeArgumentText({ code, contexts, read, (size_t)count }, consumed);
+	return typeArgumentText({ code, contexts, read, 0, (size_t)count }, consumed);
+}
+
+DartText CallArguments::typeArgumentsOfNewObject(const PassedTypeArguments& typeArguments, Consumed& consumed) const {
+	const auto text = typeArguments.WriteForNewObject(values.ObjectValueWriter(), names.WriterOfClassNames(), consumed);
+	return text ? DartText(*text) : UnknownPart::TypeArguments;
+}
+
+DartText CallArguments::TypeArgumentsOfConstructedObject(const SsaValue* object, const DartClass& cls, Consumed& consumed) const {
+	const auto typeArguments = TypeArgumentsOfObjectAllocatedAt(code, contexts, object->defAddr, cls);
+	return typeArguments ? typeArgumentsOfNewObject(*typeArguments, consumed) : "";
+}
+
+DartText CallArguments::TypeArgumentsForFactory(const ILInstr* call, const DartClass& cls, Consumed& consumed) const {
+	if (cls.NumTypeParameters() == 0)
+		return "";
+	const size_t first = code.SlotOfTypeArguments(call) ? 0 : cls.FirstTypeParameterIndex();
+	const auto read = code.ReadOfFactoryTypeArguments(call);
+	return read ? typeArgumentsOfNewObject({ code, contexts, *read, first, cls.NumTypeParameters() }, consumed) : UnknownPart::TypeArguments;
 }
 
 bool CallArguments::LacksUsedArguments(DartFunction& fn, CallInstr* call) const {

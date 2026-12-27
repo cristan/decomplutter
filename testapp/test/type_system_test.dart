@@ -89,6 +89,24 @@ void main() {
     expect(Labeled('DCIM').classTypeArgumentInListTypePassedOn(['Music', [599], ['Documents']]), [['Documents']]);
   });
 
+  test('an item with a new text as its label accepts other texts as labels, but not a number', () {
+    final music = Labeled('DCIM').withLabel('Music');
+    expect(music.label, 'Music');
+    expect(music.isLabelOrFuture('Documents'), true);
+    expect(music.isLabelOrFuture(599), false);
+  });
+
+  test('an item with a list of labels accepts another list, but not a single label', () {
+    final folders = Labeled('DCIM').withLabels(['Music', 'Documents']);
+    expect(folders.label, ['Music', 'Documents']);
+    expect(folders.isLabelOrFuture(['Pictures']), true);
+    expect(folders.isLabelOrFuture('Pictures'), false);
+  });
+
+  test('copies the label', () {
+    expect(copyWithTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
+  });
+
   test('has a different icon for each kind of file', () {
     expect([shortMethodsOfSubclasses(neverConstant(Medium())), shortMethodsOfSubclasses(neverConstant(Photo())), shortMethodsOfSubclasses(neverConstant(Panorama()))], ['file', 'image', 'wide image']);
   });

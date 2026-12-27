@@ -6,29 +6,39 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 class FunctionContexts;
 struct SsaValue;
 struct VarTypeArgument;
 
-// The type arguments that a function call takes.
+// The type arguments that a function call or the allocation of an object takes.
 class PassedTypeArguments {
 public:
-	PassedTypeArguments(const FunctionInstructions& code, FunctionContexts& contexts, const RegisterRead& read, size_t count);
+	// An object also has the type arguments of its superclasses, so those of its own class start at `first`.
+	PassedTypeArguments(const FunctionInstructions& code, FunctionContexts& contexts, const RegisterRead& read, size_t first, size_t count);
 
 	// Returns such as `<T, List<R>>` with type parameters of the function or of its class, or nothing when the code can't name them.
 	std::optional<std::string> Names(const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	// Returns where they come from, such as `/* <list.field_8> */`.
 	std::optional<DartText> Comment(const ValueWriter& writeValue, Consumed& consumed) const;
+	// Returns their names, or such as `<dynamic>/* <list.field_8> */`, since Dart could infer other types without `<dynamic>`.
+	std::optional<std::string> WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
+	// Returns the value that the comment mentions, or nothing when the type arguments have names or their value isn't known.
+	std::vector<SsaValue*> ReadValues() const;
 
 private:
 	const FunctionInstructions& code;
 	FunctionContexts& contexts;
 	RegisterRead read;
+	size_t first;
 	size_t count;
 	SsaValue* value;
 	const VarValue* constant;
 };
+
+// Returns nothing when the object's class isn't generic.
+std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls);
 
 // Returns whether the value holds the type arguments of the function, or of the one around a closure.
 // Adds the instructions that read them to `instructionAddrs`.

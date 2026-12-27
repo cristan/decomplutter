@@ -7,6 +7,7 @@
 #include "DartClass.h"
 #include "DartFunction.h"
 #include "SourceClasses.h"
+#include "TypeArguments.h"
 #include "VarValue.h"
 #include "il.h"
 #include <format>
@@ -18,9 +19,9 @@ namespace {
 // The object is complete after its last store, and nothing uses it before.
 class ObjectCreation : public Operation {
 public:
-	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, const VarValue* typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
+	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, std::optional<PassedTypeArguments> typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
 		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(typeArguments), storeOfField(std::move(storeOfField)),
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(std::move(typeArguments)), storeOfField(std::move(storeOfField)),
 		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
@@ -35,7 +36,7 @@ public:
 				return std::nullopt;
 			arguments += (arguments == "" ? "" : ", ") + name + (name.empty() ? "" : ": ") + value->text;
 		}
-		const auto typesText = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, constructor.cls->NumTypeParameters(), writeClassName, consumed, constructor.cls->FirstTypeParameterIndex()) : "";
+		const auto typesText = typeArguments ? typeArguments->WriteForNewObject(writeValue, writeClassName, consumed) : "";
 		if (!typesText)
 			return std::nullopt;
 		const auto& cls = writtenClass(constructor, sourceCall);
@@ -61,7 +62,7 @@ public:
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
-		std::vector<SsaValue*> values;
+		auto values = typeArguments ? typeArguments->ReadValues() : std::vector<SsaValue*>{};
 		if (sourceCall) {
 			for (const auto& argument : sourceCall->arguments)
 				if (const auto store = storeOfField.find(argument.offset); argument.calculatedText.empty() && store != storeOfField.end() && store->second.value != nullptr)
@@ -80,8 +81,8 @@ public:
 
 private:
 	const FieldsConstructor& constructor;
-	// Null when the class isn't generic.
-	const VarValue* typeArguments;
+	// Has no value when the class isn't generic.
+	std::optional<PassedTypeArguments> typeArguments;
 	// The stores that set the fields, by the fields' offsets.
 	std::map<int32_t, FieldStore> storeOfField;
 	std::optional<SourceConstructorCall> sourceCall;
@@ -115,14 +116,10 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {
+std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts) {
 	const auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	const auto constructor = callee != nullptr ? fieldsConstructorOfClassId.find(callee->ReturnType()) : fieldsConstructorOfClassId.end();
 	if (constructor == fieldsConstructorOfClassId.end())
-		return nullptr;
-	const bool isGeneric = constructor->second.cls->NumTypeParameters() != 0;
-	const auto* typeArguments = isGeneric ? code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }) : nullptr;
-	if (isGeneric && typeArguments == nullptr)
 		return nullptr;
 	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(il));
 	if (!initialized)
@@ -138,7 +135,7 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };
 	}
 	auto sourceCall = sourceConstructorCall(*constructor->second.cls, fieldValuesOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId), false);
-	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, typeArguments, std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
+	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, TypeArgumentsOfObjectAllocatedAt(code, contexts, il->Start(), *constructor->second.cls), std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
 }
 
 namespace {

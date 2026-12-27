@@ -39,6 +39,8 @@ public:
 	bool operator==(const DartText& other) const { return pieces == other.pieces; }
 
 	bool HasUnknownArguments() const;
+	// Returns nothing when it uses closures or lacks arguments.
+	std::optional<std::string> String() const;
 	std::optional<DartText> WithoutPrefix(std::string_view prefix) const;
 	void MarkAsDartOf(const SsaValue* value);
 	// Returns what follows the Dart of the value, such as `.length` in `arg0.length`, or nothing when the text doesn't start with it.

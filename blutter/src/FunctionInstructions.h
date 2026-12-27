@@ -171,9 +171,8 @@ public:
 	SsaValue* ValueOf(const RegisterRead& read) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.
 	SsaValue* FirstArgument(ILInstr* call) const;
-	// Returns null when they aren't constant.
 	// Dart before 3.13 passes them as the first argument.
-	const VarValue* FactoryTypeArguments(const ILInstr* call) const;
+	std::optional<RegisterRead> ReadOfFactoryTypeArguments(const ILInstr* call) const;
 
 	// Returns the object that the call allocates, unless the function may skip or repeat a field store, or uses the object before the last one.
 	// A field store that is part of an operation counts as a use.

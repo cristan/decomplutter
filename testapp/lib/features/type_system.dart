@@ -304,7 +304,19 @@ class Labeled<T> {
 
   @neverInline
   Iterable<List<T>> classTypeArgumentInListTypePassedOn(Iterable<Object?> items) => items.whereType<List<T>>();
+
+  @neverInline
+  Labeled<T> withLabel(T other) => Labeled(other);
+
+  @neverInline
+  Labeled<List<T>> withLabels(List<T> labels) => Labeled(labels);
+
+  @preferInline
+  Labeled<T> copy() => Labeled(label);
 }
+
+@neverInline
+Labeled<Object?> copyWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.copy();
 
 @neverInline
 Labeled<String?> withoutLabel() => Labeled(null);
@@ -435,6 +447,9 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentPassedOn(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentInListTypePassedOn(unknown()));
+  use(unknown<Labeled<String>>().withLabel(unknown()));
+  use(unknown<Labeled<String>>().withLabels(unknown()));
+  use(copyWithTypeArgumentOfObject(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

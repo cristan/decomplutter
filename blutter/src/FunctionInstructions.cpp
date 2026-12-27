@@ -346,13 +346,13 @@ SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
 	return ValueReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
-const VarValue* FunctionInstructions::FactoryTypeArguments(const ILInstr* call) const {
+std::optional<RegisterRead> FunctionInstructions::ReadOfFactoryTypeArguments(const ILInstr* call) const {
 	if (const auto slot = SlotOfTypeArguments(call))
-		return StackArgumentConstant(call, *slot);
+		return ReadOfStackArgument(call, *slot);
 	if (kPassesArgumentsInRegisters)
-		return ConstantReadAt(call->Start(), A64::Register::R1);
+		return RegisterRead{ (uint64_t)call->Start(), A64::Register::R1 };
 	const auto slot = SlotOfFirstStackArgument(call);
-	return slot ? StackArgumentConstant(call, *slot) : nullptr;
+	return slot ? ReadOfStackArgument(call, *slot) : std::nullopt;
 }
 
 bool FunctionInstructions::isReadDirectlyOrThroughPhis(const SsaValue* value) const {

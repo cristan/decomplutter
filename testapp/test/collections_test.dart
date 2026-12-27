@@ -182,4 +182,9 @@ void main() {
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });
+
+  test('copies a list of texts, but not into a list of numbers', () {
+    expect(listCopyWithTypeArgument<String>(['Music', 'Documents']), ['Music', 'Documents']);
+    expect(listCopyWithTypeArgument<String>(['Music', 'Documents']) is List<int>, false);
+  });
 }
