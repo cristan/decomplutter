@@ -112,6 +112,10 @@ void main() {
     expect(listOfNulls(), [null, null]);
   });
 
+  test('fills a list with a name, except for the last place', () {
+    expect(listFilledWithName('dark', 'light'), ['dark', 'light']);
+  });
+
   test('adds 16 to a number, and removes it again the second time', () {
     expect([typedListXorAssignment(2), typedListXorAssignment(2)], [16, 0]);
   });

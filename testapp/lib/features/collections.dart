@@ -334,6 +334,9 @@ Float64List typedListOfZeros(int length) => Float64List(length);
 @neverInline
 List<String?> listOfNulls() => List.filled(2, null);
 
+@neverInline
+List<String?> listFilledWithName(String name, String lastName) => List.filled(2, name)..[1] = lastName;
+
 final _flags = Uint8List(4);
 
 @neverInline
@@ -494,6 +497,7 @@ void exerciseCollections() {
   use(typedList(unknown()));
   use(typedListOfZeros(unknown()));
   use(listOfNulls());
+  use(listFilledWithName(unknown(), unknown()));
   use(typedListXorAssignment(unknown()));
   use(typedListIndexAssignment(unknown()));
   use(listFilledSwap(unknown(), unknown()));

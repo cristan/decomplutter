@@ -417,7 +417,8 @@ VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg)
 	const MachineInstr* write = LastWriteOfRegister(reg, addr);
 	if (write == nullptr)
 		return nullptr;
-	const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Range().Has(write->addr); });
+	// The range of SetupParameters can include the load of a constant.
+	const auto il = std::ranges::find_if(il_insns, [&](const auto& il) { return il->Kind() != ILInstr::SetupParameters && il->Range().Has(write->addr); });
 	if (il == il_insns.end())
 		return nullptr;
 	const auto load = (*il)->GetRegisterLoad();
