@@ -96,8 +96,8 @@ private:
 	// Returns type arguments that contain type parameters that the calling function has or shares, such as `<List<T>>`, or nothing for other values.
 	std::optional<std::string> instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
 	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames = {}) const;
-	std::optional<std::string> typeArgumentText(const SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const;
+	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for type arguments that the calling function has no names for.
+	DartText typeArgumentText(SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const;
 	DartText typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
-	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for other type arguments.
-	DartText typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed);
+	DartText typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) const;
 };
