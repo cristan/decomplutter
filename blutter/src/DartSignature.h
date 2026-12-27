@@ -37,6 +37,7 @@ struct SignatureClues {
 	// The parameters that set a field, such as `this.member`, by N of argN.
 	std::map<int, std::string> fieldParameters;
 	bool isOfSuperclass = false;
+	// For a closure, also omits the name, as in a function expression.
 	bool omitsReturnType = false;
 };
 

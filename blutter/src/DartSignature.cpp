@@ -433,7 +433,8 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 // as many as its callers pass on the stack, without the implicit one, and otherwise those parametersWithoutType writes,
 // but at least numParamsOfSelector, except for setters and operators, whose number of parameters Dart fixes.
 // A function without a Function object gets its NameFromAddress, like `fn_0x451e94`.
-// A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`.
+// A closure's first line is that of a local function, named after its address when the closure is anonymous, like LocalSend's `closure_0xb79f78`,
+// or that of a function expression, like `(int arg0)`, when clues.omitsReturnType.
 // A field initializer's first line declares its field, like LocalSend's `late final StateProvider<bool> sleepProvider`.
 // Returns nothing for code without Dart source of its own, such as tear-offs, field accessors and the compiler's dispatchers,
 // with the exception of a function that only exists as its tear-off, whose first line is that function's,
@@ -601,7 +602,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	case dart::UntaggedFunction::kClosureFunction: {
 		if (!Util::IsDartIdentifier(localName))
 			return std::nullopt;
-		return dartCodeOf(std::format("{} {}{}({})", returnType.text, localName, typeParamList.text, params.text), { returnType, typeParamList, params });
+		const auto typeParamsAndParams = dartCodeOf(std::format("{}({})", typeParamList.text, params.text), { typeParamList, params });
+		return clues.omitsReturnType ? typeParamsAndParams : dartCodeOf(std::format("{} {}{}", returnType.text, localName, typeParamsAndParams.text), { returnType, typeParamsAndParams });
 	}
 	case dart::UntaggedFunction::kFieldInitializer: {
 		const auto& field = dart::Field::Handle(zone, func.accessor_field());

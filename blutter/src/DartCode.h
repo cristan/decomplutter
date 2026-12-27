@@ -25,18 +25,25 @@ struct DartCode {
 	void AddReferencesOf(const DartCode& other);
 };
 
-// A function's Dart source without indentation, split where the source of the closures written inside it goes.
+// A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
 	DartFunction* dartFn;
 	int creationNumber;
-	std::string head;
+	// Starts with a newline, such as `\n// 0x40 bytes at 0x1234\n`.
+	std::string comments;
+	std::string declaration;
+	// For a closure, such as `(int arg0)`.
+	std::string declarationWithoutReturnType;
+	// What follows the declaration on its line, such as ` async {`.
+	std::string opening;
+	std::string declarationsAboveClosures;
 	DartText body;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	bool usesMathLibrary = false;
 	std::set<CreatedClosure> capturingClosures;
-	// For a field initializer whose Dart only returns a value: its size and address, then the declaration of the field with that value,
+	// For a field initializer whose Dart only returns a value: the declaration of the field with that value,
 	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.
 	std::optional<DartText> declarationWithValue;
 	std::vector<DartFunctionSource> closures;

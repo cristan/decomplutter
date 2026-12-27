@@ -6,32 +6,11 @@
 #include "CodeAnalyzer.h"
 #include "Util.h"
 #include "DartApp.h"
-#include <sstream>
 #include <ranges>
 #include <map>
 #include <set>
 #include <unordered_set>
 #include <functional>
-
-namespace {
-
-// Returns the source of the closure with the name as a function expression,
-// which starts like `(String arg0, String arg1) {` and has the comments before the closure's signature inside it.
-std::string functionExpression(const std::string& name, const std::string& closureSource)
-{
-	std::istringstream lines(closureSource);
-	std::string comments;
-	std::string firstLine;
-	while (std::getline(lines, firstLine) && (firstLine.empty() || firstLine.starts_with("//")))
-		if (!firstLine.empty())
-			comments += "\n  " + firstLine;
-	std::string expression = firstLine.substr(firstLine.find(" " + name) + 1 + name.size()) + comments;
-	for (std::string line; std::getline(lines, line);)
-		expression += "\n" + line;
-	return expression;
-}
-
-}  // namespace
 
 bool isNonImplicitClosure(const DartFunction& dartFn)
 {
@@ -130,7 +109,8 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 // A field initializer whose closures are all written that way, and that only returns a value, is written as the declaration of its field with that value.
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
-DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary)
+// A function expression has its comments after its first line, and no newline at its end.
+DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary, bool isFunctionExpression)
 {
 	const auto& library = source.dartFn->Class().Library();
 	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables, source.usesMathLibrary };
@@ -138,15 +118,23 @@ DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary&
 	std::string closuresText;
 	for (const auto& closure : source.closures) {
 		const CreatedClosure createdClosure{ closure.dartFn, closure.creationNumber };
-		const auto closureSource = sourceWithClosures(closure, library);
-		if ((isAnonymous(*closure.dartFn) || source.capturingClosures.contains(createdClosure)) && source.body.UseCount(createdClosure) == 1)
-			dartOfClosure[createdClosure] = functionExpression(source.nameOfClosure.at(createdClosure), closureSource.text);
+		const bool isWrittenWhereUsed = (isAnonymous(*closure.dartFn) || source.capturingClosures.contains(createdClosure)) && source.body.UseCount(createdClosure) == 1;
+		const auto closureSource = sourceWithClosures(closure, library, isWrittenWhereUsed);
+		if (isWrittenWhereUsed)
+			dartOfClosure[createdClosure] = closureSource.text;
 		else
 			closuresText += Util::IndentedByTwo(closureSource.text);
 		result.AddReferencesOf(closureSource);
 	}
-	result.text = (&library == &surroundingLibrary ? "" : "\n// from library " + source.dartFn->Class().DeclaringClass().Library().url)
-		+ (source.declarationWithValue && closuresText.empty() ? source.declarationWithValue->WithClosures(dartOfClosure) : source.head + closuresText + source.body.WithClosures(dartOfClosure));
+	const auto comments = (&library == &surroundingLibrary ? "" : "\n// from library " + source.dartFn->Class().DeclaringClass().Library().url) + source.comments;
+	const auto body = source.declarationsAboveClosures + closuresText + source.body.WithClosures(dartOfClosure);
+	if (isFunctionExpression) {
+		result.text = source.declarationWithoutReturnType + source.opening + Util::IndentedByTwo(comments) + body;
+		result.text.pop_back();
+		return result;
+	}
+	result.text = source.declarationWithValue && closuresText.empty() ? comments + source.declarationWithValue->WithClosures(dartOfClosure)
+		: comments + source.declaration + source.opening + "\n" + body;
 	return result;
 }
 

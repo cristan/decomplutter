@@ -107,16 +107,16 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
 		namedClasses.insert(decompiledBody->aliasedClasses.begin(), decompiledBody->aliasedClasses.end());
 	}
-	const auto sizeAndAddress = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address());
 	std::optional<DartText> declarationWithValue;
 	if (isFieldInitializer && decompiledBody && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
 		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
-			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
+			declarationWithValue = signature.text + " = " + *value + " // " + fieldComment + "\n";
 	std::vector<DartFunctionSource> closures;
 	for (const auto& closure : code.closures)
 		if (closure.declaration)
 			closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
-	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}{}\n{}", sizeAndAddress, signature.text, marker.empty() ? "" : " ", marker, opening, Util::IndentedByTwo(code.declarationsAboveClosures)),
+	return { code.dartFn, code.creationNumber, std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address()),
+		signature.text, code.declarationWithoutReturnType.value_or(DartCode{}).text, (marker.empty() ? "" : " " + marker) + opening, Util::IndentedByTwo(code.declarationsAboveClosures),
 		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),
