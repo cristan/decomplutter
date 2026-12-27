@@ -38,10 +38,8 @@ struct DartFunctionSource {
 	std::string opening;
 	std::string declarationsAboveClosures;
 	DartText body;
-	std::set<const DartClass*> namedClasses;
-	std::set<DartFunction*> namedFunctions;
-	std::set<const DartField*> namedTopLevelVariables;
-	bool usesMathLibrary = false;
+	// Has no text, only what the declaration and body refer to.
+	DartCode references;
 	std::set<CreatedClosure> capturingClosures;
 	// For a field initializer whose Dart only returns a value: the declaration of the field with that value,
 	// such as `static late DateTimeEncoding encodingMode = DateTimeEncoding.utcIso8601String; // offset: 0xbb8`.

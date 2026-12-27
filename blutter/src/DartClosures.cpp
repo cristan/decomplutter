@@ -113,7 +113,7 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary, bool isFunctionExpression)
 {
 	const auto& library = source.dartFn->Class().Library();
-	DartCode result{ "", source.namedClasses, source.namedFunctions, source.namedTopLevelVariables, source.usesMathLibrary };
+	auto result = source.references;
 	auto dartOfClosure = source.nameOfClosure;
 	std::string closuresText;
 	for (const auto& closure : source.closures) {

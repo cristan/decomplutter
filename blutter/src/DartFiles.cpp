@@ -102,26 +102,30 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
 	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
 	const auto marker = dartFn.AsyncMarker();
-	auto namedClasses = signature.namedClasses;
+	DartFunctionSource source{
+		.dartFn = code.dartFn,
+		.creationNumber = code.creationNumber,
+		.comments = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address()),
+		.declaration = signature.text,
+		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
+		.opening = (marker.empty() ? "" : " " + marker) + opening,
+		.declarationsAboveClosures = Util::IndentedByTwo(code.declarationsAboveClosures),
+		.body = body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"),
+		.references = { .namedClasses = signature.namedClasses },
+		.nameOfClosure = code.NameOfClosure(),
+	};
 	if (decompiledBody) {
-		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
-		namedClasses.insert(decompiledBody->aliasedClasses.begin(), decompiledBody->aliasedClasses.end());
+		source.references.AddReferencesOf({ "", decompiledBody->namedClasses, decompiledBody->namedFunctions, decompiledBody->namedTopLevelVariables, decompiledBody->usesMathLibrary });
+		source.references.AddReferencesOf({ .namedClasses = decompiledBody->aliasedClasses });
+		source.capturingClosures = decompiledBody->capturingClosures;
+		if (isFieldInitializer && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
+			if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
+				source.declarationWithValue = signature.text + " = " + *value + " // " + fieldComment + "\n";
 	}
-	std::optional<DartText> declarationWithValue;
-	if (isFieldInitializer && decompiledBody && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
-		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
-			declarationWithValue = signature.text + " = " + *value + " // " + fieldComment + "\n";
-	std::vector<DartFunctionSource> closures;
 	for (const auto& closure : code.closures)
 		if (closure.declaration)
-			closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
-	return { code.dartFn, code.creationNumber, std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address()),
-		signature.text, code.declarationWithoutReturnType.value_or(DartCode{}).text, (marker.empty() ? "" : " " + marker) + opening, Util::IndentedByTwo(code.declarationsAboveClosures),
-		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
-		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
-		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),
-		decompiledBody && decompiledBody->usesMathLibrary,
-		decompiledBody ? decompiledBody->capturingClosures : std::set<CreatedClosure>(), std::move(declarationWithValue), std::move(closures), code.NameOfClosure() };
+			source.closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
+	return source;
 }
 
 // Returns the comment block of a function without Dart: its size and address, its head, then its assembly,
