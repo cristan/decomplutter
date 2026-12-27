@@ -177,9 +177,9 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		return inputOfFunction(input.reg, consumed);
 	if (const auto context = contexts.TextOf(input.value))
 		return *context;
+	if (const auto typeArguments = OwnTypeArgumentsText(code, input.value, consumed))
+		return *typeArguments;
 	if (input.value != nullptr && input.value->kind == SsaValue::LiveIn) {
-		if (const auto typeArguments = OwnTypeArgumentsText(code, input.value, consumed))
-			return *typeArguments;
 		if (code.IsTypeArgumentCount(input.value))
 			return "callerR4.field_10";
 		const auto& [isSlot, reg, offset] = input.value->var;

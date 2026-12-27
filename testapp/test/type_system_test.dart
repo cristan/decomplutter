@@ -49,6 +49,10 @@ void main() {
     expect(genericExtension(['LocalSend']), 'LocalSend');
   });
 
+  test('leaves out the missing names', () {
+    expect(genericExtensionGetter(['LocalSend', null]), ['LocalSend']);
+  });
+
   test('shows a side of zero as 0.0', () {
     expect(constantWithZeroDouble(false, 0.5), 'Side: 0.0');
     expect(constantWithZeroDouble(true, 0.5), 'Side: 0.5');
@@ -78,6 +82,11 @@ void main() {
     expect(Labeled('DCIM').isLabelOrFuture((() async => 'Music')()), true);
     expect(Labeled('DCIM').isLabelOrFuture(599), false);
     expect(Labeled('DCIM').isLabelOrFuture((() async => 599)()), false);
+  });
+
+  test('keeps only the items that could be labels, or only the lists of them', () {
+    expect(Labeled('DCIM').classTypeArgumentPassedOn(['Music', 599, ['Documents']]), ['Music']);
+    expect(Labeled('DCIM').classTypeArgumentInListTypePassedOn(['Music', [599], ['Documents']]), [['Documents']]);
   });
 
   test('has a different icon for each kind of file', () {

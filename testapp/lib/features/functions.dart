@@ -168,6 +168,9 @@ T typeArgumentPassedOn<T>(List<T> items) => firstOf<T>(items);
 Map<String, T> typeArgumentInMapTypePassedOn<T>(List<Map<String, T>> maps) => firstOf<Map<String, T>>(maps);
 
 @neverInline
+Iterable<T> typeArgumentWithBoundPassedOn<T extends Object>(Iterable<Object?> items) => items.whereType<T>();
+
+@neverInline
 T largest<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
 
 @neverInline
@@ -321,6 +324,7 @@ void exerciseFunctions() {
   use(firstOf(unknown()));
   use(typeArgumentPassedOn<String>(unknown()));
   use(typeArgumentInMapTypePassedOn<int>(unknown()));
+  use(typeArgumentWithBoundPassedOn<String>(unknown()));
   use(largest<String>(unknown(), unknown()));
   use(applyFunction(unknown(), unknown()));
   use(nullableFunctionCall(unknown()));

@@ -407,37 +407,15 @@ bool CallArguments::StoresOwnTypeArgumentsInClosure(const StoreFieldInstr* store
 		&& HoldsOwnTypeArguments(code, code.ValueReadAt(store->Start(), store->valReg), consumed.instructions);
 }
 
-std::optional<std::string> CallArguments::instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
-	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	auto* stub = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
-	Consumed typesConsumed;
-	if (stub == nullptr || !stub->IsStub() || !stub->Name().starts_with("InstantiateTypeArguments")
-		|| !HoldsOwnTypeArguments(code, code.ValueReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), typesConsumed.instructions))
-		return std::nullopt;
-	auto text = constantTypeArguments(code.ConstantReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }), count, typesConsumed, code.Params().typeArguments->parameterNames);
-	if (text) {
-		typesConsumed.instructions.insert(definition->Start());
-		consumed.merge(typesConsumed);
-	}
-	return text;
-}
-
-std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames) const {
-	Consumed typesConsumed;
-	auto text = typeArguments != nullptr ? TypeArgumentsText(*typeArguments, count, names.WriterOfClassNames(), typesConsumed, 0, functionTypeParameterNames) : std::nullopt;
-	if (!text || !names.AreNameable(typesConsumed.namedClasses))
-		return std::nullopt;
-	consumed.merge(typesConsumed);
-	return text;
-}
-
 DartText CallArguments::typeArgumentText(SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const {
-	if (const auto own = OwnTypeArgumentsText(code, value, count, consumed))
-		return *own;
-	if (const auto instantiated = instantiatedTypeArguments(value, count, consumed))
-		return *instantiated;
-	if (const auto text = constantTypeArguments(constant, count, consumed))
+	Consumed typesConsumed;
+	auto text = NameableTypeArgumentsText(code, contexts, value, count, decompilationContext.isObfuscated, names.WriterOfClassNames(), typesConsumed);
+	if (!text && constant != nullptr)
+		text = TypeArgumentsText(*constant, count, names.WriterOfClassNames(), typesConsumed);
+	if (text && names.AreNameable(typesConsumed.namedClasses)) {
+		consumed.merge(typesConsumed);
 		return *text;
+	}
 	const auto object = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
 	return object ? "/* <" + object->text + "> */" : DartText(UnknownPart::TypeArguments);
 }

@@ -205,11 +205,19 @@ extension FirstOrDefault<T> on List<T> {
   T firstOr(T fallback) => isEmpty ? fallback : first;
 }
 
+extension WithoutNulls<T extends Object> on List<T?> {
+  @neverInline
+  Iterable<T> get withoutNulls => whereType<T>();
+}
+
 @neverInline
 int extensionOnListOfInt(List<int> numbers) => numbers.sumOfSquares;
 
 @neverInline
 String genericExtension(List<String> names) => names.firstOr('nobody');
+
+@neverInline
+Iterable<String> genericExtensionGetter(List<String?> names) => names.withoutNulls;
 
 extension type UserId(int value) {
   @neverInline
@@ -290,6 +298,12 @@ class Labeled<T> {
 
   @neverInline
   bool isLabelOrFuture(Object? value) => value is FutureOr<T>;
+
+  @neverInline
+  Iterable<T> classTypeArgumentPassedOn(Iterable<Object?> items) => items.whereType<T>();
+
+  @neverInline
+  Iterable<List<T>> classTypeArgumentInListTypePassedOn(Iterable<Object?> items) => items.whereType<List<T>>();
 }
 
 @neverInline
@@ -410,6 +424,7 @@ void exerciseTypeSystem() {
   use(extensionMethodOnInt(unknown()));
   use(extensionOnListOfInt(unknown()));
   use(genericExtension(unknown()));
+  use(genericExtensionGetter(unknown()));
   use(extensionType(unknown()));
   use(sealedClassSwitch(unknown()));
   use(finalClass(unknown()));
@@ -418,6 +433,8 @@ void exerciseTypeSystem() {
   use(withoutLabel());
   use(readOfGenericField(unknown()));
   use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));
+  use(unknown<Labeled<String>>().classTypeArgumentPassedOn(unknown()));
+  use(unknown<Labeled<String>>().classTypeArgumentInListTypePassedOn(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

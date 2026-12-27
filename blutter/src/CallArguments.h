@@ -11,6 +11,7 @@ class DynamicCallInstr;
 class GdtCallInstr;
 class DartFunction;
 class DartNames;
+class FunctionContexts;
 class FunctionInstructions;
 class FunctionValues;
 struct DecompilationContext;
@@ -34,8 +35,8 @@ public:
 		bool EndsWithUnknownArguments() const;
 	};
 
-	CallArguments(const FunctionInstructions& code, const DecompilationContext& decompilationContext, const DartNames& names, FunctionValues& values)
-		: code(code), decompilationContext(decompilationContext), names(names), values(values) {}
+	CallArguments(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names, FunctionValues& values)
+		: code(code), decompilationContext(decompilationContext), contexts(contexts), names(names), values(values) {}
 
 	// Returns the type arguments and arguments, such as `<int>(arg0, name: "vue")`, or `(/* unknown arguments */)`.
 	static DartText Text(const std::optional<PassedArguments>& passed);
@@ -71,6 +72,7 @@ private:
 
 	const FunctionInstructions& code;
 	const DecompilationContext& decompilationContext;
+	FunctionContexts& contexts;
 	const DartNames& names;
 	FunctionValues& values;
 
@@ -93,9 +95,6 @@ private:
 	// Returns nothing for an even number other than 0 when it isn't known whether it is the int itself or a Smi, twice the int.
 	std::optional<Expression> argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed);
 	std::optional<Expression> registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed);
-	// Returns type arguments that contain type parameters that the calling function has or shares, such as `<List<T>>`, or nothing for other values.
-	std::optional<std::string> instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const;
-	std::optional<std::string> constantTypeArguments(const VarValue* typeArguments, int count, Consumed& consumed, const std::vector<std::string>& functionTypeParameterNames = {}) const;
 	// Such as `<String>` or `<T>`, or `/* <list.field_8> */` for type arguments that the calling function has no names for.
 	DartText typeArgumentText(SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const;
 	DartText typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const;
