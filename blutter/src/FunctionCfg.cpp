@@ -254,9 +254,12 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		instrIdxOfAddr[instrs[i].addr] = i;
 
 	std::unordered_set<uint64_t> addrsOfTrapsAfterThrow;
+	std::unordered_map<uint64_t, std::vector<uint64_t>> targetsOfJumpAt;
 	for (const auto& il : fnData.il_insns)
 		if (il->Kind() == ILInstr::ThrowRuntimeError)
 			addrsOfTrapsAfterThrow.insert(il->End() - dart::Instr::kInstrSize);
+		else if (il->Kind() == ILInstr::JumpThroughTable)
+			targetsOfJumpAt.emplace(il->End() - dart::Instr::kInstrSize, static_cast<JumpThroughTableInstr*>(il.get())->targets);
 
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
 	std::map<uint64_t, uint64_t> jumpToSlowPathAt;
@@ -290,6 +293,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	std::vector<uint64_t> leaders{ firstAddr };
 	std::ranges::copy(jumpToSlowPathAt | std::views::keys, std::back_inserter(leaders));
 	std::ranges::copy(fnData.callsInTry | std::views::transform(&CallInTry::catchAddr), std::back_inserter(leaders));
+	for (const auto& targets : targetsOfJumpAt | std::views::values)
+		std::ranges::copy(targets, std::back_inserter(leaders));
 	for (size_t i = 0; i < n; ++i) {
 		if (term[i] == TermKind::None)
 			continue;
@@ -332,8 +337,12 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			addEdge(targetBlock());
 			addEdge(fallthrough);
 			break;
-		case TermKind::Return:
 		case TermKind::IndirectJump:
+			if (const auto targets = targetsOfJumpAt.find(instrs[lastInstrIdx].addr); targets != targetsOfJumpAt.end())
+				for (const uint64_t target : targets->second)
+					addEdge(blockOfAddr.at(target));
+			break;
+		case TermKind::Return:
 		case TermKind::Trap:
 			break;
 		case TermKind::ThrowingStubCall:

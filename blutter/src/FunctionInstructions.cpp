@@ -3,8 +3,10 @@
 #include "DartEmitter.h"
 #include "DartFunction.h"
 #include "DartStub.h"
+#include "IntCalculation.h"
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <ranges>
 
 static bool isCall(ILInstr* il) {
@@ -895,6 +897,48 @@ std::optional<ClassIdTest> FunctionInstructions::ClassIdTestReadBy(const ILInstr
 		return std::nullopt;
 	const int64_t firstId = subtraction->op == BinaryOpInstr::Op::Sub ? *offset : -*offset;
 	return ClassIdTest{ load, subtraction, firstId, firstId + *lastOffset, cc == ARM64_CC_HI };
+}
+
+SwitchedInt FunctionInstructions::IntSwitchedOnBy(const JumpThroughTableInstr* jump) const {
+	SsaValue* index = ValueReadAt(jump->Start(), jump->indexReg);
+	SsaValue* number = WithoutIntConversion(index);
+	if (number == index)
+		return { index, 0, {} };
+	const auto* definition = DefinitionOf(number);
+	const auto* calculation = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(definition) : nullptr;
+	const bool isAddition = calculation != nullptr && calculation->op == BinaryOpInstr::Op::Add;
+	const bool isCalculated = (isAddition || (calculation != nullptr && calculation->op == BinaryOpInstr::Op::Sub)) && calculation->width == sizeof(int64_t) && calculation->lhs.kind == CompareInstr::Operand::Reg;
+	const auto constant = isCalculated ? ImmediateReadAt(calculation->Start(), calculation->rhs) : std::nullopt;
+	SsaValue* value = constant ? ValueReadAt(calculation->Start(), calculation->lhs.reg) : nullptr;
+	if (value == nullptr)
+		return { number, 0, { index->defAddr } };
+	return { value, isAddition ? -*constant : *constant, { index->defAddr, calculation->Start() } };
+}
+
+std::optional<RangeCheck> FunctionInstructions::RangeCheckAtEndOf(int block, int next, SsaValue* number) const {
+	if (!blocks[block].branch || blocks[block].succs[0] == next)
+		return std::nullopt;
+	const auto* branch = static_cast<const ConditionalBranchInstr*>(InstructionAt(blocks[block].branch->terminatorAddr));
+	const auto isNumber = [&](SsaValue* value) { return value != nullptr && WithoutIntConversion(value) == WithoutIntConversion(number); };
+	constexpr int64_t lowest = std::numeric_limits<int64_t>::min();
+	constexpr int64_t highest = std::numeric_limits<int64_t>::max();
+	if (branch->form == ConditionalBranchInstr::Form::Tbnz && branch->bit == 63)
+		return isNumber(ValueReadAt(branch->Start(), branch->reg)) ? std::optional(RangeCheck{ 0, highest, { branch->Start() } }) : std::nullopt;
+	const auto* compare = CompareReadBy(branch);
+	const bool comparesWithNegative = compare != nullptr && compare->op == CompareInstr::Op::Cmn;
+	const auto immediate = comparesWithNegative || (compare != nullptr && compare->op == CompareInstr::Op::Cmp) ? ImmediateReadAt(compare->Start(), compare->rhs) : std::nullopt;
+	if (!immediate || !isNumber(ValueReadAt(compare->Start(), compare->lhs.reg)))
+		return std::nullopt;
+	const bool isSmi = compare->width != sizeof(int64_t);
+	if (isSmi && IsSetAsUnboxedInt(*this, ValueReadAt(compare->Start(), compare->lhs.reg)))
+		return std::nullopt;
+	const int64_t constant = comparesWithNegative ? -*immediate : *immediate;
+	const int64_t limit = isSmi ? constant >> dart::kSmiTagSize : constant;
+	switch (branch->cc) {
+	case ARM64_CC_LT: return RangeCheck{ limit, highest, { compare->Start(), branch->Start() } };
+	case ARM64_CC_GT: return RangeCheck{ lowest, limit, { compare->Start(), branch->Start() } };
+	default: return std::nullopt;
+	}
 }
 
 bool FunctionInstructions::IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const {

@@ -54,9 +54,10 @@ static bool needsNoStatement(ILInstr* il) {
 	case ILInstr::Select:
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp:
-	// A branch becomes an if statement, is part of an expression or makes no difference, or the function isn't written as Dart.
+	// A branch becomes an if or switch statement, is part of an expression or makes no difference, or the function isn't written as Dart.
 	case ILInstr::ConditionalBranch:
 	case ILInstr::BranchIfSmi:
+	case ILInstr::JumpThroughTable:
 		return true;
 	case ILInstr::LoadValue:
 		// A real LoadValueInstr defines a register; StoreObjectPoolInstr shares this kind but writes

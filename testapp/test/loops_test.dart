@@ -41,4 +41,14 @@ void main() {
     setUnknownValues([2]);
     expect(forLoopFromCallResult(), ['2 of 2', '1 of 2']);
   });
+
+  test('lists the tables that each upgrade of a database changes', () {
+    expect(switchInLoop(8, 12), '8: entry, metadata\n10: entry, vaults\n11: dynamicAlbums\n');
+    expect(switchInLoop(17, 19), '17: entry, metadata\n');
+    expect(switchInLoop(5, 8), 'all');
+  });
+
+  test('gives the first hexadecimal digit of a port', () {
+    expect([switchThatEndsLoop(443), switchThatEndsLoop(53317)], ['1', 'D']);
+  });
 }

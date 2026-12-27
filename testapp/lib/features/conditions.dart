@@ -146,6 +146,64 @@ String switchExpressionWithRanges(int number) => switch (number) {
 };
 
 @neverInline
+String switchOnNegativeInts(int errorCode) => switch (errorCode) {
+  -1 => 'unknown',
+  -2 => 'hostLookup',
+  -3 => 'unsupportedAuthScheme',
+  -4 => 'authentication',
+  -5 => 'proxyAuthentication',
+  -6 => 'connect',
+  -7 => 'io',
+  -8 => 'timeout',
+  -9 => 'redirectLoop',
+  -10 => 'unsupportedScheme',
+  -11 => 'failedSslHandshake',
+  -12 => 'badUrl',
+  -13 => 'file',
+  -14 => 'fileNotFound',
+  -15 => 'tooManyRequests',
+  -16 => 'unsafeResource',
+  _ => throw ArgumentError('Could not find a WebResourceErrorType for error code: $errorCode'),
+};
+
+@neverInline
+String switchInsideRangeCheck(int version) {
+  if (version >= 3) {
+    switch (version) {
+      case 1:
+      case 8:
+      case 17:
+        return 'entry, metadata';
+      case 2:
+      case 5:
+        return 'metadata';
+      case 3:
+      case 7:
+      case 12:
+        return 'covers';
+      case 4:
+        return 'videoPlayback';
+      case 6:
+        return 'all';
+      case 9:
+      case 14:
+        return 'none';
+      case 10:
+        return 'entry, vaults';
+      case 11:
+        return 'dynamicAlbums';
+      case 13:
+        return 'entry';
+      case 15:
+        return 'debug';
+      case 16:
+        return 'dateTaken, metadata';
+    }
+  }
+  return 'none';
+}
+
+@neverInline
 String switchWithGuard(int a, int b) {
   switch (a) {
     case 0 when b == 0:
@@ -192,6 +250,8 @@ void exerciseConditions() {
   use(switchOnInt(unknown()));
   use(switchOnString(unknown()));
   use(switchExpression(unknown()));
+  use(switchOnNegativeInts(unknown()));
+  use(switchInsideRangeCheck(unknown()));
   use(switchExpressionWithRanges(unknown()));
   use(switchWithGuard(unknown(), unknown()));
   use(conditionalExpressionWithCall(unknown(), unknown()));

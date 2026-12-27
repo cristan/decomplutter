@@ -169,6 +169,7 @@ private:
 	}
 
 	ObjectPoolInstr getObjectPoolInstruction(AsmIterator& insn);
+	std::unique_ptr<JumpThroughTableInstr> processJumpThroughTableInstr(AsmIterator& insn, uint64_t loadAddr, const ObjectPoolInstr& tableLoad);
 	DartFnBase* getBranchLinkTarget(AsmIterator& insn);
 	void printInsnException(InsnException& e);
 

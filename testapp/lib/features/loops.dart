@@ -165,6 +165,90 @@ List<String> forLoopFromCallResult() {
   return steps;
 }
 
+@neverInline
+String switchInLoop(int oldVersion, int newVersion) {
+  var changedTables = '';
+  for (var version = oldVersion; version < newVersion; version++) {
+    final String tables;
+    switch (version) {
+      case 1:
+      case 8:
+      case 17:
+        tables = 'entry, metadata';
+      case 2:
+      case 5:
+        tables = 'metadata';
+      case 3:
+      case 7:
+      case 12:
+        tables = 'covers';
+      case 4:
+        tables = 'videoPlayback';
+      case 6:
+        return 'all';
+      case 9:
+      case 14:
+        continue;
+      case 10:
+        tables = 'entry, vaults';
+      case 11:
+        tables = 'dynamicAlbums';
+      case 13:
+        tables = 'entry';
+      case 15:
+        tables = 'debug';
+      case 16:
+        tables = 'dateTaken, metadata';
+      default:
+        return changedTables;
+    }
+    changedTables += '$version: $tables\n';
+  }
+  return changedTables;
+}
+
+@neverInline
+String switchThatEndsLoop(int number) {
+  var rest = number;
+  while (true) {
+    switch (rest) {
+      case 0:
+        return '0';
+      case 1:
+        return '1';
+      case 2:
+        return '2';
+      case 3:
+        return '3';
+      case 4:
+        return '4';
+      case 5:
+        return '5';
+      case 6:
+        return '6';
+      case 7:
+        return '7';
+      case 8:
+        return '8';
+      case 9:
+        return '9';
+      case 10:
+        return 'A';
+      case 11:
+        return 'B';
+      case 12:
+        return 'C';
+      case 13:
+        return 'D';
+      case 14:
+        return 'E';
+      case 15:
+        return 'F';
+    }
+    rest >>>= 4;
+  }
+}
+
 @entryPoint
 void exerciseLoops() {
   use(forLoop(unknown()));
@@ -183,4 +267,6 @@ void exerciseLoops() {
   use(forEachWithClosure(unknown()));
   use(loopOverMap(unknown()));
   use(forLoopFromCallResult());
+  use(switchInLoop(unknown(), unknown()));
+  use(switchThatEndsLoop(unknown()));
 }

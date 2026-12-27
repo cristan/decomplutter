@@ -12,6 +12,8 @@ struct DartStatement {
 		Assign,   // the value to the variables, after text when that declares the variable, of which there is then one
 		Return,   // leaves the function with the value, or is text such as `return;`
 		If,       // body when condition holds, and elseBody otherwise
+		Switch,   // the Case in body that matches the value, until its end or a Break to the same block
+		Case,     // body, for the values in constants, and if isDefault also for all values that no Case has
 		Labeled,  // body, which a Break to the same block leaves
 		Break,
 		Loop,       // body, which repeats while condition holds, or until a BreakLoop when it has none
@@ -25,7 +27,9 @@ struct DartStatement {
 	size_t timesRead = 0;
 	Expression value = {};
 	std::optional<Condition> condition;
-	// The block of the code after the Labeled statement, the loop's header, or the catch block of a Try.
+	std::vector<std::string> constants = {};
+	bool isDefault = false;
+	// The block of the code after the Labeled or Switch statement, the loop's header, or the catch block of a Try.
 	int block = -1;
 	std::vector<DartStatement> body;
 	std::vector<DartStatement> elseBody;
@@ -51,6 +55,9 @@ std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statemen
 
 // Merges an if statement with another that is all one of its branches has, when both lead to the same code.
 DartStatement WithMergedTests(DartStatement ifStatement);
+
+// Merges Case statements that do the same, also with the one that isDefault.
+std::vector<DartStatement> WithEqualCasesMerged(std::vector<DartStatement> cases);
 
 // Returns whether the statements have exactly one Break to the block, and it is inside one of them but outside loops and `try` statements.
 bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block);

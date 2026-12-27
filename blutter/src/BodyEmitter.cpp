@@ -18,15 +18,18 @@ BodyEmitter::BodyEmitter(const FunctionInstructions& code, FunctionStatements& f
 	functionStatements(functionStatements), names(functionStatements.Names()), callAt(functionStatements.CallAt()), storeAt(functionStatements.StoreAt()), unsetFieldCommentAt(functionStatements.UnsetFieldCommentAt()),
 	instructionsOfStatement(functionStatements.InstructionsOfStatement()), valuesReadByStatement(functionStatements.ValuesReadByStatement()), consumed(functionStatements.ConsumedByStatements()), values(functionStatements.Values()), asmWriter(functionStatements.Assembly()),
 	stats(stats), immediatelyDominatedBlocks(blocks.size()) {
+	computeReturns();
+}
+
+void BodyEmitter::findImmediatelyDominatedBlocks() {
 	for (const int block : cfg.PostOrder() | std::views::reverse) {
 		if (block == 0)
 			continue;
 		// A failed check's code is written with the check, so a catch block that only it leads to belongs to the block before.
 		int dominator = block;
 		do dominator = cfg.Idom()[dominator]; while (cfg.EndsInThrowingStubCall(dominator));
-		immediatelyDominatedBlocks[dominator].push_back(block);
+		immediatelyDominatedBlocks[firstBlockOf(dominator)].push_back(block);
 	}
-	computeReturns();
 }
 
 void BodyEmitter::computeReturns() {
@@ -74,10 +77,16 @@ void BodyEmitter::computeReturns() {
 
 std::set<int> BodyEmitter::writeConditions() {
 	// A condition can read a joined value, which makes the branches that choose that value need an if statement too.
-	for (size_t written = SIZE_MAX; written != conditionOfBlock.size(); ) {
-		written = conditionOfBlock.size();
+	const auto writtenCount = [&] { return conditionOfBlock.size() + switchStartingAt.size(); };
+	for (size_t written = SIZE_MAX; written != writtenCount(); ) {
+		written = writtenCount();
 		addJoinedValuesOfAssignments();
 		for (const int block : cfg.PostOrder()) {
+			if (const auto* jump = code.InstructionOfKindAt<JumpThroughTableInstr>(code.InstructionsIn(block).back()->Start(), ILInstr::JumpThroughTable)) {
+				if (!switchStartingAt.contains(block))
+					writeSwitchedValue(block, jump);
+				continue;
+			}
 			if (blocks[block].succs.size() != 2 || conditionOfBlock.contains(block) || !needsIfStatement(block))
 				continue;
 			Consumed conditionConsumed;
@@ -91,10 +100,63 @@ std::set<int> BodyEmitter::writeConditions() {
 				blocksWithUnwrittenCondition.insert(block);
 		}
 	}
+	std::map<int, TableSwitch> switches;
+	for (auto& tableSwitch : switchStartingAt | std::views::values) {
+		addRangeChecks(tableSwitch);
+		for (const int block : tableSwitch.blocks) {
+			firstBlockOfSwitch.emplace(block, tableSwitch.blocks.front());
+			blocksWithUnwrittenCondition.erase(block);
+		}
+		switches.emplace(tableSwitch.blocks.front(), std::move(tableSwitch));
+	}
+	switchStartingAt = std::move(switches);
+	findImmediatelyDominatedBlocks();
 	for (const auto& [retAddr, returnValue] : reaching.returnOf)
 		if (values.ResultVariable(returnValue))
 			consumed.results.insert(returnValue);
 	return blocksWithUnwrittenCondition;
+}
+
+void BodyEmitter::writeSwitchedValue(int block, const JumpThroughTableInstr* jump) {
+	Consumed switchConsumed;
+	auto switched = values.ValueSwitchedOnBy(jump, switchConsumed);
+	if (!switched) {
+		blocksWithUnwrittenCondition.insert(block);
+		return;
+	}
+	TableSwitch tableSwitch{ .switched = std::move(*switched), .jump = jump, .blocks = { block }, .instructionAddrs = switchConsumed.instructions, .valuesRead = switchConsumed.VariablesRead() };
+	tableSwitch.instructionAddrs.insert(jump->Start());
+	switchStartingAt.emplace(block, std::move(tableSwitch));
+	consumed.merge(switchConsumed);
+}
+
+void BodyEmitter::addRangeChecks(TableSwitch& tableSwitch) const {
+	const auto number = code.IntSwitchedOnBy(tableSwitch.jump);
+	const auto& targets = tableSwitch.jump->targets;
+	while (true) {
+		const int first = tableSwitch.blocks.front();
+		const auto preds = cfg.ReachablePreds(first);
+		if (preds.size() != 1 || cfg.IsCatchBlock(first) || code.AllLoops().InnermostAround(first) != code.AllLoops().InnermostAround(preds.front()) || !statementsOf(first).empty())
+			return;
+		const auto check = code.RangeCheckAtEndOf(preds.front(), first, number.value);
+		if (!check)
+			return;
+		const int blockOutsideRange = blocks[preds.front()].succs[0];
+		const auto isInRangeOrLeadsOutside = [&](size_t i) {
+			const int64_t value = number.first + (int64_t)i;
+			return (value >= check->first && value <= check->last) || code.BlockOf(targets[i]) == blockOutsideRange;
+		};
+		if (tableSwitch.defaultBlock.value_or(blockOutsideRange) != blockOutsideRange || !std::ranges::all_of(std::views::iota(size_t{ 0 }, targets.size()), isInRangeOrLeadsOutside))
+			return;
+		tableSwitch.blocks.insert(tableSwitch.blocks.begin(), preds.front());
+		tableSwitch.defaultBlock = blockOutsideRange;
+		tableSwitch.instructionAddrs.insert(check->instructionAddrs.begin(), check->instructionAddrs.end());
+	}
+}
+
+int BodyEmitter::firstBlockOf(int block) const {
+	const auto first = firstBlockOfSwitch.find(block);
+	return first != firstBlockOfSwitch.end() ? first->second : block;
 }
 
 ILInstr* BodyEmitter::ConditionInstruction(int block) const {
@@ -190,7 +252,11 @@ bool BodyEmitter::skipsAssembly(int block) const {
 }
 
 bool BodyEmitter::isJoin(int block) const {
-	return std::ranges::count_if(cfg.ReachablePreds(block), [&](int pred) { return !cfg.Dominates(block, pred); }) > 1;
+	std::set<int> leading;
+	for (const int pred : cfg.ReachablePreds(block))
+		if (!cfg.Dominates(block, pred))
+			leading.insert(firstBlockOf(pred));
+	return leading.size() > 1;
 }
 
 bool BodyEmitter::isWrittenAfterOpenLoop(int block) const {
@@ -257,7 +323,7 @@ std::optional<int> BodyEmitter::writeBlock(int block, std::vector<DartStatement>
 	const bool hasCatchBlock = std::ranges::any_of(immediatelyDominatedBlocks[block], [&](int dominated) { return cfg.IsCatchBlock(dominated); });
 	if (!hasCatchBlock)
 		std::ranges::move(statementsOfBlock, std::back_inserter(out));
-	declareJoinedValues(joinedValuesWhere([&](int join) { return cfg.Idom()[join] == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
+	declareJoinedValues(joinedValuesWhere([&](int join) { return firstBlockOf(cfg.Idom()[join]) == block && !isWrittenAfterOpenLoop(join) && !isLoopEnteredFromOnePlace(join); }), out);
 	if (blocks[block].succs.empty())
 		writeReturn(block, hasCatchBlock ? statementsOfBlock : out);
 	for (const int dominated : immediatelyDominatedBlocks[block]) {
@@ -367,6 +433,10 @@ DartStatement BodyEmitter::catchClause(std::vector<DartStatement> body, const Da
 }
 
 std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out) {
+	if (const auto tableSwitch = switchStartingAt.find(block); tableSwitch != switchStartingAt.end()) {
+		out.push_back(switchStatement(tableSwitch->second));
+		return std::nullopt;
+	}
 	const auto& succs = blocks[block].succs;
 	if (succs.size() == 1) {
 		const auto blockAfter = writeJump(block, succs[0], out);
@@ -418,6 +488,35 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 		out.push_back({ .kind = DartStatement::Assign, .text = isDeclaration ? values.VariableOfJoinedValue(assigned.front()).type : "", .variables = std::move(names),
 			.value = assigned.size() == 1 ? assignmentOf(assigned.front()).value : Expression{ "(" + newValues + ")", kPrimaryPrecedence }, .instructionAddrs = std::move(instructionAddrs), .variablesRead = std::move(variablesRead) });
 	}
+}
+
+DartStatement BodyEmitter::switchStatement(const TableSwitch& tableSwitch) {
+	const auto& [value, constants] = tableSwitch.switched;
+	const auto& targets = tableSwitch.jump->targets;
+	std::vector<int> targetBlocks;
+	std::map<int, std::vector<std::string>> constantsOfBlock;
+	for (size_t i = 0; i < targets.size(); ++i) {
+		const int target = code.BlockOf(targets[i]);
+		if (target == tableSwitch.defaultBlock)
+			continue;
+		if (!constantsOfBlock.contains(target))
+			targetBlocks.push_back(target);
+		constantsOfBlock[target].push_back(constants[i]);
+	}
+	if (tableSwitch.defaultBlock)
+		targetBlocks.push_back(*tableSwitch.defaultBlock);
+	DartStatement statement{ .kind = DartStatement::Switch, .value = value, .instructionAddrs = tableSwitch.instructionAddrs, .variablesRead = variablesOf(tableSwitch.valuesRead) };
+	for (const int target : targetBlocks) {
+		DartStatement switchCase{ .kind = DartStatement::Case, .constants = std::move(constantsOfBlock[target]), .isDefault = target == tableSwitch.defaultBlock };
+		const int from = *std::ranges::find_if(tableSwitch.blocks, [&](int block) { return std::ranges::count(blocks[block].succs, target) != 0; });
+		writeFrom(writeJump(from, target, switchCase.body), switchCase.body);
+		statement.body.push_back(std::move(switchCase));
+	}
+	statement.body = WithEqualCasesMerged(std::move(statement.body));
+	// The value always has an entry in the table, but Dart doesn't know that.
+	if (!tableSwitch.defaultBlock)
+		statement.body.back().isDefault = true;
+	return statement;
 }
 
 std::optional<int> BodyEmitter::writeJump(int from, int to, std::vector<DartStatement>& out) {

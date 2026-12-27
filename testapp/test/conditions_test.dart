@@ -88,4 +88,14 @@ void main() {
     expect([switchExpressionWithRanges(-1), switchExpressionWithRanges(0)], ['negative', 'zero']);
     expect([switchExpressionWithRanges(1), switchExpressionWithRanges(9), switchExpressionWithRanges(10)], ['digit', 'digit', 'large']);
   });
+
+  test('names the error codes of a web view', () {
+    expect([switchOnNegativeInts(-1), switchOnNegativeInts(-8), switchOnNegativeInts(-16)], ['unknown', 'timeout', 'unsafeResource']);
+    expect(() => switchOnNegativeInts(-17), throwsA(predicate((error) => '$error' == 'Invalid argument(s): Could not find a WebResourceErrorType for error code: -17')));
+  });
+
+  test('names no tables for a database version that is too old', () {
+    expect([switchInsideRangeCheck(1), switchInsideRangeCheck(2)], ['none', 'none']);
+    expect([switchInsideRangeCheck(3), switchInsideRangeCheck(8), switchInsideRangeCheck(18)], ['covers', 'entry, metadata', 'none']);
+  });
 }

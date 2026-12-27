@@ -127,6 +127,7 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::Compare:
 	case ILInstr::CompareDouble:
 	case ILInstr::ConditionalBranch: return "condition";
+	case ILInstr::JumpThroughTable: return "switch";
 	case ILInstr::BranchIfSmi:
 	case ILInstr::TestType:
 	case ILInstr::InstanceOf: return "type check";

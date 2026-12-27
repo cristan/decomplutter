@@ -39,6 +39,12 @@ void main() {
     expect(Direction.south.name, 'S');
   });
 
+  test('shows the name of a locale in its own language', () {
+    expect(AppLocale.en.localName, 'English');
+    expect(AppLocale.cs.localName, 'Česky');
+    expect(AppLocale.fr.localName, 'Français');
+  });
+
   test('a purchase gives an empty map', () {
     expect(mapWithUnusedEnumAsKey(PurchaseItem.donate5), {});
   });

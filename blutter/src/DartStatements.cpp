@@ -25,6 +25,9 @@ void removeJumpsAtEnd(std::vector<DartStatement>& statements, DartStatement::Kin
 	if (statements.back().kind == DartStatement::Try)
 		for (auto& catchClause : statements.back().elseBody)
 			removeJumpsAtEnd(catchClause.body, jump, block);
+	else if (statements.back().kind == DartStatement::Switch)
+		for (auto& switchCase : statements.back().body)
+			removeJumpsAtEnd(switchCase.body, jump, block);
 	else
 		removeJumpsAtEnd(statements.back().elseBody, jump, block);
 }
@@ -56,6 +59,7 @@ bool areSame(const std::vector<DartStatement>& statements, const std::vector<Dar
 	return std::ranges::equal(statements, others, [](const DartStatement& statement, const DartStatement& other) {
 		return statement.kind == other.kind && areSame(statement.text, other.text) && statement.variables == other.variables && areSame(statement.value.text, other.value.text) && statement.block == other.block
 			&& areSame(statement.condition ? statement.condition->text : DartText(), other.condition ? other.condition->text : DartText())
+			&& statement.constants == other.constants && statement.isDefault == other.isDefault
 			&& areSame(statement.body, other.body) && areSame(statement.elseBody, other.elseBody);
 	});
 }
@@ -87,12 +91,29 @@ bool assigns(const std::vector<DartStatement>& statements, const std::string& va
 	});
 }
 
-// Returns whether a loop inside the statements has a jump in it that needs the label of the loop around them.
-bool needsLabel(const std::vector<DartStatement>& statements, int header, bool isInInnerLoop = false) {
+// The innermost statements around a jump that a `continue` or `break` without a label applies to.
+struct Surroundings {
+	const DartStatement* loop = nullptr;
+	const DartStatement* loopOrSwitch = nullptr;
+
+	Surroundings Inside(const DartStatement& statement) const {
+		const bool isLoop = statement.kind == DartStatement::Loop;
+		return { isLoop ? &statement : loop, isLoop || statement.kind == DartStatement::Switch ? &statement : loopOrSwitch };
+	}
+};
+
+bool needsLabel(const DartStatement& jump, const Surroundings& around) {
+	const auto* target = jump.kind == DartStatement::Continue ? around.loop : around.loopOrSwitch;
+	const auto targetKind = jump.kind == DartStatement::Break ? DartStatement::Switch : DartStatement::Loop;
+	return target == nullptr || target->kind != targetKind || target->block != jump.block;
+}
+
+// Returns whether the statements have a jump to the loop or switch around them that needs its label.
+bool haveJumpWithLabelOf(const DartStatement& target, const std::vector<DartStatement>& statements, const Surroundings& around) {
 	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
-		const bool isJump = jumpsTo(statement, DartStatement::BreakLoop, header) || jumpsTo(statement, DartStatement::Continue, header);
-		const bool isInner = isInInnerLoop || statement.kind == DartStatement::Loop;
-		return (isJump && isInInnerLoop) || needsLabel(statement.body, header, isInner) || needsLabel(statement.elseBody, header, isInner);
+		const bool isJump = target.kind == DartStatement::Switch ? jumpsTo(statement, DartStatement::Break, target.block)
+			: jumpsTo(statement, DartStatement::BreakLoop, target.block) || jumpsTo(statement, DartStatement::Continue, target.block);
+		return (isJump && needsLabel(statement, around)) || haveJumpWithLabelOf(target, statement.body, around.Inside(statement)) || haveJumpWithLabelOf(target, statement.elseBody, around.Inside(statement));
 	});
 }
 
@@ -103,7 +124,7 @@ std::string assignedText(const std::vector<std::string>& variables) {
 	return variables.size() == 1 ? names : "(" + names + ")";
 }
 
-std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, int innermostHeader);
+std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, const Surroundings& around);
 
 DartText indented(const std::vector<DartText>& texts) {
 	DartText joined;
@@ -112,11 +133,11 @@ DartText indented(const std::vector<DartText>& texts) {
 	return joined;
 }
 
-DartText indentedTexts(const std::vector<DartStatement>& statements, int innermostHeader) {
-	return indented(textsInLoop(statements, innermostHeader));
+DartText indentedTexts(const std::vector<DartStatement>& statements, const Surroundings& around) {
+	return indented(textsInside(statements, around));
 }
 
-std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, int innermostHeader) {
+std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, const Surroundings& around) {
 	std::vector<DartText> texts;
 	for (const auto& statement : statements) {
 		if (!statement.note.empty())
@@ -136,45 +157,59 @@ std::vector<DartText> textsInLoop(const std::vector<DartStatement>& statements, 
 			break;
 		case DartStatement::If: {
 			if (statement.body.empty()) {
-				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
+				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, around) + "}");
 				break;
 			}
-			const auto ifText = "if (" + statement.condition->text + ") {\n" + indentedTexts(statement.body, innermostHeader) + "}";
+			const auto ifText = "if (" + statement.condition->text + ") {\n" + indentedTexts(statement.body, around) + "}";
 			if (!CanReachEnd(statement.body)) {
 				texts.push_back(ifText);
-				std::ranges::move(textsInLoop(statement.elseBody, innermostHeader), std::back_inserter(texts));
+				std::ranges::move(textsInside(statement.elseBody, around), std::back_inserter(texts));
 			}
 			else if (statement.elseBody.size() == 1 && statement.elseBody.front().kind == DartStatement::BreakLoop) {
-				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, innermostHeader) + "}");
-				std::ranges::move(textsInLoop(statement.body, innermostHeader), std::back_inserter(texts));
+				texts.push_back("if (" + statement.condition->opposite + ") {\n" + indentedTexts(statement.elseBody, around) + "}");
+				std::ranges::move(textsInside(statement.body, around), std::back_inserter(texts));
 			}
 			else {
-				const auto elseTexts = textsInLoop(statement.elseBody, innermostHeader);
+				const auto elseTexts = textsInside(statement.elseBody, around);
 				const bool isElseIf = elseTexts.size() == 1 && statement.elseBody.front().kind == DartStatement::If;
 				texts.push_back(elseTexts.empty() ? ifText : ifText + " else " + (isElseIf ? elseTexts.front() : "{\n" + indented(elseTexts) + "}"));
 			}
 			break;
 		}
+		case DartStatement::Switch: {
+			const auto aroundCases = around.Inside(statement);
+			DartText cases;
+			for (const auto& switchCase : statement.body) {
+				for (const auto& constant : switchCase.constants)
+					cases += "  case " + constant + ":\n";
+				if (switchCase.isDefault)
+					cases += "  default:\n";
+				cases += (switchCase.body.empty() ? "  break;\n" : indentedTexts(switchCase.body, aroundCases)).IndentedByTwo();
+			}
+			texts.push_back((haveJumpWithLabelOf(statement, statement.body, aroundCases) ? std::format("block{}: ", statement.block) : "") + ("switch (" + statement.value.text + ") {\n") + cases + "}");
+			break;
+		}
 		case DartStatement::Labeled:
-			texts.push_back(std::format("block{}: {{\n", statement.block) + indentedTexts(statement.body, innermostHeader) + "}");
+			texts.push_back(std::format("block{}: {{\n", statement.block) + indentedTexts(statement.body, around) + "}");
 			break;
 		case DartStatement::Break:
-			texts.push_back(std::format("break block{};", statement.block));
+			texts.push_back(needsLabel(statement, around) ? std::format("break block{};", statement.block) : "break;");
 			break;
 		case DartStatement::Loop:
-			texts.push_back((needsLabel(statement.body, statement.block) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition ? statement.condition->text : "true") + ") {\n")
-				+ indentedTexts(statement.body, statement.block) + "}");
+			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition ? statement.condition->text : "true") + ") {\n")
+				+ indentedTexts(statement.body, around.Inside(statement)) + "}");
 			break;
 		case DartStatement::Try:
-			texts.push_back("try {\n" + indentedTexts(statement.body, innermostHeader) + "}");
+			texts.push_back("try {\n" + indentedTexts(statement.body, around) + "}");
 			for (const auto& catchClause : statement.elseBody)
-				texts.back() += " " + catchClause.text + " {\n" + indentedTexts(catchClause.body, innermostHeader) + "}";
+				texts.back() += " " + catchClause.text + " {\n" + indentedTexts(catchClause.body, around) + "}";
 			break;
+		case DartStatement::Case:
 		case DartStatement::Catch:
 			break;
 		case DartStatement::BreakLoop:
 		case DartStatement::Continue:
-			texts.push_back((statement.kind == DartStatement::BreakLoop ? "break" : "continue") + (statement.block == innermostHeader ? "" : std::format(" loop{}", statement.block)) + ";");
+			texts.push_back((statement.kind == DartStatement::BreakLoop ? "break" : "continue") + (needsLabel(statement, around) ? std::format(" loop{}", statement.block) : "") + ";");
 			break;
 		}
 	}
@@ -197,6 +232,9 @@ bool CanReachEnd(const std::vector<DartStatement>& statements) {
 		return CanReachEnd(last.body) || CanReachEnd(last.elseBody);
 	case DartStatement::Try:
 		return CanReachEnd(last.body) || std::ranges::any_of(last.elseBody, [](const DartStatement& catchClause) { return CanReachEnd({ catchClause }); });
+	case DartStatement::Switch:
+		return containsJump(last.body, DartStatement::Break, last.block) || std::ranges::any_of(last.body, [](const DartStatement& switchCase) { return CanReachEnd(switchCase.body); });
+	case DartStatement::Case:
 	case DartStatement::Catch:
 		return CanReachEnd(last.body);
 	case DartStatement::Loop:
@@ -280,6 +318,10 @@ std::vector<DartStatement> WithLabelIfNeeded(std::vector<DartStatement> statemen
 	if (!containsJump(statements, DartStatement::Break, block))
 		return statements;
 	const auto firstWithJump = std::ranges::find_if(statements, [&](const DartStatement& statement) { return containsJump({ statement }, DartStatement::Break, block); });
+	if (std::next(firstWithJump) == statements.end() && firstWithJump->kind == DartStatement::Switch && firstWithJump->block == -1) {
+		firstWithJump->block = block;
+		return statements;
+	}
 	DartStatement labeled{ .kind = DartStatement::Labeled, .block = block, .body = { std::make_move_iterator(firstWithJump), std::make_move_iterator(statements.end()) } };
 	statements.erase(firstWithJump, statements.end());
 	statements.push_back(std::move(labeled));
@@ -309,6 +351,27 @@ DartStatement WithMergedTests(DartStatement ifStatement) {
 	};
 	while (merge(ifStatement.body, ifStatement.elseBody, true) || merge(ifStatement.elseBody, ifStatement.body, false)) {}
 	return ifStatement;
+}
+
+std::vector<DartStatement> WithEqualCasesMerged(std::vector<DartStatement> cases) {
+	std::vector<DartStatement> merged;
+	for (auto& switchCase : cases) {
+		const auto same = std::ranges::find_if(merged, [&](const DartStatement& other) { return areSame(other.body, switchCase.body); });
+		if (same == merged.end()) {
+			merged.push_back(std::move(switchCase));
+			continue;
+		}
+		if (!same->body.empty())
+			same->body.front().instructionAddrs.merge(InstructionAddrsOf(switchCase.body));
+		if (switchCase.isDefault) {
+			switchCase.body = std::move(same->body);
+			merged.erase(same);
+			merged.push_back(std::move(switchCase));
+		}
+		else
+			std::ranges::move(switchCase.constants, std::back_inserter(same->constants));
+	}
+	return merged;
 }
 
 bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block) {
@@ -399,7 +462,7 @@ static bool addNotesOnUncaughtErrors(std::vector<DartStatement>& statements, std
 			return false;
 		if (skippedTries != 0)
 			statement.note = std::format("The {} around this statement {} catch {}:", skippedTries > 1 ? std::format("{} innermost `try`s", skippedTries) : triesAround.size() > 1 ? "innermost `try`" : "`try`",
-				skippedTries > 1 ? "don't" : "doesn't", statement.condition ? "errors of the statement's condition" : "its errors");
+				skippedTries > 1 ? "don't" : "doesn't", statement.condition ? "errors of the statement's condition" : statement.kind == DartStatement::Switch ? "errors of the value it switches on" : "its errors");
 		if (statement.kind != DartStatement::Try)
 			return addNotesOnUncaughtErrors(statement.body, triesAround) && addNotesOnUncaughtErrors(statement.elseBody, triesAround);
 		const DartStatement tryAround{ .kind = DartStatement::Try, .caughtAddrs = statement.caughtAddrs, .uncaughtAddrs = statement.uncaughtAddrs };
@@ -434,5 +497,5 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 }
 
 std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements) {
-	return textsInLoop(statements, -1);
+	return textsInside(statements, {});
 }

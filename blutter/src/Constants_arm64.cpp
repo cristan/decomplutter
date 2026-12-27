@@ -358,11 +358,63 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processObjectPoolInstr(AsmIterator& i
 		if (objPoolInstr.isWrite) {
 			return std::make_unique<StoreObjectPoolInstr>(insn.Wrap(ins0_addr), objPoolInstr.dstReg, objPoolInstr.item.storage.offset);
 		}
+		if (auto jump = processJumpThroughTableInstr(insn, ins0_addr, objPoolInstr))
+			return jump;
 		// TODO: load object might be start of Dart instruction, check next instruction
 		return std::make_unique<LoadValueInstr>(insn.Wrap(ins0_addr), objPoolInstr.dstReg, std::move(objPoolInstr.item));
 	}
 
 	return nullptr;
+}
+
+std::unique_ptr<JumpThroughTableInstr> FunctionAnalyzer::processJumpThroughTableInstr(AsmIterator& insn, uint64_t loadAddr, const ObjectPoolInstr& tableLoad)
+{
+	// IndirectGotoInstr::EmitNativeCode(), after the load of the table with the distance of each target from the start of the code
+	// 0xb7bc90: add  x16, x1, w0, sxtw #1
+	// 0xb7bc94: ldursw  x1, [x16, #0x17]
+	// 0xb7bc98: adr  x2, #0xb7bc68
+	// 0xb7bc9c: add  x2, x2, x1
+	// 0xb7bca0: br  x2
+	if (tableLoad.item.storage.kind != VarStorage::Pool)
+		return nullptr;
+	const auto poolIndex = dart::ObjectPool::IndexFromOffset(tableLoad.item.storage.offset);
+	if (app.GetObjectPool().TypeAt(poolIndex) != dart::ObjectPool::EntryType::kTaggedObject)
+		return nullptr;
+	const auto& table = dart::Object::Handle(app.GetObjectPool().ObjectAt(poolIndex));
+	if (table.GetClassId() != dart::kTypedDataInt32ArrayCid)
+		return nullptr;
+	InsnMarker marker(insn);
+	if (insn.id() != ARM64_INS_ADD || A64::Register{ insn.ops(1).reg } != tableLoad.dstReg || insn.ops(2).type != ARM64_OP_REG || insn.ops(2).shift.value != dart::kInt32SizeLog2 - dart::kSmiTagSize)
+		return nullptr;
+	const auto entryReg = insn.ops(0).reg;
+	const auto indexReg = A64::Register{ insn.ops(2).reg };
+	++insn;
+	if (insn.id() != ARM64_INS_LDURSW || insn.ops(1).mem.base != entryReg || insn.ops(1).mem.disp != (int32_t)dart::TypedData::payload_offset() - dart::kHeapObjectTag)
+		return nullptr;
+	const auto distanceReg = insn.ops(0).reg;
+	++insn;
+	if (insn.id() != ARM64_INS_ADR)
+		return nullptr;
+	const auto targetReg = insn.ops(0).reg;
+	const uint64_t codeStart = insn.ops(1).imm;
+	++insn;
+	if (insn.id() != ARM64_INS_ADD || insn.ops(0).reg != targetReg || insn.ops(1).reg != targetReg || insn.ops(2).reg != distanceReg)
+		return nullptr;
+	++insn;
+	if (insn.id() != ARM64_INS_BR || insn.ops(0).reg != targetReg)
+		return nullptr;
+
+	std::vector<uint64_t> targets;
+	for (intptr_t i = 0; i < dart::TypedData::Cast(table).Length(); ++i) {
+		const uint64_t target = codeStart + dart::TypedData::Cast(table).GetInt32(i * sizeof(int32_t));
+		if (target < asm_insns.FirstPtr()->address || target > asm_insns.LastPtr()->address)
+			return nullptr;
+		targets.push_back(target);
+	}
+	branchTargetAddrs.insert(targets.begin(), targets.end());
+	++insn;
+	marker.Take();
+	return std::make_unique<JumpThroughTableInstr>(insn.Wrap(loadAddr), indexReg, tableLoad.dstReg, A64::Register{ targetReg }, std::move(targets));
 }
 
 std::unique_ptr<LoadValueInstr> FunctionAnalyzer::processLoadValueNoObjectPoolInstr(AsmIterator& insn)

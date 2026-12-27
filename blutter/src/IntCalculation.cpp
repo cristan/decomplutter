@@ -169,6 +169,7 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 	const auto isReadFrom = [&](A64::Register reg) { return read.second == (int)reg; };
 	switch (reader->Kind()) {
 	case ILInstr::InstanceOf:
+	case ILInstr::JumpThroughTable:
 	case ILInstr::LoadClassId:
 	case ILInstr::LoadInt32:
 	case ILInstr::LoadTaggedClassIdMayBeSmi:

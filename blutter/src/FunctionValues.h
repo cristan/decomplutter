@@ -52,6 +52,13 @@ struct JoinVariable {
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 
+// The value and the constants of a `switch`, as Dart.
+struct SwitchedValue {
+	Expression value;
+	// The constant for each entry of the table that it jumps through.
+	std::vector<std::string> constants;
+};
+
 // A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
 struct NamedResult {
 	std::string suggestedName;
@@ -83,6 +90,7 @@ public:
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
+	std::optional<SwitchedValue> ValueSwitchedOnBy(const JumpThroughTableInstr* jump, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);

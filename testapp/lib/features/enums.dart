@@ -126,6 +126,45 @@ String switchOnEnumInLateField(Compass compass) {
 @neverInline
 int enumCompareTo(Direction a, Direction b) => a.compareTo(b);
 
+enum AppLocale {
+  en,
+  ar,
+  az,
+  be,
+  bg,
+  bn,
+  ca,
+  cs,
+  da,
+  de,
+  el,
+  et,
+  eu,
+  fa,
+  fi,
+  fr;
+
+  @neverInline
+  String get localName => switch (this) {
+    AppLocale.en => 'English',
+    AppLocale.ar => 'العربية',
+    AppLocale.az => 'Azərbaycanca',
+    AppLocale.be => 'Беларуская',
+    AppLocale.bg => 'Български',
+    AppLocale.bn => 'বাংলা',
+    AppLocale.ca => 'Català',
+    AppLocale.cs => 'Česky',
+    AppLocale.da => 'Dansk',
+    AppLocale.de => 'Deutsch',
+    AppLocale.el => 'Ελληνικά',
+    AppLocale.et => 'Eesti keel',
+    AppLocale.eu => 'Euskara',
+    AppLocale.fa => 'فارسی',
+    AppLocale.fi => 'Suomi',
+    AppLocale.fr => 'Français',
+  };
+}
+
 /// No code uses `neutral`, so the compiler drops it.
 enum SchemeVariant {
   monochrome('monochrome'),
@@ -148,7 +187,7 @@ Map<PurchaseItem, String> mapWithUnusedEnumAsKey(PurchaseItem ignored) => {};
 
 /// Creates the values that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
-List<Object> createEnumArguments() => [Coin.penny, Coin.dime, Direction.north];
+List<Object> createEnumArguments() => [Coin.penny, Coin.dime, Direction.north, ...AppLocale.values];
 
 @entryPoint
 void exerciseEnums() {
@@ -175,6 +214,7 @@ void exerciseEnums() {
   use(Compass().fieldOfEnumInLateField(unknown()));
   use(enumCompareTo(unknown(), unknown()));
   use(Coin.byCents);
+  use(unknown<AppLocale>().localName);
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot));
   use(mapWithUnusedEnumAsKey(PurchaseItem.donate5));

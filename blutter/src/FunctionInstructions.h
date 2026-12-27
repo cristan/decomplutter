@@ -53,6 +53,22 @@ struct NullCheck {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// The int that a `switch` jumps on, and the one that belongs to the table's first entry.
+struct SwitchedInt {
+	SsaValue* value;
+	int64_t first;
+	// The instructions that turn the int into an index in the table.
+	std::set<uint64_t> instructionAddrs;
+};
+
+// A check whether an int is at least or at most a constant.
+struct RangeCheck {
+	// The lowest and the highest int for which it holds.
+	int64_t first;
+	int64_t last;
+	std::set<uint64_t> instructionAddrs;
+};
+
 // An object that a function allocates and whose fields it sets, before it uses the object for anything else.
 struct InitializedObject {
 	SsaValue* object;
@@ -207,6 +223,9 @@ public:
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
+	SwitchedInt IntSwitchedOnBy(const JumpThroughTableInstr* jump) const;
+	// Returns the range that the int must be in for the block to continue to `next`, if the block ends in such a check.
+	std::optional<RangeCheck> RangeCheckAtEndOf(int block, int next, SsaValue* number) const;
 
 private:
 	const AnalyzedFnData& analyzed;

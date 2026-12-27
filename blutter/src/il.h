@@ -75,6 +75,7 @@ public:
 		InstanceOf,
 		Compare,
 		ConditionalBranch,
+		JumpThroughTable,
 		BinaryOp,
 		UnaryOp,
 		Select,
@@ -876,6 +877,27 @@ public:
 	uint8_t width;
 	uint64_t trueTarget;
 	uint64_t falseTarget;
+};
+
+// The jump of a `switch` to `targets[index]`.
+class JumpThroughTableInstr : public ILInstr {
+public:
+	JumpThroughTableInstr(AddrRange addrRange, A64::Register indexReg, A64::Register tableReg, A64::Register targetReg, std::vector<uint64_t> targets)
+		: ILInstr(JumpThroughTable, addrRange), indexReg(indexReg), tableReg(tableReg), targetReg(targetReg), targets(std::move(targets)) {}
+
+	virtual RegisterEffect ForwardingEffect() const { return { .read = indexReg, .clobbersAll = true }; }
+
+	virtual std::string ToString() {
+		std::string addresses;
+		for (const uint64_t target : targets)
+			addresses += std::format("{}{:#x}", addresses.empty() ? "" : ", ", target);
+		return std::format("goto [{}][{}]", addresses, indexReg.Name());
+	}
+
+	A64::Register indexReg;
+	A64::Register tableReg;
+	A64::Register targetReg;
+	std::vector<uint64_t> targets;
 };
 
 // An integer ALU op (add/sub/mul/sdiv/udiv/and/orr/eor and the lsl/lsr/asr shifts) left over

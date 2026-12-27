@@ -2,6 +2,7 @@
 #include "DartExpression.h"
 #include "DartStatements.h"
 #include "FunctionInstructions.h"
+#include "FunctionValues.h"
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -14,7 +15,18 @@
 class AsmWriter;
 class DartNames;
 class FunctionStatements;
-class FunctionValues;
+
+// A `switch` that jumps through a table.
+struct TableSwitch {
+	SwitchedValue switched;
+	const JumpThroughTableInstr* jump;
+	// The blocks that check the range of the value, if any, and then the one that jumps.
+	std::vector<int> blocks;
+	// The block that all range checks go to for values outside their range, if there are any checks.
+	std::optional<int> defaultBlock;
+	std::set<uint64_t> instructionAddrs;
+	std::set<SsaValue*> valuesRead;
+};
 
 inline const DartText ReturnWithoutValue = "return;";
 inline const DartText Rethrow = "rethrow;";
@@ -48,7 +60,7 @@ public:
 
 	bool ComputesReturnOf(int block) const { return computedReturnOfBlock.contains(block); }
 	bool HasConditionInAssembly(int block) const { return blocksWithConditionInAssembly.contains(block); }
-	bool WroteBranch() const { return !conditionOfBlock.empty(); }
+	bool WroteBranch() const { return !conditionOfBlock.empty() || !switchStartingAt.empty(); }
 
 private:
 	const FunctionInstructions& code;
@@ -74,6 +86,8 @@ private:
 	std::map<int, std::set<uint64_t>> instructionsOfCondition;
 	std::map<int, std::set<SsaValue*>> valuesReadByCondition;
 	std::set<int> blocksWithUnwrittenCondition;
+	std::map<int, TableSwitch> switchStartingAt;
+	std::map<int, int> firstBlockOfSwitch;
 	std::set<int> blocksWithConditionInAssembly;
 	std::set<SsaValue*> unwrittenLoopVariables;
 	// A loop whose statements are being written, and the block that is written after it.
@@ -88,6 +102,10 @@ private:
 	void computeReturns();
 	void addJoinedValuesOfAssignments();
 	std::vector<SsaValue*> joinedValuesWhere(const std::function<bool(int block)>& predicate) const;
+	void writeSwitchedValue(int block, const JumpThroughTableInstr* jump);
+	void addRangeChecks(TableSwitch& tableSwitch) const;
+	int firstBlockOf(int block) const;
+	void findImmediatelyDominatedBlocks();
 	bool needsIfStatement(int block) const;
 	bool isConsumedBranch(int block) const;
 	// Returns whether the branch jumps past an instruction that is shown as assembly.
@@ -117,6 +135,7 @@ private:
 	std::optional<int> writeGoTo(int to, std::vector<DartStatement>& out);
 	std::optional<int> writeBranch(int block, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& out);
 	std::optional<int> writeJump(int from, int to, std::vector<DartStatement>& out);
+	DartStatement switchStatement(const TableSwitch& tableSwitch);
 
 	std::vector<DartStatement> statementsOf(int block) const;
 	std::set<std::string> variablesOf(const std::set<SsaValue*>& valuesRead) const;

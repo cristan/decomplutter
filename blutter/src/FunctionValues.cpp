@@ -234,6 +234,19 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 	return comparison(*lhs, op->second, *rhs);
 }
 
+std::optional<SwitchedValue> FunctionValues::ValueSwitchedOnBy(const JumpThroughTableInstr* jump, Consumed& consumed) {
+	const auto number = code.IntSwitchedOnBy(jump);
+	const auto index = Immediate(LoadedConstant(number.value));
+	const auto value = index ? literal(std::to_string(*index >> dart::kSmiTagSize)) : ObjectValue(number.value, consumed);
+	if (!value)
+		return std::nullopt;
+	consumed.instructions.insert(number.instructionAddrs.begin(), number.instructionAddrs.end());
+	SwitchedValue switched{ .value = *value };
+	for (int64_t i = 0; i < (int64_t)jump->targets.size(); ++i)
+		switched.constants.push_back(std::to_string(number.first + i));
+	return switched;
+}
+
 // Returns the condition under which the value in the register has any of the mask's bits set.
 std::optional<Condition> FunctionValues::BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed) {
 	SsaValue* value = code.ValueReadAt(addr, reg);

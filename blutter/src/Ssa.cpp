@@ -875,6 +875,13 @@ private:
 				useRegister((int)branch->reg, block, addr);
 			break;
 		}
+		case ILInstr::JumpThroughTable: {
+			auto* jump = static_cast<JumpThroughTableInstr*>(il);
+			useRegister((int)jump->indexReg, block, addr);
+			clobberRegister((int)jump->tableReg, block, addr);
+			clobberRegister((int)jump->targetReg, block, addr);
+			break;
+		}
 		case ILInstr::BinaryOp: {
 			auto* binop = static_cast<BinaryOpInstr*>(il);
 			if (binop->lhs.kind == CompareInstr::Operand::Reg)
