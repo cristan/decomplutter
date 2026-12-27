@@ -27,6 +27,8 @@ public:
 	std::optional<std::string> WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	// Returns the value that the comment mentions, or nothing when the type arguments have names or their value isn't known.
 	std::vector<SsaValue*> ReadValues() const;
+	// Returns the type arguments when they are constant, otherwise the constant they are made from, such as `<T?>`, or null when there is none.
+	const VarValue* ConstantSource() const;
 
 private:
 	const FunctionInstructions& code;

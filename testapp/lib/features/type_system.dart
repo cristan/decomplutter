@@ -316,6 +316,9 @@ class Labeled<T> {
 
   @preferInline
   Labeled<T?> copyWithNullableType() => Labeled(label);
+
+  @preferInline
+  List<T?> twoNulls() => List.filled(2, null);
 }
 
 @neverInline
@@ -323,6 +326,9 @@ Labeled<Object?> copyWithTypeArgumentOfObject(Labeled<Object?> labeled) => label
 
 @neverInline
 Labeled<Object?> copyWithNullableTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.copyWithNullableType();
+
+@neverInline
+List<Object?> listWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.twoNulls();
 
 @neverInline
 Labeled<String?> withoutLabel() => Labeled(null);
@@ -457,6 +463,7 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().withLabels(unknown()));
   use(copyWithTypeArgumentOfObject(unknown()));
   use(copyWithNullableTypeArgumentOfObject(unknown()));
+  use(listWithTypeArgumentOfObject(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

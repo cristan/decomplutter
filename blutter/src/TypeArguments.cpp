@@ -289,6 +289,11 @@ std::vector<SsaValue*> PassedTypeArguments::ReadValues() const {
 	return object != nullptr ? std::vector{ object } : std::vector<SsaValue*>{};
 }
 
+const VarValue* PassedTypeArguments::ConstantSource() const {
+	const auto instantiated = constant == nullptr && value != nullptr ? instantiatedTypeArguments(code, value) : std::nullopt;
+	return instantiated ? &instantiated->constant : constant;
+}
+
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
 	const RegisterRead read{ addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
 	return cls.NumTypeParameters() != 0 ? std::optional(PassedTypeArguments(code, contexts, read, cls.FirstTypeParameterIndex(), cls.NumTypeParameters())) : std::nullopt;

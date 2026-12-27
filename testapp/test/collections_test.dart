@@ -202,4 +202,10 @@ void main() {
     expect(mapLiteralWithTypeArgument<int>('port', 53317), {'port': 53317});
     expect(mapLiteralWithTypeArgument<int>('port', 53317) is Map<String, String>, false);
   });
+
+  test('makes a list for texts with an empty place for each folder', () {
+    final folders = neverConstant(['Music', 'Documents']);
+    expect(listOfNullsWithTypeArgument<String>(folders.length), [null, null]);
+    expect(listOfNullsWithTypeArgument<String>(folders.length) is List<int?>, false);
+  });
 }

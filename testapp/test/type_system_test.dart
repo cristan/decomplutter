@@ -108,6 +108,10 @@ void main() {
     expect(copyWithNullableTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
   });
 
+  test('makes a list with two empty places, in which a text fits', () {
+    expect(listWithTypeArgumentOfObject(Labeled('DCIM'))..[0] = 'Music', ['Music', null]);
+  });
+
   test('has a different icon for each kind of file', () {
     expect([shortMethodsOfSubclasses(neverConstant(Medium())), shortMethodsOfSubclasses(neverConstant(Photo())), shortMethodsOfSubclasses(neverConstant(Panorama()))], ['file', 'image', 'wide image']);
   });

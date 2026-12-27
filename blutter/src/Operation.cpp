@@ -130,7 +130,7 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(list));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
-			if (auto list = FindListCreation(code, call, fieldsConstructorOfClassId))
+			if (auto list = FindListCreation(code, call, fieldsConstructorOfClassId, contexts))
 				operations.Add(std::move(list));
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
