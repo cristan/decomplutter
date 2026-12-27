@@ -72,7 +72,7 @@ public:
 
 	std::vector<std::string> UndeclaredVariables(SsaValue* allocation) const;
 
-	std::string DeclarationsOfNewVariables() const;
+	std::string DeclarationsOfNewVariables();
 
 	bool IsAllocatedInLoop(const SsaValue* allocation) const;
 
@@ -85,6 +85,8 @@ private:
 	struct ContextRef {
 		SsaValue* allocation;
 		int parents;
+
+		bool operator==(const ContextRef&) const = default;
 	};
 
 	struct NewVariable : CapturedVariable {
@@ -98,6 +100,9 @@ private:
 	std::set<FieldPath> pathsToThis(SsaValue* value);
 	std::map<FieldPath, CapturedVariable> variablesIn(SsaValue* context);
 	std::optional<ContextRef> contextOf(SsaValue* value);
+	bool isResultOf(const std::string& stub, const SsaValue* value) const;
+	std::optional<ContextRef> originalContextOf(SsaValue* value);
+	bool isPerIteration(const SsaValue* allocation);
 	std::optional<ContextRef> parentOf(SsaValue* allocation);
 	bool isTearOff() const;
 	bool isInClosureContextField(SsaValue* value) const;

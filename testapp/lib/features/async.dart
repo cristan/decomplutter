@@ -82,6 +82,13 @@ Iterable<int> syncGenerator(int count) sync* {
 }
 
 @neverInline
+Iterable<int> syncGeneratorWithCapturedParameter(int port, String alias) sync* {
+  use(() => alias = unknown());
+  yield port;
+  use(alias);
+}
+
+@neverInline
 StreamSubscription<int> streamListen(Stream<int> numbers, List<int> received) =>
     numbers.listen((number) => received.add(number));
 
@@ -130,6 +137,7 @@ void exerciseAsync() {
   use(asyncGenerator(unknown()));
   use(awaitFor(unknown()));
   use(syncGenerator(unknown()));
+  use(syncGeneratorWithCapturedParameter(unknown(), unknown()));
   use(streamListen(unknown(), unknown()));
   use(streamController(unknown()));
   use(isolateRun(unknown()));

@@ -129,16 +129,46 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::contextOf(SsaValue
 		return known->second;
 	contextOfValue.emplace(value, std::nullopt);
 	std::optional<ContextRef> context;
-	ILInstr* def = code.DefinitionOf(value);
 	if (!isTearOff() && isInClosureContextField(value))
 		context = ContextRef{ nullptr, 0 };
-	else if (def != nullptr && IsCallTo(def, "AllocateContextStub") && value == code.ResultOfCallAt(def->Start()))
+	else if (isResultOf("AllocateContextStub", value))
 		context = ContextRef{ value, 0 };
+	else if (value->kind == SsaValue::Phi || isResultOf("CloneContextStub", value))
+		context = originalContextOf(value);
 	else if (auto* load = code.FieldLoadOf(value); load != nullptr && fieldOffset(load->offset) == ContextParentOffset)
 		if (const auto child = contextOf(code.ValueReadAt(load->Start(), load->objReg)))
 			context = child->allocation == nullptr ? std::optional(ContextRef{ nullptr, child->parents + 1 }) : parentOf(child->allocation);
 	contextOfValue[value] = context;
 	return context;
+}
+
+bool FunctionContexts::isResultOf(const std::string& stub, const SsaValue* value) const {
+	ILInstr* def = code.DefinitionOf(value);
+	return def != nullptr && IsCallTo(def, stub) && value == code.ResultOfCallAt(def->Start());
+}
+
+std::optional<FunctionContexts::ContextRef> FunctionContexts::originalContextOf(SsaValue* value) {
+	std::set<SsaValue*> visited;
+	std::vector<SsaValue*> pending{ value };
+	std::optional<ContextRef> copied;
+	while (!pending.empty()) {
+		SsaValue* candidate = pending.back();
+		pending.pop_back();
+		if (candidate == nullptr)
+			return std::nullopt;
+		candidate = finalReplacement(candidate);
+		if (!visited.insert(candidate).second)
+			continue;
+		if (candidate->kind == SsaValue::Phi)
+			pending.insert(pending.end(), candidate->operands.begin(), candidate->operands.end());
+		else if (isResultOf("CloneContextStub", candidate))
+			pending.push_back(code.ValueReadAt(candidate->defAddr, A64::Register::R5));
+		else if (const auto context = contextOf(candidate); context && (!copied || copied == context))
+			copied = context;
+		else
+			return std::nullopt;
+	}
+	return copied;
 }
 
 std::optional<FunctionContexts::ContextRef> FunctionContexts::parentOf(SsaValue* allocation) {
@@ -151,7 +181,7 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::parentOf(SsaValue*
 		if (!context || context->allocation != allocation)
 			continue;
 		const auto stored = contextOf(code.ValueReadAt(store->Start(), store->valReg));
-		if (!stored || (parent && (stored->allocation != parent->allocation || stored->parents != parent->parents)))
+		if (!stored || (parent && parent != stored))
 			return std::nullopt;
 		parent = stored;
 	}
@@ -298,17 +328,26 @@ std::vector<std::string> FunctionContexts::UndeclaredVariables(SsaValue* allocat
 	return names;
 }
 
-std::string FunctionContexts::DeclarationsOfNewVariables() const {
+std::string FunctionContexts::DeclarationsOfNewVariables() {
 	std::map<std::string, std::string> declarationOfVariable;
 	for (const auto& [allocation, variables] : newVariables) {
+		const std::string comment = isPerIteration(allocation) ? " // each loop iteration has its own" : "";
 		for (const auto& variable : std::views::values(variables))
 			if (!variable.isParameter)
-				declarationOfVariable.emplace(variable.name, std::format("dynamic {};{}\n", variable.name, IsAllocatedInLoop(allocation) ? " // each loop iteration has its own" : ""));
+				declarationOfVariable.emplace(variable.name, std::format("dynamic {};{}\n", variable.name, comment));
 	}
 	std::string declarations;
 	for (const auto& declaration : std::views::values(declarationOfVariable))
 		declarations += declaration;
 	return declarations;
+}
+
+bool FunctionContexts::isPerIteration(const SsaValue* allocation) {
+	return IsAllocatedInLoop(allocation) || std::ranges::any_of(code.All(), [&](const auto& il) {
+		SsaValue* clone = IsCallTo(il.get(), "CloneContextStub") && code.IsReachable(il->Start()) ? code.ResultOfCallAt(il->Start()) : nullptr;
+		const auto context = contextOf(clone);
+		return context && context->allocation == allocation && IsAllocatedInLoop(clone);
+	});
 }
 
 bool FunctionContexts::IsAllocatedInLoop(const SsaValue* allocation) const {
