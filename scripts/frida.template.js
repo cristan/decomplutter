@@ -130,8 +130,17 @@ function getDartBool(ptr, cls) {
     return ptr.add(cls.valOffset).readU8() != 0;
 }
 
+// JSON has no BigInt, and a number can't hold every int of more than 53 bits.
+function numberOrText(bigInt) {
+    return Number.isSafeInteger(Number(bigInt)) ? Number(bigInt) : `${bigInt}`;
+}
+
+function getInt64(ptr) {
+    return numberOrText(BigInt(ptr.readS64().toString()));
+}
+
 function getDartMint(ptr, cls) {
-    return ptr.add(cls.valOffset).readU64();
+    return getInt64(ptr.add(cls.valOffset));
 }
 
 function getDartDouble(ptr, cls) {
@@ -292,9 +301,9 @@ function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
     case CidInt32Array:
         return getDartTypedArrayValues(ptr, cls, 4, (p) => p.readS32());
     case CidUint64Array:
-        return getDartTypedArrayValues(ptr, cls, 8, (p) => p.readU64());
+        return getDartTypedArrayValues(ptr, cls, 8, (p) => numberOrText(BigInt(p.readU64().toString())));
     case CidInt64Array:
-        return getDartTypedArrayValues(ptr, cls, 8, (p) => p.readS64());
+        return getDartTypedArrayValues(ptr, cls, 8, getInt64);
     case CidClosure:
         return getDartClosure(ptr, cls);
     case CidSet:
@@ -450,7 +459,7 @@ function isProbablyDouble(ptr) {
 // An even number of 32 bits is the int itself, or a Smi, which is twice the int.
 function getIntOrSmi(value, isInt) {
     const number = BigInt.asIntN(64, BigInt(value.toString()));
-    const int = Number.isSafeInteger(Number(number)) ? Number(number) : `${number}`;
+    const int = numberOrText(number);
     const canBeSmi = !isInt && number !== 0n && number % 2n === 0n && number >= -0x80000000n && number <= 0xffffffffn;
     return canBeSmi ? `${int} or ${value.toInt32() >> 1}` : int;
 }
