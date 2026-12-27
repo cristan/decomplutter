@@ -551,7 +551,7 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 	std::vector<DartStatement> statements;
 	for (auto& [addr, statement] : statementAt) {
 		statement.addr = addr;
-		if (!HasUnknownArguments(statement.text) && !HasUnknownArguments(statement.value.text)) {
+		if (!statement.text.HasUnknownArguments() && !statement.value.text.HasUnknownArguments()) {
 			statement.instructionAddrs = { addr };
 			if (const auto others = instructionsOfStatement.find(addr); others != instructionsOfStatement.end())
 				statement.instructionAddrs.insert(others->second.begin(), others->second.end());

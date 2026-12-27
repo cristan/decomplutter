@@ -52,7 +52,7 @@ int breakCount(const std::vector<DartStatement>& statements, int block) {
 }
 
 bool areSame(const DartText& text, const DartText& other) {
-	return text == other && !HasUnknownArguments(text);
+	return text == other && !text.HasUnknownArguments();
 }
 
 bool areSame(const std::vector<DartStatement>& statements, const std::vector<DartStatement>& others) {

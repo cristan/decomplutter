@@ -360,7 +360,7 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 		passed->typeArguments = {};
 	if (publicFactory != nullptr && !publicFactory->addedArgument.empty()) {
 		if (!passed)
-			passed = CallArguments::PassedArguments{ .arguments = { literal(std::string(UnknownArguments)) } };
+			passed = CallArguments::PassedArguments{ .arguments = { Expression{ UnknownPart::Arguments, kPrimaryPrecedence } } };
 		auto& written = passed->arguments;
 		written.insert(written.end() - (passed->EndsWithUnknownArguments() ? 1 : 0), literal(publicFactory->addedArgument));
 	}

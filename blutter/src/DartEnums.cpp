@@ -3,7 +3,6 @@
 #include "ClassFields.h"
 #include "DartApp.h"
 #include "DartCode.h"
-#include "DartEmitter.h"
 #include "DartExpression.h"
 #include <map>
 #include <ranges>
@@ -106,7 +105,7 @@ std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, con
 	if ((int64_t)valueAtIndex.size() != lastIndex + 1)
 		declarations.push_back({ "// The app lacks the values that are named after their index here. More may be missing after the last value." });
 	for (int64_t index = 0; index <= lastIndex; index++) {
-		const DartCode lostValue{ std::format("_value{}{}", index, typeOfField.empty() ? "" : std::format("({})", UnknownArguments)) };
+		const DartCode lostValue{ std::format("_value{}{}", index, typeOfField.empty() ? "" : "(/* unknown arguments */)") };
 		auto value = valueAtIndex.try_emplace(index, lostValue).first->second;
 		value.text += index == lastIndex ? ";" : ",";
 		declarations.push_back(std::move(value));

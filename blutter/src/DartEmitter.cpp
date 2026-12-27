@@ -158,7 +158,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		if (unwrittenKinds.empty())
 			unwrittenKinds.insert("return value");
 	}
-	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return HasUnknownArguments(call.text); }))
+	if (std::ranges::any_of(std::views::values(callAt), [](const DartCall& call) { return call.text.HasUnknownArguments(); }))
 		unwrittenKinds.insert("unknown arguments of a call");
 	if (!isWritten)
 		return std::nullopt;

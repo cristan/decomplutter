@@ -5,14 +5,8 @@
 #include <optional>
 #include <set>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 #include <vector>
-
-// What decompiled Dart writes for the arguments of a call it can't write them for.
-inline constexpr std::string_view UnknownArguments = "/* unknown arguments */";
-inline constexpr std::string_view UnknownTypeArguments = "/* unknown type arguments */";
-inline bool HasUnknownArguments(const DartText& text) { return text.Contains(UnknownArguments) || text.Contains(UnknownTypeArguments); }
 
 class DartClass;
 class DartField;

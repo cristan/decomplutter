@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "FunctionCode.h"
 #include "DartFunction.h"
+#include <array>
 #include <tuple>
 #include <variant>
 
@@ -60,11 +61,11 @@ void FunctionCodeBytes::readOrWrite(Value& value) {
 		value.resize(size);
 		readOrWriteBytes(value.data(), size);
 	}
-	else if constexpr (std::is_same_v<Value, std::variant<std::string, CreatedClosure>>) {
-		bool isText = std::holds_alternative<std::string>(value);
-		readOrWrite(isText);
-		if (isReading && !isText)
-			value.template emplace<CreatedClosure>();
+	else if constexpr (std::is_same_v<Value, DartText::Piece>) {
+		auto kind = value.index();
+		readOrWrite(kind);
+		if (isReading)
+			value = std::array<Value, std::variant_size_v<Value>>{ std::string(), CreatedClosure(), UnknownPart() }[kind];
 		std::visit([&](auto& piece) { readOrWrite(piece); }, value);
 	}
 	else if constexpr (requires { value.has_value(); }) {

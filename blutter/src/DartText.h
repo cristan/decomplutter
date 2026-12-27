@@ -20,21 +20,25 @@ struct CreatedClosure {
 	auto operator<=>(const CreatedClosure&) const = default;
 };
 
-// Dart code with references to the closures it uses.
+// Arguments of a call that decomplutter can't write.
+enum class UnknownPart { Arguments, TypeArguments };
+
+// Dart code that keeps track of the closures it uses and the arguments it lacks.
 class DartText {
 public:
-	using Piece = std::variant<std::string, CreatedClosure>;
+	using Piece = std::variant<std::string, CreatedClosure, UnknownPart>;
 
 	DartText() = default;
 	DartText(std::string text);
 	DartText(const char* text) : DartText(std::string(text)) {}
 	DartText(const CreatedClosure& closure) : pieces{ closure } {}
+	DartText(UnknownPart part) : pieces{ part } {}
 
 	DartText& operator+=(const DartText& other);
 	friend DartText operator+(DartText text, const DartText& other) { return std::move(text += other); }
 	bool operator==(const DartText& other) const { return pieces == other.pieces; }
 
-	bool Contains(std::string_view text) const;
+	bool HasUnknownArguments() const;
 	std::optional<DartText> WithoutPrefix(std::string_view prefix) const;
 	void MarkAsDartOf(const SsaValue* value);
 	// Returns what follows the Dart of the value, such as `.length` in `arg0.length`, or nothing when the text doesn't start with it.

@@ -94,7 +94,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 			statements += statement.IndentedByTwo();
 	// Dart with calls whose arguments it can't write keeps the assembly, which shows those arguments.
 	const auto body = !decompiledBody ? DartText(std::format("{}  {}\n", commentedAsm, UnimplementedStatement(dartFn.Address())))
-		: HasUnknownArguments(statements) ? commentedAsm + statements
+		: statements.HasUnknownArguments() ? commentedAsm + statements
 		: statements;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
@@ -109,7 +109,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	}
 	const auto sizeAndAddress = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address());
 	std::optional<DartText> declarationWithValue;
-	if (isFieldInitializer && decompiledBody && !HasUnknownArguments(statements) && decompiledBody->statements.size() == 1)
+	if (isFieldInitializer && decompiledBody && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
 		if (const auto value = decompiledBody->statements[0].WithoutPrefix("return "))
 			declarationWithValue = sizeAndAddress + signature.text + " = " + *value + " // " + fieldComment + "\n";
 	std::vector<DartFunctionSource> closures;

@@ -65,7 +65,7 @@ std::set<uint64_t> MissingInstructions::notShownAmong(std::set<uint64_t> addrs) 
 
 bool MissingInstructions::hasDart(const ILInstr* il) const {
 	const auto call = statements.CallAt().find(il->Start());
-	return call != statements.CallAt().end() ? !HasUnknownArguments(call->second.text)
+	return call != statements.CallAt().end() ? !call->second.text.HasUnknownArguments()
 		: statements.StoreAt().contains(il->Start()) || statements.ConsumedByStatements().instructions.contains(il->Start());
 }
 

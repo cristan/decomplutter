@@ -21,12 +21,9 @@ DartText& DartText::operator+=(const DartText& other)
 	return *this;
 }
 
-bool DartText::Contains(std::string_view text) const
+bool DartText::HasUnknownArguments() const
 {
-	return std::ranges::any_of(pieces, [&](const Piece& piece) {
-		const auto* pieceText = std::get_if<std::string>(&piece);
-		return pieceText != nullptr && pieceText->find(text) != std::string::npos;
-	});
+	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<UnknownPart>(piece); });
 }
 
 std::optional<DartText> DartText::WithoutPrefix(std::string_view prefix) const
@@ -82,7 +79,9 @@ DartText DartText::IndentedByTwo() const
 			indented += indentedText;
 		}
 		else {
-			indented += (atLineStart ? "  " : "") + DartText(std::get<CreatedClosure>(piece));
+			if (atLineStart)
+				indented += "  ";
+			indented.pieces.push_back(piece);
 			atLineStart = false;
 		}
 	}
@@ -95,6 +94,10 @@ std::string DartText::WithClosures(const std::map<CreatedClosure, std::string>& 
 	for (const auto& piece : pieces) {
 		if (const auto* text = std::get_if<std::string>(&piece)) {
 			result += *text;
+			continue;
+		}
+		if (const auto* part = std::get_if<UnknownPart>(&piece)) {
+			result += *part == UnknownPart::Arguments ? "/* unknown arguments */" : "/* unknown type arguments */";
 			continue;
 		}
 		const auto lineStart = result.rfind('\n') + 1;

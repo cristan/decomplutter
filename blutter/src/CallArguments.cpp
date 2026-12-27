@@ -8,7 +8,6 @@
 #include "StackParams.h"
 #include "il.h"
 #include <algorithm>
-#include <format>
 #include <iterator>
 #include <ranges>
 
@@ -44,11 +43,11 @@ static DartText joined(const std::vector<Expression>& arguments) {
 }
 
 bool CallArguments::PassedArguments::EndsWithUnknownArguments() const {
-	return !arguments.empty() && arguments.back().text == DartText(std::string(UnknownArguments));
+	return !arguments.empty() && arguments.back().text == DartText(UnknownPart::Arguments);
 }
 
 DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
-	return passed ? passed->typeArguments + "(" + joined(passed->arguments) + ")" : std::format("({})", UnknownArguments);
+	return passed ? passed->typeArguments + "(" + joined(passed->arguments) + ")" : "(" + DartText(UnknownPart::Arguments) + ")";
 }
 
 bool mayHoldDouble(const dart::AbstractType& type) {
@@ -59,7 +58,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	const auto& fromCallers = decompilationContext.argumentsOfDispatchCall.at(call->Start());
 	const auto registers = fromCallers.KnownRegisters();
 	Consumed argumentsConsumed;
-	std::string typesText;
+	DartText typesText;
 	std::vector<std::optional<Expression>> arguments;
 	if (const auto described = argumentsInDescriptor(call); described && fromCallers.maxInFpuRegisters == 0) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
@@ -72,7 +71,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	else if (!described && (registers || !mayPassDouble(call)) && !code.HasStackArguments(call)) {
 		arguments = argumentsInRegisters(call, registers.value_or(registersUpToLastWrittenFor(call)) | std::views::drop(1), argumentsConsumed);
 		if (!registers)
-			arguments.push_back(literal(std::string(UnknownArguments)));
+			arguments.push_back(Expression{ UnknownPart::Arguments, kPrimaryPrecedence });
 		else if (fromCallers.possibleLeftoverCount != 0)
 			arguments.push_back(possibleLeftovers(call, fromCallers, argumentsConsumed));
 	}
@@ -95,7 +94,7 @@ std::optional<Expression> CallArguments::possibleLeftovers(GdtCallInstr* call, c
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
-	std::string typesText;
+	DartText typesText;
 	std::vector<std::optional<Expression>> arguments;
 	if (const auto described = argumentsInDescriptor(call); described && !mayPassDouble(call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
@@ -107,7 +106,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiv
 		const auto nextRegister = dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size()) | std::views::take(1);
 		arguments = argumentsInRegisters(call, registers, argumentsConsumed);
 		if (!known && (mayPassDouble(call) || std::ranges::any_of(nextRegister, [&](auto reg) { return code.MayHoldValueWrittenSinceCall(A64::Register{ reg }, call->Start(), true); })))
-			arguments.push_back(literal(std::string(UnknownArguments)));
+			arguments.push_back(Expression{ UnknownPart::Arguments, kPrimaryPrecedence });
 	}
 	else {
 		return std::nullopt;
@@ -422,7 +421,7 @@ std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* 
 	return text;
 }
 
-std::string CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
+DartText CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {
 	if (described.typeArgumentCount == 0)
 		return "";
 	const auto* passed = code.Reaching().stackArgumentAtCall.contains({ call->Start(), described.stackCount }) ? valueInStackSlot(call, described.stackCount) : nullptr;
@@ -430,7 +429,8 @@ std::string CallArguments::typeArgumentPart(const ILInstr* call, const Described
 		return *own;
 	if (const auto instantiated = instantiatedTypeArguments(passed, described.typeArgumentCount, consumed))
 		return *instantiated;
-	return constantTypeArguments(code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed).value_or(std::string(UnknownTypeArguments));
+	const auto constant = constantTypeArguments(code.StackArgumentConstant(call, described.stackCount), described.typeArgumentCount, consumed);
+	return constant ? *constant : DartText(UnknownPart::TypeArguments);
 }
 
 DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, Consumed& consumed) {
@@ -443,7 +443,7 @@ DartText CallArguments::typeArgumentsInFirstRegister(ILInstr* call, int count, C
 	if (const auto constant = constantTypeArguments(code.ConstantReadAt(call->Start(), reg), count, consumed))
 		return *constant;
 	const auto object = value != nullptr ? values.ObjectValue(value, consumed) : std::nullopt;
-	return object ? "/* <" + object->text + "> */" : DartText(std::string(UnknownTypeArguments));
+	return object ? "/* <" + object->text + "> */" : DartText(UnknownPart::TypeArguments);
 }
 
 bool CallArguments::LacksUsedArguments(DartFunction& fn, CallInstr* call) const {
