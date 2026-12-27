@@ -68,7 +68,6 @@ private:
 	void nameParametersFromCallers(const DecompilationContext& context);
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
-	void findWhatFieldsHold(const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void findClassesInSignatures();
 	void nameInheritedParameters(bool isObfuscated);

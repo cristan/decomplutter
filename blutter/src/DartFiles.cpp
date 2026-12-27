@@ -12,6 +12,7 @@
 #include "DartSignature.h"
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
+#include "FieldTypes.h"
 #include "FunctionCode.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
@@ -470,7 +471,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(context);
 	findWhetherEvenNumbersAreSmis(app, context);
-	findWhatFieldsHold(context);
+	findWhatFieldsHold(app, context);
 	findStaticFieldsWithDoubles(app, context);
 	findWhetherReturnedIntsAreUnboxed(app, context);
 	findWhereDoublesArePassed(app, context);

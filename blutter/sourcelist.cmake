@@ -85,6 +85,8 @@ set(SRCS
     EvaluationOrder.h
     FieldStore.cpp
     FieldStore.h
+    FieldTypes.cpp
+    FieldTypes.h
     FilledArray.cpp
     FilledArray.h
     FridaWriter.cpp
