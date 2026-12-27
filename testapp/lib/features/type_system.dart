@@ -386,7 +386,7 @@ bool isCheckOfNullableError(Object? error) => error is Error?;
 
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
-List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box(''), SavedPreferences({})];
+List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box(''), Labeled(''), SavedPreferences({})];
 
 @entryPoint
 void exerciseTypeSystem() {
