@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -63,12 +64,13 @@ public:
 	std::vector<dart::FunctionPtr> MethodsOnUnknownType(const DispatchedMember& member, int64_t offset) const;
 	// Returns whether a call with the offset may run the member on a value of the type, even when the method it runs lost its name.
 	bool ObjectsOfTypeMayHave(const DispatchedMember& member, const DartClass& type, int64_t offset) const;
+	bool ObjectsOfTypeMayReceiveCallAt(int64_t offset, const DartClass& type) const;
 
 private:
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& membersOnType(const DartClass& type, int64_t offset) const;
 	bool mayDeclare(const DartClass& type, const std::string& memberName) const;
 	std::set<const DartClass*> typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
-	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls) const;
+	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls, const std::function<bool(const dart::Function& method, const DartClass& other, int64_t ownOffset)>& mayRun) const;
 	bool isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr method) const;
 	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
 	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;

@@ -114,6 +114,17 @@ bool usesResultAsObject(const FunctionInstructions& code, const GdtCallInstr* ca
 	});
 }
 
+std::set<int64_t> offsetsOfCallsOnResultOf(const GdtCallInstr* call, const FunctionInstructions& code) {
+	const auto* result = code.ResultOfCallAt(call->Start());
+	std::set<int64_t> offsets;
+	for (const auto& il : code.All()) {
+		const auto* load = il->Kind() == ILInstr::GdtCall ? code.ClassIdLoadReadAt(il->Start(), A64::Register::R0) : nullptr;
+		if (load != nullptr && code.ValueReadAt(load->Start(), load->objReg) == result)
+			offsets.insert(static_cast<const GdtCallInstr*>(il.get())->Offset());
+	}
+	return offsets;
+}
+
 }  // namespace
 
 std::optional<int> HighestArgumentCount(dart::FunctionPtr methodPtr, const DartApp& app) {
@@ -130,10 +141,21 @@ std::optional<int> HighestArgumentCount(dart::FunctionPtr methodPtr, const DartA
 std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) const {
 	const auto inRegisters = argumentsInRegisters.find(call->Start());
 	const auto passed = inRegisters != argumentsInRegisters.end() ? argumentsPassedBy(call, code, inRegisters->second) : std::nullopt;
-	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !app.DispatchTable().TargetsAt(call->Offset()).hasUnknownMethod;
+	const auto& targets = app.DispatchTable().TargetsAt(call->Offset());
+	const bool areMethodsWithDescriptorKnown = passed && passed->haveDescriptor && !targets.hasUnknownMethod;
 	std::set<DispatchedMember> members, membersReadingDescriptor;
 	const auto& argumentsOfMembers = argumentsOfMembersAt(call->Offset());
-	const bool isResultUsed = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start()) && usesResultAsObject(code, call);
+	const bool isReachableWithSeveralNames = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start());
+	const bool isResultUsed = isReachableWithSeveralNames && usesResultAsObject(code, call);
+	const auto offsetsCalledOnResult = isReachableWithSeveralNames && !targets.hasUnknownMethod ? offsetsOfCallsOnResultOf(call, code) : std::set<int64_t>{};
+	const auto resultMayReceiveItsCalls = [&](const DispatchedMember& member) {
+		return std::ranges::all_of(offsetsCalledOnResult, [&](int64_t offset) {
+			return std::ranges::any_of(targets.methods.at(member), [&](dart::FunctionPtr method) {
+				const auto* returnedClass = app.ClassOfReturnType(dart::Function::Handle(method));
+				return returnedClass == nullptr || app.DispatchTable().ObjectsOfTypeMayReceiveCallAt(offset, *returnedClass);
+			});
+		});
+	};
 	const auto smiMayHave = [&](const DispatchedMember& member) { return app.DispatchTable().ObjectsOfTypeMayHave(member, *app.GetClass(dart::kSmiCid), call->Offset()); };
 	const auto* classIdLoad = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
 	const bool mayReceiveSmi = classIdLoad != nullptr && classIdLoad->mayBeSmi && std::ranges::any_of(argumentsOfMembers | std::views::keys, smiMayHave);
@@ -141,6 +163,8 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 		if (mayReceiveSmi && !smiMayHave(member))
 			continue;
 		if (isResultUsed && std::ranges::all_of(methods, &MethodArguments::isKnownToReturnVoid))
+			continue;
+		if (!resultMayReceiveItsCalls(member))
 			continue;
 		if (passed && !anyMayTake(methods, *passed))
 			continue;

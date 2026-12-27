@@ -170,7 +170,7 @@ const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTa
 					methodsOfMembers[memberOf(dart::Function::Handle(method))].push_back(method);
 					hasKnownMethod = true;
 				}
-		if (hasKnownMethod || !entryBelongsToOtherClass(offset, *receiverClass))
+		if (hasKnownMethod || !entryBelongsToOtherClass(offset, *receiverClass, [&](const auto& method, const auto& other, int64_t) { return isSubtypeOfOwner(other, method.ptr()); }))
 			receiverClasses.push_back(receiverClass);
 	}
 	std::erase_if(methodsOfMembers, [&](const auto& memberAndMethods) {
@@ -218,6 +218,18 @@ bool DartDispatchTable::ObjectsOfTypeMayHave(const DispatchedMember& member, con
 	});
 }
 
+bool DartDispatchTable::ObjectsOfTypeMayReceiveCallAt(int64_t offset, const DartClass& type) const
+{
+	return type.ConcreteSubtypes().empty() || std::ranges::any_of(type.ConcreteSubtypes(), [&](const DartClass* cls) {
+		const auto addr = dispatchEntryAddress(offset, cls->Id());
+		if (!addr || isDispatchTableNullError(*addr))
+			return false;
+		const auto mayBeCalled = [&](const DispatchedMember& member) { return ObjectsOfTypeMayHave(member, *cls, offset); };
+		const auto mayRun = [&](const auto& method, const auto& other, int64_t ownOffset) { return !other.IsAbstract() && ObjectsOfTypeMayHave(memberOf(method), other, ownOffset); };
+		return !entryBelongsToOtherClass(offset, *cls, mayRun) || std::ranges::any_of(TargetsAt(offset).methods | std::views::keys, mayBeCalled);
+	});
+}
+
 bool DartDispatchTable::mayDeclare(const DartClass& type, const std::string& memberName) const
 {
 	const auto* source = type.Source();
@@ -239,13 +251,16 @@ std::set<const DartClass*> DartDispatchTable::typesThatMayDeclare(const std::str
 	return types;
 }
 
-bool DartDispatchTable::entryBelongsToOtherClass(int64_t offset, const DartClass& cls) const
+bool DartDispatchTable::entryBelongsToOtherClass(int64_t offset, const DartClass& cls, const std::function<bool(const dart::Function& method, const DartClass& other, int64_t ownOffset)>& mayRun) const
 {
 	const auto methods = methodsOfCode.find(*dispatchEntryAddress(offset, cls.Id()));
 	return methods != methodsOfCode.end() && std::ranges::any_of(methods->second, [&](dart::FunctionPtr methodPtr) {
 		const auto& method = dart::Function::Handle(methodPtr);
 		const auto ownOffset = likeliestOffset(method);
-		return ownOffset && *ownOffset != offset && classAndSubclassIds.at(method.Owner().untag()->id()).contains(offset + cls.Id() - *ownOffset);
+		if (!ownOffset || *ownOffset == offset)
+			return false;
+		const size_t otherId = offset + cls.Id() - *ownOffset;
+		return otherId < classes.size() && classes[otherId] != nullptr && mayRun(method, *classes[otherId], *ownOffset);
 	});
 }
 
