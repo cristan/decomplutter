@@ -429,8 +429,9 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 		SsaValue* allocation = code.ResultOfCallAt(il->Start());
 		auto storesOfVariable = storesOfAllocation[allocation];
 		storesOfVariable.erase(ContextParentOffset);
-		for (const int32_t offset : closureWritesOfAllocation[allocation])
-			storesOfVariable.try_emplace(offset);
+		const int64_t variableCount = Immediate(code.ConstantReadAt(il->Start(), A64::Register::R1)).value();
+		for (int64_t i = 0; i < variableCount; ++i)
+			storesOfVariable.try_emplace((int32_t)dart::Context::variable_offset(i));
 		const auto pathsToThisFromAllocation = pathsToThisFrom({ allocation, 0 });
 		for (const auto& [offset, stores] : storesOfVariable) {
 			if (pathsToThisFromAllocation.contains(FieldPath{ offset }))

@@ -22,6 +22,15 @@ int Function(int) closureCapturingParameter(int amount) => (int value) => value 
 @neverInline
 double Function(double) closureCapturingDouble(double factor) => (double value) => value * factor;
 
+@neverInline
+String Function(String) closureCapturingOptionThatNobodySets({String? folder, bool isShared = false}) => (name) {
+  if (isShared) folder = 'shared';
+  return pathInFolder(folder, name);
+};
+
+@neverInline
+String pathInFolder(String? folder, String name) => folder == null ? name : '$folder/$name';
+
 class Context {
   Context(this.name);
 
@@ -257,6 +266,8 @@ void exerciseClosures() {
   use(closureWithoutCaptures());
   use(closureCapturingParameter(unknown()));
   use(closureCapturingDouble(unknown()));
+  use(closureCapturingOptionThatNobodySets());
+  use(pathInFolder(unknown(), unknown()));
   use(closureCapturingObjectOfClassContext(unknown()));
   use(closureSettingField(ThemeDescription()));
   use(closureCallingOptionalCallback(unknown()));

@@ -65,6 +65,11 @@ void main() {
     expect(themeOrDark(null), 'dark');
   });
 
+  test('gives only the name of a file when no folder is set', () {
+    final pathOf = neverConstant<dynamic Function(String)>(closureCapturingOptionThatNobodySets());
+    expect(pathOf('a.txt'), 'a.txt');
+  });
+
   test('remembers an object of a class called Context', () {
     expect(closureCapturingObjectOfClassContext('dark')(), 'dark');
   });
