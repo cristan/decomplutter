@@ -12,6 +12,7 @@
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
 #include "FunctionCode.h"
+#include "UnboxedInts.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
 #include "il.h"
@@ -467,10 +468,10 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(context);
-	findWhetherEvenNumbersAreSmis(context);
+	findWhetherEvenNumbersAreSmis(app, context);
 	findWhatFieldsHold(context);
 	findStaticFieldsWithDoubles(context);
-	findWhetherReturnedIntsAreUnboxed(context);
+	findWhetherReturnedIntsAreUnboxed(app, context);
 	findWhereDoublesArePassed(context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);

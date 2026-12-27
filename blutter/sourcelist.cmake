@@ -87,6 +87,7 @@ set(SRCS
     FilledArray.h
     FridaWriter.cpp
     FridaWriter.h
+    FunctionAnalysis.h
     FunctionAnalyzer_arm64.h
     FunctionAssembly.cpp
     FunctionAssembly.h
@@ -150,6 +151,8 @@ set(SRCS
     TypeCheck.cpp
     Uint32Calculations.cpp
     Uint32Calculations.h
+    UnboxedInts.cpp
+    UnboxedInts.h
     UnwrittenCode.cpp
     UnwrittenCode.h
     Util.cpp

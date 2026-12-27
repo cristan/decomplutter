@@ -68,13 +68,9 @@ private:
 	void nameParametersFromCallers(const DecompilationContext& context);
 	void numberAndNameParameters(const DecompilationContext& context);
 	void numberParametersOfFunctionsWithDoubles(bool isObfuscated);
-	void findWhetherEvenNumbersAreSmis(const DecompilationContext& context);
 	void findWhatFieldsHold(const DecompilationContext& context);
 	void findStaticFieldsWithDoubles(const DecompilationContext& context);
-	std::set<DartFunction*> findFunctionsReturningEvenInts(const DecompilationContext& context);
-	void findWhetherReturnedIntsAreUnboxed(const DecompilationContext& context);
 	void findWhereDoublesArePassed(const DecompilationContext& context);
-	static void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context);
 	void nameCheckedParameters(const DecompilationContext& context);
 	void findClassesInSignatures();
 	void nameInheritedParameters(bool isObfuscated);
