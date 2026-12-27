@@ -244,14 +244,13 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 		return std::nullopt;
 	// The compiler merges functions with equal code.
 	// The call can be meant for one without the ignored parameter, and then the register holds a leftover.
-	const bool mayRun = receiverMayRun(call, fn);
-	const bool hasUnknownArguments = !mayRun && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
+	const bool hasUnknownArguments = !receiverMayRun(call, fn) && arguments.MayPassLeftoverForIgnoredArgument(fn, call);
 	const auto passed = isGetter || hasUnknownArguments ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
 	if (values.ThisClass() != nullptr && receiver->expression.text == DartText("this") && values.ThisClass()->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
 	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
 	const auto& calleeClass = fn.Class();
-	if (field && mayRun && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &values.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+	if (field && !mayRunFunctionWithLostName(call, fn) && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &values.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ values.ThisClass(), *field, &calleeClass, isComparedWithNull(code, receiver->value) });
 	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn.Name() } : memberCall(receiver->expression, fn.Name(), passed);
 	if (dart)

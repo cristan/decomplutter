@@ -78,6 +78,11 @@ void main() {
     expect([call.microphone.gain, call.spareMicrophone.gain], [0, 0]);
   });
 
+  test('a room has the fan and the lamp it was made with', () {
+    final room = createRoom(Fan(), Lamp());
+    expect([room.fan.speed, room.lamp.brightness], [1, 2]);
+  });
+
   test('accepts a text but not a number as the label of a shared item', () {
     final call = VideoCall()..sharedItem = Labeled('DCIM');
     expect([call.isLabelOfSharedItem('Music'), call.isLabelOfSharedItem(599)], [true, false]);
