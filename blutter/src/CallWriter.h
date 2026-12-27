@@ -14,12 +14,13 @@ class EvaluationOrder;
 class FunctionInstructions;
 class FunctionValues;
 class GdtCallInstr;
+struct DecompilationContext;
 struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), names(names), order(order), values(values), arguments(arguments) {}
+	CallWriter(const FunctionInstructions& code, const DecompilationContext& decompilationContext, const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
+		: code(code), decompilationContext(decompilationContext), names(names), order(order), values(values), arguments(arguments) {}
 
 	struct DirectCallText {
 		DartCall call;
@@ -48,6 +49,7 @@ public:
 
 private:
 	const FunctionInstructions& code;
+	const DecompilationContext& decompilationContext;
 	const DartNames& names;
 	const EvaluationOrder& order;
 	FunctionValues& values;

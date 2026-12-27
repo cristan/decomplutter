@@ -11,6 +11,7 @@
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
+#include "DecompilationContext.h"
 #include "Util.h"
 #include "il.h"
 #include <algorithm>
@@ -313,7 +314,7 @@ std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallIn
 		return std::nullopt;
 	if (names.IsPrivateToOtherLibrary(member->extension, fn.Class().Library()) || names.IsPrivateToOtherLibrary(member->name, fn.Class().Library()))
 		return std::nullopt;
-	if (!isDeclaredAsExtensionGetter(fn)) {
+	if (!isDeclaredAsExtensionGetter(fn, decompilationContext.TypeArgumentCountFromCallers(fn))) {
 		consumed.namedFunctions.insert(&fn);
 		return DartCall{ member->extension + "." + member->name + arguments.ArgumentPart(fn, call, consumed) };
 	}

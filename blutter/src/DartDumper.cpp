@@ -192,8 +192,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
-		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
-			clues.typeArgumentCountFromCallers = counts->second.typeArguments;
+		clues.typeArgumentCountFromCallers = context.TypeArgumentCountFromCallers(*dartFn);
 		clues.defaultTypeArguments = DefaultTypeArguments(code);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);

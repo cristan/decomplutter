@@ -322,9 +322,9 @@ std::optional<ExtensionMember> extensionMember(const std::string& name) {
 	return ExtensionMember{ extension, name.substr(dot + 1) };
 }
 
-bool isDeclaredAsExtensionGetter(DartFunction& fn) {
+bool isDeclaredAsExtensionGetter(DartFunction& fn, int typeArgumentCountFromCallers) {
 	if (!fn.IsExtensionInstanceGetter())
 		return false;
 	const auto& sig = signatureOf(fn);
-	return sig.IsNull() || sig.NumTypeParameters() == 0;
+	return (sig.IsNull() ? typeArgumentCountFromCallers : sig.NumTypeParameters()) == 0;
 }

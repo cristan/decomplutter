@@ -160,7 +160,7 @@ std::optional<ExtensionMember> extensionMember(const std::string& name);
 
 // Returns whether dart/ declares a member of an extension as an instance getter, like `dynamic get ref` of refena_flutter's ContextRefExt.
 // A getter can't declare type parameters, which a generic extension's members take as their own, so dart/ declares a generic extension's getter as a static method.
-bool isDeclaredAsExtensionGetter(DartFunction& fn);
+bool isDeclaredAsExtensionGetter(DartFunction& fn, int typeArgumentCountFromCallers);
 
 // Returns the function itself, or its tear-off when the app lost the function's type,
 // which an AOT app keeps for every closure, like `Frame Function(String)` for the stack_trace package's `Frame.parseVM`.

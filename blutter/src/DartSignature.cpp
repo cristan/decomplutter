@@ -610,7 +610,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			fieldType.text, fieldName), { fieldType });
 	}
 	default:
-		if (isDeclaredAsExtensionGetter(dartFn)) {
+		if (isDeclaredAsExtensionGetter(dartFn, clues.typeArgumentCountFromCallers)) {
 			if (!Util::IsDartIdentifier(name))
 				return std::nullopt;
 			return dartCodeOf(std::format("{} get {}", returnType.text, name), { returnType });

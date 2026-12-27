@@ -29,5 +29,9 @@ struct DecompilationContext {
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;
 
+	int TypeArgumentCountFromCallers(const DartFunction& fn) const {
+		const auto counts = argumentCountsOfFunction.find(&fn);
+		return counts != argumentCountsOfFunction.end() ? counts->second.typeArguments : 0;
+	}
 	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call, const FunctionInstructions& code) const { return dispatchedMembers.Of(call, code, argumentsOfDispatchCall); }
 };
