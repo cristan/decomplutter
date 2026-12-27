@@ -139,7 +139,7 @@ bool MissingInstructions::isShown(ILInstr* il, const RegisterReads& laterReads) 
 	case ILInstr::MoveReg:
 		return isSsaReg((int)static_cast<MoveRegInstr*>(il)->srcReg) && !isSsaReg((int)static_cast<MoveRegInstr*>(il)->dstReg) && isShownByReaders(il, laterReads);
 	case ILInstr::LoadField:
-		return isSsaReg((int)static_cast<LoadFieldInstr*>(il)->dstReg) && statements.Values().IsContext(reaching.defOf.at({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg })) && isShownByReaders(il, laterReads);
+		return isSsaReg((int)static_cast<LoadFieldInstr*>(il)->dstReg) && statements.Values().IsContext(reaching.defOf.at({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg }));
 	case ILInstr::MoveArgument: {
 		std::set<uint64_t> callAddrs;
 		for (const auto& [callAndSlot, store] : reaching.stackArgumentAtCall)

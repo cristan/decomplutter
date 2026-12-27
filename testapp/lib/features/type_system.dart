@@ -21,6 +21,9 @@ class Square extends Shape {
   @override
   @neverInline
   double area() => side * side;
+
+  @neverInline
+  double Function() prismVolume(Shape base) => () => base.area() * side;
 }
 
 class Circle extends Shape {
@@ -389,6 +392,7 @@ List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), 
 void exerciseTypeSystem() {
   use(abstractMethodCall(unknown()));
   use(areaOfTwoCopies(unknown(), unknown()));
+  use(Square(unknown()).prismVolume(unknown()));
   use(inheritedMethodCall(unknown()));
   use(constantWithZeroDouble(unknown(), unknown()));
   use(subclasses(unknown()));
