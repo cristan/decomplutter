@@ -327,7 +327,7 @@ function getObjectValue(ptr, cls, depthLeft = MaxDepth) {
     // find parent tree
     let parents = [];
     let scls = Classes[cls.sid];
-    while (scls.id != CidObject) {
+    while (scls.id >= NumPredefinedCids) {
         parents.push(scls);
         scls = Classes[scls.sid];
     }
