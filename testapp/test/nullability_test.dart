@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/fields.dart';
 import 'package:testapp/features/nullability.dart';
 
 import 'never_constant.dart';
@@ -46,8 +47,8 @@ void main() {
     expect(ifNullInConditionalExpression(neverConstant(false), neverConstant('dark')), false);
   });
 
-  test('gives the name before the last one, or "none" without names', () {
-    expect(sameCallAfterNullCheck(['Documents', 'DCIM']), 'Documents');
-    expect(sameCallAfterNullCheck([]), 'none');
+  test('a path can be taken only once, and a file without a path gives "none"', () {
+    expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', '/Music')), null);
+    expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', null)), 'none');
   });
 }

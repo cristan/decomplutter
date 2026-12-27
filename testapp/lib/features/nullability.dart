@@ -78,10 +78,14 @@ List<String> nullAwareElements(String? first, String second) => [?first, second]
 Object? ifNullInConditionalExpression(bool isSet, Object? setting) => isSet ? setting ?? false : false;
 
 @neverInline
-String? takeLast(List<String> names) => names.isEmpty ? null : names.removeLast();
+Object? takePath(ReceivedFile file) {
+  final path = file.path;
+  file.path = null;
+  return path;
+}
 
 @neverInline
-String? sameCallAfterNullCheck(List<String> names) => takeLast(names) == null ? 'none' : takeLast(names);
+Object? sameCallAfterNullCheck(ReceivedFile file) => takePath(file) == null ? 'none' : takePath(file);
 
 @entryPoint
 void exerciseNullability() {
