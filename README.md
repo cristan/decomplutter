@@ -52,7 +52,7 @@ Found Dart that's wrong? That's a bug, please open an issue.
 - [Update](#update)
 - [Output files](#output-files)
 - [Directories](#directories)
-- [Frida Trace Script](#frida-trace-script)
+- [Frida](#frida)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 	- [Generating Visual Studio Solution](#generating-visual-studio-solution)
@@ -122,35 +122,14 @@ python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 - **packages** contains the static libraries of Dart Runtime and the lists of the classes of Flutter and the Dart SDK
 - **scripts** contains python scripts for getting/building Dart
 
-## Frida Trace Script
-The Frida trace script (found as `output_dir/blutter_frida.js`) allows you to spy on function calls to flutter functions and gives you information about the args/vals passed to it.  It tries to recursively display the entire parameter structure and vals but it makes some educated guesses that can be wrong.  This can result in crashes. It will print the function it is about to try and trace when it goes to trace so if it does crash try to exclude that function from being spied.
+## Frida
+decomplutter also generates `blutter_frida.js`, a [Frida](https://frida.re) script for your app. It gives you live updates of what the app passes to its functions while it runs.
 
-To use this you need to have frida working on the device either the frida server or the frida gadget injected into the package.  Instructions for that are beyond the scope of this project, essentially normal frida-trace / frida / objection commands should work.
-
-Then to use this edit the BlutterOpts initialization to include the options you want. There are 3 primary functions to call to add traces (they can be called as many times as you want):
-    
-- `opts.IgnoreByClassFuncRegex(regex : RegExp)`
-- `opts.SpyByClassFuncRegex(regex : RegExp, maxDepth : number = MaxDepth)`
-- `opts.SpyByFunctionAddy(address : number, displayName : string = "", maxDepth : number = MaxDepth)`
-
-An optional config would then look like:
-```javascript
-function GetOptions(){
-  opts.IgnoreByClassFuncRegex(/(anim|battery|anon_|build|widget|Dependencies|Observer|Render)/i);
-  opts.SpyByClassFuncRegex(/interestingclass.+::func_prefix.+/i,4);
-  opts.SpyByClassFuncRegex(/moreInterestingClassByCrashProne.+::myFunc.+/,0);
-  opts.SpyByFunctionAddy(0x2fd950, "ImportantFunc",10);
-  return opts;
-}
-```
-
-NOTE: Any changes to the script are overwritten when you regenerate/update the output
-  
-Finally launch it like any other frida script ie:
-  
-  `frida -U -l blutter_frida.py "AppToSpy"`
-
-To find function name look at the output_dir/ida_script/addNames.py file it lists all the functions at the top.
+1. Choose the functions at the top of `blutter_frida.js`. There are examples in it.
+2. Start the app with the script:
+   ```
+   frida -U -f <package name> -l blutter_frida.js
+   ```
 
 ## Troubleshooting
 If you get errors during compiling / initial run make sure you pay attention to the Environment setup in detail, have the deps installed, and for example on Windows are running the script from the Developer Powershell VS instance otherwise you won't have the required items in your path.
