@@ -123,6 +123,10 @@ void main() {
     expect(haveOneElement(), [true, true]);
   });
 
+  test('gives a new footnote the next number and a known one its own', () {
+    expect([footnoteNumber('note'), footnoteNumber('first'), footnoteNumber('note')], ['1', '2', '1']);
+  });
+
   test('lists the names of counted folders', () {
     expect(mapEntries({'DCIM': 3, 'Music': 5}), ['DCIM', 'Music']);
   });

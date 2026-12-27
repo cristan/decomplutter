@@ -103,6 +103,12 @@ std::vector<uint64_t> EvaluationOrder::EndsOfPathsJoining(const SsaValue* value)
 				if (finalReplacement(user->operands[i]) == value)
 					addrs.push_back(ends[i]);
 		}
+	// A field that is read from the value is checked by itself.
+	for (const uint64_t readAddr : ReadAddrs(value))
+		if (!shown.addrs.contains(readAddr) && code.InstructionAt(readAddr)->Kind() != ILInstr::LoadField)
+			for (const SsaValue* computedValue : valuesComputedFromReadAt(readAddr))
+				if (computedValue != value)
+					std::ranges::copy(EndsOfPathsJoining(computedValue), std::back_inserter(addrs));
 	return addrs;
 }
 

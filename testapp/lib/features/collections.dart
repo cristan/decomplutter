@@ -173,6 +173,18 @@ void removeFolder(String folder) {
 @neverInline
 List<bool> haveOneElement() => [countOfFolder.length == 1, folders.length == 1];
 
+final _footnoteLabels = <String>[];
+
+@neverInline
+String footnoteNumber(String label) {
+  var position = _footnoteLabels.indexOf(label);
+  if (position < 0) {
+    position = _footnoteLabels.length;
+    _footnoteLabels.add(label);
+  }
+  return '${position + 1}';
+}
+
 @neverInline
 int mapPutIfAbsent(Map<String, int> counts, String key) => counts.putIfAbsent(key, () => key.length);
 
@@ -364,6 +376,7 @@ void exerciseCollections() {
   addFolder(unknown());
   removeFolder(unknown());
   use(haveOneElement());
+  use(footnoteNumber(unknown()));
   use(mapPutIfAbsent(unknown(), unknown()));
   use(mapRemove(unknown(), unknown()));
   use(mapForEach(unknown()));

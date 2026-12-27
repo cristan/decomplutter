@@ -35,7 +35,7 @@ public:
 	// An instruction that is part of an operation uses it where the operation is written.
 	std::vector<uint64_t> UseAddrs(const SsaValue* value) const;
 
-	// Returns the last address of each block after which a value that depends on the path is set to this one.
+	// Returns the last address of each block after which a value that depends on the path becomes this one or one computed from it.
 	std::vector<uint64_t> EndsOfPathsJoining(const SsaValue* value) const;
 
 	bool IsUsedOnceInItsLoop(const SsaValue* value) const;
