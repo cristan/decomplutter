@@ -344,6 +344,13 @@ std::optional<Expression> CallArguments::stackArgument(ILInstr* call, int slot, 
 	return value != nullptr ? argumentValue(value, std::nullopt, consumed) : values.ObjectAt(storeAddr, A64::Register::Value{ reg }, consumed);
 }
 
+std::vector<std::optional<Expression>> CallArguments::stackArguments(ILInstr* call, int count, Consumed& consumed) {
+	std::vector<std::optional<Expression>> arguments;
+	for (int slot = count - 1; slot >= 0; --slot)
+		arguments.push_back(stackArgument(call, slot, consumed));
+	return arguments;
+}
+
 std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed) {
 	if (auto argument = values.ObjectValue(value, consumed))
 		return argument;
@@ -486,9 +493,12 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFun
 	else if (const auto registers = explicitArgumentRegisters(fn, call)) {
 		arguments = argumentsInRegisters(call, *registers, argumentsConsumed);
 	}
+	else if (const auto slot = code.SlotOfFirstStackArgument(call); slot && fn.ArgumentsFromCallers().CountBeforeStack() != 0 && !mayPassDouble(call)) {
+		arguments = argumentsInRegisters(call, fn.ArgumentsFromCallers().PossibleRegisters() | std::views::drop(implicitCount), argumentsConsumed);
+		std::ranges::move(stackArguments(call, *slot + 1, argumentsConsumed), std::back_inserter(arguments));
+	}
 	else if (const auto stackCount = explicitStackArgumentCount(fn, call)) {
-		for (int slot = *stackCount - 1; slot >= 0; --slot)
-			arguments.push_back(stackArgument(call, slot, argumentsConsumed));
+		arguments = stackArguments(call, *stackCount, argumentsConsumed);
 	}
 	else {
 		return std::nullopt;

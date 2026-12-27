@@ -190,9 +190,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
-		clues.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
+		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
-			clues.argumentCountsFromCallers.typeArguments = counts->second.typeArguments;
+			clues.typeArgumentCountFromCallers = counts->second.typeArguments;
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };
@@ -332,7 +332,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 		if (dartFn->GetAnalyzedData() == nullptr || context.argumentCountsOfFunction[dartFn].onStack || stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns) == 0)
 			continue;
 		if (const auto inherited = overriddenSignature(*dartFn, app, isObfuscated))
-			context.argumentCountsOfFunction[dartFn].onStack = 1 + (int)inherited->parameters.size();
+			context.argumentCountsOfFunction[dartFn].onStack = 1 + (int)inherited->parameters.size() - dartFn->ArgumentsFromCallers().CountBeforeStack();
 	}
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);

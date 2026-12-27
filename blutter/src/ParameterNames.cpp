@@ -221,7 +221,7 @@ void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& 
 	auto* data = dartFn.GetAnalyzedData();
 	data->params.stackParamCount = (int)stackParams(&dartFn, context).offsetOfParam.size();
 	if (data->params.stackParamCount != 0)
-		setPositionsFromStackSlots(data->params, data->params.stackParamCount);
+		setPositionsFromStackSlots(data->params, dartFn.ArgumentsFromCallers().CountBeforeStack() + data->params.stackParamCount);
 	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second) };

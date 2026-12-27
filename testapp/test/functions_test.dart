@@ -29,6 +29,13 @@ void main() {
         'GET /api/localsend/v2/info');
   });
 
+  test('describes a received file with its path, and a received message without one', () {
+    expect(callWithEightArguments('1', 'logo-32.png', '/storage/emulated/0/Download/logo-32.png', 599, 'Nice Orange', false),
+        '1 logo-32.png image /storage/emulated/0/Download/logo-32.png true false 599 Nice Orange');
+    expect(callWithEightArguments('1', 'logo-32.png', '/storage/emulated/0/Download/logo-32.png', 599, 'Nice Orange', true),
+        '1 logo-32.png text null false true 599 Nice Orange');
+  });
+
   test('shows the volume of a channel, with null for the device unless details are asked', () {
     expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'left', -6.5, 'headphones', true), 'left -6.5 headphones');
     expect(callWithDoubleAndNamedArgument(VolumeMeter(), 'right', -3.25, 'headphones', false), 'right -3.25 null');

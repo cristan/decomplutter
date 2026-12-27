@@ -26,7 +26,9 @@ struct SignatureClues {
 	// Empty when the function isn't a closure, or when the function around it can't use its name.
 	std::string closureName;
 	std::optional<DartCode> inferredType;
-	ArgumentCounts argumentCountsFromCallers;
+	// Includes the implicit parameters.
+	std::optional<int> parameterCountFromCallers;
+	int typeArgumentCountFromCallers = 0;
 	std::set<int> namedArgNumbers;
 	std::vector<DartCode> defaultValueSuffixes;
 	// The parameters that set a field, such as `this.member`, by N of argN.

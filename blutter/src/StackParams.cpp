@@ -20,25 +20,25 @@ int stackParameterCountFromReads(const std::vector<std::unique_ptr<ILInstr>>& il
 StackParams stackParams(DartFunction* dartFn, const DecompilationContext& context)
 {
 	StackParams result;
+	const int countBeforeStack = dartFn->ArgumentsFromCallers().CountBeforeStack();
 	int count = 0;
 	if (dartFn->NumParam() != 0) {
 		if (dartFn->NumOptionalParam() == 0)
 			count = dartFn->NumParam();
 	}
-	// The arguments its callers put on the stack leave out those in registers and can leave out optional ones,
-	// so they are all its parameters only for a function that reads neither.
+	// The arguments its callers put on the stack leave out those in registers and can leave out optional ones.
 	else if (auto& params = dartFn->GetAnalyzedData()->params;
-		params.NumOptionalParam() == 0 && std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); })) {
+		params.NumOptionalParam() == 0 && (countBeforeStack != 0 || std::ranges::none_of(params.params, [](const FnParamInfo& param) { return param.paramReg.IsSet(); }))) {
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end() && counts->second.onStack) {
-			count = *counts->second.onStack;
+			count = countBeforeStack + *counts->second.onStack;
 			result.countFromCallers = count;
 		}
-		else if (!params.implicitParamName) {
+		else if (countBeforeStack == 0 && !params.implicitParamName) {
 			count = stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns);
 			result.mayMissFirst = true;
 		}
 	}
-	for (int i = 0; i < count; i++)
+	for (int i = countBeforeStack; i < count; i++)
 		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
 	return result;
 }

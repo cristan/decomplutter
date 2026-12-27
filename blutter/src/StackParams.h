@@ -8,7 +8,7 @@ class DartFunction;
 class ILInstr;
 struct DecompilationContext;
 
-// The frame offsets of a function's stack parameters by their indexes, and their number when only its callers show it.
+// The frame offsets of a function's stack parameters by their indexes, and the number of all its parameters when only its callers show it.
 struct StackParams {
 	std::map<int, int> offsetOfParam;
 	std::optional<int> countFromCallers;

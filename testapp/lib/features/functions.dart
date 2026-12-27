@@ -199,6 +199,15 @@ String namedParameterPassedOn(String path, {String? fingerprint}) => request('GE
 String callWithNamedParameterPassedOn(String path, String fingerprint, bool registered) =>
     registered ? namedParameterPassedOn(path, fingerprint: fingerprint) : namedParameterPassedOn(path);
 
+@neverInline
+String historyEntry(String id, String fileName, String fileType, String? path, bool savedToGallery, bool isMessage, int fileSize, String senderAlias) =>
+    '$id $fileName $fileType $path $savedToGallery $isMessage $fileSize $senderAlias';
+
+@neverInline
+String callWithEightArguments(String id, String fileName, String path, int fileSize, String senderAlias, bool isMessage) => isMessage
+    ? historyEntry(id, fileName, 'text', null, false, true, fileSize, senderAlias)
+    : historyEntry(id, fileName, 'image', path, true, false, fileSize, senderAlias);
+
 class VolumeMeter {
   @neverInline
   String withNamedParameter(String channel, double volume, {String? device}) => '$channel $volume $device';
@@ -319,6 +328,7 @@ void exerciseFunctions() {
   use(functionCallWithTypeArgument(unknown(), unknown()));
   use(localFunction(unknown()));
   use(callWithNamedParameterPassedOn(unknown(), unknown(), unknown()));
+  use(callWithEightArguments(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndOptionalPositional(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
