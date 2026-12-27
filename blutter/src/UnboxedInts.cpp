@@ -113,14 +113,6 @@ void findWhetherEvenNumbersAreSmis(const DartApp& app, const DecompilationContex
 	}
 }
 
-static bool isLoadedAsObject(const FunctionInstructions& code, const SsaValue* value)
-{
-	const auto* constant = code.LoadedConstant(value);
-	const ILInstr* definition = code.DefinitionOf(value);
-	return (constant != nullptr && !Immediate(constant)) || (definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
-		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize)));
-}
-
 // Records how functions return ints, and returns those that return an int shifted left by 1, or an even constant other than 0.
 static std::set<DartFunction*> findFunctionsReturningEvenInts(const DartApp& app, const DecompilationContext& context)
 {
@@ -138,13 +130,14 @@ static std::set<DartFunction*> findFunctionsReturningEvenInts(const DartApp& app
 		// Closures and field initializers always return objects.
 		evidence.hasObject = isNonImplicitClosure(*dartFn) || dart::Function::Handle(dartFn->Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
 		for (SsaValue* value : code.ReturnedValues()) {
-			const int64_t number = Immediate(code.LoadedConstant(value)).value_or(0);
+			const auto* constant = code.LoadedConstant(value);
+			const int64_t number = Immediate(constant).value_or(0);
 			const bool isOdd = number % 2 != 0;
 			const ILInstr* definition = code.DefinitionOf(value);
 			if ((number != 0 && !isOdd) || (definition != nullptr && MayMakeSmi(definition)))
 				withEvenNumber.insert(dartFn);
 			evidence.hasUnboxedInt |= isOdd || HoldsUnboxedInt(code, value);
-			evidence.hasObject |= isLoadedAsObject(code, value) || HoldsObject(code, value);
+			evidence.hasObject |= (constant != nullptr && !Immediate(constant)) || IsSetAsObject(code, value) || HoldsObject(code, value);
 		}
 	}
 	return withEvenNumber;

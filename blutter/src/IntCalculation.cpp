@@ -22,12 +22,6 @@ std::optional<int64_t> constantOperand(const FunctionInstructions& code, const I
 	return definition != nullptr && definition->Kind() == ILInstr::LoadValue ? Immediate(definition->GetRegisterLoad().value) : code.ImmediateReadAt(il->Start(), operand);
 }
 
-bool holdsObject(const FunctionInstructions& code, const SsaValue* value) {
-	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	return definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
-		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize));
-}
-
 // Returns the numbers as the registers hold them, where a small int is twice its value.
 std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, const ILInstr* il) {
 	if (il->Kind() == ILInstr::Select) {
@@ -59,7 +53,7 @@ std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, con
 bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary) {
 	const SsaValue* lhsValue = valueOf(code, binary, binary->lhs);
 	const SsaValue* rhsValue = valueOf(code, binary, binary->rhs);
-	if (NegatesBool(code, binary) || selectedNumbers(code, binary) || holdsObject(code, lhsValue) || holdsObject(code, rhsValue))
+	if (NegatesBool(code, binary) || selectedNumbers(code, binary) || IsSetAsObject(code, lhsValue) || IsSetAsObject(code, rhsValue))
 		return false;
 	const auto rhs = constantOperand(code, binary, binary->rhs);
 	const bool is64Bit = binary->width == sizeof(int64_t);
@@ -96,6 +90,12 @@ bool IsSetAsUnboxedInt(const FunctionInstructions& code, const SsaValue* value) 
 	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	return definition != nullptr && (definition->Kind() == ILInstr::LoadInt32 || CalculatedInt(code, definition) != nullptr
 		|| (definition->Kind() == ILInstr::LoadArrayElement && static_cast<const LoadArrayElementInstr*>(definition)->arrayOp.size != dart::kCompressedWordSize));
+}
+
+bool IsSetAsObject(const FunctionInstructions& code, const SsaValue* value) {
+	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+	return definition != nullptr && (definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::LoadStaticField
+		|| (definition->Kind() == ILInstr::LoadField && static_cast<const LoadFieldInstr*>(definition)->size == dart::kCompressedWordSize));
 }
 
 bool MayBeBool(const FunctionInstructions& code, const SsaValue* value) {

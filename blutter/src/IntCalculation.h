@@ -31,6 +31,9 @@ SsaValue* CalculatedInt(const FunctionInstructions& code, const ILInstr* il);
 // Returns whether what sets the value shows that it is an int itself, rather than an object.
 bool IsSetAsUnboxedInt(const FunctionInstructions& code, const SsaValue* value);
 
+// Doesn't recognize constants.
+bool IsSetAsObject(const FunctionInstructions& code, const SsaValue* value);
+
 bool MayBeBool(const FunctionInstructions& code, const SsaValue* value);
 
 bool NegatesBool(const FunctionInstructions& code, const BinaryOpInstr* binary);
