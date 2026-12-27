@@ -71,10 +71,11 @@ public:
 	bool IsStatic() const   { return is_static; }
 	bool IsGenerativeConstructor() const { return kind == CONSTRUCTOR && !is_static; }
 	bool IsKnownToReturnNothing() const;
+	// Returns `async`, `async*` or `sync*`, or an empty text for other functions.
+	std::string AsyncMarker() const;
 	// Whether it is an instance getter of an extension, which the compiler makes a static function named like `IterableDoubleExtension|get#sum`
 	// that takes the receiver as its parameter.
 	bool IsExtensionInstanceGetter() const { return is_extension_instance_getter; }
-	bool IsAsync() const    { return is_async; }
 
 	DartFunctionSignature& Signature() { return signature; }
 	int NumParam() const { return signature.NumParam(); }
@@ -124,7 +125,6 @@ private:
 	bool is_static;
 	bool is_const;
 	bool is_abstract;
-	bool is_async;
 	bool is_extension_instance_getter = false;
 	std::vector<const DartClass*> overridingClasses;
 

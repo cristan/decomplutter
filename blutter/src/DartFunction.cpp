@@ -3,6 +3,7 @@
 #include "DartClass.h"
 #include "DartLibrary.h"
 #include "CodeAnalyzer.h"
+#include "il.h"
 #include <regex>
 
 // place static member because no DartFnBase source file
@@ -28,7 +29,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_static = func.is_static();
 		is_const = func.is_const();
 		is_abstract = func.is_abstract();
-		is_async = func.IsAsyncFunction();
 		is_extension_instance_getter = func.is_extension_member() && std::string(dart::String::Handle(zone, func.name()).ToCString()).find("|get#") != std::string::npos;
 
 		// function attributes
@@ -54,7 +54,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_static = false;
 		is_const = false;
 		is_abstract = false;
-		is_async = false;
 		//auto fnType = func.FfiCSignature();
 		//if (!fnType.IsRawNull()) {
 		//	auto& sig = dart::FunctionType::Handle(zone, fnType);
@@ -111,7 +110,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 // kind should be raw code
 DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
 	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), codePtr(code.ptr()), kind(NORMAL),
-	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
+	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false)
 {
 	payload_addr = code.PayloadStart();
 	if (payload_addr > 0)
@@ -126,7 +125,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
 
 DartFunction::DartFunction(DartClass& cls, uint64_t epOffset, uint64_t sz)
 	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), kind(NORMAL),
-	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false), is_async(false)
+	is_closure(false), is_ffi(false), is_static(false), is_const(false), is_abstract(false)
 {
 	payload_addr = epOffset;
 	morphic_addr = epOffset;
@@ -253,9 +252,8 @@ void DartFunction::PrintHead(std::ostream& of) const
 		of << "(" << buffer.buffer() << ")";
 	}
 
-	if (is_async) {
-		of << " async";
-	}
+	if (const auto marker = AsyncMarker(); !marker.empty())
+		of << " " << marker;
 }
 
 const DartClass* DartFunction::DeclaredClassOfResult() const
@@ -271,6 +269,15 @@ bool DartFunction::IsKnownToReturnNothing() const
 		return fn->IsGenerativeConstructor() || fn->kind == SETTER || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
 	};
 	return returnsNothing(this) && std::ranges::all_of(callableFunctionsWithItsCode, returnsNothing);
+}
+
+std::string DartFunction::AsyncMarker() const
+{
+	if (HasFunctionObject()) {
+		const auto& func = dart::Function::Handle(ptr);
+		return func.IsAsyncFunction() ? "async" : func.IsAsyncGenerator() ? "async*" : func.IsSyncGenerator() ? "sync*" : "";
+	}
+	return analyzedData != nullptr && std::ranges::any_of(analyzedData->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; }) ? "async" : "";
 }
 
 dart::FunctionPtr functionWithType(const dart::Function& func) {

@@ -101,7 +101,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
 	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
-	const auto marker = func.IsNull() ? (code.callsInitAsync ? " async" : "") : func.IsAsyncFunction() ? " async" : func.IsAsyncGenerator() ? " async*" : func.IsSyncGenerator() ? " sync*" : "";
+	const auto marker = dartFn.AsyncMarker();
 	auto namedClasses = signature.namedClasses;
 	if (decompiledBody) {
 		namedClasses.insert(decompiledBody->namedClasses.begin(), decompiledBody->namedClasses.end());
@@ -120,7 +120,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	for (const auto& closure : code.closures)
 		if (closure.declaration)
 			closures.push_back(dartFunctionSource(closure, closure.decompiledBody));
-	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}\n{}", sizeAndAddress, signature.text, marker, opening, declarations),
+	return { code.dartFn, code.creationNumber, std::format("{}{}{}{}{}\n{}", sizeAndAddress, signature.text, marker.empty() ? "" : " ", marker, opening, declarations),
 		body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"), namedClasses,
 		decompiledBody ? decompiledBody->namedFunctions : std::set<DartFunction*>(),
 		decompiledBody ? decompiledBody->namedTopLevelVariables : std::set<const DartField*>(),

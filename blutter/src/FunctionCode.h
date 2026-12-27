@@ -23,7 +23,6 @@ struct FunctionCode {
 	std::optional<DartCode> declaration;
 	std::optional<DartCode> declarationWithoutReturnType;
 	std::optional<DecompiledBody> decompiledBody;
-	bool callsInitAsync = false;
 	std::set<std::string> newVariables;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<const DartClass*> classesWithInlinedConstructor;

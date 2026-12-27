@@ -71,9 +71,9 @@ void findWhatFieldsHold(const DartApp& app, const DecompilationContext& context)
 				return value != nullptr ? code.ClassOfObjectCreatedBy(code.DefinitionOf(value)) : nullptr;
 			return RenderReturnValue(code, value).text == "this" ? dartFn->ClassOfReceiver() : nullptr;
 		};
-		const bool isAsync = std::ranges::any_of(analyzed->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
+		const bool isSuspendable = !dartFn->AsyncMarker().empty();
 		for (const auto* returned : code.ReturnedValues())
-			if (const auto* created = isAsync ? nullptr : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
+			if (const auto* created = isSuspendable ? nullptr : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
 				createdClassesReturnedBy[dartFn].insert(created);
 		for (const auto& il : analyzed->il_insns) {
 			if (const auto access = unboxedFieldAccess(il.get())) {

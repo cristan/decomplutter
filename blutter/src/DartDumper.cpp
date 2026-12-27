@@ -188,7 +188,6 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 	if (dartFn->GetAnalyzedData() != nullptr) {
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-		result.callsInitAsync = std::ranges::any_of(il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; });
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		clues.argumentCountsFromCallers.onStack = analysis.stackParameters.countFromCallers;
