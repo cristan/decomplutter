@@ -49,7 +49,6 @@ Found Dart that's wrong? That's a bug, please open an issue.
 	- [Debian 13+ and Ubuntu 24.04+](#debian-13-and-ubuntu-2404)
 	- [Windows](#windows)
 - [Usage](#usage)
-- [Update](#update)
 - [Directories](#directories)
 - [Frida](#frida)
 - [Troubleshooting](#troubleshooting)
@@ -94,13 +93,6 @@ This gives you:
 - `ida_script/`: a script that names the app's functions in IDA
 
 The first run for each Dart version takes longer, because decomplutter has to download and build a few things first.
-
-## Update
-After a ```git pull``` that changes the C++ source, blutter.py rebuilds the executable by itself, because that source is then newer than the executable.
-The ```--rebuild``` option forces a rebuild, for example after a change to blutter.py's build settings:
-```
-python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
-```
 
 ## Directories
 - **bin** contains blutter executables for each Dart version in "blutter_dartvm\<ver\>\_\<os\>\_\<arch\>" format
