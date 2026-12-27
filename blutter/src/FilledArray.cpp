@@ -87,7 +87,7 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, S
 		return std::nullopt;
 
 	FilledArray filled{ .instructionAddrs = { alloc->Start(), useAddr } };
-	std::map<int, FilledArray::Element> elementAt;
+	std::map<int64_t, FilledArray::Element> elementAt;
 	for (size_t i = 1; il_insns[i]->Start() != useAddr; ++i) {
 		const auto store = elementStore(il_insns[i].get());
 		if (!store)
