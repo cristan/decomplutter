@@ -1,35 +1,9 @@
 #include "pch.h"
 #include "DartCode.h"
-#include "Util.h"
 #include "DartClass.h"
 #include "DartTypes.h"
 #include <algorithm>
 #include <optional>
-#include <cstring>
-#include <cctype>
-
-namespace {
-
-// Returns whether a type's printed form is also Dart syntax, such as `Map<String, int>?` but not `(int) => void`.
-bool isDartType(const std::string& type)
-{
-	int depth = 0;
-	char previous = 0;
-	for (unsigned char ch : type) {
-		if (ch == '<')
-			depth++;
-		else if (ch == '>' && --depth < 0)
-			return false;
-		else if (ch == ' ' && previous != ',')
-			return false;
-		else if (!std::isalnum(ch) && !std::strchr("_$?,<> ", ch))
-			return false;
-		previous = ch;
-	}
-	return depth == 0 && Util::IsDartIdentifier(type.substr(0, type.find_first_of("<?")));
-}
-
-}  // namespace
 
 void DartCode::AddReferencesOf(const DartCode& other)
 {
@@ -79,10 +53,11 @@ DartCode dartTypeOfValue(const DartType& type)
 		{ "_Mint", "int" }, { "_Double", "double" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" }, { "_Closure", "Function" },
 		{ "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
 	};
-	DartCode valueType{ type.ToString(), type.NamedClasses() };
-	if (const auto it = publicTypeOfClass.find(type.Class().Name()); it != publicTypeOfClass.end())
-		valueType = { it->second + type.Arguments().ToString(), type.Arguments().NamedClasses() };
-	if (!isDartType(valueType.text) || hasPrivateName(valueType))
+	const auto replacement = publicTypeOfClass.find(type.Class().Name());
+	const bool hasReplacement = replacement != publicTypeOfClass.end();
+	const auto text = type.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& dartCls) { return hasReplacement && &dartCls == &type.Class() ? replacement->second : dartCls.Name(); } });
+	const DartCode valueType{ text.value_or(""), hasReplacement ? type.Arguments().NamedClasses() : type.NamedClasses() };
+	if (!text || hasPrivateName(valueType))
 		return DartCode{ "dynamic" };
 	return valueType;
 }
