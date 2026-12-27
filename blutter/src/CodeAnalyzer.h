@@ -209,6 +209,7 @@ struct FnParams {
 	std::optional<std::string> implicitParamName;
 	std::optional<OwnTypeArguments> typeArguments;
 	std::optional<uint64_t> typeArgumentCountLoadAddr;
+	std::optional<int32_t> typeArgumentCountLocalOffset; // from FP
 	bool isNamedParam{ false };
 	bool mayHaveOtherNamedParams{ false };
 	// The names that replace argN, by N.

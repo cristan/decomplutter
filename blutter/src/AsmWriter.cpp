@@ -179,14 +179,12 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 	if (input.value != nullptr && input.value->kind == SsaValue::LiveIn) {
 		if (const auto typeArguments = values.OwnTypeArguments(input.value, consumed))
 			return *typeArguments;
+		if (code.IsTypeArgumentCount(input.value))
+			return "callerR4.field_10";
 		const auto& [isSlot, reg, offset] = input.value->var;
 		if (!isSlot) {
 			const auto setup = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il.get(), A64::Register::Value(reg)); });
-			if (setup == code.All().end())
-				return ofCaller(A64::Register::Value(reg));
-			const auto writers = code.MachineInstructionsOf(setup->get()) | std::views::reverse;
-			const auto lastWriter = std::ranges::find_if(writers, [&](const MachineInstr& instr) { return instr.writes[reg]; });
-			return lastWriter->addr == code.Params().typeArgumentCountLoadAddr ? std::optional<DartText>("callerR4.field_10") : std::nullopt;
+			return setup == code.All().end() ? std::optional<DartText>(ofCaller(A64::Register::Value(reg))) : std::nullopt;
 		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;
 	}

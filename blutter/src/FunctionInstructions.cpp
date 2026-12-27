@@ -66,6 +66,17 @@ const DartApp& FunctionInstructions::App() const {
 	return analyzed.app;
 }
 
+bool FunctionInstructions::IsTypeArgumentCount(const SsaValue* value) const {
+	if (value->kind != SsaValue::LiveIn || !Params().typeArgumentCountLoadAddr)
+		return false;
+	const auto& [isSlot, reg, offset] = value->var;
+	if (isSlot)
+		return offset == Params().typeArgumentCountLocalOffset;
+	const auto writers = MachineInstructionsOf(InstructionContaining(*Params().typeArgumentCountLoadAddr)) | std::views::reverse;
+	const auto lastWriter = std::ranges::find_if(writers, [&](const MachineInstr& instr) { return instr.writes[reg]; });
+	return lastWriter != writers.end() && lastWriter->addr == Params().typeArgumentCountLoadAddr;
+}
+
 ILInstr* FunctionInstructions::InstructionAt(uint64_t addr) const {
 	const auto il = ilAt.find(addr);
 	return il != ilAt.end() ? il->second : nullptr;

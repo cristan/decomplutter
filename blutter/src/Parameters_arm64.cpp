@@ -105,8 +105,8 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 
 	handleExtraDecompressPointer(insn, typeArgLenReg);
 
-	// TODO: remember which slot holds the type argument length
-	handleStoreLocal(insn, typeArgLenReg);
+	if (const auto store = handleStoreLocal(insn, typeArgLenReg))
+		fnInfo->params.typeArgumentCountLocalOffset = store->fpOffset;
 
 	if (insn.id() == ARM64_INS_CBZ) {
 		// same as nop (why compiler does not remove it)

@@ -99,6 +99,9 @@ public:
 
 	int BlockOf(uint64_t addr) const { return cfg.BlockOf(addr); }
 
+	// Returns whether the value is the number of type arguments that the function was called with, as its arguments descriptor gives it.
+	bool IsTypeArgumentCount(const SsaValue* value) const;
+
 	// Returns null when no instruction starts at the address.
 	ILInstr* InstructionAt(uint64_t addr) const;
 	ILInstr* InstructionContaining(uint64_t addr) const;
