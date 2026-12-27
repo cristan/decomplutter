@@ -50,7 +50,6 @@ Found Dart that's wrong? That's a bug, please open an issue.
 	- [Windows](#windows)
 - [Usage](#usage)
 - [Update](#update)
-- [Output files](#output-files)
 - [Directories](#directories)
 - [Frida](#frida)
 - [Troubleshooting](#troubleshooting)
@@ -86,19 +85,15 @@ python scripts\init_env_win.py
 ```
 
 ## Usage
-Run against an apk file:
 ```
 python3 blutter.py path/to/app.apk out_dir
 ```
-Or against a directory that contains both libapp.so and libflutter.so, such as the "lib/arm64-v8a" directory extracted from an apk:
-```
-python3 blutter.py path/to/app/lib/arm64-v8a out_dir
-```
-The blutter.py will automatically detect the Dart version from the flutter engine and call executable of blutter to get the information from libapp.so.
+This gives you:
+- `dart/`: the app as Dart code
+- `blutter_frida.js`: a [Frida](#frida) script that shows what the app passes to its functions while it runs
+- `ida_script/`: a script that names the app's functions in IDA
 
-If the blutter executable for required Dart version does not exists, the script will automatically checkout Dart source code and compiling it.
-
-For an app that isn't obfuscated, it also downloads the source of the app's Flutter version from GitHub (about 25 MB, once per version). When that fails, dart/ has names such as `field_c` where Flutter's source has the real one.
+The first run for each Dart version takes longer, because decomplutter has to download and build a few things first.
 
 ## Update
 After a ```git pull``` that changes the C++ source, blutter.py rebuilds the executable by itself, because that source is then newer than the executable.
@@ -106,12 +101,6 @@ The ```--rebuild``` option forces a rebuild, for example after a change to blutt
 ```
 python3 blutter.py path/to/app/lib/arm64-v8a out_dir --rebuild
 ```
-
-## Output files
-- **dart/\*** the app's libraries as Dart files; what isn't decompiled yet is there as comments
-- **blutter_frida.js** the frida script template for the target application
-- **ida_script/\*** a script for IDA that names the app's functions, and a header with the Dart thread and object pool structs it adds
-
 
 ## Directories
 - **bin** contains blutter executables for each Dart version in "blutter_dartvm\<ver\>\_\<os\>\_\<arch\>" format
