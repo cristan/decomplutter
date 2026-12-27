@@ -1,8 +1,15 @@
 function GetOptions(){
     const opts = new BlutterOpts();
+
+    // Configure here the functions you want to follow. GetFuncPtrMap, further down in this file, lists all of them. Examples:
+    // Follow every function with this text in its name:
+    //opts.SpyByClassFuncRegex(/SharedPreferences::getString/);
+    // Follow the function at this address, and give it a hardcoded name in the output. In dart/, each function has its address above it.
+    //opts.SpyByFunctionAddy(0x2fd950, "hardcodedName");
+
+    // Never follow functions with one of these words in their name, unless you chose them by address:
     opts.IgnoreByClassFuncRegex(/(anim|battery|anon_|build|widget|Dependencies|Observer|Render)/i);
-    //opts.SpyByClassFuncRegex(/interestingclass.+::func_prefix.+/,4);
-    // opts.SpyByFunctionAddy(0x2fd950, "ImportantFunc",10);
+
     return opts;
 }
 const ShowNullField = false;
