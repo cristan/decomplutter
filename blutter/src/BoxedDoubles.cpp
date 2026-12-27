@@ -16,10 +16,6 @@ void findWhereDoublesArePassed(const DartApp& app, const DecompilationContext& c
 	using ParameterOrResult = std::pair<DartFunction*, std::optional<int>>;
 	std::map<ParameterOrResult, std::set<ParameterOrResult>> passedOnTo;
 	std::vector<ParameterOrResult> pending;
-	const auto calledFunction = [](ILInstr* il) -> DartFunction* {
-		auto* callee = il != nullptr && il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-		return callee != nullptr && !callee->IsStub() && callee->AsFunction()->GetAnalyzedData() != nullptr ? callee->AsFunction() : nullptr;
-	};
 	for (auto* dartFn : app.AllFunctions()) {
 		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;
@@ -41,7 +37,7 @@ void findWhereDoublesArePassed(const DartApp& app, const DecompilationContext& c
 		addValues(code.ReturnedValues(), { dartFn, std::nullopt });
 		for (const auto& il : code.All()) {
 			auto* callee = code.IsReachable(il->Start()) ? calledFunction(il.get()) : nullptr;
-			if (callee == nullptr)
+			if (callee == nullptr || callee->GetAnalyzedData() == nullptr)
 				continue;
 			const auto& params = callee->GetAnalyzedData()->params.params;
 			for (int index = 0; index < (int)params.size(); ++index)

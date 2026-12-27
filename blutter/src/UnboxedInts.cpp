@@ -32,9 +32,8 @@ static std::vector<std::pair<DartFunction*, int>> parametersSetTo(const Function
 {
 	std::vector<std::pair<DartFunction*, int>> parameters;
 	for (const auto& [read, value] : code.Reaching().useOf) {
-		auto* call = value == argument ? code.InstructionOfKindAt<CallInstr>(read.first, ILInstr::Call) : nullptr;
-		if (call != nullptr && call->GetFunction() != nullptr && !call->GetFunction()->IsStub())
-			parameters.emplace_back(call->GetFunction()->AsFunction(), read.second);
+		if (auto* callee = value == argument ? calledFunction(code.InstructionAt(read.first)) : nullptr)
+			parameters.emplace_back(callee, read.second);
 	}
 	return parameters;
 }
@@ -148,10 +147,8 @@ void findWhetherReturnedIntsAreUnboxed(const DartApp& app, const DecompilationCo
 	const auto withEvenNumber = findFunctionsReturningEvenInts(app, context);
 	std::unordered_map<int64_t, std::vector<DartFunction*>> functionsAtOffset;
 	const auto functionsCalledBy = [&](ILInstr* il) -> std::vector<DartFunction*> {
-		if (il->Kind() == ILInstr::Call) {
-			auto* callee = static_cast<CallInstr*>(il)->GetFunction();
-			return callee != nullptr && !callee->IsStub() && withEvenNumber.contains(callee->AsFunction()) ? std::vector{ callee->AsFunction() } : std::vector<DartFunction*>{};
-		}
+		if (auto* callee = calledFunction(il))
+			return withEvenNumber.contains(callee) ? std::vector{ callee } : std::vector<DartFunction*>{};
 		if (il->Kind() != ILInstr::GdtCall)
 			return {};
 		const auto offset = static_cast<GdtCallInstr*>(il)->Offset();
