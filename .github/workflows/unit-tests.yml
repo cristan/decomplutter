@@ -1,6 +1,6 @@
 name: Unit tests on decompiled code
 
-on: push
+on: [push, pull_request]
 
 jobs:
   unit-tests:
@@ -22,7 +22,9 @@ jobs:
       - run: regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
       - name: Show each test file as a check
         uses: actions/github-script@v9
-        if: ${{ !cancelled() }}
+        # Adding checks needs write access, which pull requests from forks don't get.
+        # Their log still shows which tests failed.
+        if: ${{ !cancelled() && github.event_name == 'push' }}
         with:
           script: |
             const lines = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/unit-tests/results.json`, 'utf8').trim().split('\n')
