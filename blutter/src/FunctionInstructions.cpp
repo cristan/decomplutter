@@ -30,13 +30,22 @@ bool allocatesClosure(ILInstr* il) {
 	return callee != nullptr && callee->IsStub() && callee->Name().starts_with("AllocateClosure");
 }
 
+bool allocatesContext(ILInstr* il) {
+	// The allocation stub of a class called Context, such as the one in package:path, has the same name as that of a closure's context.
+	return IsCallTo(il, "AllocateContextStub") && !allocatesObject(il);
+}
+
+bool clonesContext(ILInstr* il) {
+	return IsCallTo(il, "CloneContextStub");
+}
+
 intptr_t classIdOfListCreatedBy(ILInstr* il) {
 	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 	return callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
 }
 
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || classIdOfListCreatedBy(il) != dart::kIllegalCid)
+	if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.mayStoreToMemory);
@@ -104,7 +113,7 @@ bool FunctionInstructions::MayThrow(ILInstr* il) const {
 	case ILInstr::DoubleToInt:
 		return true;
 	case ILInstr::Call:
-		if (allocatesObject(il) || allocatesClosure(il) || IsCallTo(il, "AllocateContextStub") || IsCallTo(il, "CloneContextStub") || classIdOfListCreatedBy(il) != dart::kIllegalCid)
+		if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || clonesContext(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 			return false;
 		break;
 	default:

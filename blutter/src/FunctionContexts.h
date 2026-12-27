@@ -100,7 +100,7 @@ private:
 	std::set<FieldPath> pathsToThis(SsaValue* value);
 	std::map<FieldPath, CapturedVariable> variablesIn(SsaValue* context);
 	std::optional<ContextRef> contextOf(SsaValue* value);
-	bool isResultOf(const std::string& stub, const SsaValue* value) const;
+	bool isResultOf(bool (*isWantedCall)(ILInstr*), const SsaValue* value) const;
 	std::optional<ContextRef> originalContextOf(SsaValue* value);
 	bool isPerIteration(const SsaValue* allocation);
 	std::optional<ContextRef> parentOf(SsaValue* allocation);

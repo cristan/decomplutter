@@ -26,6 +26,10 @@ DartFunction* calledFunction(ILInstr* il);
 
 bool allocatesClosure(ILInstr* il);
 
+bool allocatesContext(ILInstr* il);
+
+bool clonesContext(ILInstr* il);
+
 // Returns kIllegalCid when the instruction doesn't create a list.
 intptr_t classIdOfListCreatedBy(ILInstr* il);
 

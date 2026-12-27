@@ -65,6 +65,10 @@ void main() {
     expect(themeOrDark(null), 'dark');
   });
 
+  test('remembers an object of a class called Context', () {
+    expect(closureCapturingObjectOfClassContext('dark')(), 'dark');
+  });
+
   test('changes the name of a theme to the given name', () {
     final theme = ThemeDescription();
     closureSettingField(theme)('light');

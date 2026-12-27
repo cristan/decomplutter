@@ -142,9 +142,9 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::contextOf(SsaValue
 	std::optional<ContextRef> context;
 	if (!isTearOff() && isInClosureContextField(value))
 		context = ContextRef{ nullptr, 0 };
-	else if (isResultOf("AllocateContextStub", value))
+	else if (isResultOf(allocatesContext, value))
 		context = ContextRef{ value, 0 };
-	else if (value->kind == SsaValue::Phi || isResultOf("CloneContextStub", value))
+	else if (value->kind == SsaValue::Phi || isResultOf(clonesContext, value))
 		context = originalContextOf(value);
 	else if (auto* load = code.FieldLoadOf(value); load != nullptr && fieldOffset(load->offset) == ContextParentOffset)
 		if (const auto child = contextOf(code.ValueReadAt(load->Start(), load->objReg)))
@@ -153,9 +153,9 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::contextOf(SsaValue
 	return context;
 }
 
-bool FunctionContexts::isResultOf(const std::string& stub, const SsaValue* value) const {
+bool FunctionContexts::isResultOf(bool (*isWantedCall)(ILInstr*), const SsaValue* value) const {
 	ILInstr* def = code.DefinitionOf(value);
-	return def != nullptr && IsCallTo(def, stub) && value == code.ResultOfCallAt(def->Start());
+	return def != nullptr && isWantedCall(def) && value == code.ResultOfCallAt(def->Start());
 }
 
 std::optional<FunctionContexts::ContextRef> FunctionContexts::originalContextOf(SsaValue* value) {
@@ -172,7 +172,7 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::originalContextOf(
 			continue;
 		if (candidate->kind == SsaValue::Phi)
 			pending.insert(pending.end(), candidate->operands.begin(), candidate->operands.end());
-		else if (isResultOf("CloneContextStub", candidate))
+		else if (isResultOf(clonesContext, candidate))
 			pending.push_back(code.ValueReadAt(candidate->defAddr, A64::Register::R5));
 		else if (const auto context = contextOf(candidate); context && (!copied || copied == context))
 			copied = context;
@@ -234,7 +234,7 @@ bool FunctionContexts::MayBeContext(SsaValue* value) const {
 		if (def == nullptr)
 			return true;
 		if (def->Kind() != ILInstr::LoadField)
-			return IsCallTo(def, "AllocateContextStub") || IsCallTo(def, "CloneContextStub");
+			return allocatesContext(def) || clonesContext(def);
 		auto* load = static_cast<LoadFieldInstr*>(def);
 		const int32_t offset = fieldOffset(load->offset);
 		return (offset >= ClosureContextOffset && offset <= LastClosureContextOffset) || (offset == ContextParentOffset && mayBe(code.ValueReadAt(load->Start(), load->objReg)));
@@ -355,7 +355,7 @@ std::string FunctionContexts::DeclarationsOfNewVariables() {
 
 bool FunctionContexts::isPerIteration(const SsaValue* allocation) {
 	return IsAllocatedInLoop(allocation) || std::ranges::any_of(code.All(), [&](const auto& il) {
-		SsaValue* clone = IsCallTo(il.get(), "CloneContextStub") && code.IsReachable(il->Start()) ? code.ResultOfCallAt(il->Start()) : nullptr;
+		SsaValue* clone = clonesContext(il.get()) && code.IsReachable(il->Start()) ? code.ResultOfCallAt(il->Start()) : nullptr;
 		const auto context = contextOf(clone);
 		return context && context->allocation == allocation && IsAllocatedInLoop(clone);
 	});
@@ -424,7 +424,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 	for (const auto& variable : std::views::values(captures.variables))
 		takenNames.insert(variable.name);
 	for (const auto& il : code.All()) {
-		if (!IsCallTo(il.get(), "AllocateContextStub") || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
+		if (!allocatesContext(il.get()) || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
 			continue;
 		SsaValue* allocation = code.ResultOfCallAt(il->Start());
 		auto storesOfVariable = storesOfAllocation[allocation];

@@ -22,6 +22,19 @@ int Function(int) closureCapturingParameter(int amount) => (int value) => value 
 @neverInline
 double Function(double) closureCapturingDouble(double factor) => (double value) => value * factor;
 
+class Context {
+  Context(this.name);
+
+  final String name;
+}
+
+@neverInline
+String Function() closureCapturingObjectOfClassContext(String name) {
+  final context = Context(name);
+  use(context);
+  return () => context.name;
+}
+
 @neverInline
 void Function(String) closureSettingField(ThemeDescription description) => (name) => description.name = name;
 
@@ -244,6 +257,7 @@ void exerciseClosures() {
   use(closureWithoutCaptures());
   use(closureCapturingParameter(unknown()));
   use(closureCapturingDouble(unknown()));
+  use(closureCapturingObjectOfClassContext(unknown()));
   use(closureSettingField(ThemeDescription()));
   use(closureCallingOptionalCallback(unknown()));
   use(closureCapturingLocal(unknown()));

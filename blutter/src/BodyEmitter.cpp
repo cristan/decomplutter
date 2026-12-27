@@ -374,7 +374,7 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 	const auto addrsInTry = InstructionAddrsOf({ first, end });
 	// A `try` can't hold the declaration of a captured variable that code outside it uses.
 	const auto isUsedElsewhere = [&](uint64_t addr) {
-		if (!IsCallTo(code.InstructionAt(addr), "AllocateContextStub"))
+		if (!allocatesContext(code.InstructionAt(addr)))
 			return false;
 		SsaValue* context = code.ResultOfCallAt(addr);
 		return std::ranges::any_of(reaching.useOf, [&](const auto& read) {

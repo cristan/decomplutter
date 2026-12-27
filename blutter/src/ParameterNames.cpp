@@ -53,7 +53,7 @@ static bool isOwnParameterCheck(const FunctionInstructions& code, const TestType
 	return !code.AnyInstructionBetween(code.All().front()->Start(), test->Start(), [&](ILInstr* il) {
 		const auto* object = il->Kind() == ILInstr::StoreField ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg) : nullptr;
 		ILInstr* definition = object != nullptr ? code.DefinitionOf(object) : nullptr;
-		const bool capturesParameter = definition != nullptr && IsCallTo(definition, "AllocateContextStub");
+		const bool capturesParameter = definition != nullptr && allocatesContext(definition);
 		return callsOrStoresField(il) && !capturesParameter;
 	});
 }

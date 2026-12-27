@@ -502,7 +502,7 @@ std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* s
 }
 
 std::optional<DartText> FunctionValues::VariablesStartingAsNull(ILInstr* il) const {
-	if (!IsCallTo(il, "AllocateContextStub"))
+	if (!allocatesContext(il))
 		return std::nullopt;
 	SsaValue* allocation = code.ResultOfCallAt(il->Start());
 	const auto variables = contexts.UndeclaredVariables(allocation);
