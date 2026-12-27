@@ -66,6 +66,17 @@ void main() {
     expect(listAddAfterClear(['Documents', 'DCIM'], 'Music'), ['Music']);
   });
 
+  test('adds two folders only when there is no other folder', () {
+    expect(listAddWhenEmpty([]), ['Music', 'DCIM']);
+    expect(listAddWhenEmpty(['Documents']), ['Documents']);
+  });
+
+  test('adds the music folder only when there is one other folder', () {
+    expect(listAddSecond([]), []);
+    expect(listAddSecond(['Documents']), ['Documents', 'Music']);
+    expect(listAddSecond(['Documents', 'DCIM']), ['Documents', 'DCIM']);
+  });
+
   test('puts a slash between two folders, but not before the first', () {
     expect(listAddTwoWhenNotEmpty([], 'Music'), ['Music']);
     expect(listAddTwoWhenNotEmpty(['Music'], 'DCIM'), ['Music', '/', 'DCIM']);

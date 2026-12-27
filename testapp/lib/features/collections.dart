@@ -77,6 +77,25 @@ List<String> listAddAfterClear(List<String> names, String name) {
 }
 
 @neverInline
+List<String> listAddWhenEmpty(List<String> names) {
+  final copy = [...names];
+  if (copy.isEmpty) {
+    copy.add('Music');
+    copy.add('DCIM');
+  }
+  return copy;
+}
+
+@neverInline
+List<String> listAddSecond(List<String> names) {
+  final copy = [...names];
+  if (copy.length == 1) {
+    copy.add('Music');
+  }
+  return copy;
+}
+
+@neverInline
 List<String> listAddTwoWhenNotEmpty(List<String> folders, String folder) {
   final path = [...folders];
   if (path.isNotEmpty) {
@@ -421,6 +440,8 @@ void exerciseCollections() {
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
   use(listAddAfterClear(unknown(), unknown()));
+  use(listAddWhenEmpty(unknown()));
+  use(listAddSecond(unknown()));
   use(listAddTwoWhenNotEmpty(unknown(), unknown()));
   use(listAddEarlierLength(unknown(), unknown()));
   use(listAddDoubles(unknown(), unknown()));

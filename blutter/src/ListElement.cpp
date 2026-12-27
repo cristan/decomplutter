@@ -291,12 +291,13 @@ public:
 		if (dataLoad == nullptr)
 			return std::nullopt;
 		const List list{ code.ValueReadAt(dataLoad->Start(), dataLoad->objReg), { dataLoad->Start(), dataLoad->objReg }, dataLoad };
-		// Another class can have a field at this offset.
-		if (il->Kind() == ILInstr::StoreField && code.ClassIdOfCreatedList(list.object) != dart::kGrowableObjectArrayCid)
-			return std::nullopt;
 		const ListIndex& length = element->index;
 		const auto growth = growthBefore(il, list.object);
 		if (!growth || std::ranges::find(growth->instructionsAfter, dataLoad) == growth->instructionsAfter.end() || !isLengthOf(list, length, growth->StatementAddr()))
+			return std::nullopt;
+		const auto* growMethod = static_cast<DartFunction*>(static_cast<CallInstr*>(growth->growCall)->GetFunction());
+		// Another class can have a field at this offset.
+		if (il->Kind() == ILInstr::StoreField && code.ClassIdOfCreatedList(list.object) != dart::kGrowableObjectArrayCid && growMethod->Class().Id() != dart::kGrowableObjectArrayCid)
 			return std::nullopt;
 		InlinedAdd add{ list, growth->StatementAddr(), { growth->growCall->Start(), il->Start() }, { array } };
 		if (growth->capacityCompare != nullptr) {
@@ -318,7 +319,7 @@ public:
 			return std::nullopt;
 		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(*lengthStore)->valReg);
 		SsaValue* newLength = newSmiLength != nullptr ? code.WithoutIntConversion(newSmiLength) : nullptr;
-		if (newLength == nullptr || !isOneMoreThan(newLength, *static_cast<StoreFieldInstr*>(*lengthStore), length))
+		if (newLength == nullptr || !canBeOneMoreThan(newLength, *static_cast<StoreFieldInstr*>(*lengthStore), length))
 			return std::nullopt;
 		add.instructionAddrs.insert((*lengthStore)->Start());
 		add.computedValues.insert(add.computedValues.end(), { newSmiLength, newLength });
@@ -406,9 +407,10 @@ private:
 		return offset >= 0 && fieldStore->size == dart::kCompressedWordSize && !fieldStore->valReg.IsDecimal() ? std::optional(ListElement{ fieldStore->objReg, { {}, nullptr, offset / dart::kCompressedWordSize } }) : std::nullopt;
 	}
 
-	bool isOneMoreThan(const SsaValue* newLength, const StoreFieldInstr& newLengthStore, const ListIndex& length) const {
+	// After `if (list.isEmpty)`, the new length is a constant but the old one is read from the list, so any constant is accepted.
+	bool canBeOneMoreThan(const SsaValue* newLength, const StoreFieldInstr& newLengthStore, const ListIndex& length) const {
 		if (const auto newConstant = code.ConstantIntStoredBy(newLengthStore))
-			return length.constant && newConstant == *length.constant + 1;
+			return !length.constant || newConstant == *length.constant + 1;
 		ILInstr* definition = code.DefinitionOf(newLength);
 		auto* binary = definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<BinaryOpInstr*>(definition) : nullptr;
 		return binary != nullptr && binary->op == BinaryOpInstr::Op::Add && binary->lhs.kind == CompareInstr::Operand::Reg && code.ImmediateReadAt(binary->Start(), binary->rhs) == 1 && length.value != nullptr && code.ValueReadAt(binary->Start(), binary->lhs.reg) == length.value;
