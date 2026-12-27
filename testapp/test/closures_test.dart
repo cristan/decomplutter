@@ -71,6 +71,13 @@ void main() {
     expect(theme.name, 'light');
   });
 
+  test('tells how far a counter is behind the largest one', () {
+    final files = Counter()..count = 443;
+    final bytes = Counter()..count = 53317;
+    expect(files.distanceToLargest(bytes)(), 52874);
+    expect(bytes.distanceToLargest(files)(), 0);
+  });
+
   test('passes on the new name of a theme, unless nobody asked for it', () {
     final theme = ThemeDescription();
     closureCallingOptionalCallback(closureSettingField(theme))('light');

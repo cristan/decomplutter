@@ -393,9 +393,8 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 			NewVariable variable{ { "", hasOneValue, isDouble }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
 			if (!stores.empty())
 				if (const auto param = parameter(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg))) {
-					if (!param->argNumber && param->text == code.Params().implicitParamName)
-						continue;
-					variable.isParameter = hasOneValue && !namesInClosures.contains(param->text);
+					const bool isImplicit = !param->argNumber && param->text == code.Params().implicitParamName;
+					variable.isParameter = hasOneValue && !isImplicit && !namesInClosures.contains(param->text);
 					if (variable.isParameter)
 						variable.argNumber = param->argNumber;
 					variable.name = variable.isParameter ? param->text : "captured" + capitalized(param->text);

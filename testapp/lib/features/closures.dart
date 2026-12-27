@@ -143,6 +143,14 @@ class Counter {
 
   @neverInline
   void Function() incrementer() => () => count++;
+
+  @neverInline
+  int Function() distanceToLargest(Counter other) {
+    var largest = this;
+    use(() => largest.count);
+    if (other.count > count) largest = other;
+    return () => largest.count - count;
+  }
 }
 
 @neverInline
@@ -243,6 +251,7 @@ void exerciseClosures() {
   use(closureCapturingInlinedText(unknown()));
   use(closuresCapturingInlinedParameters(unknown(), unknown()));
   use(closureCapturingThis());
+  use(unknown<Counter>().distanceToLargest(unknown()));
   use(localFunctionTornOffTwice());
   use(capturingLocalFunctionTornOffTwice());
   use(localFunctionsWithTheSameName(unknown(), unknown()));
