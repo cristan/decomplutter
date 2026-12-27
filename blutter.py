@@ -234,7 +234,7 @@ def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: 
 def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     if indir.endswith(".apk"):
         with tempfile.TemporaryDirectory() as tmp_dir:
-            libapp_file, libflutter_file = extract_libs_from_apk(indir, tmp_dir)
+            libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
             main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
     else:
         libapp_file, libflutter_file = find_lib_files(indir)
