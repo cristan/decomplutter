@@ -107,6 +107,15 @@ struct InlinedAdd {
 	std::vector<SsaValue*> computedValues;
 };
 
+// What the inlined code of `list.add(x)` does before it stores x.
+struct ListGrowth {
+	ILInstr* growCall;
+	const CompareInstr* capacityCompare;
+	// What runs from the block after the call to the store of x, the last instruction first.
+	std::vector<ILInstr*> instructionsAfter;
+	std::optional<IndexCheck> indexCheck;
+};
+
 class ListElementRead : public Operation {
 public:
 	ListElementRead(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, SsaValue* element, const List& list, const ListIndex& index)
@@ -156,6 +165,7 @@ public:
 	}
 
 	std::vector<SsaValue*> ReadValues() const override { return withStoredValue({ list.object }, added); }
+	uint64_t AssemblyCommentAddr() const override { return added.storeAddr; }
 
 private:
 	List list;
@@ -278,54 +288,47 @@ public:
 		if (length == nullptr || dataLoad == nullptr)
 			return std::nullopt;
 		const List list{ code.ValueReadAt(dataLoad->Start(), dataLoad->objReg), { dataLoad->Start(), dataLoad->objReg }, dataLoad };
-		const int block = code.BlockOf(il->Start());
-		const auto preds = code.Cfg().ReachablePreds(block);
-		if (list.object == nullptr || code.BlockOf(dataLoad->Start()) != block || preds.size() != 2)
+		const auto growth = growthBefore(il, list.object);
+		if (!growth || std::ranges::find(growth->instructionsAfter, dataLoad) == growth->instructionsAfter.end() || !isLengthOf(list, length, growth->capacityCompare->Start()))
 			return std::nullopt;
-		const auto growBlock = std::ranges::find_if(preds, [&](int pred) {
-			const int otherPred = preds[pred == preds[0]];
-			return growCallIn(pred, list.object) != nullptr && code.Cfg().ReachablePreds(pred) == std::vector{ otherPred };
-		});
-		if (growBlock == preds.end())
-			return std::nullopt;
-		const int blockBefore = preds[growBlock == preds.begin()];
-		const auto branch = code.EqualityBranchAtEndOf(blockBefore);
-		if (!branch || code.BlockOf(branch->targetWhereEqual) != *growBlock || !isLengthOf(list, length, branch->compare->Start()))
-			return std::nullopt;
-		SsaValue* compared = code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg);
-		SsaValue* capacity = branch->compare->rhs.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(branch->compare->Start(), branch->compare->rhs.reg) : nullptr;
+		SsaValue* compared = code.ValueReadAt(growth->capacityCompare->Start(), growth->capacityCompare->lhs.reg);
+		SsaValue* capacity = growth->capacityCompare->rhs.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(growth->capacityCompare->Start(), growth->capacityCompare->rhs.reg) : nullptr;
 		if (compared != length)
 			std::swap(compared, capacity);
 		auto* capacityLoad = capacity != nullptr ? lengthLoadOf(capacity, dart::Array::length_offset()) : nullptr;
 		SsaValue* oldArray = capacityLoad != nullptr ? code.ValueReadAt(capacityLoad->Start(), capacityLoad->objReg) : nullptr;
 		auto* oldArrayLoad = dataLoadOf(oldArray);
-		if (compared != length || oldArrayLoad == nullptr || code.ValueReadAt(oldArrayLoad->Start(), oldArrayLoad->objReg) != list.object || !isUnchangedBetween(list, oldArrayLoad->Start(), branch->compare->Start()))
+		if (compared != length || oldArrayLoad == nullptr || code.ValueReadAt(oldArrayLoad->Start(), oldArrayLoad->objReg) != list.object || !isUnchangedBetween(list, oldArrayLoad->Start(), growth->capacityCompare->Start()))
 			return std::nullopt;
 
-		const auto afterGrowth = code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, il->Start());
-		const auto lengthStore = std::ranges::find_if(afterGrowth, [&](const auto& other) { return storesField(code, other.get(), list.object, dart::GrowableObjectArray::length_offset()); });
-		if (lengthStore == afterGrowth.end())
+		const auto lengthStore = std::ranges::find_if(growth->instructionsAfter, [&](const ILInstr* other) { return storesField(code, other, list.object, dart::GrowableObjectArray::length_offset()); });
+		if (lengthStore == growth->instructionsAfter.end())
 			return std::nullopt;
-		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(lengthStore->get())->valReg);
+		SsaValue* newSmiLength = code.ValueReadAt((*lengthStore)->Start(), static_cast<StoreFieldInstr*>(*lengthStore)->valReg);
 		SsaValue* newLength = newSmiLength != nullptr ? code.WithoutIntConversion(newSmiLength) : nullptr;
 		if (newLength == nullptr || numberBeforeAddingOne(newLength) != length)
 			return std::nullopt;
+		if (growth->indexCheck && (growth->indexCheck->index.value != length || growth->indexCheck->length != newLength))
+			return std::nullopt;
 		// `list.add(x)` is written where the length is compared,
 		// so nothing from there to the store may depend on whether x is added yet.
-		const auto isIndependent = [&](const auto& other) {
-			if (other == *lengthStore || other.get() == dataLoad)
+		const auto isIndependent = [&](ILInstr* other) {
+			if (other == *lengthStore || other == dataLoad)
 				return true;
 			if (other->Kind() == ILInstr::StoreField)
-				return code.StoreInBoxedDouble(code.ValueReadAt(other->Start(), static_cast<StoreFieldInstr*>(other.get())->objReg)) == other.get();
+				return code.StoreInBoxedDouble(code.ValueReadAt(other->Start(), static_cast<StoreFieldInstr*>(other)->objReg)) == other;
 			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(other->Start(), ILInstr::LoadField);
 			const bool mayReadList = load != nullptr && (code.ValueReadAt(load->Start(), load->objReg) == array || other->Start() < (*lengthStore)->Start());
-			return !mayReadList && other->Kind() != ILInstr::LoadArrayElement && other->Kind() != ILInstr::StoreArrayElement && !callsOrStoresField(other.get());
+			return !mayReadList && other->Kind() != ILInstr::LoadArrayElement && other->Kind() != ILInstr::StoreArrayElement && !callsOrStoresField(other);
 		};
-		if (!std::ranges::all_of(afterGrowth, isIndependent))
+		if (!std::ranges::all_of(growth->instructionsAfter, isIndependent))
 			return std::nullopt;
-		return InlinedAdd{ list, branch->compare,
-			{ branch->compare->Start(), code.InstructionsIn(blockBefore).back()->Start(), growCallIn(*growBlock, list.object)->Start(), (*lengthStore)->Start(), il->Start() },
+		InlinedAdd add{ list, growth->capacityCompare,
+			{ growth->capacityCompare->Start(), code.InstructionsIn(code.BlockOf(growth->capacityCompare->Start())).back()->Start(), growth->growCall->Start(), (*lengthStore)->Start(), il->Start() },
 			{ array, newSmiLength, newLength, capacity, length, oldArray } };
+		if (growth->indexCheck)
+			add.instructionAddrs.insert({ growth->indexCheck->compare->Start(), growth->indexCheck->branch->Start(), growth->indexCheck->throwingCall->Start() });
+		return add;
 	}
 
 	std::string ZeroIn(const SsaValue* typedData) const { return holdsDoubles.at(typedData) ? "0.0" : "0"; }
@@ -401,6 +404,39 @@ private:
 		}
 		auto* callee = onlyCall != nullptr && onlyCall->Kind() == ILInstr::Call ? static_cast<CallInstr*>(onlyCall)->GetFunction() : nullptr;
 		return callee != nullptr && !callee->IsStub() && code.FirstArgument(onlyCall) == list ? onlyCall : nullptr;
+	}
+
+	std::optional<ListGrowth> growthBefore(ILInstr* elementStore, const SsaValue* list) const {
+		ListGrowth growth{};
+		uint64_t end = elementStore->Start();
+		for (int block = code.BlockOf(end); ; end = code.Cfg().BlockEnd(block)) {
+			for (const auto& il : code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, end) | std::views::reverse)
+				growth.instructionsAfter.push_back(il.get());
+			const auto preds = code.Cfg().ReachablePreds(block);
+			if (preds.size() != 1)
+				return preds.size() == 2 ? growthAtEndOf(preds, growth, list) : std::nullopt;
+			if (code.Cfg().Blocks()[preds.front()].succs.size() != 1) {
+				const auto check = !growth.indexCheck ? indexCheckAtEndOf(preds.front()) : std::nullopt;
+				if (!check)
+					return std::nullopt;
+				growth.indexCheck = check;
+			}
+			block = preds.front();
+		}
+	}
+
+	// Returns nothing unless one of the two blocks has the call and only runs when the other finds two equal values.
+	std::optional<ListGrowth> growthAtEndOf(const std::vector<int>& preds, ListGrowth growth, const SsaValue* list) const {
+		const auto growBlock = std::ranges::find_if(preds, [&](int pred) {
+			const int otherPred = preds[pred == preds[0]];
+			return growCallIn(pred, list) != nullptr && code.Cfg().ReachablePreds(pred) == std::vector{ otherPred };
+		});
+		const auto branch = growBlock != preds.end() ? code.EqualityBranchAtEndOf(preds[growBlock == preds.begin()]) : std::nullopt;
+		if (!branch || code.BlockOf(branch->targetWhereEqual) != *growBlock)
+			return std::nullopt;
+		growth.growCall = growCallIn(*growBlock, list);
+		growth.capacityCompare = branch->compare;
+		return growth;
 	}
 
 	// Another class can have a field at this offset,

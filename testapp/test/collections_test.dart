@@ -61,6 +61,16 @@ void main() {
     expect(listAddAfterClear(['Documents', 'DCIM'], 'Music'), ['Music']);
   });
 
+  test('puts a slash between two folders, but not before the first', () {
+    expect(listAddTwoWhenNotEmpty([], 'Music'), ['Music']);
+    expect(listAddTwoWhenNotEmpty(['Music'], 'DCIM'), ['Music', '/', 'DCIM']);
+  });
+
+  test('lists only the tones that have enough contrast', () {
+    expect(listAddDoubles(86.47110254503178, -1), [86.47110254503178]);
+    expect(listAddDoubles(-1, 42.46464336877511), [42.46464336877511]);
+  });
+
   test('lists the waiting times: one second and five minutes', () {
     expect(neverConstant(constListOfObjects)().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });
