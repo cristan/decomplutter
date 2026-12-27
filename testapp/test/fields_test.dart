@@ -40,6 +40,14 @@ void main() {
     expect(timeIsDilated(), true);
   });
 
+  test('moves an installation to its second step and saves where its file is', () {
+    final file = ReceivedFile('LocalSend.apk', null, 'Pixel', null);
+    final installation = Installation('LocalSend', null, file);
+    fieldsAssignedAroundCall(installation, '/Music');
+    expect(installation.step, 2);
+    expect(file.path, '/Music');
+  });
+
   test('the margin is 2% of the width of the screen', () {
     setScreenWidth(360.0);
     expect(marginOfScreen(), 7.2);

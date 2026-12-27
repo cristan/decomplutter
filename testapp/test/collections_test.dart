@@ -22,6 +22,11 @@ void main() {
     expect(collectionIfWithCall(false, 44620095), ['home']);
   });
 
+  test('shows the settings page only to an admin', () {
+    expect(collectionIf(true), ['home', 'settings', 'about']);
+    expect(collectionIf(false), ['home', 'about']);
+  });
+
   test('puts the chosen theme in the settings', () {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });
@@ -64,6 +69,10 @@ void main() {
   test('puts a slash between two folders, but not before the first', () {
     expect(listAddTwoWhenNotEmpty([], 'Music'), ['Music']);
     expect(listAddTwoWhenNotEmpty(['Music'], 'DCIM'), ['Music', '/', 'DCIM']);
+  });
+
+  test('adds a port, then three times the length that the list had after that', () {
+    expect(listAddEarlierLength(53317, 3), [53317, 1, 1, 1]);
   });
 
   test('lists only the tones that have enough contrast', () {

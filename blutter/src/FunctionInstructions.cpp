@@ -352,11 +352,11 @@ bool FunctionInstructions::AlwaysRunTogether(int earlierBlock, int laterBlock) c
 	return block == laterBlock && cfg.Dominates(earlierBlock, laterBlock) && loops.InnermostAround(earlierBlock) == loops.InnermostAround(laterBlock);
 }
 
-std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation) const {
+std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation) const {
 	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
 	std::set<std::pair<uint64_t, int>> storeTargets;
 	for (const auto& il : il_insns) {
-		if (il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier)
+		if ((il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier) || isInOperation(il->Start()))
 			continue;
 		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
 		if (ValueReadAt(il->Start(), objReg) == initialized.object)

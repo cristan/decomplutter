@@ -87,6 +87,17 @@ List<String> listAddTwoWhenNotEmpty(List<String> folders, String folder) {
 }
 
 @neverInline
+List<int> listAddEarlierLength(int port, int count) {
+  final numbers = <int>[];
+  numbers.add(port);
+  final length = numbers.length;
+  for (var index = 0; index < count; index++) {
+    numbers.add(length);
+  }
+  return numbers;
+}
+
+@neverInline
 List<double> listAddDoubles(double lightTone, double darkTone) {
   final tones = <double>[];
   if (lightTone != -1) {
@@ -411,6 +422,7 @@ void exerciseCollections() {
   use(listAddConstant(unknown()));
   use(listAddAfterClear(unknown(), unknown()));
   use(listAddTwoWhenNotEmpty(unknown(), unknown()));
+  use(listAddEarlierLength(unknown(), unknown()));
   use(listAddDoubles(unknown(), unknown()));
   use(listLength(unknown()));
   use(listLengthBeforeLastAdd(unknown(), unknown()));

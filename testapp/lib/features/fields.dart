@@ -182,6 +182,37 @@ String privateLateFieldOfOtherLibrary(Notifier notifier) => notifier.state;
 @neverInline
 void privateStaticFieldOfOtherLibraryAssignment(PlatformInterface platform) => PlatformInterface.instance = platform;
 
+class ReceivedFile {
+  ReceivedFile(this.name, this.size, this.sender, this.path);
+
+  String name;
+  int? size;
+  String sender;
+  Object? path;
+
+  @neverInline
+  List<Object?> toList() => [name, size, sender, path];
+}
+
+class Installation {
+  Installation(this.app, this.step, this.file);
+
+  String app;
+  int? step;
+  ReceivedFile? file;
+
+  @neverInline
+  void show() => use([app, step, file]);
+}
+
+@neverInline
+void fieldsAssignedAroundCall(Installation installation, Object path) {
+  installation.step = 1;
+  installation.show();
+  installation.step = 2;
+  installation.file!.path = path;
+}
+
 @entryPoint
 void exerciseFields() {
   use(RetryPolicy(unknown(), unknown()).toList());
@@ -213,6 +244,9 @@ void exerciseFields() {
   use(labelledCountdown.label);
   use(countdown.doubleReturnedAfterIntAssignment(unknown()));
   use(countdown.limit);
+  final file = ReceivedFile(unknown(), unknown(), unknown(), unknown());
+  fieldsAssignedAroundCall(Installation(unknown(), unknown(), file), unknown());
+  use(file.toList());
   use(topLevelFinalsReadInARow());
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));

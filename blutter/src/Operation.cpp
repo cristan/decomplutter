@@ -107,15 +107,9 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
 			if (auto lookup = FindMapLookup(code, call))
 				operations.Add(std::move(lookup));
-			if (auto list = FindListLiteral(code, call))
-				operations.Add(std::move(list));
 			if (auto interpolation = FindStringInterpolation(code, call))
 				operations.Add(std::move(interpolation));
 		}
-	for (const auto& il : reachable)
-		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
-			if (auto list = FindListCreation(code, call, fieldsConstructorOfClassId))
-				operations.Add(std::move(list));
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<InstanceOfInstr>(il->Start(), ILInstr::InstanceOf))
 			if (auto instanceOf = FindInstanceOf(code, test, contexts))
@@ -130,6 +124,14 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 			if (auto check = FindTypeCheck(code, test, contexts))
 				typeChecks.push_back(std::move(check));
 	AddListOperations(operations, code, contexts, typeChecks);
+	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
+			if (auto list = FindListLiteral(code, call, operations))
+				operations.Add(std::move(list));
+	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
+			if (auto list = FindListCreation(code, call, fieldsConstructorOfClassId))
+				operations.Add(std::move(list));
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
 			operations.AddTypeCheck(std::move(check));

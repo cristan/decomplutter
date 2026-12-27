@@ -73,10 +73,10 @@ std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code,
 	const auto argUse = reaching.useOf.find(argStore->second);
 	if (argUse == reaching.useOf.end())
 		return std::nullopt;
-	return FilledArrayUsedAt(code, argUse->second, argStore->second.first);
+	return FilledArrayUsedAt(code, argUse->second, argStore->second.first, [](uint64_t) { return false; });
 }
 
-std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr) {
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr, const std::function<bool(uint64_t)>& isHiddenFromDart) {
 	const auto& il_insns = code.All();
 	const auto& reaching = code.Reaching();
 	ILInstr* alloc = code.DefinitionOf(array);
@@ -101,7 +101,7 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, S
 		filled.instructionAddrs.insert(storeAddr);
 	}
 	for (const auto& [use, usedValue] : reaching.useOf)
-		if (usedValue == array && !filled.instructionAddrs.contains(use.first))
+		if (usedValue == array && !filled.instructionAddrs.contains(use.first) && !isHiddenFromDart(use.first))
 			return std::nullopt;
 	if ((int64_t)elementAt.size() != *length || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length - 1)
 		return std::nullopt;

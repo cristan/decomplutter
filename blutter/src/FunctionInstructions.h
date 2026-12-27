@@ -162,7 +162,8 @@ public:
 	const VarValue* FactoryTypeArguments(const ILInstr* call) const;
 
 	// Returns the object that the call allocates, unless the function may skip or repeat a field store, or uses the object before the last one.
-	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation) const;
+	// A field store that is part of an operation counts as a use.
+	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation = [](uint64_t) { return false; }) const;
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;

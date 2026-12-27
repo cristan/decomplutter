@@ -44,7 +44,7 @@ bool equalsInt(const VarValue* value, int64_t expected) {
 
 }  // namespace
 
-std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call) {
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call, const Operations& operations) {
 	const bool takesLengthInRegister = kPassesArgumentsInRegisters && !code.SlotOfTypeArguments(call);
 	const bool isEmpty = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList") && equalsInt(takesLengthInRegister ? code.ConstantReadAt(call->Start(), A64::Register::R2) : code.StackArgumentConstant(call, 0), 0);
 	if (!isEmpty && !IsCallTo(call, "AllocateGrowableArrayStub"))
@@ -55,7 +55,8 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, Cal
 	if (isEmpty)
 		return std::make_unique<ListLiteral>(code.ResultOfCallAt(call->Start()), std::set{ call->Start() }, *typeArguments, std::vector<FilledArray::Element>{});
 
-	const auto list = code.ObjectAllocatedBy(call);
+	const auto isInOperation = [&](uint64_t addr) { return operations.Containing(addr) != nullptr; };
+	const auto list = code.ObjectAllocatedBy(call, isInOperation);
 	if (!list || list->storeOfField.size() != 2)
 		return nullptr;
 	const auto dataStore = list->storeOfField.find(dart::GrowableObjectArray::data_offset());
@@ -63,7 +64,10 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, Cal
 	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
-	auto array = data != nullptr ? FilledArrayUsedAt(code, data, dataStore->second->Start()) : std::nullopt;
+	const auto isHiddenFromDart = [&](uint64_t addr) {
+		return isInOperation(addr) && std::ranges::none_of(operations.AllContaining(addr), [&](const Operation* operation) { return std::ranges::count(operation->ReadValues(), data) != 0; });
+	};
+	auto array = data != nullptr ? FilledArrayUsedAt(code, data, dataStore->second->Start(), isHiddenFromDart) : std::nullopt;
 	if (!array || !equalsInt(code.ConstantReadAt(lengthStore->second->Start(), lengthStore->second->valReg), (int64_t)array->elements.size() << dart::kSmiTagSize))
 		return nullptr;
 	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());

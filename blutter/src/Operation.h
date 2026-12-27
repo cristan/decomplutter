@@ -147,7 +147,8 @@ std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& cod
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its type argument or elements aren't known.
-std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call);
+// Operations, such as an inlined `add`, may also read the array if their Dart doesn't.
+std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, CallInstr* call, const Operations& operations);
 
 // Returns the creation of typed data or of a list filled with null, such as `Float64List(16)`,
 // or null when that can't be written.

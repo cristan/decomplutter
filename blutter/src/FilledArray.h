@@ -2,6 +2,7 @@
 #include "DartLiterals.h"
 #include "Disassembler.h"
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <vector>
@@ -30,5 +31,5 @@ FilledArray::Element StoredElement(const FunctionInstructions& code, uint64_t st
 // Returns the array that the call takes as its last stack argument, when the function does nothing else with it but fill it.
 std::optional<FilledArray> FilledArrayPassedTo(const FunctionInstructions& code, const ILInstr* call);
 
-// Returns the array, when the instruction at useAddr is the only one that does something else with it than fill it.
-std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr);
+// Returns the array, when only the instruction at useAddr does more than fill it, apart from uses that the Dart doesn't show.
+std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, SsaValue* array, uint64_t useAddr, const std::function<bool(uint64_t)>& isHiddenFromDart);
