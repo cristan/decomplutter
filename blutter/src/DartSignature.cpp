@@ -253,7 +253,7 @@ std::string commentOnParameters(DartFunction& dartFn, bool mayHaveMoreParameters
 std::string parametersWithoutType(DartFunction& dartFn, int implicitCount, const ParametersInRegisters& inRegisters, const SignatureClues& clues)
 {
 	if (clues.parameterCountFromCallers)
-		return dynamicParameters(*clues.parameterCountFromCallers - implicitCount, dartFn, clues.fieldParameters);
+		return dynamicParameters(*clues.parameterCountFromCallers - implicitCount, dartFn, clues.fieldParameters) + commentOnParameters(dartFn, false);
 	int paramCount = inRegisters.count;
 	if (!clues.namedArgNumbers.empty())
 		paramCount = std::max(paramCount, *clues.namedArgNumbers.rbegin() + 1);

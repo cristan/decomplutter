@@ -221,6 +221,11 @@ String callWithEightArguments(String id, String fileName, String path, int fileS
     ? historyEntry(id, fileName, 'text', null, false, true, fileSize, senderAlias)
     : historyEntry(id, fileName, 'image', path, true, false, fileSize, senderAlias);
 
+@neverInline
+String historyEntryWithProgress(
+        String id, String fileName, String fileType, String path, int fileSize, String senderAlias, double progress, bool isMessage) =>
+    '$id $fileName $fileType $path $fileSize $senderAlias $progress $isMessage';
+
 class VolumeMeter {
   @neverInline
   String withNamedParameter(String channel, double volume, {String? device}) => '$channel $volume $device';
@@ -346,6 +351,7 @@ void exerciseFunctions() {
   use(localFunction(unknown()));
   use(callWithNamedParameterPassedOn(unknown(), unknown(), unknown()));
   use(callWithEightArguments(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
+  use(historyEntryWithProgress(unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndOptionalPositional(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));

@@ -141,7 +141,7 @@ struct ArgumentsInRegisters {
 	// or when both doubles and other arguments may follow the first one, whose order the registers don't show.
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;
 	std::vector<A64::Register> PossibleRegisters() const;
-	// Returns how many arguments, type arguments included, come before those on the stack, or 0 when that isn't known, as when some may be doubles.
+	// Returns how many arguments, type arguments included, come before those on the stack, or 0 when that isn't known.
 	int CountBeforeStack() const;
 	// Returns nothing when that isn't known.
 	std::optional<bool> HoldsUnboxedInt(A64::Register reg) const;

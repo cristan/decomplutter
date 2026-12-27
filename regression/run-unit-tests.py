@@ -30,6 +30,7 @@ UNUSED_LOAD_FROM_CLOSURE = re.compile(r'^ *// (asm\("ldur .*: closure\);)', re.M
 CONTEXT_WITHOUT_CAPTURED_PARAMETER = re.compile(r'^dynamic closuresCapturingLoopVariableAndParameter\(.*\n(?:(?!}).*\n)*?.*(contextWith\((?!arg1).*?\))', re.M)
 FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n(]*>)?\([^\[{)]*\)', re.M)
 DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
+READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -186,6 +187,12 @@ def optional_parameters_left_out():
         yield f'functions.dart does not say that there can be another parameter: {declaration}'
 
 
+def undeclared_stack_parameters():
+    for path in sorted((work / 'decompiled/dart/testapp').rglob('*.dart')):
+        for line in READ_OF_UNDECLARED_STACK_PARAMETER.findall(path.read_text()):
+            yield f'{path.name} reads a parameter that its function does not declare: {line}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -195,7 +202,7 @@ flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
 flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
-         *required_parameters_not_declared_as_such(), *optional_parameters_left_out()]
+         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

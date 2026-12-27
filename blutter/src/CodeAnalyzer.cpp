@@ -160,8 +160,9 @@ std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) con
 
 int ArgumentsInRegisters::CountBeforeStack() const
 {
-	const bool fillCpuRegisters = MinInCpuRegisters() == maxInCpuRegisters && maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs);
-	return fillCpuRegisters && maxInFpuRegisters == 0 ? maxInCpuRegisters : 0;
+	const bool areCountsKnown = MinInCpuRegisters() == maxInCpuRegisters && MinInFpuRegisters() == maxInFpuRegisters;
+	const bool fillRegisters = maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
+	return areCountsKnown && fillRegisters ? maxInCpuRegisters + maxInFpuRegisters : 0;
 }
 
 std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const
