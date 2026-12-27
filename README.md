@@ -42,20 +42,6 @@ The proof: we compile a test app together with its unit tests, decompile all of 
 
 Found Dart that's wrong? That's a bug, please open an issue.
 
-<!-- MarkdownTOC -->
-
-- [Setup](#setup)
-	- [macOS 13+](#macos-13)
-	- [Debian 13+ and Ubuntu 24.04+](#debian-13-and-ubuntu-2404)
-	- [Windows](#windows)
-- [Usage](#usage)
-- [Frida](#frida)
-- [Directories](#directories)
-- [Development](#development)
-
-<!-- /MarkdownTOC -->
-
-
 ## Setup
 
 ### macOS 13+
