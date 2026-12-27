@@ -49,7 +49,7 @@ static std::string fieldsOf(const DartClass& dartCls)
 {
 	std::string fields;
 	const auto unboxedFields = dartCls.UnboxedFieldsBitmap();
-	for (int32_t offset = dartCls.Parent()->Size(); offset < dartCls.Size(); ) {
+	for (int32_t offset = dartCls.Parent()->Size(); offset < dartCls.Size(); offset += dart::kCompressedWordSize) {
 		const bool isUnboxed = unboxedFields.Get(offset / dart::kCompressedWordSize);
 		if (offset != dartCls.TypeArgumentsOffset()) {
 			std::string typeOfNumber;
@@ -59,7 +59,8 @@ static std::string fieldsOf(const DartClass& dartCls)
 			}
 			fields += std::format("[{},{}{}],", offset, Util::Quote(fieldName(dartCls, offset)), typeOfNumber);
 		}
-		offset += isUnboxed ? (int32_t)sizeof(int64_t) : (int32_t)dart::kCompressedWordSize;
+		if (isUnboxed)
+			offset += (int32_t)sizeof(int64_t) - dart::kCompressedWordSize;
 	}
 	return fields;
 }
