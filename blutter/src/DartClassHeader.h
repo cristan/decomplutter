@@ -16,6 +16,9 @@ struct ClassHierarchy {
 std::string classHeadComment(DartClass& dartCls);
 bool hasSourceName(const DartClass& dartCls, bool isObfuscated);
 bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated);
+// Returns whether dart/ has the class only as a comment.
+// Its type parameters are numbered there: `X0` is the first of the class, `Y0` of a method.
+bool isCommentedInDartFolder(const DartClass& dartCls, bool isObfuscated);
 bool isWrittenInDartFolder(const DartFunction& dartFn, bool isObfuscated);
 bool isNameableOutsideItsLibrary(const DartClass& dartCls, bool isObfuscated);
 bool isNameableIn(const DartLibrary& library, const DartClass& named, bool isObfuscated);

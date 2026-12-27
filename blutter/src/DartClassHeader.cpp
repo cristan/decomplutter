@@ -46,6 +46,11 @@ bool isDeclaredInDartFolder(const DartClass& dartCls, bool isObfuscated)
 	return !dartCls.IsInternal() || (!hasSourceName(dartCls, isObfuscated) && !dartCls.IsTopClass() && !dartCls.CombinesClasses());
 }
 
+bool isCommentedInDartFolder(const DartClass& dartCls, bool isObfuscated)
+{
+	return !isDeclaredInDartFolder(dartCls, isObfuscated) && !dartCls.IsTopClass();
+}
+
 bool hasSourceName(const DartFunction& dartFn, bool isObfuscated)
 {
 	auto name = dartFn.Name().substr(dartFn.Name().rfind('.') + 1);

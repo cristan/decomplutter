@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "DartSignature.h"
+#include "DartClassHeader.h"
+#include "DartClosures.h"
 #include "DartCode.h"
 #include "CodeAnalyzer.h"
 #include "FunctionInstructions.h"
@@ -402,19 +404,20 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 	return names;
 }
 
-std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers)
+std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers, bool isObfuscated)
 {
 	if (dartFn.Ptr() == dart::Function::null())
 		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	if (!canDeclareTypeParameters(dartFn))
 		return {};
 	const auto& sig = signatureOf(dartFn);
+	const bool isCommented = !isNonImplicitClosure(dartFn) && isCommentedInDartFolder(dartFn.Class(), isObfuscated);
 	if (sig.IsNull())
-		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
+		return isCommented ? std::vector<std::string>{} : placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	std::vector<std::string> names;
 	const auto& typeParams = dart::TypeParameters::Handle(sig.type_parameters());
 	for (intptr_t i = 0; i < sig.NumTypeParameters(); ++i)
-		names.push_back(TypeParameterName(typeParams, i));
+		names.push_back(isCommented ? std::format("Y{}", i) : TypeParameterName(typeParams, i));
 	return names;
 }
 
