@@ -6,6 +6,7 @@
 #include "DartFunction.h"
 #include "DecompilationContext.h"
 #include "StackParams.h"
+#include "TypeArguments.h"
 #include "il.h"
 #include <algorithm>
 #include <iterator>
@@ -403,7 +404,7 @@ bool CallArguments::StoresOwnTypeArgumentsInClosure(const StoreFieldInstr* store
 		return false;
 	auto* fn = const_cast<DartFnBase*>(static_cast<const VarFunctionObject*>(closure)->fn)->AsFunction();
 	return (int32_t)store->offset + dart::kHeapObjectTag == OuterTypeArgumentsOffset(dart::Function::Handle(fn->Ptr()))
-		&& values.IsOwnTypeArguments(code.ValueReadAt(store->Start(), store->valReg), consumed);
+		&& HoldsOwnTypeArguments(code, code.ValueReadAt(store->Start(), store->valReg), consumed.instructions);
 }
 
 std::optional<std::string> CallArguments::instantiatedTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
@@ -411,7 +412,7 @@ std::optional<std::string> CallArguments::instantiatedTypeArguments(const SsaVal
 	auto* stub = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition)->GetFunction() : nullptr;
 	Consumed typesConsumed;
 	if (stub == nullptr || !stub->IsStub() || !stub->Name().starts_with("InstantiateTypeArguments")
-		|| !values.IsOwnTypeArguments(code.ValueReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), typesConsumed))
+		|| !HoldsOwnTypeArguments(code, code.ValueReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), typesConsumed.instructions))
 		return std::nullopt;
 	auto text = constantTypeArguments(code.ConstantReadAt(definition->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }), count, typesConsumed, code.Params().typeArguments->parameterNames);
 	if (text) {
@@ -431,7 +432,7 @@ std::optional<std::string> CallArguments::constantTypeArguments(const VarValue* 
 }
 
 DartText CallArguments::typeArgumentText(SsaValue* value, const VarValue* constant, int count, Consumed& consumed) const {
-	if (const auto own = values.OwnTypeArguments(value, count, consumed))
+	if (const auto own = OwnTypeArgumentsText(code, value, count, consumed))
 		return *own;
 	if (const auto instantiated = instantiatedTypeArguments(value, count, consumed))
 		return *instantiated;

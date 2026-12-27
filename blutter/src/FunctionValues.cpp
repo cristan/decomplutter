@@ -12,6 +12,7 @@
 #include "FunctionInstructions.h"
 #include "LateFieldRead.h"
 #include "NullChecks.h"
+#include "TypeArguments.h"
 #include "DartClass.h"
 #include "DartField.h"
 #include "DartFunction.h"
@@ -791,46 +792,11 @@ std::string FunctionValues::suggestedNameOfJoinedValue(SsaValue* value) const {
 	return cfg.IsLoopHeader(value->block) && std::ranges::any_of(value->operands, addsConstantToVariable) ? "counter" : typeCheck != nullptr ? typeCheck->NameOr("value") : "value";
 }
 
-bool FunctionValues::IsOwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
-	const auto& params = code.Params();
-	if (!params.typeArguments || value == nullptr)
-		return false;
-	const auto isImplicitParameter = [&](const SsaValue* candidate, const std::string& name) {
-		return candidate != nullptr && candidate->kind == SsaValue::Param && params.implicitParamName == name && !params.ArgNumber(candidate->paramIndex);
-	};
-	if (value->kind == SsaValue::Param)
-		return isImplicitParameter(value, "typeArguments");
-	if (const auto* load = code.FieldLoadOf(value)) {
-		if ((int32_t)load->offset + dart::kHeapObjectTag != params.typeArguments->offsetInClosure || !isImplicitParameter(code.ValueReadAt(load->Start(), load->objReg), "closure"))
-			return false;
-		consumed.instructions.insert(load->Start());
-		return true;
-	}
-	return value->kind == SsaValue::LiveIn && (value->var.slot ? value->var.offset == params.typeArguments->localOffset : value->var.reg == (int)params.typeArguments->reg);
-}
-
-std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, int count, Consumed& consumed) const {
-	const auto& typeArguments = code.Params().typeArguments;
-	if (!typeArguments || count > (int)typeArguments->parameterNames.size() || !IsOwnTypeArguments(value, consumed))
-		return std::nullopt;
-	std::string text;
-	for (const auto& name : typeArguments->parameterNames | std::views::take(count))
-		text += (text.empty() ? "<" : ", ") + name;
-	return text + ">";
-}
-
-std::optional<std::string> FunctionValues::OwnTypeArguments(const SsaValue* value, Consumed& consumed) const {
-	if (!IsOwnTypeArguments(value, consumed))
-		return std::nullopt;
-	const auto& parameterNames = code.Params().typeArguments->parameterNames;
-	return parameterNames.empty() ? "typeArguments" : OwnTypeArguments(value, (int)parameterNames.size(), consumed);
-}
-
 std::optional<JoinVariable::Assignment> FunctionValues::AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned) {
 	JoinVariable::Assignment assignment;
 	const auto number = AssignedInt(joinedValue, assigned);
 	auto text = number ? literal(std::to_string(*number)) : ObjectValue(assigned, assignment.consumed);
-	if (const auto typeArguments = shown.textOf != nullptr && !text ? OwnTypeArguments(assigned, assignment.consumed) : std::nullopt)
+	if (const auto typeArguments = shown.textOf != nullptr && !text ? OwnTypeArgumentsText(code, assigned, assignment.consumed) : std::nullopt)
 		text = literal(*typeArguments);
 	auto readAtEnd = assignment.consumed.instructions;
 	if (const auto read = FindLateFieldRead(code, assigned); read && order.KeepsOrderAtEndOf(block, *read))

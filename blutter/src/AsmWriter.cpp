@@ -7,6 +7,7 @@
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "LateFieldRead.h"
+#include "TypeArguments.h"
 #include "Util.h"
 #include "il.h"
 #include <algorithm>
@@ -177,7 +178,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 	if (const auto context = contexts.TextOf(input.value))
 		return *context;
 	if (input.value != nullptr && input.value->kind == SsaValue::LiveIn) {
-		if (const auto typeArguments = values.OwnTypeArguments(input.value, consumed))
+		if (const auto typeArguments = OwnTypeArgumentsText(code, input.value, consumed))
 			return *typeArguments;
 		if (code.IsTypeArgumentCount(input.value))
 			return "callerR4.field_10";

@@ -3,7 +3,7 @@
 #include "CodeAnalyzer.h"
 #include "FunctionInstructions.h"
 #include "il.h"
-#include <optional>
+#include <ranges>
 
 namespace {
 
@@ -21,6 +21,24 @@ std::optional<int> blockForMissingTypeArguments(const FunctionInstructions& code
 
 }  // namespace
 
+bool HoldsOwnTypeArguments(const FunctionInstructions& code, const SsaValue* value, std::set<uint64_t>& instructionAddrs) {
+	const auto& params = code.Params();
+	if (!params.typeArguments || value == nullptr)
+		return false;
+	const auto isImplicitParameter = [&](const SsaValue* candidate, const std::string& name) {
+		return candidate != nullptr && candidate->kind == SsaValue::Param && params.implicitParamName == name && !params.ArgNumber(candidate->paramIndex);
+	};
+	if (value->kind == SsaValue::Param)
+		return isImplicitParameter(value, "typeArguments");
+	if (const auto* load = code.FieldLoadOf(value)) {
+		if ((int32_t)load->offset + dart::kHeapObjectTag != params.typeArguments->offsetInClosure || !isImplicitParameter(code.ValueReadAt(load->Start(), load->objReg), "closure"))
+			return false;
+		instructionAddrs.insert(load->Start());
+		return true;
+	}
+	return value->kind == SsaValue::LiveIn && (value->var.slot ? value->var.offset == params.typeArguments->localOffset : value->var.reg == (int)params.typeArguments->reg);
+}
+
 const VarTypeArgument* DefaultTypeArguments(const FunctionInstructions& code) {
 	if (code.Params().defaultTypeArguments)
 		return static_cast<const VarTypeArgument*>(code.Params().defaultTypeArguments.get());
@@ -34,4 +52,21 @@ const VarTypeArgument* DefaultTypeArguments(const FunctionInstructions& code) {
 					return static_cast<const VarTypeArgument*>(constant);
 	}
 	return nullptr;
+}
+
+std::optional<std::string> OwnTypeArgumentsText(const FunctionInstructions& code, const SsaValue* value, int count, Consumed& consumed) {
+	const auto& typeArguments = code.Params().typeArguments;
+	if (!typeArguments || count > (int)typeArguments->parameterNames.size() || !HoldsOwnTypeArguments(code, value, consumed.instructions))
+		return std::nullopt;
+	std::string text;
+	for (const auto& name : typeArguments->parameterNames | std::views::take(count))
+		text += (text.empty() ? "<" : ", ") + name;
+	return text + ">";
+}
+
+std::optional<std::string> OwnTypeArgumentsText(const FunctionInstructions& code, const SsaValue* value, Consumed& consumed) {
+	if (!HoldsOwnTypeArguments(code, value, consumed.instructions))
+		return std::nullopt;
+	const auto& parameterNames = code.Params().typeArguments->parameterNames;
+	return parameterNames.empty() ? "typeArguments" : OwnTypeArgumentsText(code, value, (int)parameterNames.size(), consumed);
 }
