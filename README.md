@@ -49,8 +49,8 @@ Found Dart that's wrong? That's a bug, please open an issue.
 	- [Debian 13+ and Ubuntu 24.04+](#debian-13-and-ubuntu-2404)
 	- [Windows](#windows)
 - [Usage](#usage)
-- [Directories](#directories)
 - [Frida](#frida)
+- [Directories](#directories)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 	- [Generating Visual Studio Solution](#generating-visual-studio-solution)
@@ -94,15 +94,6 @@ This gives you:
 
 The first run for each Dart version takes longer, because decomplutter has to download and build a few things first.
 
-## Directories
-- **bin** contains blutter executables for each Dart version in "blutter_dartvm\<ver\>\_\<os\>\_\<arch\>" format
-- **blutter** contains source code. need building against Dart VM library
-- **build** contains building projects which can be deleted after finishing the build process
-- **dartsdk** contains checkout of Dart Runtime and the source of Flutter which can be deleted after finishing the build process
-- **external** contains 3rd party libraries for Windows only
-- **packages** contains the static libraries of Dart Runtime and the lists of the classes of Flutter and the Dart SDK
-- **scripts** contains python scripts for getting/building Dart
-
 ## Frida
 decomplutter also generates `blutter_frida.js`, a [Frida](https://frida.re) script for your app. It gives you live updates of what the app passes to its functions while it runs.
 
@@ -111,6 +102,13 @@ decomplutter also generates `blutter_frida.js`, a [Frida](https://frida.re) scri
    ```
    frida -U -f <package name> -l blutter_frida.js
    ```
+
+## Directories
+Running decomplutter creates these folders in the repo:
+- `dartsdk`: the downloaded source code of Dart and Flutter
+- `packages`: the Dart library built from it, and lists of the names in Flutter and Dart
+- `build`: temporary files from building
+- `bin`: the finished decomplutter program, one for each Dart version
 
 ## Troubleshooting
 If you get errors during compiling / initial run make sure you pay attention to the Environment setup in detail, have the deps installed, and for example on Windows are running the script from the Developer Powershell VS instance otherwise you won't have the required items in your path.
