@@ -67,7 +67,8 @@ std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> sta
 // Moves a variable's declaration to before the `try` when code outside the `try` body reads it.
 std::vector<DartStatement> WithDeclarationsBeforeTry(std::vector<DartStatement> statements);
 
-// Writes if statements that only choose a value as `? :`, and moves values into a next statement that only returns, assigns or tests them.
+// Writes if and switch statements as expressions when they only choose a value,
+// and moves values into a next statement that only returns, assigns or tests them.
 std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statements);
 
 // Adds a note to each statement whose errors the `try` around it doesn't catch.

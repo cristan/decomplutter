@@ -400,6 +400,29 @@ static std::optional<DartStatement> assignmentOfChoice(const DartStatement& ifSt
 	return assignment;
 }
 
+static std::optional<DartStatement> assignmentOfSwitch(const DartStatement& switchStatement) {
+	const auto& cases = switchStatement.body;
+	const auto assignsSameVariables = [&](const DartStatement& switchCase) {
+		return switchCase.body.size() == 1 && switchCase.body.front().kind == DartStatement::Assign && switchCase.body.front().text == DartText() && switchCase.body.front().variables == cases.front().body.front().variables;
+	};
+	if (cases.front().body.empty() || !std::ranges::all_of(cases, assignsSameVariables))
+		return std::nullopt;
+	std::vector<DartText> arms;
+	for (const auto& switchCase : cases) {
+		DartText pattern;
+		for (const auto& constant : switchCase.constants)
+			pattern += (pattern == DartText() ? "" : " || ") + constant;
+		if (switchCase.isDefault)
+			pattern += pattern == DartText() ? "_" : " || _";
+		arms.push_back(pattern + " => " + switchCase.body.front().value.text + ",");
+	}
+	auto assignment = cases.front().body.front();
+	assignment.value = { .text = "switch (" + switchStatement.value.text + ") {\n" + indented(arms) + "}", .precedence = kPrimaryPrecedence,
+		.isBool = std::ranges::all_of(cases, [](const DartStatement& switchCase) { return switchCase.body.front().value.isBool; }) };
+	assignment.instructionAddrs = InstructionAddrsOf({ switchStatement });
+	return assignment;
+}
+
 static void moveLastValueInto(DartStatement& next, std::vector<DartStatement>& statements) {
 	const auto last = std::ranges::find_if(statements.rbegin(), statements.rend(), [](const DartStatement& statement) { return statement.kind != DartStatement::Declare; });
 	if (last == statements.rend() || last->kind != DartStatement::Assign || last->text != DartText("final"))
@@ -439,6 +462,8 @@ std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statem
 		statement.elseBody = WithChoicesAsValues(std::move(statement.elseBody));
 		moveLastValueInto(statement, written);
 		if (auto assignment = statement.kind == DartStatement::If ? assignmentOfChoice(statement) : std::nullopt)
+			statement = std::move(*assignment);
+		if (auto assignment = statement.kind == DartStatement::Switch ? assignmentOfSwitch(statement) : std::nullopt)
 			statement = std::move(*assignment);
 		if (statement.kind == DartStatement::Assign)
 			declareWhereAssigned(statement, written, std::span(statements).subspan(i + 1));
