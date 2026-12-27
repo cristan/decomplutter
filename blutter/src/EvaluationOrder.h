@@ -67,8 +67,9 @@ private:
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
 	std::vector<const SsaValue*> valuesComputedFromReadAt(uint64_t readAddr) const;
 	bool isWrittenAsOperand(const ILInstr* il) const;
-	bool mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const;
-	bool mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr* load) const;
+	bool mayChangeBetween(uint64_t from, uint64_t to, ILInstr* load) const;
+	bool mayChangeBetween(uint64_t from, uint64_t to, LoadFieldInstr* load) const;
+	bool mayChangeBetween(uint64_t from, uint64_t to, const LoadStaticFieldInstr* load) const;
 	bool mayChangeFields(ILInstr* il) const;
 	bool isEvaluatedFirst(const SsaValue* value, uint64_t addr) const;
 };

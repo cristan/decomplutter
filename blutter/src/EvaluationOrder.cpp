@@ -245,13 +245,17 @@ bool EvaluationOrder::ReachesAnyBeforeFieldChange(uint64_t from, const std::vect
 }
 
 bool EvaluationOrder::MayChangeBefore(uint64_t addr, ILInstr* load) const {
-	if (addr == load->Start())
-		return false;
-	return load->Kind() == ILInstr::LoadStaticField ? mayChangeBefore(addr, static_cast<LoadStaticFieldInstr*>(load)) : mayChangeBefore(addr, static_cast<LoadFieldInstr*>(load));
+	return mayChangeBetween(load->Start(), addr, load);
 }
 
-bool EvaluationOrder::mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr* load) const {
-	return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
+bool EvaluationOrder::mayChangeBetween(uint64_t from, uint64_t to, ILInstr* load) const {
+	if (from == to)
+		return false;
+	return load->Kind() == ILInstr::LoadStaticField ? mayChangeBetween(from, to, static_cast<LoadStaticFieldInstr*>(load)) : mayChangeBetween(from, to, static_cast<LoadFieldInstr*>(load));
+}
+
+bool EvaluationOrder::mayChangeBetween(uint64_t from, uint64_t to, const LoadStaticFieldInstr* load) const {
+	return code.AnyInstructionBetween(from, to, [&](ILInstr* il) {
 		if (il->Kind() == ILInstr::StoreStaticField)
 			return static_cast<StoreStaticFieldInstr*>(il)->fieldOffset == load->fieldOffset;
 		return il->Kind() != ILInstr::StoreField && callsOrStoresField(il);
@@ -259,14 +263,14 @@ bool EvaluationOrder::mayChangeBefore(uint64_t addr, const LoadStaticFieldInstr*
 }
 
 // Stores to contexts only change captured variables.
-bool EvaluationOrder::mayChangeBefore(uint64_t addr, LoadFieldInstr* load) const {
+bool EvaluationOrder::mayChangeBetween(uint64_t from, uint64_t to, LoadFieldInstr* load) const {
 	const auto variable = contexts.VariableAt(load);
 	if (variable && variable->isFinal)
 		return false;
 	const SsaValue* readObject = code.ValueReadAt(load->Start(), load->objReg);
 	const intptr_t createdListCid = readObject != nullptr ? code.ClassIdOfCreatedList(readObject) : dart::kIllegalCid;
 	const bool readsElement = createdListCid != dart::kIllegalCid && createdListCid != dart::kGrowableObjectArrayCid;
-	return code.AnyInstructionBetween(load->Start(), addr, [&](ILInstr* il) {
+	return code.AnyInstructionBetween(from, to, [&](ILInstr* il) {
 		if (il->Kind() == ILInstr::StoreArrayElement)
 			return readsElement && mayChangeFields(il);
 		if (il->Kind() != ILInstr::StoreField)
@@ -280,7 +284,7 @@ bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, ILInstr* load, 
 	auto readAddrs = readAddr ? std::vector{ *readAddr } : UseAddrs(value);
 	if (!readAddr)
 		std::ranges::copy(EndsOfPathsJoining(value), std::back_inserter(readAddrs));
-	return std::ranges::any_of(readAddrs, [&](uint64_t addr) { return MayChangeBefore(addr, load); });
+	return std::ranges::any_of(readAddrs, [&](uint64_t addr) { return mayChangeBetween(value->defAddr, addr, load); });
 }
 
 bool EvaluationOrder::IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const {

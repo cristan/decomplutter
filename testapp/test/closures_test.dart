@@ -23,6 +23,10 @@ void main() {
     expect([nextNumber(), nextNumber(), nextNumber(), nextNumber()], ['224', '0', '0', '167']);
   });
 
+  test('gives the IP address from before the change', () {
+    expect(fieldOfCapturedObjectReadBeforeChange(HttpAddress('224.0.0.167', 53317)), '224.0.0.167');
+  });
+
   test('recognizes the theme it was asked to look for', () {
     final isDark = neverConstant(closureCapturingInlinedParameter('dark'));
     expect(isDark('dark'), true);

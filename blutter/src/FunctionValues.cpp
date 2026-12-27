@@ -996,13 +996,19 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	const bool isLength = code.ReadsLength(*load);
 	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && isRecordParameter(object)))
 		return std::nullopt;
+	Consumed fieldConsumed;
 	std::optional<DartText> field;
 	if (!isLength)
-		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, false, consumed);
-	else if (const auto objectText = ObjectValue(object, consumed))
+		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, false, fieldConsumed);
+	else if (const auto objectText = ObjectValue(object, fieldConsumed))
 		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
-	if (!field)
+	const auto readsChangedVariable = [&](uint64_t addr) {
+		auto* read = code.InstructionOfKindAt<LoadFieldInstr>(addr, ILInstr::LoadField);
+		return read != nullptr && order.MayChangeBeforeRead(value, read, readAddr);
+	};
+	if (!field || std::ranges::any_of(fieldConsumed.instructions, readsChangedVariable))
 		return std::nullopt;
+	consumed.merge(fieldConsumed);
 	consumed.instructions.insert(load->Start());
 	consumed.readsThis |= IsThis(object);
 	return Expression{ std::move(*field), kPrimaryPrecedence };

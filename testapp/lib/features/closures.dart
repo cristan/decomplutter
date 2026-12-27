@@ -83,6 +83,14 @@ String capturedTextInterpolatedBeforeChange(String newName) {
 }
 
 @neverInline
+String fieldOfCapturedObjectReadBeforeChange(HttpAddress address) {
+  use(() => address);
+  final oldIp = address.ip;
+  address = HttpAddress('0.0.0.0', 53317);
+  return oldIp;
+}
+
+@neverInline
 List<int Function()> closuresCapturingLoopVariable(int count) {
   final closures = <int Function()>[];
   for (var index = 0; index < count; index++) {
@@ -199,6 +207,7 @@ void exerciseClosures() {
   use(capturedIntReadBeforeChange());
   use(capturedTextReadBeforeChange(unknown()));
   use(capturedTextInterpolatedBeforeChange(unknown()));
+  use(fieldOfCapturedObjectReadBeforeChange(HttpAddress(unknown(), unknown())));
   use(closuresCapturingLoopVariable(unknown()));
   use(closureCapturingInlinedParameter(unknown()));
   use(closureCapturingInlinedText(unknown()));
