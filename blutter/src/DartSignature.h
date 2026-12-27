@@ -13,6 +13,7 @@
 class FunctionInstructions;
 struct FnParams;
 struct MachineInstr;
+struct VarTypeArgument;
 
 struct ArgumentCounts {
 	// The arguments on the stack, the implicit one included, when each call passes the same number and at least one.
@@ -29,6 +30,8 @@ struct SignatureClues {
 	// Includes the implicit parameters.
 	std::optional<int> parameterCountFromCallers;
 	int typeArgumentCountFromCallers = 0;
+	// Null when the function's code has none.
+	const VarTypeArgument* defaultTypeArguments = nullptr;
 	std::set<int> namedArgNumbers;
 	std::vector<DartCode> defaultValueSuffixes;
 	// The parameters that set a field, such as `this.member`, by N of argN.

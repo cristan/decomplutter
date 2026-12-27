@@ -166,10 +166,9 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 		const auto elseAddr = insn.ops(1).imm;
 		++insn;
 
-		const auto objPoolInstr = getObjectPoolInstruction(insn);
+		auto objPoolInstr = getObjectPoolInstruction(insn);
 		INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kTypeArgumentsCid);
-		// TODO: make this function type parameter to extends from this value
-		//objPoolInstr.item.Get<VarTypeArgument>();
+		fnInfo->params.defaultTypeArguments = objPoolInstr.item.TakeValue();
 		fnInfo->State()->ClearRegister(objPoolInstr.dstReg);
 
 		INSN_ASSERT(insn.IsBranch());

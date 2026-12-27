@@ -210,6 +210,8 @@ struct FnParams {
 	std::optional<OwnTypeArguments> typeArguments;
 	std::optional<uint64_t> typeArgumentCountLoadAddr;
 	std::optional<int32_t> typeArgumentCountLocalOffset; // from FP
+	// The bounds that replace missing type arguments, or null when the prologue doesn't replace them.
+	std::unique_ptr<VarValue> defaultTypeArguments;
 	bool isNamedParam{ false };
 	bool mayHaveOtherNamedParams{ false };
 	// The names that replace argN, by N.

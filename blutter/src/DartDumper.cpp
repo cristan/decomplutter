@@ -20,6 +20,7 @@
 #include "Operation.h"
 #include "ProcessResults.h"
 #include "StackParams.h"
+#include "TypeArguments.h"
 #include "il.h"
 #include "VarValue.h"
 #include "DartApp.h"
@@ -193,6 +194,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
 		if (const auto counts = context.argumentCountsOfFunction.find(dartFn); counts != context.argumentCountsOfFunction.end())
 			clues.typeArgumentCountFromCallers = counts->second.typeArguments;
+		clues.defaultTypeArguments = DefaultTypeArguments(code);
 		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
 		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };

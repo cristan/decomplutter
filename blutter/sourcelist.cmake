@@ -154,6 +154,8 @@ set(SRCS
     StringInterpolation.cpp
     TryBlocks.cpp
     TryBlocks.h
+    TypeArguments.cpp
+    TypeArguments.h
     TypeCheck.cpp
     Uint32Calculations.cpp
     Uint32Calculations.h

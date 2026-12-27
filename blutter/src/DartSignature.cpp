@@ -191,12 +191,27 @@ std::vector<std::string> placeholderTypeParameterNames(int count)
 	return names;
 }
 
-std::string namelessTypeParameters(int count)
+DartCode namelessTypeParameters(const SignatureClues& clues)
 {
-	std::string names;
-	for (const auto& name : placeholderTypeParameterNames(count))
-		names += (names.empty() ? "" : ", ") + name;
-	return count == 0 ? "" : "<" + names + ">";
+	if (clues.typeArgumentCountFromCallers == 0)
+		return {};
+	DartCode parameters;
+	const auto names = placeholderTypeParameterNames(clues.typeArgumentCountFromCallers);
+	const auto* defaults = clues.defaultTypeArguments != nullptr ? &clues.defaultTypeArguments->typeArgs : nullptr;
+	for (size_t i = 0; i < names.size(); ++i) {
+		parameters.text += (i == 0 ? "<" : ", ") + names[i];
+		if (defaults == nullptr || i >= defaults->Length())
+			continue;
+		const auto bound = defaults->At(i).ToDartSyntax({});
+		if (!bound)
+			parameters.text += " /* extends " + defaults->At(i).ToString() + " */";
+		else if (*bound != "dynamic" && *bound != "Object?") {
+			parameters.text += " extends " + *bound;
+			parameters.namedClasses.merge(defaults->At(i).NamedClasses());
+		}
+	}
+	parameters.text += ">";
+	return parameters;
 }
 
 std::string nameOfArg(DartFunction& dartFn, int number)
@@ -434,7 +449,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		const int implicitCount = dartFn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0;
 		const int paramCount = clues.parameterCountFromCallers ? *clues.parameterCountFromCallers - implicitCount : explicitParameters(dartFn).count;
 		const auto params = parametersWithOptionalOnes(dartFn, clues).value_or(DartCode{ parametersWithoutType(dartFn, paramCount, clues, !clues.parameterCountFromCallers) });
-		return dartCodeOf(std::format("{} {}{}({})", returnType.text, dartFn.NameFromAddress(), namelessTypeParameters(clues.typeArgumentCountFromCallers), params.text), { returnType, params });
+		const auto typeParameters = namelessTypeParameters(clues);
+		return dartCodeOf(std::format("{} {}{}({})", returnType.text, dartFn.NameFromAddress(), typeParameters.text, params.text), { returnType, typeParameters, params });
 	}
 	auto zone = dart::Thread::Current()->zone();
 	const auto& func = dart::Function::Handle(zone, dartFn.Ptr());
@@ -487,7 +503,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		typeParamList.text += ">";
 	}
 	else if (canDeclareTypeParameters(dartFn) && sig.IsNull())
-		typeParamList.text = namelessTypeParameters(clues.typeArgumentCountFromCallers);
+		typeParamList = namelessTypeParameters(clues);
 	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
 	inRegisters.count = std::max(inRegisters.count, numParamsOfSelector);
 	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, clues) : std::nullopt;
