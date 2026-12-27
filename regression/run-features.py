@@ -64,7 +64,7 @@ Future<String> outcome(Object? Function() feature) async {
       while (returned is Object? Function(int) || returned is Object? Function()) {
         returned = await (returned is Object? Function(int) ? returned(7) : (returned as Object? Function())());
       }
-      return show(returned);
+      return show(returned is Stream ? await returned.map(show).toList() : returned);
     }, zoneSpecification: ZoneSpecification(
       print: (_, _, _, line) => printed.add(line),
       createTimer: (_, parent, zone, duration, callback) {
