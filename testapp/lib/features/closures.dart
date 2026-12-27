@@ -107,6 +107,15 @@ List<int Function()> closuresCapturingLoopVariable(int count) {
 }
 
 @neverInline
+List<int Function()> closuresCapturingLoopVariableAndParameter(int count, int firstPort) {
+  final closures = <int Function()>[];
+  for (var index = 0; index < count; index++) {
+    closures.add(() => firstPort + index);
+  }
+  return closures;
+}
+
+@neverInline
 Map<String, String> loopElementCapturedByClosure(Map<String, String> settings) {
   final trimmedSettings = <String, String>{};
   for (final setting in settings.entries) {
@@ -245,6 +254,7 @@ void exerciseClosures() {
   use(fieldOfCapturedObjectReadBeforeChange(HttpAddress(unknown(), unknown())));
   use(capturedVariableReadBeforeAnotherIsSet(unknown(), unknown()));
   use(closuresCapturingLoopVariable(unknown()));
+  use(closuresCapturingLoopVariableAndParameter(unknown(), unknown()));
   use(loopElementCapturedByClosure(unknown()));
   use(loopVariableOnlySetByClosure(unknown()));
   use(closureCapturingInlinedParameter(unknown()));

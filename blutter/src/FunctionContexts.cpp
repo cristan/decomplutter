@@ -85,10 +85,21 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captu
 	nameVariables(namesInClosures);
 }
 
-std::optional<std::string> FunctionContexts::TextOfOwnContext(SsaValue* value) {
+std::optional<std::string> FunctionContexts::TextOf(SsaValue* value) {
 	const auto context = contextOf(value);
-	if (!context || context->allocation != nullptr)
+	if (!context)
 		return std::nullopt;
+	if (context->allocation != nullptr) {
+		std::map<FieldPath, std::string> nameAtPath;
+		for (const auto& path : pathsToThisFrom(*context))
+			nameAtPath.emplace(path, "this");
+		for (const auto& [path, variable] : variablesFrom(*context))
+			nameAtPath.emplace(path, variable.name);
+		std::string names;
+		for (const auto& name : std::views::values(nameAtPath))
+			names += (names.empty() ? "" : ", ") + name;
+		return "contextWith(" + names + ")";
+	}
 	std::string text = "closureContext";
 	for (int parent = 0; parent < context->parents; ++parent)
 		text += "." + std::format("field_{:x}", ContextParentOffset);

@@ -434,6 +434,8 @@ std::optional<DartText> FunctionValues::CreatedListStore(StoreArrayElementInstr*
 }
 
 std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consumed& consumed) {
+	if (contexts.IsContext(value))
+		return std::nullopt;
 	const bool isNullChecked = nullChecks.IsChecked(value);
 	const bool isCheckedWhereRead = isNullChecked && nullChecks.IsCheckedWhereRead(value);
 	if (isNullChecked && !isCheckedWhereRead && !isInPromotableVariable(value))
@@ -478,6 +480,8 @@ std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* s
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
 	if (constant == nullptr || constant->RawTypeId() != dart::kSentinelCid || object == nullptr)
 		return std::nullopt;
+	if (const auto variable = contexts.VariableAt(store))
+		return capturedVariableDeclarations == CapturedVariableDeclarations::AboveClosures ? std::optional("/* " + variable->name + ": late, not set */") : std::nullopt;
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
 	if (names.IsWrittenAsLate(classWithFieldsOf(object), offset))
 		return DartText();

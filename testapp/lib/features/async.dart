@@ -93,6 +93,15 @@ StreamSubscription<int> streamListen(Stream<int> numbers, List<int> received) =>
     numbers.listen((number) => received.add(number));
 
 @neverInline
+StreamSubscription<int> lateVariableCapturedByClosure(Stream<int> numbers) {
+  late final StreamSubscription<int> subscription;
+  subscription = numbers.listen((number) {
+    if (number == 0) subscription.cancel();
+  });
+  return subscription;
+}
+
+@neverInline
 Stream<int> streamController(List<int> numbers) {
   final controller = StreamController<int>();
   for (final number in numbers) {
@@ -139,6 +148,7 @@ void exerciseAsync() {
   use(syncGenerator(unknown()));
   use(syncGeneratorWithCapturedParameter(unknown(), unknown()));
   use(streamListen(unknown(), unknown()));
+  use(lateVariableCapturedByClosure(unknown()));
   use(streamController(unknown()));
   use(isolateRun(unknown()));
   use(streamMap(unknown()));

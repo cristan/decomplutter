@@ -174,7 +174,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		return "0";
 	if (input.value == nullptr && writersOf(input) == std::set<ILInstr*>{ nullptr })
 		return inputOfFunction(input.reg, consumed);
-	if (const auto context = contexts.TextOfOwnContext(input.value))
+	if (const auto context = contexts.TextOf(input.value))
 		return *context;
 	if (input.value != nullptr && input.value->kind == SsaValue::LiveIn) {
 		if (const auto typeArguments = values.OwnTypeArguments(input.value, consumed))

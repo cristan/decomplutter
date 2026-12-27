@@ -300,14 +300,13 @@ void FunctionStatements::writeStores() {
 		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
 		auto* elementStore = il->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(il.get()) : nullptr;
 		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
-		const bool isObjectShown = object != nullptr && asmWriter.Shows(object->defAddr);
-		if (fieldStore != nullptr && !isObjectShown && code.StoreInBoxedDouble(object) == fieldStore) {
+		if (object != nullptr && !asmWriter.Shows(object->defAddr) && code.StoreInBoxedDouble(object) == fieldStore) {
 			if (code.IsUnreadBoxedDouble(object))
 				consumed.instructions.insert({ object->defAddr, fieldStore->Start() });
 			continue;
 		}
-		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object) && !isObjectShown;
-		if (const auto unsetFieldComment = fieldStore != nullptr && !storesInContext ? values.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
+		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object);
+		if (const auto unsetFieldComment = fieldStore != nullptr ? values.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
 			storeConsumed.instructions.insert(il->Start());
 			consume(il->Start(), storeConsumed);
 			if (*unsetFieldComment == DartText())
@@ -329,8 +328,6 @@ void FunctionStatements::writeStores() {
 				: std::nullopt;
 		if (!store)
 			continue;
-		if (const auto variable = fieldStore != nullptr && !storesInContext ? contexts.VariableAt(fieldStore) : std::nullopt)
-			*store += " /* variable `" + variable->name + "` */";
 		consume(il->Start(), storeConsumed);
 		if (*store == DartText()) {
 			consumed.instructions.insert(il->Start());

@@ -23,8 +23,10 @@ VARIABLE_DECLARED_ABOVE_AND_IN_COMMENTED_BODY = re.compile(
 VARIABLE_OF_LOOP_AND_COMMENTED_BODY = re.compile(
     r'^( +)dynamic (\w+); // each loop iteration has its own\n(?:(?:\1.*)?\n)*?((?:\1//.*\n)+)\1throw UnimplementedError', re.M)
 LOOP_VARIABLE_IN_SYNC_GENERATOR = re.compile(r'\) sync\* \{\n(?: +dynamic .*\n)*? +dynamic (\w+); // each loop iteration has its own')
-CAPTURED_VARIABLE_WITHOUT_NAME = re.compile(r'^ *// (final r.* = asm\("ldur [^`\n]*  // field_(?!c")[^`\n]*: closureContext.*)', re.M)
-CALL_WITH_CONTEXT = re.compile(r'^ *// final (r\w+) = asm\("bl #\w+  // AllocateContextStub.*\n(?: *//.*\n)*? *// (.*asm\("r0 = GDT.*: \1\b.*)', re.M)
+CAPTURED_VARIABLE_WITHOUT_NAME = re.compile(
+    r'^ *// (.*asm\("bl #\w+  // AllocateContextStub.*|final r.* = asm\("ldur [^`\n]*: closureContext.*|asm\("stur [^`\n]*: contextWith\(.*)', re.M)
+CALL_WITH_CONTEXT = re.compile(r'^ *// (.*asm\("r0 = GDT.*contextWith\(.*)', re.M)
+CONTEXT_WITHOUT_CAPTURED_PARAMETER = re.compile(r'^dynamic closuresCapturingLoopVariableAndParameter\(.*\n(?:(?!}).*\n)*?.*(contextWith\((?!arg1).*?\))', re.M)
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -133,7 +135,7 @@ def variables_declared_twice():
 def loop_variables_never_set():
     for path in sorted((work / 'decompiled/dart').rglob('*.dart')):
         for _, variable, body in VARIABLE_OF_LOOP_AND_COMMENTED_BODY.findall(path.read_text()):
-            if not re.search(rf'\b{variable} = |/\* variable `{variable}` \*/', body):
+            if not re.search(rf'\b{variable} = ', body):
                 yield f'{path.name} never sets {variable} in the commented body'
 
 
@@ -145,8 +147,14 @@ def loop_variables_in_sync_generators():
 
 def calls_with_context():
     for path in sorted((work / 'decompiled/dart').rglob('*.dart')):
-        for _, call in CALL_WITH_CONTEXT.findall(path.read_text()):
+        for call in CALL_WITH_CONTEXT.findall(path.read_text()):
             yield f'{path.name} passes a context to a method: {call}'
+
+
+def contexts_without_captured_parameter():
+    closures = (work / 'decompiled/dart/testapp/features/closures.dart').read_text()
+    for context in CONTEXT_WITHOUT_CAPTURED_PARAMETER.findall(closures):
+        yield f'closures.dart leaves out a captured parameter in {context}'
 
 
 def captured_variables_without_name():
@@ -163,7 +171,7 @@ decompile()
 flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
-flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *captured_variables_without_name()]
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *contexts_without_captured_parameter(), *captured_variables_without_name()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

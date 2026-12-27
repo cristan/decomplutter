@@ -243,7 +243,7 @@ bool MissingInstructions::isResultOfUnwrittenCall(const SsaValue* value) const {
 
 bool MissingInstructions::isWritable(SsaValue* value) {
 	Consumed ignored;
-	return statements.Values().ObjectValue(value, ignored).has_value();
+	return statements.Values().IsContext(value) || statements.Values().ObjectValue(value, ignored).has_value();
 }
 
 std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) {
