@@ -20,16 +20,11 @@ bool isInstanceMember(const DartFunction& fn) {
 	return !func.IsNull() && !func.is_static() && !func.is_extension_member() && (func.IsRegularFunction() || func.IsGetterFunction() || func.IsSetterFunction());
 }
 
-bool isSubtype(const DartClass& cls, const DartClass& type) {
-	const auto types = cls.TypesOfObjects();
-	return std::ranges::find(types, &type) != types.end();
-}
-
 // Returns the name of the methods that the call can run on the type, or an empty name when there are none or their names differ.
 std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 	std::set<std::string> names;
 	for (const auto* fn : callee.CallableFunctionsWithItsCode()) {
-		if (isInstanceMember(*fn) && isSubtype(fn->Class(), type))
+		if (isInstanceMember(*fn) && fn->Class().IsSubtypeOf(type))
 			names.insert(fn->Name());
 	}
 	return names.size() == 1 ? *names.begin() : "";
@@ -102,7 +97,7 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 	const DartClass* implementingClass = nullptr;
 	bool mayCopyTypes = type.NumTypeParameters() == 0;
 	for (const auto* cls : classes) {
-		if (cls == nullptr || cls == &type || !isSubtype(*cls, type) || (name.starts_with('_') && &cls->Library() != &type.Library()))
+		if (cls == nullptr || cls == &type || !cls->IsSubtypeOf(type) || (name.starts_with('_') && &cls->Library() != &type.Library()))
 			continue;
 		if (!cls->IsAbstract() && !hasOrInheritsMember(*cls, name))
 			return std::nullopt;

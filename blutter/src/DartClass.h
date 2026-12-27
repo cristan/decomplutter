@@ -137,7 +137,10 @@ public:
 	std::vector<DartFunction*>& Functions() { return functions; };
 	const std::vector<DartFunction*>& Functions() const { return functions; };
 	bool IsSubclassOf(const DartClass& other) const;
+	// Also true for the class itself and for types that it mixes in or implements.
+	bool IsSubtypeOf(const DartClass& type) const;
 	bool HasOwnVersionOf(const DartFunction& method) const;
+	bool HasOrInherits(const DartFunction& method) const;
 	// Returns whether an object of the class or one of its subclasses can run the method.
 	bool MayRun(const DartFunction& method) const;
 	// Like MayRun, for a value declared as this type, so it includes classes that implement it.

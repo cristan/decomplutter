@@ -402,15 +402,21 @@ const SourceClass::PublicFactory* DartClass::PublicFactoryFor(const std::string&
 	return factory != sourceClass->publicFactories.end() && factory->second.cls != nullptr ? &factory->second : nullptr;
 }
 
+bool DartClass::IsSubtypeOf(const DartClass& type) const
+{
+	const auto types = TypesOfObjects();
+	return std::ranges::find(types, &type) != types.end();
+}
+
 bool DartClass::HasOwnVersionOf(const DartFunction& method) const
 {
 	return this != &method.Class() && !method.Class().IsSubclassOf(*this) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
 }
 
-bool DartClass::MayRun(const DartFunction& method) const
+bool DartClass::HasOrInherits(const DartFunction& method) const
 {
 	const auto& declaring = method.Class();
-	if (this == &declaring || IsSubclassOf(declaring) || declaring.IsSubclassOf(*this))
+	if (this == &declaring || IsSubclassOf(declaring))
 		return true;
 	// The app can have the method of a mixin under any of the classes that use the mixin.
 	const auto* mixin = declaring.Mixin();
@@ -418,6 +424,11 @@ bool DartClass::MayRun(const DartFunction& method) const
 		if (cls == mixin || cls->Mixin() == mixin)
 			return true;
 	return false;
+}
+
+bool DartClass::MayRun(const DartFunction& method) const
+{
+	return HasOrInherits(method) || method.Class().IsSubclassOf(*this);
 }
 
 bool DartClass::ValuesOfTypeMayRun(const DartFunction& method) const
