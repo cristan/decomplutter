@@ -22,6 +22,7 @@ VARIABLE_DECLARED_ABOVE_AND_IN_COMMENTED_BODY = re.compile(
     r'^( +)dynamic (\w+);.*\n(?:(?:\1.*)?\n)*?\1// .*\b(?:final|dynamic) (?:\w+, )*\2(?: =|,|;).*\n(?:\1//.*\n)*\1throw UnimplementedError', re.M)
 VARIABLE_OF_LOOP_AND_COMMENTED_BODY = re.compile(
     r'^( +)dynamic (\w+); // each loop iteration has its own\n(?:(?:\1.*)?\n)*?((?:\1//.*\n)+)\1throw UnimplementedError', re.M)
+CALL_WITH_CONTEXT = re.compile(r'^ *// final (r\w+) = asm\("bl #\w+  // AllocateContextStub.*\n(?: *//.*\n)*? *// (.*asm\("r0 = GDT.*: \1\b.*)', re.M)
 CPU_SECONDS = 60
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -134,6 +135,12 @@ def loop_variables_never_set():
                 yield f'{path.name} never sets {variable} in the commented body'
 
 
+def calls_with_context():
+    for path in sorted((work / 'decompiled/dart').rglob('*.dart')):
+        for _, call in CALL_WITH_CONTEXT.findall(path.read_text()):
+            yield f'{path.name} passes a context to a method: {call}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -142,7 +149,7 @@ decompile()
 flaws_outside_functions = make_runnable()
 # dart test can't stop a loop that never ends.
 result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
-flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set()]
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *calls_with_context()]
 if result.returncode < 0:
     flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
 for flaw in flaws:

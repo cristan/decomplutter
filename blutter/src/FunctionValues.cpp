@@ -1230,6 +1230,10 @@ bool FunctionValues::IsThis(SsaValue* value) {
 	return contexts.IsThis(value);
 }
 
+bool FunctionValues::IsContext(SsaValue* value) {
+	return contexts.IsContext(value);
+}
+
 std::string FunctionValues::OverriddenMethodComment(SsaValue* receiver, const DartFunction& method) {
 	const bool isThis = receiver != nullptr && IsThis(receiver);
 	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*ThisClass()); });

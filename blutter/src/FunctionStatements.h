@@ -49,7 +49,6 @@ public:
 	size_t TimesRead(int argNumber) const;
 	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
 	bool IsStoreWithoutStatement(uint64_t addr) const { return storesWithoutStatement.contains(addr); }
-	bool IsContext(SsaValue* value);
 	AsmWriter& Assembly() { return asmWriter; }
 
 	// Declares a variable for every call result that consumed has.

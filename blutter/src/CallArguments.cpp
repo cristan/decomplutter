@@ -42,6 +42,12 @@ static DartText joined(const std::vector<Expression>& arguments) {
 	return text;
 }
 
+// Such as `/* maybe bounds */` for `view.layout(bounds)`, which can compile to the same instructions as `view.layout(bounds, bounds)`.
+static std::optional<Expression> commentWith(const std::vector<std::optional<Expression>>& possibleLeftovers) {
+	const auto passed = withTypeArguments("", possibleLeftovers);
+	return passed ? std::optional(Expression{ "/* maybe " + joined(passed->arguments) + " */", kPrimaryPrecedence }) : std::nullopt;
+}
+
 bool CallArguments::PassedArguments::EndsWithUnknownArguments() const {
 	return !arguments.empty() && arguments.back().text == DartText(UnknownPart::Arguments);
 }
@@ -72,8 +78,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		arguments = argumentsInRegisters(call, registers.value_or(registersUpToLastWrittenFor(call)) | std::views::drop(1), argumentsConsumed);
 		if (!registers)
 			arguments.push_back(Expression{ UnknownPart::Arguments, kPrimaryPrecedence });
-		else if (fromCallers.possibleLeftoverCount != 0)
-			arguments.push_back(possibleLeftovers(call, fromCallers, argumentsConsumed));
+		else if (const auto leftovers = possibleLeftovers(call, fromCallers, argumentsConsumed); !leftovers.empty())
+			arguments.push_back(commentWith(leftovers));
 	}
 	else {
 		return std::nullopt;
@@ -84,12 +90,11 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	return passed;
 }
 
-std::optional<Expression> CallArguments::possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed) {
+std::vector<std::optional<Expression>> CallArguments::possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed) {
 	std::vector<A64::Register> registers;
 	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(passed.maxInCpuRegisters) | std::views::take(passed.possibleLeftoverCount))
 		registers.push_back(A64::Register{ reg });
-	const auto leftovers = withTypeArguments("", argumentsInRegisters(call, registers, consumed));
-	return leftovers ? std::optional(Expression{ "/* maybe " + joined(leftovers->arguments) + " */", kPrimaryPrecedence }) : std::nullopt;
+	return argumentsInRegisters(call, registers, consumed);
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
@@ -304,8 +309,12 @@ std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr
 
 std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
 	std::vector<std::optional<Expression>> arguments;
-	for (const auto reg : registers)
+	for (const auto reg : registers) {
+		// A context is never an argument, so the registers after it hold none either.
+		if (values.IsContext(code.ArgumentIn(call, reg)))
+			break;
 		arguments.push_back(registerArgument(call, reg, consumed));
+	}
 	return arguments;
 }
 

@@ -30,10 +30,6 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, const D
 	writeStores();
 }
 
-bool FunctionStatements::IsContext(SsaValue* value) {
-	return contexts.IsContext(value);
-}
-
 void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementConsumed) {
 	instructionsOfStatement[statementAddr].insert(statementConsumed.instructions.begin(), statementConsumed.instructions.end());
 	valuesReadByStatement[statementAddr].merge(statementConsumed.VariablesRead());

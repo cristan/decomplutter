@@ -37,6 +37,13 @@ class Circle extends Shape {
 double abstractMethodCall(Shape shape) => shape.area();
 
 @neverInline
+double areaOfTwoCopies(Shape shape, Shape copy) {
+  use(() => copy);
+  copy = shape;
+  return shape.area() + copy.area();
+}
+
+@neverInline
 String inheritedMethodCall(double side) => Square(side).describe();
 
 @neverInline
@@ -381,6 +388,7 @@ List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), 
 @entryPoint
 void exerciseTypeSystem() {
   use(abstractMethodCall(unknown()));
+  use(areaOfTwoCopies(unknown(), unknown()));
   use(inheritedMethodCall(unknown()));
   use(constantWithZeroDouble(unknown(), unknown()));
   use(subclasses(unknown()));

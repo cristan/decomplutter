@@ -112,6 +112,7 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	bool HoldsThis(uint64_t addr, A64::Register reg);
 	bool IsThis(SsaValue* value);
+	bool IsContext(SsaValue* value);
 	const DartClass* ThisClass() const;
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);

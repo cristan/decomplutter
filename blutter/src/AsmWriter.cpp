@@ -71,7 +71,8 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 	std::vector<AsmInput> inputs;
 	std::set<int> known;
 	const auto add = [&](A64::Register reg, uint64_t readAddr, SsaValue* value) {
-		if (known.insert((int)reg).second)
+		const bool isLeftoverContext = takesArgumentsInRegisters(il) && contexts.IsContext(value);
+		if (!isLeftoverContext && known.insert((int)reg).second)
 			inputs.push_back({ reg.Name(), reg, readAddr, value });
 	};
 	const auto valuesAt = [&](const auto& values) { return std::ranges::subrange(values.lower_bound({ il->Start(), 0 }), values.lower_bound({ il->Start() + 1, 0 })); };
