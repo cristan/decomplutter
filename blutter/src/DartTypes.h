@@ -9,6 +9,7 @@ class DartType;
 class DartRecordType;
 class DartTypeParameter;
 class DartFunctionType;
+class DartTypeArguments;
 class DartTypeDb;
 
 // The type parameters that the code a type is written in can name: those of cls, the class of that code,
@@ -22,6 +23,8 @@ struct DartTypeScope {
 	const DartClass* classWithNames{ nullptr };
 	// Whether to name the type parameters of an unknown class by their position, such as `X0` for its first one.
 	bool namesByIndex{ false };
+	// What to write for the type parameters of a class, such as `String` for `T`.
+	const DartTypeArguments* classTypeArguments{ nullptr };
 	// Returns the name the code uses for a class, unless that only depends on which library the code is in.
 	std::function<std::string(const DartClass&)> className{};
 

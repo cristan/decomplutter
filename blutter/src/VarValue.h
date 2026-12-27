@@ -57,6 +57,9 @@ struct VarValue {
 	bool HasValue() const { return hasValue; }
 	ValueType RawTypeId() const { return typeId; }
 
+	// Returns null unless this is a VarCollection or VarInstance.
+	virtual dart::InstancePtr Instance() const { return dart::Instance::null(); }
+
 	VarParam* AsParam() {
 		ASSERT(typeId == Parameter);
 		return reinterpret_cast<VarParam*>(this);
@@ -180,6 +183,7 @@ struct VarUnlinkedCall : public VarValue {
 struct VarCollection : public VarValue {
 	VarCollection(dart::InstancePtr collection, std::string commentText) : VarValue(Collection, true), collection(collection), commentText(std::move(commentText)) {}
 	virtual std::string ToString() const { return commentText; }
+	virtual dart::InstancePtr Instance() const { return collection; }
 	std::optional<int64_t> ListLength() const {
 		const auto& object = dart::Object::Handle(collection);
 		return object.IsArray() ? std::optional(dart::Array::Cast(object).Length()) : std::nullopt;
@@ -198,6 +202,7 @@ struct VarInstance : public VarValue {
 	virtual std::string ToString() const {
 		return enumValueName.empty() ? constantText : cls->Name() + "." + enumValueName;
 	}
+	virtual dart::InstancePtr Instance() const { return instance; }
 
 	DartClass* cls;
 	// The name of the enum value this is, or empty when it isn't one.

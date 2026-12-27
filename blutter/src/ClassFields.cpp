@@ -373,7 +373,7 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 		return type ? std::optional(Expression{ *type, type->ends_with('>') ? kAssignmentPrecedence : kPrefixPrecedence }) : std::nullopt;
 	}
 	const auto* instance = constant.RawTypeId() == dart::kInstanceCid ? &static_cast<const VarInstance&>(constant) : nullptr;
-	const auto object = constant.RawTypeId() == VarValue::Collection ? static_cast<const VarCollection&>(constant).collection : instance != nullptr ? instance->instance : dart::Instance::null();
+	const auto object = constant.Instance();
 	if (object == dart::Instance::null())
 		return std::nullopt;
 	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, writers, consumed);

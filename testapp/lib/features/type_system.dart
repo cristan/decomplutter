@@ -313,10 +313,16 @@ class Labeled<T> {
 
   @preferInline
   Labeled<T> copy() => Labeled(label);
+
+  @preferInline
+  Labeled<T?> copyWithNullableType() => Labeled(label);
 }
 
 @neverInline
 Labeled<Object?> copyWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.copy();
+
+@neverInline
+Labeled<Object?> copyWithNullableTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.copyWithNullableType();
 
 @neverInline
 Labeled<String?> withoutLabel() => Labeled(null);
@@ -450,6 +456,7 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().withLabel(unknown()));
   use(unknown<Labeled<String>>().withLabels(unknown()));
   use(copyWithTypeArgumentOfObject(unknown()));
+  use(copyWithNullableTypeArgumentOfObject(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

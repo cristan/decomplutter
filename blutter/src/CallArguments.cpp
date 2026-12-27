@@ -413,7 +413,7 @@ DartText CallArguments::typeArgumentText(const PassedTypeArguments& typeArgument
 		consumed.merge(typesConsumed);
 		return *text;
 	}
-	return typeArguments.Comment(values.ObjectValueWriter(), consumed).value_or(UnknownPart::TypeArguments);
+	return typeArguments.Comment(values.ObjectValueWriter(), names.WriterOfClassNames(), consumed).value_or(UnknownPart::TypeArguments);
 }
 
 DartText CallArguments::typeArgumentPart(const ILInstr* call, const DescribedArguments& described, Consumed& consumed) const {

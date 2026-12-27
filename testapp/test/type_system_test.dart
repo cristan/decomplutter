@@ -105,6 +105,7 @@ void main() {
 
   test('copies the label', () {
     expect(copyWithTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
+    expect(copyWithNullableTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
   });
 
   test('has a different icon for each kind of file', () {

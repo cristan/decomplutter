@@ -20,8 +20,9 @@ public:
 
 	// Returns such as `<T, List<R>>` with type parameters of the function or of its class, or nothing when the code can't name them.
 	std::optional<std::string> Names(const ClassNameWriter& writeClassName, Consumed& consumed) const;
-	// Returns where they come from, such as `/* <list.field_8> */`.
-	std::optional<DartText> Comment(const ValueWriter& writeValue, Consumed& consumed) const;
+	// Returns where they come from, such as `/* <list.field_8> */`,
+	// or `/* <List<X0>> of arg0 */` with the first type parameter of arg0's class.
+	std::optional<DartText> Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	// Returns their names, or such as `<dynamic>/* <list.field_8> */`, since Dart could infer other types without `<dynamic>`.
 	std::optional<std::string> WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	// Returns the value that the comment mentions, or nothing when the type arguments have names or their value isn't known.

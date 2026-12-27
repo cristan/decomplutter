@@ -179,6 +179,13 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 			return std::nullopt;
 		return scope.functionTypeParams[index] + suffix;
 	}
+	if (scope.classTypeArguments != nullptr) {
+		if (scope.classTypeArguments == &DartTypeArguments::Null)
+			return "dynamic";
+		const auto& argument = scope.classTypeArguments->At(index);
+		const auto text = argument.ToDartSyntax(DartTypeScope{ .className = scope.className });
+		return text && !argument.IsNullable() ? *text + suffix : text;
+	}
 	// In a class's code, a class type parameter's index is its position among the class's type arguments,
 	// where those of its superclasses come first, and base is where the class's own start.
 	const auto* cls = scope.cls;

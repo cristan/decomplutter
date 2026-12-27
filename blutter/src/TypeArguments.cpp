@@ -111,6 +111,37 @@ std::optional<ChosenValue> instantiationSkippedForNull(const FunctionInstruction
 	return preds[index] == callBlock && std::ranges::count(blocksBeforeCall, preds[1 - index]) != 0 ? std::optional(chosen) : std::nullopt;
 }
 
+// Type arguments made from constant ones, such as `<List<T>>`, by filling in the type arguments of an object and of a function.
+struct InstantiatedTypeArguments {
+	const VarValue& constant;
+	const SsaValue* ofObject;
+	// Null when ofObject isn't read from a field.
+	const LoadFieldInstr* loadFromObject;
+	const SsaValue* ofFunction;
+	std::set<uint64_t> instructionAddrs;
+
+	// Returns the object with the type arguments when it is a constant, or null.
+	const VarValue* ConstantObject(const FunctionInstructions& code) const {
+		const auto* object = loadFromObject != nullptr ? code.ValueReadAt(loadFromObject->Start(), loadFromObject->objReg) : nullptr;
+		const auto* constant = object != nullptr ? code.LoadedConstant(object) : nullptr;
+		return constant != nullptr && constant->Instance() != dart::Instance::null() ? constant : nullptr;
+	}
+};
+
+std::optional<InstantiatedTypeArguments> instantiatedTypeArguments(const FunctionInstructions& code, const SsaValue* value) {
+	const auto chosen = instantiationSkippedForNull(code, value);
+	const auto* call = instantiationOf(code, chosen ? chosen->value : value);
+	const auto* constant = call != nullptr ? code.ConstantReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }) : nullptr;
+	if (constant == nullptr)
+		return std::nullopt;
+	const auto* ofObject = code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kInstantiatorTypeArgumentsReg });
+	InstantiatedTypeArguments instantiated{ *constant, ofObject, ofObject != nullptr ? code.FieldLoadOf(ofObject) : nullptr,
+		code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), { (uint64_t)call->Start() } };
+	if (chosen)
+		instantiated.instructionAddrs.insert(chosen->instructionAddrs.begin(), chosen->instructionAddrs.end());
+	return instantiated;
+}
+
 std::string inAngleBrackets(std::span<const std::string> names) {
 	std::string text;
 	for (const auto& name : names)
@@ -199,25 +230,40 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 			names.push_back(isThisClassCommented ? std::format("X{}", i) : TypeParameterName(parameters, i));
 		return textOfNames(names);
 	}
-	const auto chosen = instantiationSkippedForNull(code, value);
-	if (chosen)
-		addrs.insert(chosen->instructionAddrs.begin(), chosen->instructionAddrs.end());
-	const auto* call = instantiationOf(code, chosen ? chosen->value : value);
-	const auto* uninstantiated = call != nullptr ? code.ConstantReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }) : nullptr;
-	if (uninstantiated == nullptr)
+	const auto instantiated = instantiatedTypeArguments(code, value);
+	if (!instantiated)
 		return std::nullopt;
-	addrs.insert(call->Start());
+	addrs.insert(instantiated->instructionAddrs.begin(), instantiated->instructionAddrs.end());
 	DartTypeScope scope;
-	if (holdsTypeArgumentsOfThis(code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kInstantiatorTypeArgumentsReg }))) {
+	if (holdsTypeArgumentsOfThis(instantiated->ofObject)) {
 		scope.cls = isThisClassCommented ? nullptr : thisClass;
 		scope.namesByIndex = isThisClassCommented;
 	}
-	if (HoldsOwnTypeArguments(code, code.ValueReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kFunctionTypeArgumentsReg }), addrs))
+	if (const auto* object = instantiated->ConstantObject(code)) {
+		scope.classTypeArguments = code.App().TypeDb()->FindOrAdd(dart::Instance::Handle(object->Instance()).GetTypeArguments());
+		addrs.insert(instantiated->loadFromObject->Start());
+	}
+	if (HoldsOwnTypeArguments(code, instantiated->ofFunction, addrs))
 		scope.functionTypeParams = code.Params().typeArguments->parameterNames;
-	return TypeArgumentsText(*uninstantiated, count, writeClassName, consumed, first, scope);
+	return TypeArgumentsText(instantiated->constant, count, writeClassName, consumed, first, scope);
 }
 
-std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, Consumed& consumed) const {
+std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	const auto instantiated = value != nullptr ? instantiatedTypeArguments(code, value) : std::nullopt;
+	if (instantiated && instantiated->loadFromObject != nullptr) {
+		auto addrs = instantiated->instructionAddrs;
+		DartTypeScope scope{ .namesByIndex = true };
+		if (HoldsOwnTypeArguments(code, instantiated->ofFunction, addrs))
+			scope.functionTypeParams = code.Params().typeArguments->parameterNames;
+		Consumed typesConsumed;
+		const auto types = TypeArgumentsText(instantiated->constant, count, writeClassName, typesConsumed, first, scope);
+		if (const auto object = types ? writeValue(instantiated->loadFromObject->Start(), instantiated->loadFromObject->objReg, consumed) : std::nullopt) {
+			addrs.insert(instantiated->loadFromObject->Start());
+			consumed.instructions.merge(addrs);
+			consumed.aliasedClasses.merge(typesConsumed.aliasedClasses);
+			return "/* " + *types + " of " + object->text + " */";
+		}
+	}
 	const auto object = writeValue(read.addr, read.reg, consumed);
 	return object ? std::optional("/* <" + object->text + "> */") : std::nullopt;
 }
@@ -228,14 +274,19 @@ std::optional<std::string> PassedTypeArguments::WriteForNewObject(const ValueWri
 		consumed.merge(namesConsumed);
 		return text;
 	}
-	const auto comment = Comment(writeValue, consumed);
+	const auto comment = Comment(writeValue, writeClassName, consumed);
 	return comment ? (*TypeArgumentsText(VarNull(), count, writeClassName, consumed) + *comment).String() : std::nullopt;
 }
 
 std::vector<SsaValue*> PassedTypeArguments::ReadValues() const {
 	Consumed ignored;
 	const auto nameOf = [](const DartClass& cls, Consumed&) { return cls.Name(); };
-	return value == nullptr || Names(nameOf, ignored) ? std::vector<SsaValue*>{} : std::vector{ value };
+	if (value == nullptr || Names(nameOf, ignored))
+		return {};
+	const auto instantiated = instantiatedTypeArguments(code, value);
+	const auto* load = instantiated ? instantiated->loadFromObject : nullptr;
+	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : value;
+	return object != nullptr ? std::vector{ object } : std::vector<SsaValue*>{};
 }
 
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
