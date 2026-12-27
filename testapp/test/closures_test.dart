@@ -27,6 +27,10 @@ void main() {
     expect(fieldOfCapturedObjectReadBeforeChange(HttpAddress('224.0.0.167', 53317)), '224.0.0.167');
   });
 
+  test('gives the current IP address', () {
+    expect(capturedVariableReadBeforeAnotherIsSet('0.0.0.0', '224.0.0.167'), '224.0.0.167');
+  });
+
   test('recognizes the theme it was asked to look for', () {
     final isDark = neverConstant(closureCapturingInlinedParameter('dark'));
     expect(isDark('dark'), true);

@@ -281,8 +281,9 @@ bool EvaluationOrder::mayChangeBetween(uint64_t from, uint64_t to, LoadFieldInst
 			return readsElement && mayChangeFields(il);
 		if (il->Kind() != ILInstr::StoreField)
 			return callsOrStoresField(il);
-		SsaValue* object = code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg);
-		return variable ? contexts.MayBeContext(object) : mayChangeFields(il) && !contexts.IsContext(object);
+		auto* store = static_cast<StoreFieldInstr*>(il);
+		SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+		return variable ? store->offset == load->offset && contexts.MayBeContext(object) : mayChangeFields(il) && !contexts.IsContext(object);
 	});
 }
 

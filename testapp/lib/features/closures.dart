@@ -91,6 +91,13 @@ String fieldOfCapturedObjectReadBeforeChange(HttpAddress address) {
 }
 
 @neverInline
+String capturedVariableReadBeforeAnotherIsSet(String previousIp, String currentIp) {
+  use(() => currentIp = previousIp);
+  previousIp = currentIp;
+  return currentIp;
+}
+
+@neverInline
 List<int Function()> closuresCapturingLoopVariable(int count) {
   final closures = <int Function()>[];
   for (var index = 0; index < count; index++) {
@@ -208,6 +215,7 @@ void exerciseClosures() {
   use(capturedTextReadBeforeChange(unknown()));
   use(capturedTextInterpolatedBeforeChange(unknown()));
   use(fieldOfCapturedObjectReadBeforeChange(HttpAddress(unknown(), unknown())));
+  use(capturedVariableReadBeforeAnotherIsSet(unknown(), unknown()));
   use(closuresCapturingLoopVariable(unknown()));
   use(closureCapturingInlinedParameter(unknown()));
   use(closureCapturingInlinedText(unknown()));
