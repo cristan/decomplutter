@@ -32,6 +32,11 @@ void main() {
     expect(addInLoopUntilBreak([443, 53317]), ['443', '53317']);
   });
 
+  test('lists the numbers that divide a port', () {
+    expect(addInSomeIterations(443), [1, 443]);
+    expect(addInSomeIterations(80), [1, 2, 4, 5, 8, 10, 16, 20, 40, 80]);
+  });
+
   test('keeps a list without negative numbers as it is', () {
     expect(listChangedDuringForIn([]), []);
     expect(listChangedDuringForIn([443, 53317]), [443, 53317]);

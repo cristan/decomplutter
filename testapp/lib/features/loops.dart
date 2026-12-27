@@ -127,6 +127,17 @@ List<String> addInLoopUntilBreak(List<int> numbers) {
 }
 
 @neverInline
+List<int> addInSomeIterations(int number) {
+  final divisors = <int>[];
+  for (var divisor = 1; divisor <= number; divisor++) {
+    if (number % divisor == 0) {
+      divisors.add(divisor);
+    }
+  }
+  return divisors;
+}
+
+@neverInline
 List<int> listChangedDuringForIn(List<int> numbers) {
   final remaining = [...numbers];
   for (final number in remaining) {
@@ -263,6 +274,7 @@ void exerciseLoops() {
   use(breakOutOfNestedLoops(unknown(), unknown()));
   use(elementsChangedInLoop(unknown()));
   use(addInLoopUntilBreak(unknown()));
+  use(addInSomeIterations(unknown()));
   use(listChangedDuringForIn(unknown()));
   use(forEachWithClosure(unknown()));
   use(loopOverMap(unknown()));

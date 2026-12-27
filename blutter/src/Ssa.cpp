@@ -260,17 +260,47 @@ private:
 		}
 		if (same == nullptr)
 			return phi;   // zero distinct operands: undefined/self-referential, do not fabricate
-		phi->replacedBy = same;
+		replacePhi(phi, same);
+		return same;
+	}
+	void replacePhi(SsaValue* phi, SsaValue* replacement) {
+		phi->replacedBy = replacement;
 		std::vector<SsaValue*> users;
 		for (SsaValue* user : phi->users)
 			if (user != phi)
 				users.push_back(user);
 		for (SsaValue* user : users)
-			same->users.push_back(user);
+			replacement->users.push_back(user);
 		for (SsaValue* user : users)
 			if (user->kind == SsaValue::Phi && user != phi && !user->replacedBy)
 				tryRemoveTrivialPhi(user);
-		return same;
+	}
+	// When this returns true, `phis` only join `other` and each other.
+	bool isAlwaysEqualTo(SsaValue* value, SsaValue* other, std::set<SsaValue*>& phis) {
+		value = resolve(value);
+		return value == other || (value->kind == SsaValue::Phi && (!phis.insert(value).second
+			|| std::ranges::all_of(value->operands, [&](SsaValue* operand) { return isAlwaysEqualTo(operand, other, phis); })));
+	}
+	bool tryRemovePhisWithOneValue(SsaValue* phi) {
+		return std::ranges::any_of(phi->operands, [&](SsaValue* operand) {
+			SsaValue* other = resolve(operand);
+			std::set<SsaValue*> phis;
+			if (other == phi || !isAlwaysEqualTo(phi, other, phis))
+				return false;
+			for (SsaValue* redundant : phis)
+				if (redundant->replacedBy == nullptr)
+					replacePhi(redundant, other);
+			return true;
+		});
+	}
+	void removeRedundantPhis() {
+		bool removedAny = true;
+		while (removedAny) {
+			removedAny = false;
+			for (const auto& phis : phisByBlock)
+				for (SsaValue* phi : phis)
+					removedAny = (phi->replacedBy == nullptr && tryRemovePhisWithOneValue(phi)) || removedAny;
+		}
 	}
 	void sealBlock(int block) {
 		// Reading an operand can add another incomplete phi to this block, for the slot that the runtime copies from.
@@ -1115,6 +1145,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (int block = 0; block < numBlocks; ++block)
 		if ((*idom)[block] != -1 && !sealed[block])
 			sealBlock(block);
+	removeRedundantPhis();
 
 	SsaAnnotations out = render();
 	// Resolve each value through replacedBy, so a use recorded against a trivial phi that was later
