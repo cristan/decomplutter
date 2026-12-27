@@ -522,5 +522,8 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 }
 
 std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements) {
-	return textsInside(statements, {});
+	auto texts = textsInside(statements, {});
+	if (texts.back() == ReturnWithoutValue)
+		texts.pop_back();
+	return texts;
 }

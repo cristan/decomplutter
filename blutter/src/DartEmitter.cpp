@@ -165,8 +165,6 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	if (code.Function().IsGenerativeConstructor() && unwrittenKinds.empty())
 		body.fieldsOfConstructor = TakeFieldParameters(statements, code, functionStatements);
 	body.statements = DartTexts(statements);
-	if (body.statements.back() == ReturnWithoutValue)
-		body.statements.pop_back();
 	body.namedClasses = consumed.namedClasses;
 	body.argNumbers = { consumed.argNumbers.begin(), consumed.argNumbers.end() };
 	stats.outcomes.push_back(EmitterOutcome::Real);

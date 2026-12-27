@@ -93,10 +93,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 				if (!notedBody)
 					return std::nullopt;
 				consumed = std::move(statements.ConsumedByStatements());
-				auto texts = DartTexts(*notedBody);
-				if (texts.back() == ReturnWithoutValue)
-					texts.pop_back();
-				return texts;
+				return DartTexts(*notedBody);
 			}
 		}
 		if (unwrittenLoopVariables.empty() && next.empty())

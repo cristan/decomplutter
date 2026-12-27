@@ -5,6 +5,8 @@
 #include <set>
 #include <vector>
 
+inline const DartText ReturnWithoutValue = "return;";
+
 struct DartStatement {
 	enum Kind {
 		Simple,
@@ -79,4 +81,5 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header);
 
 // Returns the statements as Dart, such as `if (arg0 == null) {\n  return "none";\n}`.
 // The else statements follow the if statement without an `else` when its body never reaches its end.
+// Leaves out a `return;` at the end.
 std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements);
