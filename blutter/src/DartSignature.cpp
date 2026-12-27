@@ -471,22 +471,24 @@ DartTypeScope typeScopeOf(const DartFunction& dartFn)
 // Returns for example `<E, R extends Object>`, or nothing when a bound can't be written as Dart.
 std::optional<DartCode> typeParametersOfFunction(const DartFunction& dartFn, const SignatureClues& clues, const DartTypeScope& scope, DartTypeDb& typeDb)
 {
+	if (!canDeclareTypeParameters(dartFn))
+		return DartCode{};
 	const auto& sig = signatureOf(dartFn);
+	if (sig.IsNull())
+		return namelessTypeParameters(clues);
+	if (sig.NumTypeParameters() == 0)
+		return DartCode{};
 	DartCode typeParamList;
-	if (canDeclareTypeParameters(dartFn) && !sig.IsNull() && sig.NumTypeParameters() > 0) {
-		const auto& typeParams = dart::TypeParameters::Handle(sig.type_parameters());
-		for (intptr_t i = 0; i < typeParams.Length(); i++) {
-			auto bound = dartType(typeParams.BoundAt(i), typeDb, scope);
-			if (!bound)
-				return std::nullopt;
-			typeParamList.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(typeParams, i),
-				bound->text == "Object?" ? "" : " extends " + bound->text);
-			typeParamList.namedClasses.merge(bound->namedClasses);
-		}
-		typeParamList.text += ">";
+	const auto& typeParams = dart::TypeParameters::Handle(sig.type_parameters());
+	for (intptr_t i = 0; i < typeParams.Length(); i++) {
+		auto bound = dartType(typeParams.BoundAt(i), typeDb, scope);
+		if (!bound)
+			return std::nullopt;
+		typeParamList.text += std::format("{}{}{}", i == 0 ? "<" : ", ", TypeParameterName(typeParams, i),
+			bound->text == "Object?" ? "" : " extends " + bound->text);
+		typeParamList.namedClasses.merge(bound->namedClasses);
 	}
-	else if (canDeclareTypeParameters(dartFn) && sig.IsNull())
-		typeParamList = namelessTypeParameters(clues);
+	typeParamList.text += ">";
 	return typeParamList;
 }
 
