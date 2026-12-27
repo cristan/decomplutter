@@ -51,7 +51,6 @@ Found Dart that's wrong? That's a bug, please open an issue.
 - [Usage](#usage)
 - [Frida](#frida)
 - [Directories](#directories)
-- [Troubleshooting](#troubleshooting)
 - [Development](#development)
 	- [Generating Visual Studio Solution](#generating-visual-studio-solution)
 
@@ -109,9 +108,6 @@ Running decomplutter creates these folders in the repo:
 - `packages`: the Dart library built from it, and lists of the names in Flutter and Dart
 - `build`: temporary files from building
 - `bin`: the finished decomplutter program, one for each Dart version
-
-## Troubleshooting
-If you get errors during compiling / initial run make sure you pay attention to the Environment setup in detail, have the deps installed, and for example on Windows are running the script from the Developer Powershell VS instance otherwise you won't have the required items in your path.
 
 ## Development
 
