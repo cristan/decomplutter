@@ -538,6 +538,46 @@ DartCode parametersWithTypes(DartFunction& dartFn, const std::vector<DartCode>& 
 	return params;
 }
 
+// Dart fixes how many parameters setters and operators have. Returns nothing for other functions.
+std::optional<int> parameterCountOfSetterOrOperator(const dart::Function& func, const std::string& name)
+{
+	if (func.IsSetterFunction())
+		return 1;
+	if (name == "[]=")
+		return 2;
+	if (name == "unary-" || name == "~")
+		return 0;
+	return dartOperator(name) ? std::optional(1) : std::nullopt;
+}
+
+struct ReturnTypeAndParameters {
+	DartCode returnType;
+	DartCode parameters;
+};
+
+// Returns the signature of a function whose type the app lost, with `dynamic` for what the clues don't show.
+ReturnTypeAndParameters returnTypeAndParametersFromClues(DartFunction& dartFn, const std::string& name, const SignatureClues& clues,
+	const ParametersInRegisters& parametersOfSelector, const std::optional<InheritedSignature>& inherited)
+{
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	const auto returnType = clues.inferredType.value_or(DartCode{ "dynamic" });
+	const auto fixedCount = parameterCountOfSetterOrOperator(func, name);
+	if (const auto withOptionalOnes = fixedCount ? std::nullopt : parametersWithOptionalOnes(dartFn, clues))
+		return { returnType, *withOptionalOnes };
+	auto inRegisters = explicitParameters(dartFn);
+	inRegisters.count = std::max(inRegisters.count, parametersOfSelector.count);
+	inRegisters.mayHaveMore &= parametersOfSelector.mayHaveMore;
+	const int implicitCount = (int)func.NumImplicitParameters();
+	const int knownCount = std::max({ inRegisters.count, clues.parameterCountFromCallers.value_or(0) - implicitCount, clues.namedArgNumbers.empty() ? 0 : *clues.namedArgNumbers.rbegin() + 1 });
+	if (inherited && knownCount <= (int)inherited->parameters.size()) {
+		// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
+		const auto inheritedType = inherited->returnType.value_or(returnType);
+		const bool canReturnAnyType = inheritedType.text == "void" || inheritedType.text == "dynamic";
+		return { clues.inferredType && canReturnAnyType ? returnType : inheritedType, inheritedParameters(*inherited, dartFn) };
+	}
+	return { returnType, DartCode{ fixedCount ? dynamicParameters(*fixedCount, dartFn) : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) } };
+}
+
 std::optional<DartCode> extensionTypeConstructorDeclaration(const ExtensionMember& member, const DartCode& params)
 {
 	if (member.name.empty())
@@ -594,29 +634,8 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	if (!typeParamList)
 		return std::nullopt;
 	const auto& sig = signatureOf(dartFn);
-	DartCode returnType = clues.inferredType.value_or(DartCode{ "dynamic" });
-	auto inRegisters = sig.IsNull() ? explicitParameters(dartFn) : ParametersInRegisters{};
-	inRegisters.count = std::max(inRegisters.count, parametersOfSelector.count);
-	inRegisters.mayHaveMore &= parametersOfSelector.mayHaveMore;
-	const auto withOptionalOnes = sig.IsNull() && kind != dart::UntaggedFunction::kSetterFunction ? parametersWithOptionalOnes(dartFn, clues) : std::nullopt;
-	DartCode params = withOptionalOnes ? *withOptionalOnes : DartCode{ kind == dart::UntaggedFunction::kSetterFunction ? dynamicParameters(1, dartFn)
-		: parametersWithoutType(dartFn, (int)func.NumImplicitParameters(), inRegisters, clues) };
-	bool usesInheritedSignature = false;
-	if (sig.IsNull() && inherited && !withOptionalOnes) {
-		const int knownCount = std::max({ inRegisters.count, clues.parameterCountFromCallers.value_or(0) - (int)func.NumImplicitParameters(), clues.namedArgNumbers.empty() ? 0 : *clues.namedArgNumbers.rbegin() + 1 });
-		usesInheritedSignature = knownCount <= (int)inherited->parameters.size();
-		if (usesInheritedSignature) {
-			params = inheritedParameters(*inherited, dartFn);
-			// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
-			const auto inheritedType = inherited->returnType.value_or(returnType);
-			if (!clues.inferredType || (inheritedType.text != "void" && inheritedType.text != "dynamic"))
-				returnType = inheritedType;
-		}
-	}
-	if (!sig.IsNull()) {
-		returnType = dartTypeOrDynamic(sig.result_type(), typeDb, scope);
-		params = parametersWithTypes(dartFn, clues.defaultValueSuffixes, scope, typeDb);
-	}
+	auto [returnType, params] = sig.IsNull() ? returnTypeAndParametersFromClues(dartFn, name, clues, parametersOfSelector, inherited)
+		: ReturnTypeAndParameters{ dartTypeOrDynamic(sig.result_type(), typeDb, scope), parametersWithTypes(dartFn, clues.defaultValueSuffixes, scope, typeDb) };
 
 	if (member && isExtensionTypeConstructor(func))
 		return extensionTypeConstructorDeclaration(*member, params);
@@ -648,9 +667,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 			return dartCodeOf(std::format("{} get {}", returnType.text, name), { returnType });
 		}
 		if (const auto op = dartOperator(name)) {
-			// Dart fixes each operator's number of parameters, and requires `[]=` to return void.
-			if (sig.IsNull() && !usesInheritedSignature)
-				params = DartCode{ dynamicParameters(name == "[]=" ? 2 : name == "unary-" || name == "~" ? 0 : 1, dartFn) };
+			// Dart requires `[]=` to return void.
 			if (name == "[]=")
 				return dartCodeOf(std::format("void operator []=({})", params.text), { params });
 			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
