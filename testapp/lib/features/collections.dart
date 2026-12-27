@@ -60,6 +60,13 @@ List<int> listAdd(List<int> numbers, int value) {
 }
 
 @neverInline
+List<String> listAddConstant(List<String> names) {
+  final copy = [...names];
+  copy.add('Music');
+  return copy;
+}
+
+@neverInline
 int listLength(List<int> numbers) => numbers.length;
 
 @neverInline
@@ -354,6 +361,7 @@ void exerciseCollections() {
   use(copiedListIndexAssignment(unknown(), unknown(), unknown()));
   use(constantIndexAssignments(unknown()));
   use(listAdd(unknown(), unknown()));
+  use(listAddConstant(unknown()));
   use(listLength(unknown()));
   use(listFirst(unknown()));
   use(listContains(unknown(), unknown()));

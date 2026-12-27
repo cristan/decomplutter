@@ -52,6 +52,10 @@ void main() {
     expect(constantIndexAssignments(['Pictures', 'Music']), ['Pictures', 'Music']);
   });
 
+  test('adds the music folder to a copied list', () {
+    expect(listAddConstant(['Documents', 'DCIM']), ['Documents', 'DCIM', 'Music']);
+  });
+
   test('lists the waiting times: one second and five minutes', () {
     expect(neverConstant(constListOfObjects)().toString(), '[0:00:01.000000, 0:05:00.000000]');
   });

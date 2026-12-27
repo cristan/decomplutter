@@ -95,9 +95,8 @@ public:
 	virtual ~ILInstr() {}
 
 	virtual std::string ToString() = 0;
-	// The value this instruction loads into a register, when it loads one. The base
-	// returns an unset register; LoadValueInstr overrides it. Used so StoreObjectPool,
-	// which shares ILKind::LoadValue, is told apart without RTTI.
+	// The constant this instruction loads and its register, or an unset register when it loads no constant.
+	// StoreObjectPool shares ILKind::LoadValue, but loads none.
 	virtual RegisterLoad GetRegisterLoad() const { return { A64::Register{}, nullptr }; }
 	// See RegisterEffect. Overridden by instructions that read, write, or preserve a
 	// register; the conservative default drops every tracked value.
@@ -654,19 +653,23 @@ public:
 
 class StoreArrayElementInstr : public ILInstr {
 public:
-	StoreArrayElementInstr(AddrRange addrRange, A64::Register valReg, A64::Register arrReg, VarStorage idx, ArrayOp arrayOp)
-		: ILInstr(StoreArrayElement, addrRange), valReg(valReg), arrReg(arrReg), idx(idx), arrayOp(arrayOp) {}
+	StoreArrayElementInstr(AddrRange addrRange, A64::Register valReg, A64::Register arrReg, VarStorage idx, ArrayOp arrayOp, std::unique_ptr<LoadValueInstr> constantLoad = nullptr, A64::Register addressReg = {})
+		: ILInstr(StoreArrayElement, addrRange), valReg(valReg), arrReg(arrReg), idx(idx), arrayOp(arrayOp), constantLoad(std::move(constantLoad)), addressReg(addressReg) {}
+
+	virtual RegisterLoad GetRegisterLoad() const { return constantLoad ? constantLoad->GetRegisterLoad() : ILInstr::GetRegisterLoad(); }
 
 	virtual RegisterEffect ForwardingEffect() const { return { .read = valReg }; }
 
 	virtual std::string ToString() {
-		return std::format("ArrayStore: {}[{}] = {}  ; {}", arrReg.Name(), idx.Name(), valReg.Name(), arrayOp.ToString());
+		return std::format("ArrayStore: {}[{}] = {}  ; {}", arrReg.Name(), idx.Name(), constantLoad ? constantLoad->val.Name() : valReg.Name(), arrayOp.ToString());
 	}
 
 	A64::Register valReg;
 	A64::Register arrReg;
 	VarStorage idx;
 	ArrayOp arrayOp;
+	std::unique_ptr<LoadValueInstr> constantLoad;
+	A64::Register addressReg;
 };
 
 class LoadFieldInstr : public ILInstr {

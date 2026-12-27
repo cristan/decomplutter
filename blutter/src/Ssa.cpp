@@ -808,6 +808,8 @@ private:
 			useRegister((int)store->arrReg, block, addr);
 			if (store->idx.kind == VarStorage::Register)
 				useRegister((int)store->idx.reg, block, addr);
+			if (store->addressReg.IsSet())
+				clobberRegister((int)store->addressReg, block, addr);
 			break;
 		}
 		case ILInstr::LoadClassId: {

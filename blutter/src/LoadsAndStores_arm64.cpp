@@ -665,6 +665,34 @@ intptr_t FunctionAnalyzer::guardedClassId(AsmIterator& insn, uint64_t accessAddr
 	return dart::kIllegalCid;
 }
 
+std::unique_ptr<StoreArrayElementInstr> FunctionAnalyzer::processStoreConstantInListInstr(AsmIterator& insn)
+{
+	// From StoreIndexedInstr::EmitNativeCode(), for a constant
+	// 0x8b9d94: add  x2, x0, w1, sxtw #1
+	// 0x8b9d98: add  x16, PP, #0x64, lsl #12
+	// 0x8b9d9c: ldr  x16, [x16, #0x358]
+	// 0x8b9da0: stur  w16, [x2, #0xf]
+	if (insn.id() != ARM64_INS_ADD || insn.ops(2).type != ARM64_OP_REG)
+		return nullptr;
+	InsnMarker marker(insn);
+	const auto addressReg = insn.ops(0).reg;
+	const auto arrReg = A64::Register{ insn.ops(1).reg };
+	const auto idx = VarStorage(A64::Register{ insn.ops(2).reg });
+	ArrayOp arrayOp(dart::kCompressedWordSize, false, ArrayOp::List);
+	arrayOp.hasSmiIndex = insn.ops(2).shift.value + 1 == arrayOp.SizeLog2();
+	++insn;
+	if (A64::Register{ insn.ops(0).reg } != A64::TMP_REG)
+		return nullptr;
+	auto constantLoad = processLoadValueInstr(insn);
+	if (constantLoad == nullptr || insn.id() != ARM64_INS_STUR || A64::Register{ insn.ops(0).reg } != constantLoad->dstReg || GetCsRegSize(insn.ops(0).reg) != dart::kCompressedWordSize
+		|| insn.ops(1).mem.base != addressReg || insn.ops(1).mem.disp != dart::Array::data_offset() - dart::kHeapObjectTag)
+		return nullptr;
+	if (Immediate(constantLoad->val.Value()))
+		constantLoad->val.Get<VarInteger>()->intTypeId = dart::kSmiCid;
+	++insn;
+	return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), A64::TMP_REG, arrReg, idx, arrayOp, std::move(constantLoad), A64::Register{ addressReg });
+}
+
 std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 {
 	InsnMarker marker(insn);

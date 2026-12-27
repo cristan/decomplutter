@@ -91,6 +91,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDoubleToIntInstr,
 	&FunctionAnalyzer::processDoubleInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processStoreConstantInListInstr,
 	&FunctionAnalyzer::processLoadStore,
 	(AsmMatcherFn) &FunctionAnalyzer::processNullableIntComparison,
 	(AsmMatcherFn) &FunctionAnalyzer::processCompareInstr,

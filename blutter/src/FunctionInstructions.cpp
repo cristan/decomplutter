@@ -395,6 +395,9 @@ std::optional<InitializedObject> FunctionInstructions::ObjectAllocatedBy(const C
 }
 
 VarValue* FunctionInstructions::ConstantReadAt(uint64_t addr, A64::Register reg) const {
+	const auto* store = InstructionOfKindAt<StoreArrayElementInstr>(addr, ILInstr::StoreArrayElement);
+	if (store != nullptr && store->constantLoad && store->valReg == reg)
+		return store->constantLoad->val.Value();
 	const MachineInstr* write = LastWriteOfRegister(reg, addr);
 	if (write == nullptr)
 		return nullptr;
