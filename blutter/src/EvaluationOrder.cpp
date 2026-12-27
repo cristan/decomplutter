@@ -61,7 +61,7 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 	const auto& reaching = code.Reaching();
 	if (const auto readAddrs = readAddrsOfValue.find(value); readAddrs != readAddrsOfValue.end())
 		for (const uint64_t readAddr : readAddrs->second) {
-			const auto computed = shown.addrs.contains(readAddr) ? std::vector<const SsaValue*>{} : valuesComputedFromReadAt(readAddr);
+			const auto computed = valuesComputedFromReadAt(readAddr);
 			for (const SsaValue* computedValue : computed) {
 				if (computedValue == value)
 					continue;
@@ -69,7 +69,7 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value) const {
 				if (std::ranges::count(computedValue->users, nullptr, &SsaValue::replacedBy) != 0)
 					addrs.push_back(readAddr);
 			}
-			if (!computed.empty())
+			if (!computed.empty() && !shown.addrs.contains(readAddr))
 				continue;
 			if (RunsLateFieldInitializer(code.InstructionAt(readAddr)))
 				continue;
@@ -105,7 +105,7 @@ std::vector<uint64_t> EvaluationOrder::EndsOfPathsJoining(const SsaValue* value)
 		}
 	// A field that is read from the value is checked by itself.
 	for (const uint64_t readAddr : ReadAddrs(value))
-		if (!shown.addrs.contains(readAddr) && code.InstructionAt(readAddr)->Kind() != ILInstr::LoadField)
+		if (code.InstructionAt(readAddr)->Kind() != ILInstr::LoadField)
 			for (const SsaValue* computedValue : valuesComputedFromReadAt(readAddr))
 				if (computedValue != value)
 					std::ranges::copy(EndsOfPathsJoining(computedValue), std::back_inserter(addrs));
@@ -166,6 +166,10 @@ std::vector<const SsaValue*> EvaluationOrder::valuesComputedFromReadAt(uint64_t 
 			computed.push_back(def->second);
 	};
 	ILInstr* il = code.InstructionAt(readAddr);
+	// The result of an assembly line gets a variable,
+	// except an int conversion, which is written as `unboxed(…)` or `boxed(…)` at each use.
+	if (shown.addrs.contains(readAddr) && !ConvertsInt(il))
+		return computed;
 	if (const SsaValue* result = CalculationResult(il)) {
 		if (IsWrittenWhereRead(il))
 			computed.push_back(result);

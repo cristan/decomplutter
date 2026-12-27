@@ -70,6 +70,21 @@ List<String> listAddConstant(List<String> names) {
 int listLength(List<int> numbers) => numbers.length;
 
 @neverInline
+int listLengthBeforeLastAdd(List<String> names, int count) {
+  final copy = [...names];
+  var length = copy.length;
+  if (length < count) {
+    copy.add('Music');
+    length++;
+  }
+  switch (length) {
+    case 1:
+      copy.add('DCIM');
+  }
+  return length;
+}
+
+@neverInline
 int listFirst(List<int> numbers) => numbers.first;
 
 @neverInline
@@ -363,6 +378,7 @@ void exerciseCollections() {
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
   use(listLength(unknown()));
+  use(listLengthBeforeLastAdd(unknown(), unknown()));
   use(listFirst(unknown()));
   use(listContains(unknown(), unknown()));
   use(listMap(unknown()));
