@@ -38,6 +38,30 @@ std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> DartDumper::enumCon
 	return constants;
 }
 
+static int64_t enumIndex(const dart::Instance& enumValue)
+{
+	const auto& field = dart::Field::Handle(dart::IsolateGroup::Current()->object_store()->enum_index_field());
+	return dart::Smi::Cast(dart::Object::Handle(enumValue.GetField(field))).Value();
+}
+
+static std::string enumName(const dart::Instance& enumValue)
+{
+	const auto& field = dart::Field::Handle(dart::IsolateGroup::Current()->object_store()->enum_name_field());
+	return dart::String::Cast(dart::Object::Handle(enumValue.GetField(field))).ToCString();
+}
+
+std::unordered_map<intptr_t, std::map<int64_t, std::string>> DartDumper::enumValueNames()
+{
+	std::unordered_map<intptr_t, std::map<int64_t, std::string>> nameAtIndex;
+	auto& instance = dart::Instance::Handle();
+	for (const auto& [classId, constants] : enumConstants())
+		for (const auto constant : constants) {
+			instance = constant;
+			nameAtIndex[classId].emplace(enumIndex(instance), enumName(instance));
+		}
+	return nameAtIndex;
+}
+
 DartCode DartDumper::enumFieldValue(const dart::Instance& enumValue, int32_t offset, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	const DartTypeScope scope{ app.GetClass(enumValue.GetClassId()) };
@@ -61,14 +85,11 @@ std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, con
 	for (const auto offset : dartCls.DroppedFieldOffsets())
 		typeOfField.emplace(offset, DartCode{ "dynamic" });
 
-	const auto store = dart::IsolateGroup::Current()->object_store();
-	const auto& indexField = dart::Field::Handle(store->enum_index_field());
-	const auto& nameField = dart::Field::Handle(store->enum_name_field());
 	std::map<int64_t, DartCode> valueAtIndex;
 	auto& instance = dart::Instance::Handle();
 	for (const auto constant : constants) {
 		instance = constant;
-		DartCode value{ dart::String::Cast(dart::Object::Handle(instance.GetField(nameField))).ToCString() };
+		DartCode value{ enumName(instance) };
 		std::string arguments;
 		for (const auto offset : std::views::keys(typeOfField)) {
 			const auto argument = enumFieldValue(instance, offset, fieldsConstructorOfClassId);
@@ -77,7 +98,7 @@ std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, con
 		}
 		if (!typeOfField.empty())
 			value.text += "(" + arguments + ")";
-		valueAtIndex.emplace(dart::Smi::Cast(dart::Object::Handle(instance.GetField(indexField))).Value(), std::move(value));
+		valueAtIndex.emplace(enumIndex(instance), std::move(value));
 	}
 
 	std::vector<DartCode> declarations;

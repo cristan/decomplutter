@@ -55,8 +55,9 @@ struct JoinVariable {
 // The value and the constants of a `switch`, as Dart.
 struct SwitchedValue {
 	Expression value;
-	// The constant for each entry of the table that it jumps through.
+	// The constant for each entry of the table that it jumps through, such as `AppLocale.ar`.
 	std::vector<std::string> constants;
+	bool coversWholeEnum;
 };
 
 // A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
@@ -191,6 +192,7 @@ private:
 
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
+	std::optional<SwitchedValue> enumSwitchedOnBy(const JumpThroughTableInstr* jump, const SwitchedInt& number, Consumed& consumed);
 	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
 	std::optional<Condition> hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const;
 	bool mayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const;

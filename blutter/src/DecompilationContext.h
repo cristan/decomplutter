@@ -6,6 +6,7 @@
 #include "FunctionContexts.h"
 #include "Ssa.h"
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -16,6 +17,8 @@ struct DecompilationContext {
 	bool isObfuscated;
 	// The closures that dart/ writes inside each function.
 	const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures;
+	// The names of each enum's values, by class id and then by index, without the values that the compiler dropped.
+	std::unordered_map<intptr_t, std::map<int64_t, std::string>> enumValueNames;
 	std::unordered_map<uint64_t, std::string> anchorsByAddress;
 	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;

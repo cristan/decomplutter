@@ -45,6 +45,11 @@ void main() {
     expect(AppLocale.fr.localName, 'Français');
   });
 
+  test('describes the locale that was shown before the new one', () {
+    expect(switchOnEnumFromChangedField(AppLocale.ar), '0: ltr');
+    expect(switchOnEnumFromChangedField(AppLocale.en), '1: rtl');
+  });
+
   test('a purchase gives an empty map', () {
     expect(mapWithUnusedEnumAsKey(PurchaseItem.donate5), {});
   });

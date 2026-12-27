@@ -491,7 +491,7 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 }
 
 DartStatement BodyEmitter::switchStatement(const TableSwitch& tableSwitch) {
-	const auto& [value, constants] = tableSwitch.switched;
+	const auto& [value, constants, coversWholeEnum] = tableSwitch.switched;
 	const auto& targets = tableSwitch.jump->targets;
 	std::vector<int> targetBlocks;
 	std::map<int, std::vector<std::string>> constantsOfBlock;
@@ -513,8 +513,8 @@ DartStatement BodyEmitter::switchStatement(const TableSwitch& tableSwitch) {
 		statement.body.push_back(std::move(switchCase));
 	}
 	statement.body = WithEqualCasesMerged(std::move(statement.body));
-	// The value always has an entry in the table, but Dart doesn't know that.
-	if (!tableSwitch.defaultBlock)
+	// The value always has an entry in the table, but Dart only knows that when the cases cover a whole enum.
+	if (!tableSwitch.defaultBlock && !coversWholeEnum)
 		statement.body.back().isDefault = true;
 	return statement;
 }

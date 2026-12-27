@@ -861,7 +861,7 @@ std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByP
 DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
 	const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure)
 {
-	DecompilationContext context{ .isObfuscated = isObfuscated, .closures = closures, .dispatchedMembers = DispatchedMembers(app) };
+	DecompilationContext context{ .isObfuscated = isObfuscated, .closures = closures, .enumValueNames = enumValueNames(), .dispatchedMembers = DispatchedMembers(app) };
 	for (const auto& [entryAddr, dartFn] : app.functions) {
 		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;

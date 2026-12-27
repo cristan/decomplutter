@@ -236,14 +236,38 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 
 std::optional<SwitchedValue> FunctionValues::ValueSwitchedOnBy(const JumpThroughTableInstr* jump, Consumed& consumed) {
 	const auto number = code.IntSwitchedOnBy(jump);
+	if (auto switched = enumSwitchedOnBy(jump, number, consumed))
+		return switched;
 	const auto index = Immediate(LoadedConstant(number.value));
 	const auto value = index ? literal(std::to_string(*index >> dart::kSmiTagSize)) : ObjectValue(number.value, consumed);
 	if (!value)
 		return std::nullopt;
 	consumed.instructions.insert(number.instructionAddrs.begin(), number.instructionAddrs.end());
-	SwitchedValue switched{ .value = *value };
+	SwitchedValue switched{ .value = *value, .coversWholeEnum = false };
 	for (int64_t i = 0; i < (int64_t)jump->targets.size(); ++i)
 		switched.constants.push_back(std::to_string(number.first + i));
+	return switched;
+}
+
+std::optional<SwitchedValue> FunctionValues::enumSwitchedOnBy(const JumpThroughTableInstr* jump, const SwitchedInt& number, Consumed& consumed) {
+	const auto* load = code.FieldLoadOf(number.value);
+	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	const auto* cls = object != nullptr ? classWithFieldsOf(object) : nullptr;
+	const auto& indexField = dart::Field::Handle(dart::IsolateGroup::Current()->object_store()->enum_index_field());
+	if (cls == nullptr || (intptr_t)load->offset + dart::kHeapObjectTag != indexField.TargetOffset() || !names.IsNameable(*cls) || order.MayChangeFieldsBetween(load->Start(), jump->Start()))
+		return std::nullopt;
+	const auto nameAtIndex = decompilationContext.enumValueNames.find(cls->Id());
+	const auto indexes = std::views::iota(number.first, number.first + (int64_t)jump->targets.size());
+	if (nameAtIndex == decompilationContext.enumValueNames.end() || !std::ranges::all_of(indexes, [&](int64_t index) { return nameAtIndex->second.contains(index); }))
+		return std::nullopt;
+	const auto value = ObjectAt(load->Start(), load->objReg, consumed);
+	if (!value)
+		return std::nullopt;
+	SwitchedValue switched{ .value = *value, .coversWholeEnum = nameAtIndex->second.size() == jump->targets.size() };
+	for (const int64_t index : indexes)
+		switched.constants.push_back(names.ClassName(*cls, consumed) + "." + nameAtIndex->second.at(index));
+	consumed.instructions.insert(number.instructionAddrs.begin(), number.instructionAddrs.end());
+	consumed.instructions.insert(load->Start());
 	return switched;
 }
 

@@ -165,6 +165,35 @@ enum AppLocale {
   };
 }
 
+AppLocale shownLocale = AppLocale.en;
+
+@neverInline
+String switchOnEnumFromChangedField(AppLocale newLocale) {
+  final locale = shownLocale;
+  final index = locale.index;
+  shownLocale = newLocale;
+  switch (locale) {
+    case AppLocale.ar:
+    case AppLocale.fa:
+      return '$index: rtl';
+    case AppLocale.en:
+    case AppLocale.az:
+    case AppLocale.be:
+    case AppLocale.bg:
+    case AppLocale.bn:
+    case AppLocale.ca:
+    case AppLocale.cs:
+    case AppLocale.da:
+    case AppLocale.de:
+    case AppLocale.el:
+    case AppLocale.et:
+    case AppLocale.eu:
+    case AppLocale.fi:
+    case AppLocale.fr:
+      return '$index: ltr';
+  }
+}
+
 /// No code uses `neutral`, so the compiler drops it.
 enum SchemeVariant {
   monochrome('monochrome'),
@@ -215,6 +244,7 @@ void exerciseEnums() {
   use(enumCompareTo(unknown(), unknown()));
   use(Coin.byCents);
   use(unknown<AppLocale>().localName);
+  use(switchOnEnumFromChangedField(unknown()));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot));
   use(mapWithUnusedEnumAsKey(PurchaseItem.donate5));
