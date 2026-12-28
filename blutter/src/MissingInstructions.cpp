@@ -78,7 +78,7 @@ std::set<uint64_t> MissingInstructions::nextToShowAmong(const std::function<bool
 	std::set<uint64_t> readyAddrs, blockedAllocationAddrs, allocationAddrs, partAddrs, loadAddrs, blockingAddrs;
 	std::set<const SsaValue*> visited;
 	for (ILInstr* il : missing | std::views::values | std::views::filter(predicate)) {
-		if (const auto blocking = unwritableValuesReadBy(il); !blocking.empty()) {
+		if (const auto& blocking = unwritableValuesReadBy(il); !blocking.empty()) {
 			for (SsaValue* value : blocking)
 				addDefinitions(value, blockingAddrs, visited);
 			continue;
@@ -249,11 +249,22 @@ bool MissingInstructions::isResultOfUnwrittenCall(const SsaValue* value) const {
 }
 
 bool MissingInstructions::isWritable(SsaValue* value) {
-	Consumed ignored;
-	return statements.Contexts().IsContext(value) || statements.Values().ObjectValue(value, ignored).has_value();
+	const auto [known, isNew] = knownIsWritable.try_emplace(value);
+	if (isNew) {
+		Consumed ignored;
+		known->second = statements.Contexts().IsContext(value) || statements.Values().ObjectValue(value, ignored).has_value();
+	}
+	return known->second;
 }
 
-std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) {
+const std::vector<SsaValue*>& MissingInstructions::unwritableValuesReadBy(ILInstr* il) {
+	const auto [known, isNew] = knownUnwritableValuesReadBy.try_emplace({ il, splitsOperations });
+	if (isNew)
+		known->second = findUnwritableValuesReadBy(il);
+	return known->second;
+}
+
+std::vector<SsaValue*> MissingInstructions::findUnwritableValuesReadBy(ILInstr* il) {
 	if (!splitsOperations) {
 		std::vector<SsaValue*> values;
 		if (const auto* operation = operations.Containing(il->Start()))
@@ -310,7 +321,7 @@ void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& ad
 		return;
 	}
 	if (ILInstr* definition = code.DefinitionOf(value)) {
-		const auto blocking = unwritableValuesReadBy(definition);
+		const auto& blocking = unwritableValuesReadBy(definition);
 		// In a loop, a conversion can read the variable that waits for it.
 		if (blocking.empty() || (showsAllConversions && ConvertsInt(definition)))
 			addrs.insert(definition->Start());

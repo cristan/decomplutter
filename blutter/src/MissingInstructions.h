@@ -5,6 +5,7 @@
 #include <bitset>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -49,6 +50,8 @@ private:
 	const std::set<uint64_t> written;
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> addrsReading;
 	std::set<std::pair<uint64_t, ILInstr*>> missing;
+	std::unordered_map<const SsaValue*, bool> knownIsWritable;
+	std::map<std::pair<ILInstr*, bool>, std::vector<SsaValue*>> knownUnwritableValuesReadBy;
 	bool splitsOperations = false;
 	bool showsAllConversions = false;
 
@@ -69,7 +72,8 @@ private:
 	Readers readersOf(const SsaValue* value) const;
 	bool isResultOfUnwrittenCall(const SsaValue* value) const;
 	bool isWritable(SsaValue* value);
-	std::vector<SsaValue*> unwritableValuesReadBy(ILInstr* il);
+	const std::vector<SsaValue*>& unwritableValuesReadBy(ILInstr* il);
+	std::vector<SsaValue*> findUnwritableValuesReadBy(ILInstr* il);
 	static bool isLoadOrConversion(ILInstr* il);
 	bool hasWritableResult(ILInstr* il);
 	bool isPartOfOtherStatement(ILInstr* il);
