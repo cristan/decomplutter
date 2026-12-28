@@ -85,6 +85,8 @@ set(SRCS
     DispatchTableText.h
     DispatchedMembers.cpp
     DispatchedMembers.h
+    DoubleWriter.cpp
+    DoubleWriter.h
     ElfHelper.cpp
     ElfHelper.h
     EvaluationOrder.cpp

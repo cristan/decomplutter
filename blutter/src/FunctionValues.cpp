@@ -79,7 +79,7 @@ bool mayBeSmi(const VarValue* value) {
 FunctionValues::FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()),
-	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), types(code, decompilationContext, contexts, operations, order), describesUnwritableValues(describesUnwritableValues), capturedVariableDeclarations(capturedVariableDeclarations), takenNames(contexts.VariableNames()) {
+	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), types(code, decompilationContext, contexts, operations, order), doubles(code, order, shown, types, ObjectValueWriter()), describesUnwritableValues(describesUnwritableValues), capturedVariableDeclarations(capturedVariableDeclarations), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -189,7 +189,7 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 	static const std::unordered_map<arm64_cc, std::string> signedOperators{
 		{ ARM64_CC_EQ, "==" }, { ARM64_CC_NE, "!=" }, { ARM64_CC_LT, "<" }, { ARM64_CC_LE, "<=" }, { ARM64_CC_GT, ">" }, { ARM64_CC_GE, ">=" } };
 	if (auto* compareDouble = code.DoubleCompareReadBy(il))
-		return conditionOfDoubles(compareDouble, cc, consumed);
+		return doubles.ConditionOfDoubles(compareDouble, cc, consumed);
 	CompareInstr* compare = code.CompareReadBy(il);
 	const auto op = signedOperators.find(cc);
 	if (const auto test = code.ClassIdTestReadBy(il, cc))
@@ -715,7 +715,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 			consumed.instructions.insert(il->Start());
 		return computed;
 	}
-	if (auto computed = doubleExpression(value, consumed))
+	if (auto computed = doubles.DoubleExpression(value, consumed))
 		return computed;
 	if (auto closure = CreatedClosureExpression(code, contexts, names, nameOfClosure, *this, value, consumed))
 		return closure;
@@ -875,31 +875,12 @@ std::optional<std::string> FunctionValues::createdOrLiteralType(SsaValue* value)
 	return type != literalTypes.end() ? std::optional(type->second) : std::nullopt;
 }
 
-bool FunctionValues::isPartOfDoubleExpression(ILInstr* il) const {
-	switch (il->Kind()) {
-	case ILInstr::BinaryDoubleOp:
-	case ILInstr::CallMathFunction:
-	case ILInstr::DoubleToInt:
-	case ILInstr::NegateDouble:
-	case ILInstr::Int64ToDouble:
-	case ILInstr::ConvertFloat32:
-	case ILInstr::CompareDouble:
-		return true;
-	case ILInstr::AllocateObject:
-		return static_cast<AllocateObjectInstr*>(il)->dartCls.Id() == dart::kDoubleCid;
-	case ILInstr::StoreField:
-		return code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->objReg)) == il;
-	default:
-		return false;
-	}
-}
-
 bool FunctionValues::canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const {
 	const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
 	return std::ranges::all_of(instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
-		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || isPartOfDoubleExpression(instruction)
+		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || IsPartOfDoubleExpression(code, instruction)
 			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| ((kind == ILInstr::LoadField || kind == ILInstr::LoadStaticField) && !order.MayChangeBefore(lastAddr, instruction));
 	});
@@ -1073,134 +1054,4 @@ std::optional<std::string> FunctionValues::paramText(SsaValue* value, Consumed& 
 		return std::nullopt;
 	consumed.add(render);
 	return render.text;
-}
-
-std::optional<Expression> FunctionValues::doubleExpression(SsaValue* value, Consumed& consumed) {
-	if (auto* store = code.StoreInBoxedDouble(value)) {
-		consumed.instructions.insert({ value->defAddr, store->Start() });
-		return ObjectAt(store->Start(), store->valReg, consumed);
-	}
-	ILInstr* il = code.DefinitionOf(value);
-	const auto operand = [&](A64::Register reg) { return ObjectAt(il->Start(), reg, consumed); };
-	// Dart converts an int operand of these operators to a double, unless both are ints. Its int / always gives a double.
-	const auto operandWithoutConversion = [&](A64::Register reg) { return numberBeforeConversion(il->Start(), reg, consumed); };
-	std::optional<Expression> written;
-	switch (il != nullptr ? il->Kind() : ILInstr::Unknown) {
-	case ILInstr::BinaryDoubleOp: {
-		auto* binary = static_cast<BinaryDoubleOpInstr*>(il);
-		const auto lhs = binary->op == '/' ? operandWithoutConversion(binary->lhsReg) : operand(binary->lhsReg);
-		const auto rhs = operandWithoutConversion(binary->rhsReg);
-		const int precedence = binary->op == '+' || binary->op == '-' ? kAdditivePrecedence : kMultiplicativePrecedence;
-		if (lhs && rhs)
-			written = Expression{ operandText(*lhs, precedence) + std::format(" {} ", binary->op) + operandText(*rhs, precedence + 1), precedence };
-		break;
-	}
-	case ILInstr::CallMathFunction:
-		written = mathCall(*static_cast<CallMathFunctionInstr*>(il), consumed);
-		break;
-	case ILInstr::DoubleToInt:
-		written = convertedToInt(*static_cast<DoubleToIntInstr*>(il), consumed);
-		break;
-	case ILInstr::NegateDouble:
-		if (const auto negated = operand(static_cast<NegateDoubleInstr*>(il)->srcReg))
-			written = Expression{ "-" + operandText(*negated, kPrimaryPrecedence), kPrefixPrecedence };
-		break;
-	case ILInstr::Int64ToDouble:
-		if (const auto converted = operand(static_cast<Int64ToDoubleInstr*>(il)->srcReg))
-			written = Expression{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()", kPrimaryPrecedence };
-		break;
-	case ILInstr::ConvertFloat32: {
-		const auto* convert = static_cast<ConvertFloat32Instr*>(il);
-		const auto isStoredInList = [&](uint64_t addr) { return code.InstructionAt(addr)->Kind() == ILInstr::StoreArrayElement || code.InstructionAt(addr)->Kind() == ILInstr::StoreField; };
-		// Storing in a Float32List rounds to 32 bits by itself.
-		// For any other use, this Dart wouldn't show the rounding.
-		if (!convert->isToFloat32 || (std::ranges::none_of(value->users, [](const SsaValue* user) { return user->replacedBy == nullptr; }) && std::ranges::all_of(order.ReadAddrs(value), isStoredInList)))
-			written = operand(convert->srcReg);
-		break;
-	}
-	case ILInstr::LoadField: {
-		auto* load = static_cast<LoadFieldInstr*>(il);
-		if (types.UnboxesDouble(*load))
-			written = ObjectAt(load->Start(), load->objReg, consumed);
-		break;
-	}
-	default:
-		break;
-	}
-	if (written)
-		consumed.instructions.insert(il->Start());
-	return written;
-}
-
-// Returns the int that the double was converted from, or else the double. A body mixed with assembly shows every conversion.
-std::optional<Expression> FunctionValues::numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed) {
-	const SsaValue* value = shown.textOf == nullptr ? code.ValueReadAt(addr, reg) : nullptr;
-	const auto* convert = value != nullptr && value->kind == SsaValue::Def ? code.InstructionOfKindAt<Int64ToDoubleInstr>(value->defAddr, ILInstr::Int64ToDouble) : nullptr;
-	return convert != nullptr ? ObjectAt(convert->Start(), convert->srcReg, consumed) : ObjectAt(addr, reg, consumed);
-}
-
-// Dart defines `x.round()` as `x.roundToDouble().toInt()`.
-std::optional<Expression> FunctionValues::convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed) {
-	SsaValue* number = code.ValueReadAt(convert.Start(), convert.srcReg);
-	auto* rounding = number != nullptr && number->kind == SsaValue::Def ? code.InstructionOfKindAt<CallMathFunctionInstr>(number->defAddr, ILInstr::CallMathFunction) : nullptr;
-	const bool isRound = rounding != nullptr && rounding->function.name == "roundToDouble" && convert.method == "toInt" && order.IsReadOnce(number) && !shown.addrs.contains(rounding->Start());
-	if (isRound)
-		consumed.instructions.insert(rounding->Start());
-	const auto converted = isRound ? ObjectAt(rounding->Start(), rounding->argumentRegs[0], consumed) : ObjectAt(convert.Start(), convert.srcReg, consumed);
-	return converted ? std::optional(Expression{ operandText(*converted, kPrimaryPrecedence) + "." + (isRound ? "round" : convert.method) + "()", kPrimaryPrecedence }) : std::nullopt;
-}
-
-std::optional<Expression> FunctionValues::mathCall(const CallMathFunctionInstr& call, Consumed& consumed) {
-	const auto& function = call.function;
-	std::vector<Expression> arguments;
-	for (const auto reg : call.argumentRegs) {
-		const bool isReceiver = function.kind != MathFunction::Kind::TopLevel && arguments.empty();
-		auto argument = function.needsDoubleArguments || isReceiver ? ObjectAt(call.Start(), reg, consumed) : numberBeforeConversion(call.Start(), reg, consumed);
-		if (!argument)
-			return std::nullopt;
-		arguments.push_back(std::move(*argument));
-	}
-	if (function.kind == MathFunction::Kind::Operator)
-		return Expression{ operandText(arguments[0], kMultiplicativePrecedence) + " " + function.name + " " + operandText(arguments[1], kMultiplicativePrecedence + 1), kMultiplicativePrecedence };
-	consumed.usesMathLibrary |= function.kind == MathFunction::Kind::TopLevel;
-	DartText text = function.kind == MathFunction::Kind::TopLevel ? "math." + function.name + "(" + arguments[0].text : operandText(arguments[0], kPrimaryPrecedence) + "." + function.name + "(";
-	if (arguments.size() == 2)
-		text += (function.kind == MathFunction::Kind::TopLevel ? ", " : "") + arguments[1].text;
-	// Dart declares pow to return a num.
-	return Expression{ text + (function.name == "pow" ? ").toDouble()" : ")"), kPrimaryPrecedence };
-}
-
-// `!(a < b)` isn't `a >= b` when one of them is NaN.
-std::optional<Condition> FunctionValues::conditionOfDoubles(CompareDoubleInstr* compare, arm64_cc cc, Consumed& consumed) {
-	struct OrderedCondition {
-		std::string op;
-		std::string opWithSwappedOperands;
-		bool isNegated;
-	};
-	static const std::unordered_map<arm64_cc, OrderedCondition> conditions{
-		{ ARM64_CC_EQ, { "==", "==", false } }, { ARM64_CC_NE, { "==", "==", true } }, { ARM64_CC_GT, { ">", "<", false } }, { ARM64_CC_LE, { ">", "<", true } },
-		{ ARM64_CC_GE, { ">=", "<=", false } }, { ARM64_CC_LT, { ">=", "<=", true } }, { ARM64_CC_MI, { "<", ">", false } }, { ARM64_CC_PL, { "<", ">", true } },
-		{ ARM64_CC_LS, { "<=", ">=", false } }, { ARM64_CC_HI, { "<=", ">=", true } } };
-	const auto lhs = numberBeforeConversion(compare->Start(), compare->lhsReg, consumed);
-	const auto rhs = numberBeforeConversion(compare->Start(), compare->rhsReg, consumed);
-	if (!lhs || !rhs)
-		return std::nullopt;
-	consumed.instructions.insert(compare->Start());
-	if (cc == ARM64_CC_VS || cc == ARM64_CC_VC) {
-		if (compare->lhsReg != compare->rhsReg)
-			return std::nullopt;
-		const Condition isNaN{ operandText(*lhs, kPrimaryPrecedence) + ".isNaN", "!" + operandText(*lhs, kPrimaryPrecedence) + ".isNaN" };
-		return cc == ARM64_CC_VS ? isNaN : isNaN.Negated();
-	}
-	const auto condition = conditions.find(cc);
-	if (condition == conditions.end())
-		return std::nullopt;
-	const auto& [op, opWithSwappedOperands, isNegated] = condition->second;
-	const int precedence = op == "==" ? kEqualityPrecedence + 1 : kRelationalPrecedence + 1;
-	// The compiler turns `x < 0.0` into `0.0 > x`.
-	const auto text = code.LoadedConstant(code.ValueReadAt(compare->Start(), compare->lhsReg)) != nullptr
-		? operandText(*rhs, precedence) + " " + opWithSwappedOperands + " " + operandText(*lhs, precedence)
-		: operandText(*lhs, precedence) + " " + op + " " + operandText(*rhs, precedence);
-	const Condition ordered{ text, op == "==" ? operandText(*lhs, precedence) + " != " + operandText(*rhs, precedence) : "!(" + text + ")" };
-	return isNegated ? ordered.Negated() : ordered;
 }

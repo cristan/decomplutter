@@ -1,5 +1,6 @@
 #pragma once
 #include "DartLiterals.h"
+#include "DoubleWriter.h"
 #include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
@@ -164,6 +165,7 @@ private:
 	NullChecks& nullChecks;
 	const ShownAssembly& shown;
 	ValueTypes types;
+	DoubleWriter doubles;
 	bool describesUnwritableValues;
 	CapturedVariableDeclarations capturedVariableDeclarations;
 	std::set<std::string> takenNames;
@@ -213,10 +215,4 @@ private:
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
-	std::optional<Expression> doubleExpression(SsaValue* value, Consumed& consumed);
-	bool isPartOfDoubleExpression(ILInstr* il) const;
-	std::optional<Expression> numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed);
-	std::optional<Expression> convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed);
-	std::optional<Expression> mathCall(const CallMathFunctionInstr& call, Consumed& consumed);
-	std::optional<Condition> conditionOfDoubles(CompareDoubleInstr* compare, arm64_cc cc, Consumed& consumed);
 };
