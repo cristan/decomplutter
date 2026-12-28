@@ -229,8 +229,7 @@ std::optional<Condition> FunctionValues::ConditionReadBy(const ILInstr* il, arm6
 		return isSame && cc == ARM64_CC_NE ? std::optional(isSame->Negated()) : isSame;
 	}
 	const auto lhs = UnboxedIntAt(compare->Start(), compare->lhs.reg, consumed);
-	const auto immediate = code.ImmediateReadAt(compare->Start(), compare->rhs);
-	const auto rhs = immediate ? std::optional<DartText>(std::to_string(comparesWithNegative ? -*immediate : *immediate)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
+	const auto rhs = compare->rhs.kind == CompareInstr::Operand::Imm ? std::optional<DartText>(std::to_string(comparesWithNegative ? -compare->rhs.imm : compare->rhs.imm)) : UnboxedIntAt(compare->Start(), compare->rhs.reg, consumed);
 	if (!lhs || !rhs)
 		return std::nullopt;
 	return comparison(*lhs, op->second, *rhs);
@@ -347,8 +346,9 @@ std::optional<Condition> FunctionValues::conditionOfSameObject(CompareInstr* com
 }
 
 std::optional<DartText> FunctionValues::UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed) {
-	SsaValue* value = code.ValueReadAt(addr, reg);
-	const auto number = value != nullptr ? ObjectValue(value, consumed) : std::nullopt;
+	if (code.ValueReadAt(addr, reg) == nullptr && !Immediate(code.ConstantReadAt(addr, reg)))
+		return std::nullopt;
+	const auto number = calculationOperand(addr, reg, consumed);
 	return number ? std::optional(operandText(*number, kRelationalPrecedence + 1)) : std::nullopt;
 }
 
@@ -356,9 +356,15 @@ std::optional<Expression> FunctionValues::selectedValue(SelectInstr* select, Con
 	// A conditional repeats its operands, so nesting `min` calls would double the Dart with each one.
 	if (select->form != SelectInstr::Form::Csel || code.IsNestedSelect(select))
 		return std::nullopt;
+	const auto result = reaching.defOf.find({ select->Start(), (int)select->dstReg });
+	const auto valueIn = [&](A64::Register reg) {
+		const auto* value = code.ValueReadAt(select->Start(), reg);
+		const auto number = value != nullptr && result != reaching.defOf.end() ? AssignedInt(result->second, value) : std::nullopt;
+		return number ? std::optional(literal(std::to_string(*number))) : ObjectAt(select->Start(), reg, consumed);
+	};
 	const auto condition = ConditionReadBy(select, select->cc, consumed);
-	const auto trueValue = ObjectAt(select->Start(), select->trueVal.reg, consumed);
-	const auto falseValue = ObjectAt(select->Start(), select->falseVal.reg, consumed);
+	const auto trueValue = valueIn(select->trueVal.reg);
+	const auto falseValue = valueIn(select->falseVal.reg);
 	return condition && trueValue && falseValue ? std::optional(choice(*condition, *trueValue, *falseValue)) : std::nullopt;
 }
 

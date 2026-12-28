@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:math' show Random;
+import 'dart:typed_data';
 
 import 'support.dart';
 
@@ -289,6 +290,9 @@ String intToHex(int a) => a.toRadixString(16);
 int mathMin(int a, int b) => math.min(a, b);
 
 @neverInline
+Uint8List mathMaxWithConstant(int bytesPerRow, int rows) => Uint8List(math.max(bytesPerRow * rows, 1));
+
+@neverInline
 double mathMax(double a, double b) => math.max(a, b);
 
 @neverInline
@@ -386,6 +390,7 @@ void exerciseMath() {
   use(doubleToStringAsFixed(unknown()));
   use(intToHex(unknown()));
   use(mathMin(unknown(), unknown()));
+  use(mathMaxWithConstant(unknown(), unknown()));
   use(mathMax(unknown(), unknown()));
   use(mathSqrt(unknown()));
   use(mathPow(unknown(), unknown()));

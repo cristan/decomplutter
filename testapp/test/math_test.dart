@@ -117,6 +117,11 @@ void main() {
     expect(mathMax(0.5, double.nan).isNaN, true);
   });
 
+  test('makes room for each row of an image, and for one byte when it has no rows', () {
+    expect(mathMaxWithConstant(3, 2), [0, 0, 0, 0, 0, 0]);
+    expect(mathMaxWithConstant(3, 0), [0]);
+  });
+
   test('gives a rest that is never negative, or no number when dividing by zero', () {
     expect(doubleModulo(-0.5, 360.0), 359.5);
     expect(doubleModulo(360.5, 360.0), 0.5);
