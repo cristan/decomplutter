@@ -20,6 +20,8 @@ set(SRCS
     Constants_arm64.cpp
     ConstructorFields.cpp
     ConstructorFields.h
+    CreatedClosureExpression.cpp
+    CreatedClosureExpression.h
     DartApp.cpp
     DartApp.h
     DartCallSites.cpp
