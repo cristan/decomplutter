@@ -83,6 +83,19 @@ class Scope:
 
 def checkout_flutter(commit: str) -> str | None:
     """Returns the directory with Flutter's source at the commit, or nothing when it can't be downloaded."""
+    # A matching Flutter checkout may already be available locally.  The command
+    # line option historically called this value ``--flutter-commit``, but the
+    # analysis orchestration also passes a pinned checkout path so that an
+    # offline, reproducible run does not need to contact GitHub.  Treat an
+    # existing checkout as the authoritative source instead of trying to use
+    # the path as a Git object name.
+    local_dir = os.path.abspath(os.path.expanduser(commit))
+    if os.path.isdir(local_dir):
+        package_dir = os.path.join(local_dir, PACKAGE_DIR)
+        dart_ui = os.path.join(local_dir, DART_UI_DIR, 'ui.dart')
+        if os.path.isdir(package_dir) and os.path.isfile(dart_ui):
+            return local_dir
+        return None
     checkout_dir = os.path.join(SDK_DIR, 'flutter-' + commit)
     if os.path.exists(checkout_dir):
         return checkout_dir
@@ -105,6 +118,32 @@ def checkout_flutter(commit: str) -> str | None:
             if not os.path.exists(checkout_dir):
                 raise
     return checkout_dir
+
+
+def flutter_cache_name(value: str) -> str:
+    """Return a stable, filesystem-safe cache component for a commit or checkout path."""
+    local_dir = os.path.abspath(os.path.expanduser(value))
+    if os.path.isdir(local_dir):
+        # A path alone is not an input identity.  A worktree can be rebased or
+        # have local edits while keeping the same directory name, so hash the
+        # source files that source_classes() actually parses.  This also makes
+        # two equivalent checkouts share a cache safely.
+        digest = hashlib.sha256()
+        for relative_root in (PACKAGE_DIR, DART_UI_DIR):
+            root = os.path.join(local_dir, relative_root)
+            if not os.path.isdir(root):
+                continue
+            for directory, _, files in os.walk(root):
+                for filename in sorted(files):
+                    if not filename.endswith('.dart'):
+                        continue
+                    path = os.path.join(directory, filename)
+                    relative = os.path.relpath(path, local_dir).replace(os.sep, '/')
+                    digest.update(relative.encode())
+                    with open(path, 'rb') as stream:
+                        digest.update(stream.read())
+        return 'local-' + digest.hexdigest()[:16]
+    return value
 
 
 def as_declared(value, declared_type: str):
@@ -280,6 +319,11 @@ class DartSource:
 
     def holds_function(self, declaration: Declaration, declared: Field) -> bool:
         return is_function_type(declared.type) or self.resolve_type(declaration.library, declared.type) is True
+
+    def holds_function(self, declaration: Declaration, declared: Field) -> bool:
+        prefix, _, name = declared.type.split('<')[0].removesuffix('?').rpartition('.')
+        _, library = self.resolve(declaration.library, name, prefix or None)
+        return is_function_type(declared.type) or (library is not None and name in library.function_types)
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
@@ -513,17 +557,17 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
-def method_lines(name: str, returned_type: str, is_static: bool, has_fixed_parameters: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
+def method_lines(name: str, returned_type: str, is_static: bool, has_fixed_parameters: bool, is_generic: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
     used = [parameter for parameter in parameters if parameter.name in used_names]
-    return [('method', name, returned_type, 'static' if is_static else '', 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))] \
-        + [('argument', parameter.name, parameter.type) for parameter in parameters]
+    return [('method', name, returned_type, 'static' if is_static else '', 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)), 'generic' if is_generic else '')] \
+        + [('argument', parameter.name, parameter.type, 'named' if parameter.is_named else '', 'required' if parameter.is_required else '') for parameter in parameters]
 
 
 def function_lines(functions: list[Function]) -> list[tuple]:
     lines = []
     for function in functions:
         has_fixed_parameters = not function.is_generic and all(parameter.is_required and not parameter.is_named for parameter in function.parameters)
-        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, function.is_static, has_fixed_parameters, function.parameters, function.used_names)
+        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, function.is_static, has_fixed_parameters, function.is_generic, function.parameters, function.used_names)
     return lines
 
 
@@ -674,13 +718,19 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
-                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
+                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
                 + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):
                 declared, declaring_library = source.resolve(library, name)
                 lines.append(('type', name, declaring_library.uri if isinstance(declared, Declaration) else ''))
-            if declaration.is_abstract or declaration.kind != 'class' or not source.layers(declaration):
+            # Abstract Flutter classes can own fields and constructors that
+            # concrete subclasses forward with `super.` parameters.  Keep
+            # their constructor metadata even though the abstract class is
+            # never instantiated directly.  Omitting it breaks inherited
+            # field-to-parameter reconstruction for widgets such as
+            # ButtonStyleButton/TextButton.
+            if declaration.kind != 'class' or not source.layers(declaration):
                 continue
             for constructor in declaration.constructors.values():
                 if constructor.name.startswith('_'):
@@ -709,7 +759,7 @@ def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInf
     for path in (__file__, dart_declarations.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
-    path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}
+    path_of = {commit: os.path.join(directory, f'flutter-{flutter_cache_name(commit)}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}
     path_without_flutter = os.path.join(directory, f'dart-{dart_info.version}_{version.hexdigest()[:8]}.txt')
     for path in path_of.values() if flutter_commits is not None else [path_without_flutter]:
         if os.path.exists(path):

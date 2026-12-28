@@ -27,6 +27,44 @@ String switchExpressionOnEnum(Flavor flavor) => switch (flavor) {
 @neverInline
 String enumName(Flavor flavor) => flavor.name;
 
+/// Exercises the public enum `name` getter from a non-enum receiver owner.
+/// This guards the emitter against using only the enclosing function class to
+/// decide whether the AOT `_name` access is the public getter.
+class EnumNameConsumer {
+  @neverInline
+  String render(Flavor flavor) => 'Flavor.${flavor.name}';
+}
+
+/// A same-library private member named `_name` must remain private. It is not
+/// the SDK enum backing access and must not be rewritten to `.name`.
+class PrivateNameHolder {
+  final String _name;
+
+  const PrivateNameHolder(this._name);
+
+  @neverInline
+  String read() => _name;
+}
+
+/// A private method with the same spelling is a negative control for the
+/// Enum.name lowering rule.
+class PrivateNameMethodHolder {
+  @neverInline
+  String _name() => 'private-method';
+
+  @neverInline
+  String read() => _name();
+}
+
+@neverInline
+String enumNameFromNonEnumOwner(Flavor flavor) => EnumNameConsumer().render(flavor);
+
+@neverInline
+String privateNameFromNonEnumOwner() => const PrivateNameHolder('private').read();
+
+@neverInline
+String privateNameMethodFromNonEnumOwner() => PrivateNameMethodHolder().read();
+
 @neverInline
 int enumIndex(Flavor flavor) => flavor.index;
 
@@ -225,6 +263,9 @@ void exerciseEnums() {
   use(switchOnEnum(unknown()));
   use(switchExpressionOnEnum(unknown()));
   use(enumName(unknown()));
+  use(enumNameFromNonEnumOwner(unknown()));
+  use(privateNameFromNonEnumOwner());
+  use(privateNameMethodFromNonEnumOwner());
   use(enumIndex(unknown()));
   use(enumValues());
   use(enumByName(unknown()));
