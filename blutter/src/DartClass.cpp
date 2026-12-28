@@ -118,6 +118,13 @@ DartFunction* DartClass::AddFunction(const dart::ObjectPtr funcPtr)
 	return dartFn;
 }
 
+DartFunction* DartClass::AddFunction(const dart::FunctionPtr namesake, const DartFunction& withSameCode, bool isNameCertain)
+{
+	auto dartFn = new DartFunction(*this, namesake, withSameCode, isNameCertain);
+	functions.push_back(dartFn);
+	return dartFn;
+}
+
 DartFunction* DartClass::AddFunction(const dart::Code& code)
 {
 	auto dartFn = new DartFunction(*this, code);
@@ -400,7 +407,7 @@ bool DartClass::IsSubtypeOf(const DartClass& type) const
 
 bool DartClass::HasOwnVersionOf(const DartFunction& method) const
 {
-	return this != &method.Class() && !method.Class().IsSubclassOf(*this) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name(); });
+	return this != &method.Class() && !method.Class().IsSubclassOf(*this) && std::ranges::any_of(functions, [&](const DartFunction* function) { return !isNonImplicitClosure(*function) && function->Name() == method.Name() && function->Address() != method.Address(); });
 }
 
 bool DartClass::HasOrInherits(const DartFunction& method) const

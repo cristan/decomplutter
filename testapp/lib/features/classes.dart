@@ -593,6 +593,89 @@ class Room {
 @neverInline
 Room createRoom(Fan fan, Lamp lamp) => Room(fan, lamp);
 
+abstract class Translations {
+  String get online;
+
+  String get name;
+
+  String get nameOfFavorite;
+}
+
+class GermanTranslations extends Translations {
+  @override
+  @neverInline
+  String get online => 'Online';
+
+  @override
+  @neverInline
+  String get name => 'Name';
+
+  @override
+  @neverInline
+  String get nameOfFavorite => 'Name';
+}
+
+class DutchTranslations extends Translations {
+  @override
+  @neverInline
+  String get online => 'Online';
+
+  @override
+  @neverInline
+  String get name => 'Naam';
+
+  @override
+  @neverInline
+  String get nameOfFavorite => 'Apparaatnaam';
+}
+
+class FrenchTranslations extends Translations {
+  @override
+  @neverInline
+  String get online => 'En ligne';
+
+  @override
+  @neverInline
+  String get name => 'Nom';
+
+  @override
+  @neverInline
+  String get nameOfFavorite => 'Alias';
+}
+
+@neverInline
+String gettersWithEqualCode(Translations translations) =>
+    '${translations.online}, ${translations.name}, ${translations.nameOfFavorite}';
+
+class SelectedFiles extends Iterable<String> {
+  final List<String> names;
+
+  SelectedFiles(this.names);
+
+  @override
+  Iterator<String> get iterator => names.iterator;
+
+  @override
+  @neverInline
+  String toString() => names.join(', ');
+}
+
+class ReceivedFiles extends Iterable<String> {
+  final List<String> names;
+
+  ReceivedFiles(this.names);
+
+  @override
+  Iterator<String> get iterator => names.iterator;
+
+  @override
+  @neverInline
+  String toString() => names.join(', ');
+}
+
+@neverInline
+String overridesWithEqualCode(Iterable<String> files) => files.toString();
+
 class PriceFormatter {
   final String currency;
 
@@ -835,6 +918,11 @@ void exerciseClasses() {
   use(speaker.mute);
   use(videoCall.microphone.turnOff);
   use(speaker.volume);
+  use(gettersWithEqualCode(GermanTranslations()));
+  use(gettersWithEqualCode(DutchTranslations()));
+  use(gettersWithEqualCode(FrenchTranslations()));
+  use(overridesWithEqualCode(SelectedFiles(unknown())));
+  use(overridesWithEqualCode(ReceivedFiles(unknown())));
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));

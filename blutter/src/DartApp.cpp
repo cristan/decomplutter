@@ -157,8 +157,7 @@ void DartApp::LoadInfo()
 
 	linkParentFunctions();
 	linkFunctionsThatShareCode();
-	findOverridingClasses();
-	loadParameters();
+	loadParameters(AllFunctions());
 
 	loadCodeSizesFromInstructionsTable();
 	findDirectCalls();

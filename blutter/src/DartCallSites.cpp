@@ -484,7 +484,7 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 std::map<std::pair<int64_t, std::string>, ParametersInRegisters> DartDumper::parametersOfSelectors()
 {
 	std::map<std::pair<int64_t, std::string>, ParametersInRegisters> parametersOfSelector;
-	for (auto* dartFn : std::views::values(app.functions))
+	for (auto* dartFn : app.AllFunctions())
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			auto& parameters = parametersOfSelector[{ *selector, dartFn->Name() }];
 			const auto ofMethod = explicitParameters(*dartFn);

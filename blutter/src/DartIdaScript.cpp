@@ -251,7 +251,7 @@ void DartDumper::applyStruct4Ida(std::ostream& of)
 			if (dartCls->IsInternal())
 				continue;
 			for (auto dartFn : dartCls->Functions()) {
-				if (dartFn->PayloadSize() == 0)
+				if (dartFn->PayloadSize() == 0 || dartFn->MergedWith() != nullptr)
 					continue;
 
 				auto insns = disasmer.Disasm((uint8_t*)dartFn->PayloadAddress() + app.base(), dartFn->PayloadSize(), dartFn->Address());

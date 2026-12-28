@@ -247,13 +247,22 @@ bool DartDispatchTable::ObjectsOfTypeMayReceiveCallAt(int64_t offset, const Dart
 
 bool DartDispatchTable::mayDeclare(const DartClass& type, const std::string& memberName) const
 {
-	const auto* source = type.Source();
+	return !hasSourceNames(type) || hasMemberInSource(type, memberName);
+}
+
+// In an obfuscated app, only the members of Object still have the names that the source has.
+bool DartDispatchTable::hasSourceNames(const DartClass& type) const
+{
 	const bool isObject = type.Parent() == nullptr;
-	// In an obfuscated app, only the members of Object still have the names that the source has.
-	if (source == nullptr || (isObfuscated && !isObject))
-		return true;
-	const auto method = source->methods.find(memberName);
-	return (method != source->methods.end() && !method->second.isStatic) || std::ranges::find(source->fields, memberName, &SourceClass::Field::name) != source->fields.end();
+	return type.Source() != nullptr && (!isObfuscated || isObject);
+}
+
+bool DartDispatchTable::hasMemberInSource(const DartClass& type, const std::string& memberName) const
+{
+	if (!hasSourceNames(type))
+		return false;
+	const auto* method = type.SourceMethod(memberName);
+	return (method != nullptr && !method->isStatic) || std::ranges::find(type.Source()->fields, memberName, &SourceClass::Field::name) != type.Source()->fields.end();
 }
 
 std::set<const DartClass*> DartDispatchTable::typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const

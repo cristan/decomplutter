@@ -61,6 +61,7 @@ std::vector<DartFunction*> DartApp::AllFunctions() const
 		all.push_back(dartFn);
 	for (const auto& [_, dartFn] : functionsAtTakenAddresses)
 		all.push_back(dartFn);
+	all.insert(all.end(), mergedMembers.begin(), mergedMembers.end());
 	return all;
 }
 
@@ -425,7 +426,7 @@ void DartApp::findDirectCalls()
 	}
 }
 
-void DartApp::findOverridingClasses()
+void DartApp::FindOverridingClasses()
 {
 	for (const auto* dartCls : classes)
 		for (const auto* cls = dartCls != nullptr ? dartCls->Parent() : nullptr; cls != nullptr; cls = cls->Parent())
@@ -434,12 +435,12 @@ void DartApp::findOverridingClasses()
 					method->overridingClasses.push_back(dartCls);
 }
 
-void DartApp::loadParameters()
+void DartApp::loadParameters(const std::vector<DartFunction*>& dartFunctions)
 {
 	// extract function parameters
 	// Note: Signature is dropped in most function
 	auto& func = dart::Function::Handle();
-	for (auto* dartFn : AllFunctions()) {
+	for (auto* dartFn : dartFunctions) {
 		func = dartFn->ptr;
 		const auto sigPtr = func.signature();
 		if (!sigPtr.IsHeapObject())
@@ -522,6 +523,16 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 		auto dartFn = recoveredLibrary().topClass->AddFunction(epOffset, (uint64_t)size);
 		functions[dartFn->Address()] = dartFn;
 	}
+}
+
+void DartApp::AddMergedMembers()
+{
+	for (const auto& merged : dispatchTable.MergedMembers()) {
+		auto* dartFn = classes[merged.cls->Id()]->AddFunction(merged.namesake, *FunctionStartingAt(merged.addr)->AsFunction(), merged.isNameCertain);
+		dispatchTable.AddSelectorOffset(*dartFn, merged.offset);
+		mergedMembers.push_back(dartFn);
+	}
+	loadParameters(mergedMembers);
 }
 
 DartFunction& DartApp::AddFunctionAt(uint64_t addr)

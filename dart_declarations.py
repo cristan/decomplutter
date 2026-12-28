@@ -78,6 +78,7 @@ class Function:
     # 'get' or 'set' for a getter or setter, and '' for others.
     accessor: str
     is_static: bool
+    is_abstract: bool
     is_generic: bool
     type: str
     parameters: list[Parameter]
@@ -420,7 +421,7 @@ class Parser:
             self.at += 1
 
     def function(self, scope: Declaration | Library, native_name: str | None) -> bool:
-        self.take('external')
+        is_external = self.take('external')
         is_static = self.take('static')
         returned_type = ''
         if not self.is_accessor() and not self.is_next('operator') and not self.is_next('(', 1):
@@ -432,10 +433,11 @@ class Parser:
             self.type_arguments()
         parameters = self.parameters() if accessor != 'get' else []
         body_start = self.at
+        is_abstract = self.is_next(';') and not is_external
         returned_expression = self.try_parse(self.body_returning_expression)
         if returned_expression is None:
             self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_generic, returned_type, parameters, returned_expression, native_name, self.names_since(body_start)))
+        scope.functions.append(Function(name, accessor, is_static, is_abstract, is_generic, returned_type, parameters, returned_expression, native_name, self.names_since(body_start)))
         return True
 
     def names_since(self, start: int) -> set[str]:

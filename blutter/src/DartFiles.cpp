@@ -63,6 +63,11 @@ std::string sourceComment(const DartFunction* namedFunction)
 	return std::format("// Same code as {}({}) of {}\n", nameWithClass(*namedFunction), parameters, namedFunction->Class().DeclaringClass().Library().url);
 }
 
+std::string lostNameComment(const DartFunction& dartFn)
+{
+	return dartFn.IsNameCertain() ? "" : "// The app lacks this member's name: the one below is a guess, rarely wrong\n";
+}
+
 std::string dedentedByTwo(const std::string& text)
 {
 	std::istringstream lines(text);
@@ -105,7 +110,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	DartFunctionSource source{
 		.dartFn = code.dartFn,
 		.creationNumber = code.creationNumber,
-		.comments = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address()),
+		.comments = std::format("\n{}{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), lostNameComment(dartFn), dartFn.PayloadSize(), dartFn.Address()),
 		.declaration = signature.text,
 		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
 		.opening = (marker.empty() ? "" : " " + marker) + opening,
@@ -134,7 +139,7 @@ std::string commentedFunction(const DartFunction& dartFn, const std::string& asm
 {
 	std::ostringstream head;
 	dartFn.PrintHead(head);
-	return std::format("\n// {:#x} bytes at {:#x}\n// {}\n{}", dartFn.PayloadSize(), dartFn.Address(), head.str(), dedentedByTwo(asmComments(asmBody)));
+	return std::format("\n{}// {:#x} bytes at {:#x}\n// {}\n{}", lostNameComment(dartFn), dartFn.PayloadSize(), dartFn.Address(), head.str(), dedentedByTwo(asmComments(asmBody)));
 }
 
 // What to write of a class, enum or extension to its library's Dart file: the lines that declare its fields, constructor or enum values,
@@ -164,7 +169,7 @@ struct DartClassSource {
 // and when the wrapped function has no code or shares it with another function.
 DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 {
-	if (!dartFn.HasFunctionObject())
+	if (!dartFn.HasFunctionObject() || dartFn.MergedWith() != nullptr)
 		return nullptr;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	auto& target = dart::Function::Handle();

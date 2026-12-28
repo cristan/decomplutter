@@ -42,6 +42,7 @@ public:
 	~DartClass();
 
 	DartFunction* AddFunction(const dart::ObjectPtr funcPtr);
+	DartFunction* AddFunction(const dart::FunctionPtr namesake, const DartFunction& withSameCode, bool isNameCertain);
 	DartFunction* AddFunction(const dart::Code& code);
 	DartFunction* AddFunction(uint64_t epOffset, uint64_t sz);
 	DartField* AddField(const dart::ObjectPtr fieldPtr);

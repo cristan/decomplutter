@@ -84,6 +84,18 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	}
 }
 
+DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr namesake, const DartFunction& withSameCode, bool isNameCertain) : DartFunction(cls, namesake)
+{
+	ep_addr = withSameCode.ep_addr;
+	codePtr = withSameCode.codePtr;
+	payload_addr = withSameCode.payload_addr;
+	morphic_addr = withSameCode.morphic_addr;
+	size = withSameCode.size;
+	makesDirectCallOrCreatesObject = withSameCode.makesDirectCallOrCreatesObject;
+	mergedWith = &withSameCode;
+	this->isNameCertain = isNameCertain;
+}
+
 // kind should be raw code
 DartFunction::DartFunction(DartClass& cls, const dart::Code& code)
 	: DartFnBase(), cls(cls), parent(nullptr), ptr(dart::Function::null()), codePtr(code.ptr()), kind(NORMAL),
@@ -265,6 +277,8 @@ static std::string asyncMarkerShownBy(ILInstr* il)
 
 std::string DartFunction::AsyncMarker() const
 {
+	if (mergedWith != nullptr)
+		return mergedWith->AsyncMarker();
 	if (HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(ptr);
 		return func.IsAsyncFunction() ? "async" : func.IsAsyncGenerator() ? "async*" : func.IsSyncGenerator() ? "sync*" : "";

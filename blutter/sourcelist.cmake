@@ -148,6 +148,7 @@ set(SRCS
     MapLookup.cpp
     MemoryLimit.cpp
     MemoryLimit.h
+    MergedMembers.cpp
     MissingInstructions.cpp
     MissingInstructions.h
     MixedBody.cpp

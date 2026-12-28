@@ -622,7 +622,7 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	const auto kind = func.kind();
 	const bool hasSource = kind == dart::UntaggedFunction::kRegularFunction || kind == dart::UntaggedFunction::kGetterFunction
 		|| kind == dart::UntaggedFunction::kSetterFunction || kind == dart::UntaggedFunction::kConstructor
-		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer;
+		|| kind == dart::UntaggedFunction::kClosureFunction || kind == dart::UntaggedFunction::kFieldInitializer || dartFn.MergedWith() != nullptr;
 	if (!(hasSource || onlyExistsAsTearOff))
 		return std::nullopt;
 	const auto member = func.is_extension_member() || IsExtensionTypeMember(func) ? extensionMember(dartFn.Name()) : std::nullopt;
@@ -654,10 +654,12 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	const auto returnTypePrefix = !func.is_static() && returnType.text == "dynamic" ? "" : returnType.text + " ";
 	switch (kind) {
 	case dart::UntaggedFunction::kGetterFunction:
+	case dart::UntaggedFunction::kImplicitGetter:
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
 		return dartCodeOf(std::format("{}{}get {}", staticPrefix, returnTypePrefix, name), { returnType });
 	case dart::UntaggedFunction::kSetterFunction:
+	case dart::UntaggedFunction::kImplicitSetter:
 		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
 		return dartCodeOf(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text), { params });

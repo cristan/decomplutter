@@ -34,6 +34,8 @@ public:
 		SETTER,
 	};
 	explicit DartFunction(DartClass& cls, const dart::FunctionPtr ptr);
+	// for a member that shares its code, and has the name and kind of the namesake
+	explicit DartFunction(DartClass& cls, const dart::FunctionPtr namesake, const DartFunction& withSameCode, bool isNameCertain);
 	// for creating naked code (only used for obfuscated app)
 	explicit DartFunction(DartClass& cls, const dart::Code& code);
 	// for code listed only in the instructions table, whose Code object was dropped
@@ -105,6 +107,9 @@ public:
 	int DirectCallCount() const { return directCallCount; }
 	// The function that this `fn_0x...` is a copy of, if the app has its name.
 	const DartFunction* NamedFunction() const { return namedFunction; }
+	// For a MergedMember, the function that the app knows its code by, otherwise null.
+	const DartFunction* MergedWith() const { return mergedWith; }
+	bool IsNameCertain() const { return isNameCertain; }
 
 	// Returns the part of a constructor's name after its class, such as `of` for `List.of`, which is empty for an unnamed one.
 	std::string ConstructorName() const;
@@ -147,6 +152,8 @@ private:
 	int directCallCount = 0;
 	bool makesDirectCallOrCreatesObject = false;
 	const DartFunction* namedFunction = nullptr;
+	const DartFunction* mergedWith = nullptr;
+	bool isNameCertain = true;
 
 	friend class DartApp;
 	friend class DartClass;

@@ -513,9 +513,9 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
-def method_lines(name: str, returned_type: str, is_static: bool, has_fixed_parameters: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
+def method_lines(name: str, returned_type: str, modifier: str, has_fixed_parameters: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
     used = [parameter for parameter in parameters if parameter.name in used_names]
-    return [('method', name, returned_type, 'static' if is_static else '', 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))] \
+    return [('method', name, returned_type, modifier, 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))] \
         + [('argument', parameter.name, parameter.type) for parameter in parameters]
 
 
@@ -523,7 +523,7 @@ def function_lines(functions: list[Function]) -> list[tuple]:
     lines = []
     for function in functions:
         has_fixed_parameters = not function.is_generic and all(parameter.is_required and not parameter.is_named for parameter in function.parameters)
-        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, function.is_static, has_fixed_parameters, function.parameters, function.used_names)
+        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, 'static' if function.is_static else 'abstract' if function.is_abstract else '', has_fixed_parameters, function.parameters, function.used_names)
     return lines
 
 
@@ -689,7 +689,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
-                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
+                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', '', False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
                 + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):

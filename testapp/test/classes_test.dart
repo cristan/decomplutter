@@ -99,6 +99,17 @@ void main() {
     expect([call.isLabelOfSharedItem('Music'), call.isLabelOfSharedItem(599)], [true, false]);
   });
 
+  test('writes a getter in every class that has it, also when the compiler merged its code with that of another getter', () {
+    expect(gettersWithEqualCode(GermanTranslations()), 'Online, Name, Name');
+    expect(gettersWithEqualCode(DutchTranslations()), 'Online, Naam, Apparaatnaam');
+    expect(gettersWithEqualCode(FrenchTranslations()), 'En ligne, Nom, Alias');
+  });
+
+  test('writes a toString that overrides that of Iterable, also when the compiler merged it with an equal one of another class', () {
+    expect(overridesWithEqualCode(SelectedFiles(neverConstant(['DCIM', 'Music']))), 'DCIM, Music');
+    expect(overridesWithEqualCode(ReceivedFiles(neverConstant(['DCIM', 'Music']))), 'DCIM, Music');
+  });
+
   test('gives back the temperature in Fahrenheit that it was set to', () {
     expect(instanceSetter(212.0), 212.0);
   });

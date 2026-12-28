@@ -64,6 +64,7 @@ struct SourceClass {
 	};
 	struct Method {
 		bool isStatic;
+		bool isAbstract;
 		// Whether it has no type parameters, and no parameters that are optional or named.
 		bool hasFixedParameters;
 		std::string returnType;

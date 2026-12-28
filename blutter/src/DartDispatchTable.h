@@ -32,12 +32,24 @@ struct DispatchTargets {
 	bool hasUnknownMethod = false;
 };
 
+// A member of a class that the app only has the code of, because the compiler merged that with equal code of another function.
+struct MergedMember {
+	const DartClass* cls;
+	// A method with the same selector, so with the same name.
+	dart::FunctionPtr namesake;
+	uint64_t addr;
+	int64_t offset;
+	// Whether a function that the app still knows has both the code and the name.
+	bool isNameCertain = false;
+};
+
 class DartDispatchTable {
 public:
 	DartDispatchTable(const DartApp& app, const std::vector<DartClass*>& classes) : app(app), classes(classes) {}
 
 	void RegisterMethod(const dart::Function& method);
 	void Load(const dart::DispatchTable& table);
+	void AddSelectorOffset(const DartFunction& dartFn, int64_t offset) { selectorOffsets.emplace(&dartFn, offset); }
 
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
@@ -66,11 +78,22 @@ public:
 	// Returns whether a call with the offset may run the member on a value of the type, even when the method it runs lost its name.
 	bool ObjectsOfTypeMayHave(const DispatchedMember& member, const DartClass& type, int64_t offset) const;
 	bool ObjectsOfTypeMayReceiveCallAt(int64_t offset, const DartClass& type) const;
+	// Leaves out members that a class inherits.
+	std::vector<MergedMember> MergedMembers() const;
 
 private:
 	const DispatchedMember& memberOf(dart::FunctionPtr method) const;
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& membersOnType(const DartClass& type, int64_t offset) const;
 	bool mayDeclare(const DartClass& type, const std::string& memberName) const;
+	bool hasSourceNames(const DartClass& type) const;
+	bool hasMemberInSource(const DartClass& type, const std::string& memberName) const;
+	// Returns the concrete classes that most likely have or inherit a member with the selector of these methods, which all have the same one.
+	std::set<const DartClass*> classesWithMember(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
+	std::map<const DartClass*, int64_t> likeliestOffsetOfClasses(const std::string& memberName, const std::map<int64_t, std::vector<dart::FunctionPtr>>& methodsAtOffset) const;
+	std::optional<MergedMember> mergedMember(const DartClass& cls, const DispatchedMember& member, dart::FunctionPtr namesake, int64_t offset) const;
+	uint64_t mostCommonCode(const DartClass& cls, int64_t offset) const;
+	bool isInherited(const MergedMember& merged, const std::string& memberName) const;
+	const DartClass& highestClassWith(const DartClass& cls, int64_t offset, const std::string& memberName, const std::set<const DartClass*>& classesWithIt) const;
 	std::set<const DartClass*> typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
 	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls, const std::function<bool(const dart::Function& method, const DartClass& other, int64_t ownOffset)>& mayRun) const;
 	bool isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr method) const;

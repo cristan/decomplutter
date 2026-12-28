@@ -32,6 +32,10 @@ public:
 	void LoadInlinedMembers(const std::filesystem::path& path);
 	// Has to come after those above, which find classes by their name in the source.
 	void PickClassNames();
+	// Has to come after LoadSourceClasses, because the source shows which classes have a member.
+	void AddMergedMembers();
+	// Has to come after AddMergedMembers, because those can override members too.
+	void FindOverridingClasses();
 	// Returns null unless exactly one class of the library has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 	const std::vector<InlinedMember>& InlinedMembersCreating(const DartClass& cls) const;
@@ -46,7 +50,7 @@ public:
 	DartFnBase* FunctionOf(const dart::Function& func) const;
 	std::vector<DartFunction*> AllFunctions() const;
 	const DartClass* ClassOfReturnType(const dart::Function& method) const;
-	bool IsAtTakenAddress(const DartFunction& dartFn) const { return functionsAtTakenAddresses.contains((intptr_t)dartFn.Ptr()); }
+	bool IsAtTakenAddress(const DartFunction& dartFn) const { return FunctionStartingAt(dartFn.Address()) != &dartFn; }
 	ClassesInIdRanges ClassesWithIds(const std::vector<ClassIdRange>& ranges) const;
 	// Returns the static field at the offset in the static field table.
 	// One that the app kept no Field object of is a top-level variable of the recovered library, named after its offset.
@@ -79,8 +83,7 @@ private:
 	void linkParentFunctions();
 	void linkFunctionsThatShareCode();
 	void findDirectCalls();
-	void findOverridingClasses();
-	void loadParameters();
+	static void loadParameters(const std::vector<DartFunction*>& dartFunctions);
 	void loadCodeSizesFromInstructionsTable();
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();
@@ -104,6 +107,7 @@ private:
 	std::unordered_map<uint64_t, DartFunction*> functions;
 	// Functions of libraries that dart/ writes, by their Function object, that `functions` lacks because another function has their address.
 	std::map<intptr_t, DartFunction*> functionsAtTakenAddresses;
+	std::vector<DartFunction*> mergedMembers;
 	std::unordered_map<uint64_t, DartStub*> stubs;
 	std::unordered_map<uint64_t, DartField*> staticFields;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> callableFunctionsOfCode;

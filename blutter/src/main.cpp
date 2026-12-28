@@ -42,6 +42,8 @@ int main(int argc, char** argv)
 			app.LoadInlinedMembers(args::get(sourceClasses));
 		}
 		app.PickClassNames();
+		app.AddMergedMembers();
+		app.FindOverridingClasses();
 		app.ExitScope();
 
 		app.EnterScope();
