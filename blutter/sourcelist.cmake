@@ -30,6 +30,7 @@ set(SRCS
     CreatedClosureExpression.h
     DartApp.cpp
     DartApp.h
+    DartAppFunctions.cpp
     DartCallSites.cpp
     DartClass.cpp
     DartClass.h
