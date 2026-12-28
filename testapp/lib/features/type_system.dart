@@ -363,6 +363,15 @@ class Labeled<T> {
   List<T?> twoNulls() => List.filled(2, null);
 }
 
+class DatedLabel<D, T> extends Labeled<T> {
+  final D? date;
+
+  DatedLabel(super.label, this.date);
+
+  @neverInline
+  factory DatedLabel.withoutDate(T label) => DatedLabel(label, null);
+}
+
 class LabeledList<E> extends Labeled<List<E>> {
   LabeledList(super.label);
 
@@ -552,6 +561,8 @@ void exerciseTypeSystem() {
   use(copyWithTypeArgumentOfObject(unknown()));
   use(copyWithNullableTypeArgumentOfObject(unknown()));
   use(listWithTypeArgumentOfObject(unknown()));
+  use(DatedLabel<int, String>.withoutDate(unknown()));
+  use(DatedLabel<String, int>.withoutDate(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

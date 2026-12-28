@@ -2,6 +2,7 @@
 #include "DartExpression.h"
 #include "DartTypes.h"
 #include "FilledArray.h"
+#include "FunctionInstructions.h"
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -15,7 +16,6 @@
 struct AwaitForLoop;
 class BinaryOpInstr;
 class CallInstr;
-class FunctionInstructions;
 class ILInstr;
 class InstanceOfInstr;
 class LoadFieldInstr;
@@ -25,6 +25,17 @@ class TypeCheck;
 
 // Returns the Dart of the value that the instruction at addr reads from reg, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(uint64_t addr, A64::Register reg, Consumed& consumed)>;
+
+// What has type arguments: an object, or a register that holds them.
+struct TypeArgumentsHolder {
+	RegisterRead read;
+	bool isObject;
+
+	// Returns such as `list` for an object, or `<T>` or `<arg0>` for type arguments.
+	std::optional<DartText> Text(const FunctionInstructions& code, const ValueWriter& writeValue, Consumed& consumed) const;
+	// Returns the value that the text mentions, or nothing for the type arguments of the function itself.
+	std::vector<SsaValue*> ReadValues(const FunctionInstructions& code) const;
+};
 
 // Returns the Dart of an element of a list or map literal.
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);

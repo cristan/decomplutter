@@ -176,6 +176,8 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	const auto suffix = IsNullable() ? "?" : "";
 	const auto& functionNames = scope.functionTypeParams;
 	if (!isClassTypeParam) {
+		if (scope.functionNamesByIndex && (index >= functionNames.size() || functionNames[index].empty()))
+			return std::format("Y{}", index) + suffix;
 		if (scope.functionTypeParamsOnlyHide || index >= functionNames.size() || functionNames[index].empty() || std::find(functionNames.begin() + index + 1, functionNames.end(), functionNames[index]) != functionNames.end())
 			return std::nullopt;
 		return functionNames[index] + suffix;
@@ -191,7 +193,7 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	// where those of its superclasses come first, and base is where the class's own start.
 	const auto* cls = scope.cls;
 	if (cls == nullptr && scope.namesByIndex)
-		return std::format("X{}", index - base) + suffix;
+		return std::format("X{}", scope.positionsCountSuperclasses ? index : index - base) + suffix;
 	if (cls == nullptr || base != cls->FirstTypeParameterIndex() || index - base >= cls->NumTypeParameters())
 		return std::nullopt;
 	const auto& names = dart::TypeParameters::Handle(dart::Class::Handle((scope.classWithNames != nullptr ? scope.classWithNames : cls)->Ptr()).type_parameters());

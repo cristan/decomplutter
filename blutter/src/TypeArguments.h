@@ -21,8 +21,8 @@ public:
 
 	// Returns such as `<T, List<R>>` with type parameters of the function or of its class, or nothing when the code can't name them.
 	std::optional<std::string> Names(const ClassNameWriter& writeClassName, Consumed& consumed) const;
-	// Returns where they come from, such as `<list.field_8>`,
-	// or `<List<X0>> of arg0` with the first type parameter of arg0's class.
+	// Returns where they come from, such as `<list.field_8>`, `<List<X0>> of arg0` or `<List<Y0>> of <typeArguments>`,
+	// with `X` for type parameters of a class and `Y` for those of a function.
 	std::optional<DartText> Origin(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	std::optional<DartText> Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	// Returns their names, or such as `<dynamic>/* <list.field_8> */`, since Dart could infer other types without `<dynamic>`.
@@ -40,6 +40,16 @@ private:
 	size_t count;
 	SsaValue* value;
 	const VarValue* constant;
+
+	// Constant type arguments such as `<List<X0>>`, and what holds the ones that fill in its type parameters.
+	struct UnnamedSources {
+		const VarValue& constant;
+		DartTypeScope scope;
+		std::vector<TypeArgumentsHolder> holders;
+		std::set<uint64_t> instructionAddrs;
+	};
+	// Returns nothing when the type arguments aren't made from constant ones.
+	std::optional<UnnamedSources> unnamedSources() const;
 };
 
 struct CreatedFuture {
