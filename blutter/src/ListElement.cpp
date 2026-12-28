@@ -719,7 +719,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 	const ListAccessFinder accesses(code, contexts);
 	std::vector<FoundOperation> foundOperations;
 	const auto addrsWithCheckOfStoredValue = [&](std::set<uint64_t> instructionAddrs, const SsaValue* list, const FilledArray::Element& stored, uint64_t statementAddr) {
-		const auto check = std::ranges::find_if(typeChecks, [&](const auto& typeCheck) { return typeCheck->ChecksElementTypeOf(list) && checksStoredValue(code, *typeCheck, stored) && leadsToWithoutEffect(code, typeCheck->Test()->End(), statementAddr); });
+		const auto check = std::ranges::find_if(typeChecks, [&](const auto& typeCheck) { return (typeCheck->ChecksElementTypeOf(list) || typeCheck->ChecksTypeArgumentOfCallThatReturned(code, list)) && checksStoredValue(code, *typeCheck, stored) && leadsToWithoutEffect(code, typeCheck->Test()->End(), statementAddr); });
 		if (check != typeChecks.end())
 			instructionAddrs.insert((*check)->InstructionAddrs().begin(), (*check)->InstructionAddrs().end());
 		return instructionAddrs;

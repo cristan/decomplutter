@@ -95,6 +95,11 @@ void main() {
     expect([typeParameterAsValue<String>(), typeParameterAsValue<int>()], [String, int]);
   });
 
+  test('leaves out the check that Dart itself does when it adds to a list', () {
+    expect(addToListOfTypeArgument<String>('DCIM', 'Music'), ['DCIM', 'Music']);
+    expect(() => addToListOfTypeArgument<int>('DCIM', 'Music'), throwsA(isA<TypeError>()));
+  });
+
   test('writes the type parameter of a class where a method uses it as a value', () {
     expect(Labeled('DCIM').describeWithType(), 'Labeled<String>(DCIM)');
   });

@@ -114,6 +114,7 @@ public:
 	const TestTypeInstr* Test() const { return test; }
 	SsaValue* Value() const { return value; }
 	bool ChecksElementTypeOf(const SsaValue* list) const;
+	bool ChecksTypeArgumentOfCallThatReturned(const FunctionInstructions& code, const SsaValue* list) const;
 	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
 	std::string NameOr(const std::string& otherName) const;
 	std::optional<DartText> TypeText(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const { return type.Write(writeValue, writeClassName, consumed); }

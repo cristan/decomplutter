@@ -361,6 +361,9 @@ class Labeled<T> {
 
   @preferInline
   List<T?> twoNulls() => List.filled(2, null);
+
+  @preferInline
+  List<T> addToNewList() => <T>[]..add(label);
 }
 
 class DatedLabel<D, T> extends Labeled<T> {
@@ -407,6 +410,9 @@ Labeled<Object?> copyWithNullableTypeArgumentOfObject(Labeled<Object?> labeled) 
 
 @neverInline
 List<Object?> listWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.twoNulls();
+
+@neverInline
+List<Object?> addToNewListWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.addToNewList();
 
 @neverInline
 Object? castToTypeArgumentOfNewObject<T>(T label, Object? value) => DatedLabel<int, T>(label, 3).castToDate(value);
@@ -484,6 +490,9 @@ bool isCheckOfTypeArgument<T>(Object? value) => value is T;
 
 @neverInline
 Type typeParameterAsValue<T>() => T;
+
+@neverInline
+List<T> addToListOfTypeArgument<T>(Object? first, Object? second) => <T>[]..add(first as T)..add(second as T);
 
 @neverInline
 String asCast(Object value) => value as String;
@@ -567,6 +576,7 @@ void exerciseTypeSystem() {
   use(copyWithTypeArgumentOfObject(unknown()));
   use(copyWithNullableTypeArgumentOfObject(unknown()));
   use(listWithTypeArgumentOfObject(unknown()));
+  use(addToNewListWithTypeArgumentOfObject(unknown()));
   use(DatedLabel<int, String>.withoutDate(unknown()));
   use(DatedLabel<String, int>.withoutDate(unknown()));
   use(castToTypeArgumentOfNewObject<int>(unknown(), unknown()));
@@ -584,6 +594,8 @@ void exerciseTypeSystem() {
   use(isCheckOfTypeArgument<int>(unknown()));
   use(typeParameterAsValue<String>());
   use(typeParameterAsValue<int>());
+  use(addToListOfTypeArgument<String>(unknown(), unknown()));
+  use(addToListOfTypeArgument<int>(unknown(), unknown()));
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
   use(squareOrSide(unknown(), unknown()));

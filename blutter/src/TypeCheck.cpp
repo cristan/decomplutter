@@ -66,6 +66,18 @@ bool TypeCheck::ChecksElementTypeOf(const SsaValue* list) const {
 	return type.ObjectWithTypeArguments() == list && type.Type().ToDartSyntax(DartTypeScope{ .namesByIndex = true }) == "X0";
 }
 
+bool TypeCheck::ChecksTypeArgumentOfCallThatReturned(const FunctionInstructions& code, const SsaValue* list) const {
+	auto* call = code.InstructionOfKindAt<CallInstr>(list->defAddr, ILInstr::Call);
+	const auto* callee = call != nullptr ? call->GetFunction() : nullptr;
+	if (callee == nullptr || type.Type().ToDartSyntax(DartTypeScope{ .namesByIndex = true, .positionsCountSuperclasses = true }) != "X0")
+		return false;
+	const auto read = callee->IsStub() ? RegisterRead{ list->defAddr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } } : code.ReadOfFactoryTypeArguments(call);
+	const auto* typeArguments = read ? code.ValueOf(*read) : nullptr;
+	const auto* checkedTypeArguments = code.ValueReadAt(test->Start(), A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg });
+	std::set<uint64_t> ignoredAddrs;
+	return typeArguments != nullptr && (typeArguments == checkedTypeArguments || (HoldsOwnTypeArguments(code, typeArguments, ignoredAddrs) && HoldsOwnTypeArguments(code, checkedTypeArguments, ignoredAddrs)));
+}
+
 std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto typeText = type.Write(writeValue, writeClassName, consumed);
 	return typeText ? std::optional(operandText(valueText, kRelationalPrecedence + 1) + " as " + *typeText) : std::nullopt;
