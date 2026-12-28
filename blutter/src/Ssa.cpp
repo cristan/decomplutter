@@ -89,6 +89,7 @@ private:
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	SsaReachingDefs reaching;
 	std::set<std::pair<uint64_t, int>> possibleArguments;
+	std::vector<std::pair<uint64_t, int>> fpuRegistersWithValuePerPath;   // at a call
 	std::map<Var, std::vector<SsaValue*>> currentDef;
 	std::vector<bool> sealed;
 	std::vector<int> filledPreds;
@@ -380,8 +381,13 @@ private:
 		for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs); ++index) {
 			const int reg = A64::Register::V0 + (int)dart::DartCallingConvention::kFpuRegistersForArgs[index];
 			SsaValue* value = onlyValueReaching(reg, block);
-			if (reaching.useOf.contains({ addr, reg }) || value == nullptr)
+			if (reaching.useOf.contains({ addr, reg }))
 				continue;
+			if (value == nullptr) {
+				if (index < reaching.maxFpuArgumentsAtCall.at(addr))
+					fpuRegistersWithValuePerPath.push_back({ addr, reg });
+				continue;
+			}
 			const bool isPossibleLeftover = arguments != nullptr && index < arguments->maxInFpuRegisters && A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal();
 			(isPossibleLeftover ? reaching.registerAtCall : reaching.possiblyReadRegisterAt)[{ addr, reg }] = value;
 			if (isPossibleLeftover)
@@ -519,6 +525,7 @@ private:
 		if (isSsaReg(src)) {
 			SsaValue* value = readRegister(src, block);
 			recordUse(addr, regName(src), value);
+			reaching.copiedValueAt[addr] = value;
 			if (isSsaReg(dst))
 				writeVariable(RegVar(dst), block, value);
 			else
@@ -597,7 +604,7 @@ private:
 
 	void loadSlot(int reg, int fpOffset, int block, uint64_t addr) {
 		SsaValue* value = readVariable(SlotVar(fpOffset), block);
-		reaching.slotValueAt[addr] = value;
+		reaching.copiedValueAt[addr] = value;
 		if (!isSsaReg(reg)) {
 			valueInUntrackedRegister[reg] = value;
 			return;
@@ -695,8 +702,10 @@ private:
 		if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
 			for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 				useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
-		if (il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub()))
+		if (il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub())) {
+			reaching.maxFpuArgumentsAtCall[addr] = (callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall.at(addr)).maxInFpuRegisters;
 			recordFpuRegistersAtCall(arguments != nullptr && arguments->maxInCpuRegisters > 0 ? arguments : nullptr, block, addr);
+		}
 		for (const auto& [slot, store] : stackArgumentsOfNextCall)
 			reaching.stackArgumentAtCall[{ addr, slot }] = store;
 		stackArgumentsOfNextCall.clear();
@@ -1188,7 +1197,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.possiblyReadRegisterAt })
 		for (auto& entry : *values)
 			entry.second = resolve(entry.second);
-	for (auto& entry : reaching.slotValueAt)
+	for (auto& entry : reaching.copiedValueAt)
 		entry.second = resolve(entry.second);
 	reaching.registersWithPossibleArguments = RegistersWithPossibleArguments(analyzed.dartFn);
 	const auto holdsNoArgument = [&](const auto& atCall) {
@@ -1202,6 +1211,9 @@ SsaAnnotations SsaBuilder::Build() {
 	std::erase_if(reaching.possiblyReadRegisterAt, holdsNoArgument);
 	std::erase_if(reaching.possibleLeftovers, [&](const auto& callAndRegister) { return !reaching.registerAtCall.contains(callAndRegister); });
 	const FunctionInstructions code(cfg, analyzed, reaching);
+	for (const auto& [addr, reg] : fpuRegistersWithValuePerPath)
+		if (code.MayHoldValueWrittenSinceCall(A64::Register::Value(reg), addr, reaching.registersWithPossibleArguments.contains(reg)) && !mayHoldLeftover(code, reg, addr))
+			reaching.possiblyReadRegisterAt[{ addr, reg }] = resolve(readAtStartOfBlock(RegVar(reg), blockContaining(addr)));
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.

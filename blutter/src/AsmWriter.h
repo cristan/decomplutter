@@ -55,11 +55,15 @@ private:
 	const ShownAssembly& shown;
 
 	std::vector<AsmInput> inputsOf(ILInstr* il) const;
+	bool mayReturnDoubleIn(A64::Register reg, ILInstr* writer) const;
+	SsaValue* valueLeftIn(A64::Register reg, ILInstr* writer) const;
 	std::set<ILInstr*> writersOf(const AsmInput& input) const;
 	// Returns a comment such as `  // calls NullCastErrorSharedWithoutFPURegsStub when equal`, when the branch after the comparison throws or sets a late field.
 	std::string callWhenEqual(ILInstr* compare) const;
 	std::string inputOfFunction(A64::Register reg, Consumed& consumed) const;
 	std::optional<DartText> textOf(const AsmInput& input, Consumed& consumed);
+	// Returns what each path leaves in the register, like `callerD0 /* or returnedD0 */`, when that can be a leftover.
+	std::optional<DartText> possibleTextsOf(const AsmInput& input, Consumed& consumed);
 	bool joinsConvertedInt(const SsaValue* value, std::set<const SsaValue*>& visited) const;
 	bool isUnboxedParameter(const SsaValue* value) const;
 };

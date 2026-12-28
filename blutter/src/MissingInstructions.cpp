@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "MissingInstructions.h"
 #include "DartFunction.h"
+#include "FilledArray.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
 #include "Operation.h"
@@ -250,8 +251,12 @@ bool MissingInstructions::isWritable(SsaValue* value) {
 }
 
 std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) {
-	if (const auto* operation = splitsOperations ? nullptr : operations.Containing(il->Start())) {
-		auto values = operation->ReadValues();
+	if (!splitsOperations) {
+		std::vector<SsaValue*> values;
+		if (const auto* operation = operations.Containing(il->Start()))
+			values = operation->ReadValues();
+		else if (const auto entries = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code, il) : std::nullopt)
+			std::ranges::copy(entries->elements | std::views::transform(&FilledArray::Element::value) | std::views::filter([](SsaValue* value) { return value != nullptr; }), std::back_inserter(values));
 		std::erase_if(values, [&](SsaValue* value) { return statements.Values().LoadedConstant(value) != nullptr || (isWritable(value) && !isResultOfUnwrittenCall(value)); });
 		if (!values.empty())
 			return values;

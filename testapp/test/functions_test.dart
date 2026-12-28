@@ -119,6 +119,11 @@ void main() {
     expect(tearOffOfVoidArrowFunctionWithDouble([0.5, 0.75]), 1.25);
   });
 
+  test('double argument that depends on a condition', () {
+    expect(conditionalDoubleAsArgument(neverConstant(true), 0.5), 'volume -0.5');
+    expect(conditionalDoubleAsArgument(neverConstant(false), 0.5), 'volume 0.5');
+  });
+
   test('default values of positional parameters', () {
     expect(positionalDefaults('Aves'), 'Aves, 2, 5');
     expect(positionalDefaults('Aves', 3), 'Aves, 3, 5');

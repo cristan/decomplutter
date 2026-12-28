@@ -54,7 +54,7 @@ struct SsaReachingDefs {
 	std::vector<std::unique_ptr<SsaValue>> pool;
 	std::map<std::pair<uint64_t, int>, SsaValue*> defOf;   // value defined in the register at this address
 	std::map<std::pair<uint64_t, int>, SsaValue*> useOf;   // value read by the register's use at this address
-	std::map<uint64_t, SsaValue*> slotValueAt;             // value in the frame slot that the LoadFrameSlotInstr at this address reads
+	std::map<uint64_t, SsaValue*> copiedValueAt;           // value that the MoveRegInstr or LoadFrameSlotInstr at this address copies to a register
 	std::map<uint64_t, SsaValue*> returnOf;                // value that the ReturnInstr at this address returns
 	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
@@ -62,6 +62,7 @@ struct SsaReachingDefs {
 	std::set<std::pair<uint64_t, int>> possibleLeftovers;
 	// The value of a register that a call may read besides its known arguments, or a return when its result may be in r0 or d0.
 	std::map<std::pair<uint64_t, int>, SsaValue*> possiblyReadRegisterAt;
+	std::unordered_map<uint64_t, int> maxFpuArgumentsAtCall;
 	// The store that filled a stack slot for a call, as (instruction address, register), keyed by the call's address and the slot, counted in words above SP,
 	// when the call's block made that store after its previous call.
 	std::map<std::pair<uint64_t, int>, std::pair<uint64_t, int>> stackArgumentAtCall;

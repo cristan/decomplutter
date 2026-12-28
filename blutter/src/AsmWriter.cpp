@@ -83,7 +83,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		if (!holdsNoValue(read.second, value))
 			add(A64::Register::Value(read.second), il->Start(), value);
 	if (il->Kind() == ILInstr::LoadFrameSlot)
-		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.slotValueAt.at(il->Start()) });
+		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.copiedValueAt.at(il->Start()) });
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
 		add(A64::Register::Value(read.second), il->Start(), value);
 	for (const auto& [read, value] : valuesAt(reaching.possiblyReadRegisterAt)) {
@@ -120,7 +120,9 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 				return;
 			const auto writers = code.LastWritersBefore(il->Start(), [&](ILInstr* writer) { return code.WritesRegister(writer, reg); });
 			// The code loads an arguments descriptor into r4 as a constant, so any other value in r4 isn't one.
-			if (reg == A64::Register::R4 && std::ranges::any_of(writers, [](const ILInstr* writer) { return writer != nullptr && writer->Kind() != ILInstr::LoadValue; }))
+			if (reg == A64::Register::R4 && std::ranges::any_of(writers, [](const ILInstr* writer) { return writer != nullptr && (writer->Kind() != ILInstr::LoadValue || ArgumentsDescriptorIn(writer->GetRegisterLoad().value) == dart::Array::null()); }))
+				return;
+			if (std::ranges::any_of(writers, [&](ILInstr* writer) { return writer != nullptr && !mayReturnDoubleIn(reg, writer) && valueLeftIn(reg, writer) == nullptr; }))
 				return;
 			SsaValue* held = possiblyRead((int)reg);
 			const bool isLeftByCall = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
@@ -128,10 +130,27 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			add(reg, il->Start(), held != nullptr && !isLeftByCall ? held : written != reaching.defOf.end() ? written->second : nullptr);
 		};
 		addWhenWritten(A64::Register::R4);
-		for (const auto fpuRegister : dart::DartCallingConvention::kFpuRegistersForArgs)
+		for (const auto fpuRegister : dart::DartCallingConvention::kFpuRegistersForArgs | std::views::take(reaching.maxFpuArgumentsAtCall.at(il->Start())))
 			addWhenWritten(A64::Register::Value(A64::Register::V0 + (int)fpuRegister));
 	}
 	return inputs;
+}
+
+bool AsmWriter::mayReturnDoubleIn(A64::Register reg, ILInstr* writer) const {
+	return reg == A64::Register::V0 && code.MayReturnValue(writer);
+}
+
+SsaValue* AsmWriter::valueLeftIn(A64::Register reg, ILInstr* writer) const {
+	const auto& reaching = code.Reaching();
+	if (const auto copied = reaching.copiedValueAt.find(writer->Start()); copied != reaching.copiedValueAt.end())
+		return copied->second;
+	if (writer->Kind() == ILInstr::SetupParameters) {
+		const auto& params = code.Params();
+		const auto param = std::ranges::find_if(reaching.pool, [&](const auto& value) { return value->kind == SsaValue::Param && value->paramIndex < params.NumParam() && (params[value->paramIndex].valReg == reg || std::ranges::count(params[value->paramIndex].copyRegs, reg) != 0); });
+		return param != reaching.pool.end() ? param->get() : nullptr;
+	}
+	const auto written = reaching.defOf.find({ writer->Start(), (int)reg });
+	return written != reaching.defOf.end() ? written->second : nullptr;
 }
 
 std::set<ILInstr*> AsmWriter::writersOf(const AsmInput& input) const {
@@ -181,8 +200,6 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		return "null";
 	if (input.reg == A64::Register::ZR)
 		return "0";
-	if (input.value == nullptr && writersOf(input) == std::set<ILInstr*>{ nullptr })
-		return inputOfFunction(input.reg, consumed);
 	if (const auto context = contexts.TextOf(input.value))
 		return *context;
 	if (const auto typeArguments = OwnTypeArgumentsText(code, input.value, consumed))
@@ -208,11 +225,39 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt)
 		return constant->ToString();
 	const auto object = input.value != nullptr ? values.ObjectValue(input.value, consumed) : values.ObjectAt(input.readAddr, input.reg, consumed);
+	if (!object && constant != nullptr)
+		return showsItsContents(*constant) ? std::optional<DartText>(constant->ToString()) : std::nullopt;
 	if (!object)
-		return constant != nullptr && showsItsContents(*constant) ? std::optional<DartText>(constant->ToString()) : std::nullopt;
+		return input.value == nullptr ? possibleTextsOf(input, consumed) : std::nullopt;
 	if (LoadsUnboxedInt(definition) && !Shows(definition->Start()))
 		return "unboxed(" + object->text + ")";
 	return definition != nullptr && !values.WritesIntConversion(input.value) ? WithIntConversion(*definition, object->text) : object->text;
+}
+
+std::optional<DartText> AsmWriter::possibleTextsOf(const AsmInput& input, Consumed& consumed) {
+	const auto writersInAnyOrder = writersOf(input);
+	if (std::ranges::none_of(writersInAnyOrder, [&](ILInstr* writer) { return writer == nullptr || mayReturnDoubleIn(input.reg, writer); }))
+		return std::nullopt;
+	std::vector<ILInstr*> writers(writersInAnyOrder.begin(), writersInAnyOrder.end());
+	std::ranges::sort(writers, {}, [](const ILInstr* writer) { return writer != nullptr ? writer->Start() : 0; });
+	std::vector<DartText> texts;
+	for (ILInstr* writer : writers) {
+		std::optional<DartText> text;
+		if (writer == nullptr)
+			text = inputOfFunction(input.reg, consumed);
+		else if (mayReturnDoubleIn(input.reg, writer))
+			text = "returnedD0";
+		else if (SsaValue* value = valueLeftIn(input.reg, writer))
+			text = textOf({ input.name, input.reg, input.readAddr, value }, consumed);
+		if (!text)
+			return std::nullopt;
+		if (std::ranges::find(texts, *text) == texts.end())
+			texts.push_back(*text);
+	}
+	DartText others;
+	for (const auto& text : texts | std::views::drop(1))
+		others += " or " + text;
+	return others == DartText() ? texts.front() : texts.front() + " /*" + others + " */";
 }
 
 std::string AsmWriter::callWhenEqual(ILInstr* compare) const {
@@ -233,9 +278,8 @@ std::optional<DartText> AsmWriter::Write(ILInstr* il, Consumed& consumed) {
 		if (!held && input.value != nullptr)
 			return std::nullopt;
 		const auto* constant = !held && isStackSlot(input) ? code.ConstantReadAt(input.readAddr, input.reg) : nullptr;
-		const bool isLeftByCall = !held && input.reg == A64::Register::V0 && std::ranges::all_of(writersOf(input), [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
-		if (held || readsUnwrittenRegisters || isLeftByCall)
-			text += ", " + input.name + ": " + held.value_or(isLeftByCall ? "returnedD0" : constant != nullptr ? constant->ToString() : input.name);
+		if (held || readsUnwrittenRegisters)
+			text += ", " + input.name + ": " + held.value_or(constant != nullptr ? constant->ToString() : input.name);
 	}
 	return text + ")";
 }

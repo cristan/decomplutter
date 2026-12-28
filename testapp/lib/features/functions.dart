@@ -322,6 +322,12 @@ bool comesBefore(Comparable<Object> first, Object second) => first.compareTo(sec
 @neverInline
 bool intPassedAsObject(int first, Object second) => comesBefore(first, second);
 
+@neverInline
+String describeVolume(double volume) => 'volume $volume';
+
+@neverInline
+String conditionalDoubleAsArgument(bool isInverted, double volume) => describeVolume(isInverted ? -volume : volume);
+
 @entryPoint
 void exerciseFunctions() {
   use(callFunction(unknown()));
@@ -366,6 +372,7 @@ void exerciseFunctions() {
   use(callThroughInterface(BriefDescriber(), unknown(), unknown()));
   use(callsOfMergedStaticAndInstanceMethod(VolumeMeter(), unknown(), unknown()));
   use(arrowFunction(unknown()));
+  use(conditionalDoubleAsArgument(unknown(), unknown()));
   printMessage(unknown());
   voidFunction(unknown(), unknown());
   use(tearOffOfVoidArrowFunction(unknown()));
