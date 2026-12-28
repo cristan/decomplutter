@@ -379,7 +379,7 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 		SsaValue* context = code.ResultOfCallAt(addr);
 		return std::ranges::any_of(reaching.useOf, [&](const auto& read) {
 			const auto* reader = code.InstructionAt(read.first.first);
-			return read.second == context && !addrsInTry.contains(reader->Start()) && reader->Kind() != ILInstr::MoveReg && reader->Kind() != ILInstr::StoreFrameSlot && !functionStatements.IsStoreWithoutStatement(reader->Start());
+			return read.second == context && !addrsInTry.contains(reader->Start()) && reader->Kind() != ILInstr::MoveReg && reader->Kind() != ILInstr::StoreFrameSlot && !functionStatements.NeedsNoStatement(reader->Start());
 		});
 	};
 	const bool hasUncaughtCall = std::any_of(first, afterLast, throwsUncaughtError);

@@ -24,7 +24,7 @@ MissingInstructions::MissingInstructions(const FunctionInstructions& code, const
 	}
 	for (const int block : code.Cfg().PostOrder())
 		for (const auto& il : code.InstructionsIn(block))
-			if (!this->written.contains(il->Start()) && !statements.IsStoreWithoutStatement(il->Start()) && !isHarmless(il.get()))
+			if (!this->written.contains(il->Start()) && !statements.NeedsNoStatement(il->Start()) && !isHarmless(il.get()))
 				missing.insert({ il->Start(), il.get() });
 	// Each pass visits an instruction after everything that reads its result, except in a loop.
 	for (size_t missingBefore = missing.size() + 1; missing.size() < missingBefore; ) {

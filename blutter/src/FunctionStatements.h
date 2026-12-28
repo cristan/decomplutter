@@ -48,7 +48,7 @@ public:
 	// Counts a parameter that closures capture as one more read.
 	size_t TimesRead(int argNumber) const;
 	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
-	bool IsStoreWithoutStatement(uint64_t addr) const { return storesWithoutStatement.contains(addr); }
+	bool NeedsNoStatement(uint64_t addr) const { return addrsNeedingNoStatement.contains(addr); }
 	AsmWriter& Assembly() { return asmWriter; }
 
 	// Declares a variable for every call result that consumed has.
@@ -78,7 +78,7 @@ private:
 	std::map<uint64_t, OwnFieldStore> ownFieldStoreAt;
 	std::set<uint64_t> statementsReadingThis;
 	std::set<uint64_t> statementsReadingParameters;
-	std::set<uint64_t> storesWithoutStatement;
+	std::set<uint64_t> addrsNeedingNoStatement;
 	std::set<uint64_t> statementsOnlyForVariables;
 
 	void writeCalls();

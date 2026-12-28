@@ -310,7 +310,7 @@ void FunctionStatements::writeStores() {
 			storeConsumed.instructions.insert(il->Start());
 			consume(il->Start(), storeConsumed);
 			if (*unsetFieldComment == DartText())
-				storesWithoutStatement.insert(il->Start());
+				addrsNeedingNoStatement.insert(il->Start());
 			else
 				unsetFieldCommentAt.emplace(il->Start(), *unsetFieldComment);
 			continue;
@@ -331,7 +331,7 @@ void FunctionStatements::writeStores() {
 		consume(il->Start(), storeConsumed);
 		if (*store == DartText()) {
 			consumed.instructions.insert(il->Start());
-			storesWithoutStatement.insert(il->Start());
+			addrsNeedingNoStatement.insert(il->Start());
 		}
 		else
 			storeAt.emplace(il->Start(), *store);
