@@ -78,6 +78,36 @@ void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& 
 		}
 }
 
+// Records whether the parameters hold ints or objects, and returns that by the value of each parameter.
+static std::map<const SsaValue*, IntEvidence*> recordEvidenceOfParameters(const FunctionInstructions& code)
+{
+	const auto& params = code.Params();
+	std::map<const SsaValue*, IntEvidence*> evidenceOfParameter;
+	for (const auto& value : code.Reaching().pool) {
+		const auto reg = value->kind == SsaValue::Param && value->paramIndex < params.NumParam() ? params.params[value->paramIndex].paramReg
+			: value->kind == SsaValue::LiveIn && !value->var.slot ? A64::Register{ (A64::Register::Value)value->var.reg } : A64::Register{};
+		if (!reg.IsSet())
+			continue;
+		auto& evidence = code.Function().ArgumentsFromCallers().intEvidence[(int)reg];
+		evidence |= { HoldsUnboxedInt(code, value.get(), true), HoldsObject(code, value.get()) };
+		evidenceOfParameter.emplace(value.get(), &evidence);
+	}
+	return evidenceOfParameter;
+}
+
+static void addEvidenceOfPassedArguments(const std::map<IntEvidence*, std::set<IntEvidence*>>& evidenceWherePassedOn)
+{
+	for (bool changed = true; changed; ) {
+		changed = false;
+		for (const auto& [evidence, evidenceOfPassedArguments] : evidenceWherePassedOn) {
+			const auto previousEvidence = *evidence;
+			for (const auto* passedOn : evidenceOfPassedArguments)
+				*evidence |= *passedOn;
+			changed |= *evidence != previousEvidence;
+		}
+	}
+}
+
 void findWhetherArgumentsAreUnboxedInts(const DartApp& app, DecompilationContext& context)
 {
 	std::map<IntEvidence*, std::set<IntEvidence*>> evidenceWherePassedOn;
@@ -110,17 +140,7 @@ void findWhetherArgumentsAreUnboxedInts(const DartApp& app, DecompilationContext
 			continue;
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
-		const auto& params = dartFn->GetAnalyzedData()->params;
-		std::map<const SsaValue*, IntEvidence*> evidenceOfParameter;
-		for (const auto& value : code.Reaching().pool) {
-			const auto reg = value->kind == SsaValue::Param && value->paramIndex < params.NumParam() ? params.params[value->paramIndex].paramReg
-				: value->kind == SsaValue::LiveIn && !value->var.slot ? A64::Register{ (A64::Register::Value)value->var.reg } : A64::Register{};
-			if (!reg.IsSet())
-				continue;
-			auto& evidence = dartFn->ArgumentsFromCallers().intEvidence[(int)reg];
-			evidence |= { HoldsUnboxedInt(code, value.get(), true), HoldsObject(code, value.get()) };
-			evidenceOfParameter.emplace(value.get(), &evidence);
-		}
+		const auto evidenceOfParameter = recordEvidenceOfParameters(code);
 		const auto evidenceFromConstant = [&](const SsaValue* value) {
 			const auto* constant = code.LoadedConstant(value);
 			const auto number = Immediate(constant);
@@ -139,15 +159,7 @@ void findWhetherArgumentsAreUnboxedInts(const DartApp& app, DecompilationContext
 			if (auto* evidence = !code.Reaching().possibleLeftovers.contains(read) ? evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second) : nullptr)
 				*evidence |= evidenceFromConstant(value);
 	}
-	for (bool changed = true; changed; ) {
-		changed = false;
-		for (const auto& [evidence, evidenceOfPassedArguments] : evidenceWherePassedOn) {
-			const auto previousEvidence = *evidence;
-			for (const auto* passedOn : evidenceOfPassedArguments)
-				*evidence |= *passedOn;
-			changed |= *evidence != previousEvidence;
-		}
-	}
+	addEvidenceOfPassedArguments(evidenceWherePassedOn);
 }
 
 // Records how functions return ints, and returns those that return an int shifted left by 1, or an even constant other than 0.
