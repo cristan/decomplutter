@@ -72,11 +72,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		BodyEmitter emitter(code, statements, ignoredStats);
 		const auto blocksWithUnwrittenCondition = emitter.writeConditions();
 		statements.DeclareResults();
-		const auto& unwrittenLoopVariables = emitter.UnwrittenLoopVariables();
-		// The body can only be written when every variable that a loop changes can.
-		const auto body = unwrittenLoopVariables.empty() ? emitter.Statements() : std::vector<DartStatement>{};
-		MissingInstructions missing(code, otherOperations, shown, statements, InstructionAddrsOf(body));
-		std::set<uint64_t> next = missing.NextDefinitionsOf(unwrittenLoopVariables);
+		std::set<uint64_t> next;
 		for (const uint64_t addr : shown.addrs) {
 			if (IsConditionalBranch(code.InstructionAt(addr)) && !emitter.HasConditionInAssembly(code.BlockOf(addr)))
 				continue;
@@ -84,10 +80,18 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 				if (!shown.addrs.contains(writer->Start()))
 					next.insert(writer->Start());
 		}
-		if (unwrittenLoopVariables.empty() && next.empty() && missing.IsEmpty()) {
-			for (const int block : blocksWithUnwrittenCondition)
-				next.insert(code.InstructionsIn(block).back()->Start());
-			if (next.empty()) {
+		// The body can only be written when every variable that a loop changes can.
+		if (const auto& unwrittenLoopVariables = emitter.UnwrittenLoopVariables(); !unwrittenLoopVariables.empty())
+			next.merge(MissingInstructions(code, otherOperations, shown, statements, {}).NextDefinitionsOf(unwrittenLoopVariables));
+		else if (next.empty()) {
+			const auto body = emitter.Statements();
+			MissingInstructions missing(code, otherOperations, shown, statements, InstructionAddrsOf(body));
+			if (missing.IsEmpty())
+				for (const int block : blocksWithUnwrittenCondition)
+					next.insert(code.InstructionsIn(block).back()->Start());
+			else
+				next = missing.NextToShow();
+			if (missing.IsEmpty() && next.empty()) {
 				// A constant shown because a call was still assembly may be needless now that the call is Dart.
 				// Try once without it.
 				if (std::erase_if(shown.addrs, [&](uint64_t addr) {
@@ -103,8 +107,6 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 				return DartTexts(*notedBody);
 			}
 		}
-		if (unwrittenLoopVariables.empty() && next.empty())
-			next = missing.NextToShow();
 		if (std::ranges::includes(shown.addrs, next) || std::ranges::any_of(next, [&](uint64_t addr) { return readsUnknownInput(code, code.InstructionAt(addr)); }))
 			return std::nullopt;
 		shown.addrs.merge(next);
