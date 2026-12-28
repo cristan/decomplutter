@@ -23,7 +23,7 @@ namespace {
 
 bool isComparedWithNull(const FunctionInstructions& code, const SsaValue* value) {
 	return std::ranges::any_of(code.All(), [&](const auto& il) {
-		auto* compare = il->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(il.get()) : nullptr;
+		auto* compare = il->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(il) : nullptr;
 		return compare != nullptr && compare->op == CompareInstr::Op::Cmp && compare->rhs.IsNull() && code.ValueReadAt(compare->Start(), compare->lhs.reg) == value;
 	});
 }
@@ -393,7 +393,7 @@ std::optional<int32_t> CallWriter::droppedFieldOfThis(const SsaValue* value) {
 
 bool CallWriter::readsClassOf(int32_t droppedField) {
 	return std::ranges::any_of(code.All(), [&](const auto& il) {
-		const auto* object = code.ObjectWithClassReadBy(il.get());
+		const auto* object = code.ObjectWithClassReadBy(il);
 		return object != nullptr && droppedFieldOfThis(object) == droppedField;
 	});
 }

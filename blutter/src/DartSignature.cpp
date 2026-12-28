@@ -91,7 +91,7 @@ void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select
 		return;
 	}
 	const auto& il_insns = code.All();
-	auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il.get() == select; });
+	auto it = std::find_if(il_insns.begin(), il_insns.end(), [&](const auto& il) { return il == select; });
 	while (it != il_insns.begin() && (*std::prev(it))->Kind() == ILInstr::LoadValue) {
 		--it;
 		const auto load = (*it)->GetRegisterLoad();
@@ -302,12 +302,12 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, Fun
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::InitAsync) {
-			const auto& future = static_cast<InitAsyncInstr*>(il.get())->ReturnType();
+			const auto& future = static_cast<InitAsyncInstr*>(il)->ReturnType();
 			const auto text = future.ToDartSyntax(DartTypeScope{});
 			return text ? std::optional(DartCode{ *text, future.NamedClasses() }) : std::nullopt;
 		}
-		if (IsInitAsyncCall(il.get())) {
-			const auto future = FutureCreatedByInitAsyncCall(code, contexts, il.get());
+		if (IsInitAsyncCall(il)) {
+			const auto future = FutureCreatedByInitAsyncCall(code, contexts, il);
 			return future ? std::optional(future->type) : std::nullopt;
 		}
 		if (il->Kind() == ILInstr::Call)

@@ -84,8 +84,8 @@ FunctionValues::FunctionValues(const FunctionInstructions& code, const Decompila
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
 	for (const auto& il : il_insns)
-		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? code.App().StaticFieldAt(static_cast<StoreStaticFieldInstr*>(il.get())->fieldOffset)
-				: il->Kind() == ILInstr::LoadStaticField ? code.App().StaticFieldAt(static_cast<LoadStaticFieldInstr*>(il.get())->fieldOffset) : nullptr;
+		if (const auto* field = il->Kind() == ILInstr::StoreStaticField ? code.App().StaticFieldAt(static_cast<StoreStaticFieldInstr*>(il)->fieldOffset)
+				: il->Kind() == ILInstr::LoadStaticField ? code.App().StaticFieldAt(static_cast<LoadStaticFieldInstr*>(il)->fieldOffset) : nullptr;
 			field != nullptr && field->cls.IsTopClass())
 			takenNames.insert(names.WrittenFieldName(*field));
 	// The code of a late field read loads the field's Field object.

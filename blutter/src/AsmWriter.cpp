@@ -209,7 +209,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 			return "callerR4.field_10";
 		const auto& [isSlot, reg, offset] = input.value->var;
 		if (!isSlot) {
-			const auto setup = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il.get(), A64::Register::Value(reg)); });
+			const auto setup = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il, A64::Register::Value(reg)); });
 			return setup == code.All().end() ? std::optional<DartText>(ofCaller(A64::Register::Value(reg))) : std::nullopt;
 		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;

@@ -46,10 +46,10 @@ std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, Fu
 	for (const auto& il : code.All()) {
 		if (!code.IsReachable(il->Start()))
 			continue;
-		if (const auto* callee = calledFunction(il.get()))
-			add(code.FirstArgument(il.get()), [&](const DartClass& type) { return nameOfMethodOn(type, *callee); });
+		if (const auto* callee = calledFunction(il))
+			add(code.FirstArgument(il), [&](const DartClass& type) { return nameOfMethodOn(type, *callee); });
 		else if (il->Kind() == ILInstr::GdtCall) {
-			const auto* call = static_cast<GdtCallInstr*>(il.get());
+			const auto* call = static_cast<GdtCallInstr*>(il);
 			if (const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0))
 				add(code.ValueReadAt(load->Start(), load->objReg), [&](const DartClass&) {
 					const auto members = values.MembersCalledBy(call);

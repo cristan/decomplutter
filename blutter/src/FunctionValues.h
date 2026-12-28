@@ -168,7 +168,7 @@ public:
 private:
 	const FunctionInstructions& code;
 	const FunctionCfg& cfg;
-	const std::vector<std::unique_ptr<ILInstr>>& il_insns;
+	const std::vector<ILInstr*>& il_insns;
 	const SsaReachingDefs& reaching;
 	const dart::FunctionType& signature;
 	std::set<SsaValue*> returnedValues;

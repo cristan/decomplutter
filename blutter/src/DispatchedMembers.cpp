@@ -128,7 +128,7 @@ std::set<int64_t> offsetsOfCallsOnResultOf(const GdtCallInstr* call, const Funct
 	for (const auto& il : code.All()) {
 		const auto* load = il->Kind() == ILInstr::GdtCall ? code.ClassIdLoadReadAt(il->Start(), A64::Register::R0) : nullptr;
 		if (load != nullptr && code.ValueReadAt(load->Start(), load->objReg) == result)
-			offsets.insert(static_cast<const GdtCallInstr*>(il.get())->Offset());
+			offsets.insert(static_cast<const GdtCallInstr*>(il)->Offset());
 	}
 	return offsets;
 }

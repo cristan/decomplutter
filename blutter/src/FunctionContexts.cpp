@@ -42,7 +42,7 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captu
 	: code(code), captures(captures), thisClass(captures.cls != nullptr ? captures.cls : code.Function().ClassOfReceiver()) {
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::StoreField) {
-			auto* store = static_cast<StoreFieldInstr*>(il.get());
+			auto* store = static_cast<StoreFieldInstr*>(il);
 			SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
 			const int32_t offset = fieldOffset(store->offset);
 			if (const auto context = contextOf(object); context && context->allocation != nullptr)
@@ -52,12 +52,12 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captu
 			else if (MayBeContext(object))
 				writes.offsetsInUnknownContexts.insert(offset);
 		}
-		else if (allocatesClosure(il.get())) {
+		else if (allocatesClosure(il)) {
 			SsaValue* passedContext = code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
 			// A closure without captures gets null, and a method's tear-off gets the method's receiver.
 			if (!MayBeContext(passedContext))
 				continue;
-			const auto* function = code.FunctionOfClosure(il.get());
+			const auto* function = code.FunctionOfClosure(il);
 			const auto closureWrites = function != nullptr ? writesOfClosure(function->fn) : ContextWrites{ .createsUnknownClosure = true };
 			writes.createsUnknownClosure = writes.createsUnknownClosure || closureWrites.createsUnknownClosure;
 			writes.offsetsInUnknownContexts.insert(closureWrites.offsetsInUnknownContexts.begin(), closureWrites.offsetsInUnknownContexts.end());
@@ -169,7 +169,7 @@ std::optional<FunctionContexts::ContextRef> FunctionContexts::originalContextOf(
 std::optional<FunctionContexts::ContextRef> FunctionContexts::parentOf(SsaValue* allocation) {
 	std::optional<ContextRef> parent;
 	for (const auto& il : code.All()) {
-		auto* store = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
+		auto* store = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il) : nullptr;
 		if (store == nullptr || fieldOffset(store->offset) != ContextParentOffset)
 			continue;
 		const auto context = contextOf(code.ValueReadAt(store->Start(), store->objReg));
@@ -339,7 +339,7 @@ std::string FunctionContexts::DeclarationsOfNewVariables() {
 
 bool FunctionContexts::isPerIteration(const SsaValue* allocation) {
 	return IsAllocatedInLoop(allocation) || std::ranges::any_of(code.All(), [&](const auto& il) {
-		SsaValue* clone = clonesContext(il.get()) && code.IsReachable(il->Start()) ? code.ResultOfCallAt(il->Start()) : nullptr;
+		SsaValue* clone = clonesContext(il) && code.IsReachable(il->Start()) ? code.ResultOfCallAt(il->Start()) : nullptr;
 		const auto context = contextOf(clone);
 		return context && context->allocation == allocation && IsAllocatedInLoop(clone);
 	});
@@ -383,13 +383,13 @@ bool FunctionContexts::isFinal(SsaValue* allocation, int32_t offset, const std::
 	const auto isAfterStore = [&](uint64_t addr) { return code.AlwaysRunsBefore(storeAddr, addr); };
 	return std::ranges::all_of(code.All(), [&](const auto& il) {
 		if (il->Kind() == ILInstr::LoadField) {
-			auto* load = static_cast<LoadFieldInstr*>(il.get());
+			auto* load = static_cast<LoadFieldInstr*>(il);
 			const auto context = contextOf(code.ValueReadAt(load->Start(), load->objReg));
 			return !context || context->allocation != allocation || fieldOffset(load->offset) != offset || isAfterStore(load->Start());
 		}
-		if (!allocatesClosure(il.get()) || !mayLeadTo(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }), allocation))
+		if (!allocatesClosure(il) || !mayLeadTo(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg }), allocation))
 			return true;
-		return isAfterStore(il->Start()) && !code.AnyInstructionBetween(allocation->defAddr, storeAddr, [&](ILInstr* between) { return between == il.get(); });
+		return isAfterStore(il->Start()) && !code.AnyInstructionBetween(allocation->defAddr, storeAddr, [&](ILInstr* between) { return between == il; });
 	});
 }
 
@@ -408,7 +408,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 	for (const auto& variable : std::views::values(captures.variables))
 		takenNames.insert(variable.name);
 	for (const auto& il : code.All()) {
-		if (!allocatesContext(il.get()) || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
+		if (!allocatesContext(il) || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
 			continue;
 		SsaValue* allocation = code.ResultOfCallAt(il->Start());
 		auto storesOfVariable = storesOfAllocation[allocation];

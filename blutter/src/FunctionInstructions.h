@@ -114,7 +114,8 @@ public:
 	const AnalyzedFnData& AnalyzedData() const { return analyzed; }
 
 	const FunctionCfg& Cfg() const { return cfg; }
-	const std::vector<std::unique_ptr<ILInstr>>& All() const { return il_insns; }
+	// Leaves out blocks that need no Dart, such as slow paths.
+	const std::vector<ILInstr*>& All() const { return instructionsWithDart; }
 	const SsaReachingDefs& Reaching() const { return reaching; }
 	const Loops& AllLoops() const { return loops; }
 
@@ -273,6 +274,7 @@ private:
 	const std::vector<MachineInstr>& machineInstrs;
 	const SsaReachingDefs& reaching;
 	Loops loops;
+	std::vector<ILInstr*> instructionsWithDart;
 	std::unordered_map<uint64_t, ILInstr*> ilAt;
 	// The index in machineInstrs of each block's first instruction, and after those, the number of instructions.
 	std::vector<size_t> firstIndexOfBlock;

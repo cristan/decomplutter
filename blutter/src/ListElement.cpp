@@ -227,7 +227,7 @@ public:
 				if (const auto* load = check->length != nullptr ? lengthLoadOf(check->length, dart::TypedDataBase::length_offset()) : nullptr)
 					typedDataWithCheck.insert(code.ValueReadAt(load->Start(), load->objReg));
 		for (const auto& il : code.All())
-			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il.get()) : std::nullopt; element && element->reg != A64::Register::ZR)
+			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il) : std::nullopt; element && element->reg != A64::Register::ZR)
 				holdsDoubles.emplace(code.ValueReadAt(il->Start(), element->arrReg), element->reg.IsDecimal());
 	}
 
@@ -615,7 +615,7 @@ private:
 
 	bool isStoredAt(const List& list, intptr_t offset, SsaValue* value, uint64_t addr) const {
 		return std::ranges::any_of(code.All(), [&](const auto& il) {
-			SsaValue* stored = storesField(code, il.get(), list.object, offset) ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il.get())->valReg) : nullptr;
+			SsaValue* stored = storesField(code, il, list.object, offset) ? code.ValueReadAt(il->Start(), static_cast<StoreFieldInstr*>(il)->valReg) : nullptr;
 			// The code can load the empty array again instead of reading it from the list.
 			const auto isEmptyArray = [&](const SsaValue* array) { return LengthOfConstantList(code.LoadedConstant(array)) == 0; };
 			const bool isSame = stored != nullptr && (code.WithoutIntConversion(stored) == code.WithoutIntConversion(value) || (isEmptyArray(stored) && isEmptyArray(value)));
@@ -730,15 +730,15 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 	std::set<uint64_t> elementStoresOfAdds;
 	auto instructionsWithoutOperation = code.All() | std::views::filter([&](const auto& il) { return code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr; });
 	for (const auto& il : instructionsWithoutOperation)
-		if (const auto add = accesses.InlinedAddEndingAt(il.get())) {
+		if (const auto add = accesses.InlinedAddEndingAt(il)) {
 			elementStoresOfAdds.insert(il->Start());
 			dataLoads.insert(add->list.dataLoad);
-			const auto added = StoredElement(code, il->Start(), *storedRegister(il.get()));
+			const auto added = StoredElement(code, il->Start(), *storedRegister(il));
 			foundOperations.push_back({ addrsWithCheckOfStoredValue(add->instructionAddrs, add->list.object, added, add->statementAddr), add->computedValues, [=](const auto& addrs) { return std::make_unique<ListAdd>(addrs, add->statementAddr, add->list, added); } });
 		}
 	std::vector<ListAccess> elementAccesses;
 	for (const auto& il : instructionsWithoutOperation)
-		if (const auto access = !elementStoresOfAdds.contains(il->Start()) ? accesses.AccessBy(il.get()) : std::nullopt) {
+		if (const auto access = !elementStoresOfAdds.contains(il->Start()) ? accesses.AccessBy(il) : std::nullopt) {
 			elementAccesses.push_back(*access);
 			dataLoads.insert(access->list.dataLoad);
 		}

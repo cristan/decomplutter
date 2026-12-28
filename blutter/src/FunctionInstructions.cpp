@@ -55,8 +55,11 @@ static constexpr uint32_t kFieldOffsetOfDoubleValue = AOT_Double_value_offset - 
 
 FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const SsaReachingDefs& reaching)
 	: analyzed(analyzed), cfg(cfg), blocks(cfg.Blocks()), il_insns(analyzed.il_insns), machineInstrs(analyzed.machineInstrs), reaching(reaching), loops(cfg) {
-	for (const auto& il : il_insns)
+	for (const auto& il : il_insns) {
 		ilAt[il->Start()] = il.get();
+		if (!cfg.IsSlowPath(BlockOf(il->Start())))
+			instructionsWithDart.push_back(il.get());
+	}
 	for (const auto& block : blocks)
 		firstIndexOfBlock.push_back(indexOf(block.startAddr));
 	firstIndexOfBlock.push_back(machineInstrs.size());
@@ -140,8 +143,8 @@ bool FunctionInstructions::ReadsLength(const LoadFieldInstr& load) const {
 	const bool isArgumentsDescriptor = object == nullptr || object->kind == SsaValue::LiveIn;
 	if (!load.isKnownSmi || (offset(load) != dart::String::length_offset() && offset(load) != dart::Array::length_offset() && (!isTypedDataLength || isArgumentsDescriptor)))
 		return false;
-	return std::ranges::none_of(il_insns, [&](const auto& il) {
-		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+	return std::ranges::none_of(All(), [&](const auto& il) {
+		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
 		if (other == nullptr || offset(*other) == offset(load) || ValueReadAt(other->Start(), other->objReg) != object)
 			return false;
 		static const std::set<intptr_t> smiFields{ dart::LinkedHashBase::hash_mask_offset(), dart::LinkedHashBase::used_data_offset(), dart::LinkedHashBase::deleted_keys_offset() };
@@ -185,16 +188,16 @@ SsaValue* FunctionInstructions::ObjectWithClassReadBy(const ILInstr* il) const {
 }
 
 bool FunctionInstructions::ReadsClassOf(const SsaValue* object) const {
-	return std::ranges::any_of(il_insns, [&](const auto& il) { return ObjectWithClassReadBy(il.get()) == object; });
+	return std::ranges::any_of(All(), [&](const auto& il) { return ObjectWithClassReadBy(il) == object; });
 }
 
 // The function allocates a boxed double inline, and the one store to it sets its number before anything else reads it.
 void FunctionInstructions::findBoxedDoubles() {
 	std::set<const SsaValue*> objectsUsedOtherwise;
-	for (const auto& il : il_insns) {
+	for (const auto& il : All()) {
 		if (il->Kind() != ILInstr::StoreField)
 			continue;
-		auto* store = static_cast<StoreFieldInstr*>(il.get());
+		auto* store = static_cast<StoreFieldInstr*>(il);
 		const SsaValue* object = ValueReadAt(store->Start(), store->objReg);
 		ILInstr* allocation = object != nullptr ? DefinitionOf(object) : nullptr;
 		if (allocation == nullptr || allocation->Kind() != ILInstr::AllocateObject || static_cast<AllocateObjectInstr*>(allocation)->dartCls.Id() != dart::kDoubleCid)
@@ -282,8 +285,8 @@ bool FunctionInstructions::StoresObject(const StoreFieldInstr& store) const {
 // Code reads the length of typed data from elsewhere before it stores an element.
 // Other classes can have a field at that offset.
 bool FunctionInstructions::ReadsLengthOfTypedData(const SsaValue* object) const {
-	return std::ranges::any_of(il_insns, [&](const auto& il) {
-		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il.get()) : nullptr;
+	return std::ranges::any_of(All(), [&](const auto& il) {
+		const auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
 		return load != nullptr && load->isKnownSmi && (int32_t)load->offset + dart::kHeapObjectTag == dart::TypedDataBase::length_offset() && ValueReadAt(load->Start(), load->objReg) == object;
 	});
 }
@@ -339,7 +342,7 @@ std::optional<CreatedClosure> FunctionInstructions::ClosureCreatedBy(ILInstr* il
 		return std::nullopt;
 	if (!CapturesContext(il))
 		return CreatedClosure{ closure, 0 };
-	const auto createsItEarlier = [&](const auto& other) { return other->Start() < il->Start() && createdBy(other.get()) == closure && CapturesContext(other.get()); };
+	const auto createsItEarlier = [&](const auto& other) { return other->Start() < il->Start() && createdBy(other) == closure && CapturesContext(other); };
 	return CreatedClosure{ closure, (int)std::ranges::count_if(All(), createsItEarlier) };
 }
 
@@ -413,10 +416,10 @@ bool FunctionInstructions::IsFieldAlwaysSetAfter(const StoreFieldInstr& store) c
 InitializedObject FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation) const {
 	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
 	std::set<std::pair<uint64_t, int>> storeTargets;
-	for (const auto& il : il_insns) {
+	for (const auto& il : All()) {
 		if ((il->Kind() != ILInstr::StoreField && il->Kind() != ILInstr::WriteBarrier) || isInOperation(il->Start()))
 			continue;
-		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get())->objReg : static_cast<WriteBarrierInstr*>(il.get())->objReg;
+		const auto objReg = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il)->objReg : static_cast<WriteBarrierInstr*>(il)->objReg;
 		if (ValueReadAt(il->Start(), objReg) == initialized.object)
 			storeTargets.insert({ il->Start(), (int)objReg });
 	}
@@ -823,8 +826,8 @@ bool FunctionInstructions::HoldsValueMadeFor(const ILInstr* call, A64::Register 
 	if (!std::ranges::all_of(writers, [&](const ILInstr* writer) { return writer != nullptr && canOnlyBeReadBy(call, reg, writer); }))
 		return false;
 	const auto isOnlyLoadOfItsSlot = [&](const ILInstr* writer) {
-		return writer->Kind() == ILInstr::LoadFrameSlot && std::ranges::count_if(il_insns, [&](const auto& il) {
-			return il->Kind() == ILInstr::LoadFrameSlot && static_cast<const LoadFrameSlotInstr*>(il.get())->fpOffset == static_cast<const LoadFrameSlotInstr*>(writer)->fpOffset;
+		return writer->Kind() == ILInstr::LoadFrameSlot && std::ranges::count_if(All(), [&](const auto& il) {
+			return il->Kind() == ILInstr::LoadFrameSlot && static_cast<const LoadFrameSlotInstr*>(il)->fpOffset == static_cast<const LoadFrameSlotInstr*>(writer)->fpOffset;
 		}) == 1;
 	};
 	const auto constantIn = [](ILInstr* writer) { return writer->Kind() == ILInstr::LoadValue ? writer->GetRegisterLoad().value : nullptr; };
@@ -1011,10 +1014,10 @@ std::optional<RangeCheck> FunctionInstructions::RangeCheckAtEndOf(int block, int
 }
 
 bool FunctionInstructions::IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const {
-	return std::ranges::any_of(il_insns, [&](const auto& il) {
+	return std::ranges::any_of(All(), [&](const auto& il) {
 		if (il->Kind() != ILInstr::ConditionalBranch)
 			return false;
-		const auto* branch = static_cast<const ConditionalBranchInstr*>(il.get());
+		const auto* branch = static_cast<const ConditionalBranchInstr*>(il);
 		const auto test = ClassIdTestReadBy(branch, branch->cc);
 		if (!test || test->firstId < dart::kSmiCid || test->lastId != dart::kDoubleCid || ValueReadAt(test->load->Start(), test->load->objReg) != object)
 			return false;

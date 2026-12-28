@@ -201,8 +201,8 @@ void findWhetherReturnedIntsAreUnboxed(const DartApp& app, const DecompilationCo
 		const FunctionAnalysis analysis(*caller->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		for (const auto& il : code.All()) {
-			const auto called = code.IsReachable(il->Start()) ? functionsCalledBy(il.get()) : std::vector<DartFunction*>{};
-			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.MembersCalledBy(static_cast<GdtCallInstr*>(il.get()), code).size() != 1))
+			const auto called = code.IsReachable(il->Start()) ? functionsCalledBy(il) : std::vector<DartFunction*>{};
+			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.MembersCalledBy(static_cast<GdtCallInstr*>(il), code).size() != 1))
 				continue;
 			SsaValue* result = code.ResultOfCallAt(il->Start());
 			for (auto* fn : called) {

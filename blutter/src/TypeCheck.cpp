@@ -109,7 +109,7 @@ static std::optional<std::set<uint64_t>> instructionsOfCheck(const FunctionInstr
 	for (const auto& il : code.All()) {
 		if (!checkBlocks.contains(code.BlockOf(il->Start())) || il->Start() < startAddr || il->Start() > test->Start())
 			continue;
-		if (il.get() != test && !canBePartOfTypeCheck(il.get()))
+		if (il != test && !canBePartOfTypeCheck(il))
 			return std::nullopt;
 		addrs.insert(il->Start());
 	}

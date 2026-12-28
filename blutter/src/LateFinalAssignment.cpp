@@ -39,7 +39,7 @@ std::optional<LateFinalAssignment> assignmentCheckedBefore(const FunctionInstruc
 		return std::nullopt;
 	const auto* name = code.StackArgumentConstant(errorCall, 0);
 	const std::string& nameWithLibraryKey = static_cast<const VarString*>(name)->str;
-	LateFinalAssignment assignment{ static_cast<StoreFieldInstr*>(store->get()), errorCall, { load->Start(), branch->compare->Start(), branchAddr }, nameWithLibraryKey.substr(0, nameWithLibraryKey.find('@')) };
+	LateFinalAssignment assignment{ static_cast<StoreFieldInstr*>(*store), errorCall, { load->Start(), branch->compare->Start(), branchAddr }, nameWithLibraryKey.substr(0, nameWithLibraryKey.find('@')) };
 	for (const auto& il : errorInstructions)
 		assignment.checkAddrs.insert(il->Start());
 	return assignment;

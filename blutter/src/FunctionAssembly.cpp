@@ -207,7 +207,7 @@ std::string FunctionAssembly::Listing(const FunctionCfg& cfg, const SsaAnnotatio
 		const auto it = anchorsByAddress.find(callee->Address());
 		return it != anchorsByAddress.end() ? "  // callee anchors:" + it->second : std::string();
 	};
-	auto il_itr = code.All().begin();
+	auto il_itr = code.AnalyzedData().il_insns.begin();
 	AddrRange range;
 	RegConstMap regConst;
 	auto& asmTexts = code.AnalyzedData().asmTexts.Data();

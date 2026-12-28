@@ -292,7 +292,7 @@ void FunctionStatements::writeCalls() {
 void FunctionStatements::consumeTrapsAfterCalls() {
 	const auto& il_insns = code.All();
 	for (size_t i = 1; i < il_insns.size(); ++i)
-		if (IsTrap(il_insns[i].get()) && callAt.contains(il_insns[i - 1]->Start()) && !asmWriter.Shows(il_insns[i - 1]->Start()))
+		if (IsTrap(il_insns[i]) && callAt.contains(il_insns[i - 1]->Start()) && !asmWriter.Shows(il_insns[i - 1]->Start()))
 			consumed.instructions.insert(il_insns[i]->Start());
 }
 
@@ -322,8 +322,8 @@ void FunctionStatements::writeStores() {
 		if (!code.IsReachable(il->Start()) || consumed.instructions.contains(il->Start()) || asmWriter.Shows(il->Start()))
 			continue;
 		Consumed storeConsumed;
-		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il.get()) : nullptr;
-		auto* elementStore = il->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(il.get()) : nullptr;
+		auto* fieldStore = il->Kind() == ILInstr::StoreField ? static_cast<StoreFieldInstr*>(il) : nullptr;
+		auto* elementStore = il->Kind() == ILInstr::StoreArrayElement ? static_cast<StoreArrayElementInstr*>(il) : nullptr;
 		SsaValue* object = fieldStore != nullptr ? code.ValueReadAt(fieldStore->Start(), fieldStore->objReg) : nullptr;
 		if (object != nullptr && !asmWriter.Shows(object->defAddr) && code.StoreInBoxedDouble(object) == fieldStore) {
 			if (code.IsUnreadBoxedDouble(object))
@@ -345,13 +345,13 @@ void FunctionStatements::writeStores() {
 			: fieldStore != nullptr && arguments.StoresOwnTypeArgumentsInClosure(fieldStore, storeConsumed) ? DartText()
 			: fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
-			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il.get()), storeConsumed)
-			: values.VariablesStartingAsNull(il.get());
+			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il), storeConsumed)
+			: values.VariablesStartingAsNull(il);
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)
 				: std::nullopt;
-		const auto lateFinalAssignment = std::ranges::find(lateFinalAssignments, il.get(), &LateFinalAssignment::store);
+		const auto lateFinalAssignment = std::ranges::find(lateFinalAssignments, il, &LateFinalAssignment::store);
 		if (!store) {
 			if (lateFinalAssignment != lateFinalAssignments.end())
 				writeDirectCall(static_cast<CallInstr*>(lateFinalAssignment->errorCall));
@@ -396,7 +396,7 @@ std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments()
 	};
 	for (const auto& il : code.All()) {
 		Consumed valueConsumed;
-		const auto value = values.ComputedValue(il.get(), valueConsumed);
+		const auto value = values.ComputedValue(il, valueConsumed);
 		const bool isCalculation = il->Kind() == ILInstr::BinaryOp || il->Kind() == ILInstr::UnaryOp;
 		if (!value || (isCalculation && valueConsumed.instructions.empty() && valueConsumed.results.empty()))
 			continue;

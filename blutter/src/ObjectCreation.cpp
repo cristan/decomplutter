@@ -164,8 +164,8 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 	const DartClass* classConstructingThis = nullptr;
 	std::unordered_map<const SsaValue*, const DartClass*> classConstructing;
 	for (const auto& il : code.All()) {
-		const auto* calledClass = code.IsReachable(il->Start()) && il->Kind() == ILInstr::Call ? classOfCalledConstructor(static_cast<CallInstr*>(il.get())) : nullptr;
-		SsaValue* object = calledClass != nullptr ? code.FirstArgument(il.get()) : nullptr;
+		const auto* calledClass = code.IsReachable(il->Start()) && il->Kind() == ILInstr::Call ? classOfCalledConstructor(static_cast<CallInstr*>(il)) : nullptr;
+		SsaValue* object = calledClass != nullptr ? code.FirstArgument(il) : nullptr;
 		if (object == nullptr)
 			continue;
 		if (contexts.IsThis(object))
@@ -181,7 +181,7 @@ std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructi
 	if (code.Function().IsGenerativeConstructor())
 		addUpTo(contexts.ThisClass()->Parent(), classConstructingThis);
 	for (const auto& il : code.All())
-		if (const auto* created = code.IsReachable(il->Start()) ? code.ClassOfObjectCreatedBy(il.get()) : nullptr) {
+		if (const auto* created = code.IsReachable(il->Start()) ? code.ClassOfObjectCreatedBy(il) : nullptr) {
 			const auto called = classConstructing.find(code.ResultOfCallAt(il->Start()));
 			addUpTo(created, called != classConstructing.end() ? called->second : nullptr);
 		}

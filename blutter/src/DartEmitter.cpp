@@ -114,13 +114,12 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	UnwrittenCode unwrittenCode(code, operations, isWritable);
 	bool storesStackArgument = false;
 	for (const auto& il : il_insns) {
-		const int block = code.BlockOf(il->Start());
-		if (block < 0 || cfg.Idom()[block] == -1 || consumed.instructions.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
+		if (consumed.instructions.contains(il->Start()) || callAt.contains(il->Start()) || storeAt.contains(il->Start()))
 			continue;
 		if (il->Kind() == ILInstr::MoveArgument)
 			storesStackArgument = true;
-		else if (!needsNoStatement(il.get()))
-			unwrittenKinds.merge(unwrittenCode.KindsOf(il.get()));
+		else if (!needsNoStatement(il))
+			unwrittenKinds.merge(unwrittenCode.KindsOf(il));
 	}
 	if (storesStackArgument && callAt.empty() && unwrittenKinds.empty())
 		unwrittenKinds.insert("stack argument");

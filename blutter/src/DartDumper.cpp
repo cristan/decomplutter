@@ -112,7 +112,7 @@ static std::vector<std::pair<FunctionCode, Captures>> closuresToWrite(const Func
 {
 	std::map<CreatedClosure, Captures> capturesOfClosure;
 	for (const auto& il : code.All())
-		if (const auto closure = code.ClosureCreatedBy(il.get()))
+		if (const auto closure = code.ClosureCreatedBy(il))
 			capturesOfClosure.try_emplace(*closure, contexts.CapturesIn(code.ValueReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg })));
 	std::set<std::string> takenNames;
 	for (const auto& name : std::views::values(nameOfFirstCreation))
@@ -205,7 +205,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			for (const auto& [closure, capturesInside] : closuresToWrite(code, closuresInside->second, context.closureNamesOfFunction[dartFn], contexts))
 				if (std::ranges::find(enclosing, closure.dartFn) == enclosing.end())
 					result.closures.push_back(functionCode(closure, context, declarationOf, capturesInside, enclosing));
-				else if (std::ranges::none_of(code.All(), [&](const auto& il) { const auto created = code.ClosureCreatedBy(il.get()); return created && created->closure == closure.dartFn && code.CapturesContext(il.get()); }))
+				else if (std::ranges::none_of(code.All(), [&](const auto& il) { const auto created = code.ClosureCreatedBy(il); return created && created->closure == closure.dartFn && code.CapturesContext(il); }))
 					result.closures.push_back(closure);
 		}
 		const auto nameOfClosure = result.NameOfClosure();
@@ -236,9 +236,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 					clues.fieldParameters.emplace(parameter.argNumber, parameter.text);
 			}
 		}
-		for (const auto& il : il_insns)
+		for (const auto& il : code.All())
 			if (il->Kind() == ILInstr::GdtCall)
-				if (const auto* call = static_cast<const GdtCallInstr*>(il.get()); statements.Values().MembersCalledBy(call).size() != 1)
+				if (const auto* call = static_cast<const GdtCallInstr*>(il); statements.Values().MembersCalledBy(call).size() != 1)
 					result.offsetsOfUnknownMethods.insert(call->Offset());
 		const FunctionAssembly assembly(code, statements.Values(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, &DartText::HasUnknownArguments);

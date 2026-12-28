@@ -69,6 +69,6 @@ std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code,
 }
 
 const DartField& FieldReadBy(const FunctionInstructions& code, const LateFieldRead& read) {
-	const auto stubCallIt = std::ranges::find_if(code.All(), [&](const auto& il) { return il.get() == read.stubCall; });
+	const auto stubCallIt = std::ranges::find_if(code.All(), [&](const auto& il) { return il == read.stubCall; });
 	return static_cast<VarField*>((*std::prev(stubCallIt))->GetRegisterLoad().value)->field;
 }

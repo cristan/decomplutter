@@ -37,16 +37,16 @@ void findBoxedDoubles(const DartApp& app, const DecompilationContext& context)
 		addValues(code.ReturnedValues(), { dartFn, std::nullopt });
 		for (const auto& il : code.All()) {
 			if (il->Kind() == ILInstr::StoreStaticField) {
-				const auto* store = static_cast<const StoreStaticFieldInstr*>(il.get());
+				const auto* store = static_cast<const StoreStaticFieldInstr*>(il);
 				if (auto* field = app.StaticFieldAt(store->fieldOffset); field != nullptr && code.IsBoxedDoubleAt(store->Start(), store->valReg))
 					field->SetHoldsDouble();
 			}
-			auto* callee = code.IsReachable(il->Start()) ? calledFunction(il.get()) : nullptr;
+			auto* callee = code.IsReachable(il->Start()) ? calledFunction(il) : nullptr;
 			if (callee == nullptr || callee->GetAnalyzedData() == nullptr)
 				continue;
 			const auto& params = callee->GetAnalyzedData()->params.params;
 			for (int index = 0; index < (int)params.size(); ++index)
-				if (SsaValue* argument = params[index].paramReg.IsSet() ? code.ArgumentIn(il.get(), params[index].paramReg) : nullptr)
+				if (SsaValue* argument = params[index].paramReg.IsSet() ? code.ArgumentIn(il, params[index].paramReg) : nullptr)
 					addValues(PossibleValuesOf({ argument }), { callee, index });
 		}
 	}
