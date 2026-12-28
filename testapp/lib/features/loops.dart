@@ -37,6 +37,16 @@ int forLoopOverIndexes(List<int> numbers) {
 }
 
 @neverInline
+double forLoopAddingDoubles(double first, double second, double third) {
+  final opacities = [first, second, third];
+  var total = 0.0;
+  for (var index = 0; index < opacities.length; index++) {
+    total += opacities[index];
+  }
+  return total;
+}
+
+@neverInline
 int whileLoop(int number) {
   var digits = 1;
   while (number >= 10) {
@@ -279,6 +289,7 @@ void exerciseLoops() {
   use(forLoopCountingDown(unknown()));
   use(forInLoop(unknown()));
   use(forLoopOverIndexes(unknown()));
+  use(forLoopAddingDoubles(unknown(), unknown(), unknown()));
   use(whileLoop(unknown()));
   use(doWhileLoop(unknown()));
   use(breakOutOfLoop(unknown()));

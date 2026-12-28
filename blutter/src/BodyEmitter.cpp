@@ -41,6 +41,10 @@ void BodyEmitter::computeReturns() {
 		}
 
 	for (const auto& [block, retAddr] : retAddrOfBlock) {
+		if (asmWriter.Shows(retAddr)) {
+			asmWriter.Write(code.InstructionAt(retAddr), consumed);
+			continue;
+		}
 		const auto returnValue = reaching.returnOf.find(retAddr);
 		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
 			continue;
@@ -700,6 +704,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	if (asmWriter.Shows(retAddr->second)) {
 		Consumed returnConsumed;
 		const auto text = asmWriter.Write(code.InstructionAt(retAddr->second), returnConsumed);
+		returned.variablesRead = variablesOf(returnConsumed.VariablesRead());
 		if (text)
 			appendReturn({ *text, kPrimaryPrecedence });
 		else

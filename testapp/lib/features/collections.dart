@@ -67,6 +67,14 @@ List<String> listAddConstant(List<String> names) {
 }
 
 @neverInline
+List<String> listAddAfterAddAll(List<String> names) {
+  final folders = ['Download'];
+  folders.addAll(names);
+  folders.add('Music');
+  return folders;
+}
+
+@neverInline
 List<String> listAddAfterClear(List<String> names, String name) {
   final copy = [...names];
   if (copy.length > 1) {
@@ -474,6 +482,7 @@ void exerciseCollections() {
   use(constantIndexAssignments(unknown()));
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
+  use(listAddAfterAddAll(unknown()));
   use(listAddAfterClear(unknown(), unknown()));
   use(listLiteralIndex(unknown()));
   use(listAssignCalculatedDouble(unknown(), unknown(), unknown()));

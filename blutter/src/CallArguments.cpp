@@ -294,8 +294,8 @@ std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescr
 
 // A call's result has one SSA value for r0 and v0. When it's read from a general register, it's an object, not a double.
 bool CallArguments::holdsReturnedObject(const ILInstr* call, A64::Register fpuRegister) const {
-	const auto held = code.Reaching().furtherRegisterAtCall.find({ call->Start(), (int)fpuRegister });
-	return held != code.Reaching().furtherRegisterAtCall.end() && std::ranges::any_of(code.Reaching().useOf, [&](const auto& use) {
+	const auto held = code.Reaching().possiblyReadRegisterAt.find({ call->Start(), (int)fpuRegister });
+	return held != code.Reaching().possiblyReadRegisterAt.end() && std::ranges::any_of(code.Reaching().useOf, [&](const auto& use) {
 		return use.second == held->second && !A64::Register{ (A64::Register::Value)use.first.second }.IsDecimal();
 	});
 }

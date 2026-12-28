@@ -83,7 +83,7 @@ std::vector<uint64_t> EvaluationOrder::UseAddrs(const SsaValue* value, bool incl
 	for (const auto& [use, usedValue] : reaching.registerAtCall)
 		if (usedValue == value && (includesPossibleLeftovers || !reaching.possibleLeftovers.contains(use)))
 			addrs.push_back(use.first);
-	for (const auto& [use, usedValue] : reaching.furtherRegisterAtCall)
+	for (const auto& [use, usedValue] : reaching.possiblyReadRegisterAt)
 		if (usedValue == value && shown.addrs.contains(use.first))
 			addrs.push_back(use.first);
 	for (const auto& [returnAddr, returnedValue] : reaching.returnOf)
@@ -146,7 +146,7 @@ size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 		readCount += timesInDartOf(*operation, value);
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
 	readCount += std::ranges::count_if(code.Reaching().possibleLeftovers, [&](const auto& callAndRegister) { return code.Reaching().registerAtCall.at(callAndRegister) == value; });
-	readCount += std::ranges::count_if(code.Reaching().furtherRegisterAtCall, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
+	readCount += std::ranges::count_if(code.Reaching().possiblyReadRegisterAt, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
 	for (const SsaValue* held : operations.ValuesHeldBy(value))
 		readCount += TimesRead(held);
 	return readCount;

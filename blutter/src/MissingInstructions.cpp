@@ -13,7 +13,7 @@ MissingInstructions::MissingInstructions(const FunctionInstructions& code, const
 	for (const auto* values : { &reaching.useOf, &reaching.registerAtCall })
 		for (const auto& [read, value] : *values)
 			addrsReading[value].push_back(read.first);
-	for (const auto& [read, value] : reaching.furtherRegisterAtCall)
+	for (const auto& [read, value] : reaching.possiblyReadRegisterAt)
 		if (shown.addrs.contains(read.first))
 			addrsReading[value].push_back(read.first);
 	for (const auto& [addr, value] : reaching.returnOf) {

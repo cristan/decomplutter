@@ -383,7 +383,7 @@ private:
 			if (reaching.useOf.contains({ addr, reg }) || value == nullptr)
 				continue;
 			const bool isPossibleLeftover = arguments != nullptr && index < arguments->maxInFpuRegisters && A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal();
-			(isPossibleLeftover ? reaching.registerAtCall : reaching.furtherRegisterAtCall)[{ addr, reg }] = value;
+			(isPossibleLeftover ? reaching.registerAtCall : reaching.possiblyReadRegisterAt)[{ addr, reg }] = value;
 			if (isPossibleLeftover)
 				reaching.possibleLeftovers.insert({ addr, reg });
 			possibleArguments.insert({ addr, reg });
@@ -433,6 +433,10 @@ private:
 				return false;
 		}
 		return std::ranges::any_of(reachablePreds[block], [&](int pred) { return visited.insert(pred).second && isSetForReturn(reg, pred, cfg.BlockEnd(pred), visited); });
+	}
+	bool mayHoldLeftover(const FunctionInstructions& code, int reg, uint64_t addr) const {
+		const auto writers = code.LastWritersBefore(addr, [&](ILInstr* writer) { return code.WritesRegister(writer, A64::Register::Value(reg)); });
+		return std::ranges::any_of(writers, [&](ILInstr* writer) { return writer == nullptr ? !reaching.registersWithPossibleArguments.contains(reg) : reg == A64::Register::V0 && code.MayReturnValue(writer); });
 	}
 	// Returns whether the function's caller, or a function that it calls, may have left the value in its register by chance.
 	bool mayBeLeftover(SsaValue* value, bool isDouble, std::set<SsaValue*>& visited) {
@@ -660,7 +664,7 @@ private:
 					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
 						useRegister((int)reg, block, addr);
 				if (!registerArgumentCountOfNextCall)
-					recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.furtherRegisterAtCall, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
+					recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.possiblyReadRegisterAt, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
 			}
 			else if (registerArgumentCountOfNextCall)
 				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(*registerArgumentCountOfNextCall)) {
@@ -684,7 +688,7 @@ private:
 			addPossibleLeftovers(addr);
 			// With the receiver in a register, arguments only go on the stack when the registers are full.
 			if (!stackArgumentsOfNextCall.empty() && passesReceiverInRegister(block))
-				recordRegistersAtCall(reaching.furtherRegisterAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+				recordRegistersAtCall(reaching.possiblyReadRegisterAt, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 		}
 		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 			useRegister(0, block, addr);
@@ -1181,7 +1185,7 @@ SsaAnnotations SsaBuilder::Build() {
 	// Resolve each value through replacedBy, so a use recorded against a trivial phi that was later
 	// removed ends up at the phi's replacement. render() already does this per name while building
 	// the hint strings; the exposed maps need it done up front.
-	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.furtherRegisterAtCall })
+	for (auto* values : { &reaching.useOf, &reaching.registerAtCall, &reaching.possiblyReadRegisterAt })
 		for (auto& entry : *values)
 			entry.second = resolve(entry.second);
 	for (auto& entry : reaching.slotValueAt)
@@ -1195,7 +1199,7 @@ SsaAnnotations SsaBuilder::Build() {
 		return (value->kind == SsaValue::LiveIn && !reaching.registersWithPossibleArguments.contains(callAndRegister.second)) || isClobberedOnSomePath(value, visited);
 	};
 	std::erase_if(reaching.registerAtCall, holdsNoArgument);
-	std::erase_if(reaching.furtherRegisterAtCall, holdsNoArgument);
+	std::erase_if(reaching.possiblyReadRegisterAt, holdsNoArgument);
 	std::erase_if(reaching.possibleLeftovers, [&](const auto& callAndRegister) { return !reaching.registerAtCall.contains(callAndRegister); });
 	const FunctionInstructions code(cfg, analyzed, reaching);
 	// The value each return returns, read after render() so the recovered phi headers are
@@ -1211,8 +1215,18 @@ SsaAnnotations SsaBuilder::Build() {
 	const auto returnsAny = [&](ReturnKind returnKind) { return std::ranges::count(std::views::values(kindOfReturnAt), returnKind) != 0; };
 	const bool returnsDouble = returnsAny(ReturnKind::Double);
 	const bool returnsInR0 = returnsAny(ReturnKind::InR0);
-	for (const auto& [addr, returnKind] : kindOfReturnAt)
-		reaching.returnOf[addr] = returnedValue(blockContaining(addr), addr, returnsDouble ? ReturnKind::Double : returnKind == ReturnKind::Unclear && returnsInR0 ? ReturnKind::InR0 : returnKind);
+	for (const auto& [addr, returnKind] : kindOfReturnAt) {
+		const int block = blockContaining(addr);
+		const auto kindInFunction = returnsDouble ? ReturnKind::Double : returnKind == ReturnKind::Unclear && returnsInR0 ? ReturnKind::InR0 : returnKind;
+		reaching.returnOf[addr] = returnedValue(block, addr, kindInFunction);
+		if (kindInFunction == ReturnKind::Unclear)
+			for (const int reg : { (int)A64::Register::R0, (int)A64::Register::V0 }) {
+				SsaValue* value = resolve(readVariable(RegVar(reg), block));
+				std::set<const SsaValue*> visited;
+				if (!isClobberedOnSomePath(value, visited) && !mayHoldLeftover(code, reg, addr))
+					reaching.possiblyReadRegisterAt[{ addr, reg }] = value;
+			}
+	}
 	reaching.pool = std::move(pool);
 	out.reaching = std::move(reaching);
 	return out;

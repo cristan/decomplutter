@@ -86,7 +86,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.slotValueAt.at(il->Start()) });
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
 		add(A64::Register::Value(read.second), il->Start(), value);
-	for (const auto& [read, value] : valuesAt(reaching.furtherRegisterAtCall)) {
+	for (const auto& [read, value] : valuesAt(reaching.possiblyReadRegisterAt)) {
 		if (A64::Register{ A64::Register::Value(read.second) }.IsDecimal())
 			continue;
 		const auto* allocation = code.InstructionOfKindAt<CallInstr>(value->defAddr, ILInstr::Call);
@@ -97,11 +97,15 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		const A64::Register reg = A64::Register::Value(store.second);
 		inputs.push_back({ std::format("sp{}", callAndSlot.second * dart::kWordSize), reg, store.first, code.ValueReadAt(store.first, reg) });
 	}
+	const auto possiblyRead = [&](int reg) {
+		const auto held = reaching.possiblyReadRegisterAt.find({ il->Start(), reg });
+		return held != reaching.possiblyReadRegisterAt.end() ? held->second : nullptr;
+	};
 	if (il->Kind() == ILInstr::Return && !code.Function().IsKnownToReturnNothing()) {
 		SsaValue* returned = reaching.returnOf.at(il->Start());
 		const bool isKnown = returned->kind != SsaValue::Clobbered && returned->kind != SsaValue::LiveIn;
 		for (const auto reg : isKnown ? std::vector<int>{ returned->var.reg } : std::vector<int>{ A64::Register::R0, A64::Register::V0 })
-			add(A64::Register::Value(reg), il->Start(), isKnown ? returned : nullptr);
+			add(A64::Register::Value(reg), il->Start(), isKnown ? returned : possiblyRead(reg));
 	}
 	for (const auto& instr : il->Kind() != ILInstr::LoadValue && il->Kind() != ILInstr::InstanceOf ? code.MachineInstructionsOf(il) : std::span<const MachineInstr>{})
 		for (int reg = 0; reg < A64::Register::kNumberOfRegisters; ++reg) {
@@ -118,10 +122,10 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 			// The code loads an arguments descriptor into r4 as a constant, so any other value in r4 isn't one.
 			if (reg == A64::Register::R4 && std::ranges::any_of(writers, [](const ILInstr* writer) { return writer != nullptr && writer->Kind() != ILInstr::LoadValue; }))
 				return;
-			const auto held = reaching.furtherRegisterAtCall.find({ il->Start(), (int)reg });
+			SsaValue* held = possiblyRead((int)reg);
 			const bool isLeftByCall = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
 			const auto written = writers.size() == 1 && *writers.begin() != nullptr ? reaching.defOf.find({ (*writers.begin())->Start(), (int)reg }) : reaching.defOf.end();
-			add(reg, il->Start(), held != reaching.furtherRegisterAtCall.end() && !isLeftByCall ? held->second : written != reaching.defOf.end() ? written->second : nullptr);
+			add(reg, il->Start(), held != nullptr && !isLeftByCall ? held : written != reaching.defOf.end() ? written->second : nullptr);
 		};
 		addWhenWritten(A64::Register::R4);
 		for (const auto fpuRegister : dart::DartCallingConvention::kFpuRegistersForArgs)
