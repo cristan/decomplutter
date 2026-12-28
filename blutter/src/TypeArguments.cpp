@@ -269,8 +269,9 @@ std::optional<DartText> PassedTypeArguments::Origin(const ValueWriter& writeValu
 			return *types + " of " + object->text;
 		}
 	}
-	const auto object = writeValue(read.addr, read.reg, consumed);
-	return object ? std::optional("<" + object->text + ">") : std::nullopt;
+	if (const auto object = writeValue(read.addr, read.reg, consumed))
+		return "<" + object->text + ">";
+	return HoldsOwnTypeArguments(code, value, consumed.instructions) ? std::optional<DartText>("<typeArguments>") : std::nullopt;
 }
 
 std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {

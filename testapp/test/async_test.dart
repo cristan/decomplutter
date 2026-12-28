@@ -10,6 +10,12 @@ void main() {
     expect(await awaitTwice(443, 53317), 107520);
   });
 
+  test('waiting for a number gives a number, not just any value', () async {
+    final number = awaitGenericResult<int>(() => fetchNumber(443));
+    expect(number, isA<Future<int>>());
+    expect(await number, 886);
+  });
+
   test('Future.then', () async {
     expect(await futureThen(443), 887);
   });

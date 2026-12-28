@@ -525,7 +525,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	//   - positional count (Smi 4 bytes)
 	//   - first named param (String and argument index)
 	// load a number of parameters from ArgumentDescriptor (X0) to first free register (X1)
-	const auto argsDescReg = [&] {
+	const auto findArgsDescReg = [&] {
 		auto argsDescReg = ARM64_REG_INVALID;
 		if (fnInfo->State()->GetValue(CSREG_ARGS_DESC) == nullptr) {
 			if (const auto store = handleStoreLocal(insn, CSREG_ARGS_DESC)) {
@@ -548,7 +548,8 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 				fnInfo->State()->SetRegister(argsDescReg, fnInfo->Vars()->ValArgsDesc());
 		}
 		return argsDescReg;
-	}();
+	};
+	auto argsDescReg = findArgsDescReg();
 
 	if (argsDescReg == ARM64_REG_INVALID && !needSuspendState && !dartFn->IsClosure() && fnInfo->params.empty())
 		return nullptr;
@@ -580,6 +581,8 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 
 	if (optionalParamCntReg != ARM64_REG_INVALID) {
 		handleFixedParameters(insn, optionalParamCntReg, fixedParamCnt);
+		if (argsDescReg == ARM64_REG_INVALID)
+			argsDescReg = findArgsDescReg();
 	}
 
 	if (argsDescReg != ARM64_REG_INVALID) {
