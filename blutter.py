@@ -1,6 +1,5 @@
 #!/usr/bin/python3
 import argparse
-import ctypes
 import glob
 import mmap
 import os
@@ -141,30 +140,6 @@ def cmake_blutter(input: BlutterInput):
     subprocess.run([NINJA_CMD], cwd=builddir, check=True)
     subprocess.run([CMAKE_CMD, '--install', '.'], cwd=builddir, check=True)
 
-# Includes compressed and swapped memory, which `ps` leaves out.
-def memory_footprint(pid: int) -> int:
-    rusage_info_v0 = (ctypes.c_uint64 * 12)()
-    ctypes.CDLL(None).proc_pid_rusage(pid, 0, rusage_info_v0)
-    ri_phys_footprint = rusage_info_v0[9]
-    return ri_phys_footprint
-
-# macOS crashes when a process uses far too much memory, and doesn't enforce the memory limits of setrlimit.
-def run_within_half_of_memory(command: list[str]):
-    limit = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') // 2
-    with subprocess.Popen(command) as running:
-        while running.poll() is None:
-            children = subprocess.run(['pgrep', '-P', str(running.pid)], capture_output=True, text=True).stdout.split()
-            pids = [running.pid, *map(int, children)]
-            if sum(map(memory_footprint, pids)) > limit:
-                subprocess.run(['kill', '-9', *map(str, pids)])
-                sys.exit(f"Stopped decomplutter, because it used more than {limit / 2**30:.0f} GB, half of this computer's memory")
-            try:
-                running.wait(timeout=0.5)
-            except subprocess.TimeoutExpired:
-                pass
-    if running.returncode != 0:
-        raise subprocess.CalledProcessError(running.returncode, command)
-
 def get_dart_lib_info(libapp_path: str, libflutter_path: str) -> DartLibInfo:
     # getting dart version
     from extract_dart_info import extract_dart_info
@@ -241,11 +216,8 @@ def build_and_run(input: BlutterInput):
         classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
 
         # execute blutter    
-        command = [input.blutter_file, '-i', input.libapp_path, '-o', input.outdir] + (['--source-classes', classes_file] if classes_file else [])
-        if platform.system() == 'Darwin':
-            run_within_half_of_memory(command)
-        else:
-            subprocess.run(command, check=True)
+        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
+                       + (['--source-classes', classes_file] if classes_file else []), check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
     version, os_name, arch = dart_version.split('_')

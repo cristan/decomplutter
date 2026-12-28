@@ -146,6 +146,8 @@ set(SRCS
     Loops.h
     MapLiteral.cpp
     MapLookup.cpp
+    MemoryLimit.cpp
+    MemoryLimit.h
     MissingInstructions.cpp
     MissingInstructions.h
     MixedBody.cpp
