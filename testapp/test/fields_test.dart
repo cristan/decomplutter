@@ -60,4 +60,13 @@ void main() {
     setScreenWidth(360.0);
     expect(marginOfScreen(), 7.2);
   });
+
+  test('assignment to static fields', () {
+    expect(staticFieldAssignment('dark'), 'dark en');
+  });
+
+  test('++ on a top-level variable', () {
+    final before = topLevelVariableIncrement();
+    expect(topLevelVariableIncrement() - before, 1);
+  });
 }

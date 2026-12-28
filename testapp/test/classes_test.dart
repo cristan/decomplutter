@@ -118,4 +118,16 @@ void main() {
   test('a new window has no old title', () {
     expect(fieldSetAfterClosureReadsIt('Settings'), [null, 'Settings']);
   });
+
+  test('operator + of a class', () {
+    expect(binaryOperator(Point(443, 1), Point(53317, 3)).toString(), 'Point(53760, 4)');
+  });
+
+  test('super parameters', () {
+    expect(superParameters('Aves', neverConstant(false)).describe(), 'An animal called Aves, a naughty dog');
+  });
+
+  test('factory constructor', () {
+    expect([factoryOfSuperclass('bicycle').wheels, factoryOfSuperclass('car').wheels], [2, 4]);
+  });
 }

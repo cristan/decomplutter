@@ -118,4 +118,9 @@ void main() {
   test('adds up the delays', () {
     expect(tearOffOfVoidArrowFunctionWithDouble([0.5, 0.75]), 1.25);
   });
+
+  test('default values of positional parameters', () {
+    expect(positionalDefaults('Aves'), 'Aves, 2, 5');
+    expect(positionalDefaults('Aves', 3), 'Aves, 3, 5');
+  });
 }

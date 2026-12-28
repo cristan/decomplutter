@@ -215,4 +215,25 @@ void main() {
     expect(mapRemove(counts, 'DCIM'), null);
     expect(counts, {'Download': 1});
   });
+
+  test('constant list', () {
+    expect(neverConstant(constList)(), ['a', 'b', 'c']);
+  });
+
+  test('constant map', () {
+    expect(neverConstant(constMap)(), {'one': 1, 'two': 2});
+  });
+
+  test('spread', () {
+    expect(spread([443], [53317]), [443, 53317]);
+  });
+
+  test('null-aware spread', () {
+    expect(nullAwareSpread([443]), [0, 443]);
+    expect(nullAwareSpread(neverConstant(null)), [0]);
+  });
+
+  test('map literal inside a map literal', () {
+    expect(nestedMap('dark', null), {'old': {'theme': 'dark'}, 'new': null});
+  });
 }

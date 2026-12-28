@@ -139,4 +139,18 @@ void main() {
   test('puts the scheme of a web address before another address', () {
     expect(getterOfSdkInterface('://localsend.org')(Uri.parse('https://github.com/localsend/localsend')), 'https://localsend.org');
   });
+
+  test('type check with is', () {
+    expect(isCheckOfClass(Circle(0.5)), true);
+    expect(isCheckOfClass(Square(0.5)), false);
+  });
+
+  test('cast with as', () {
+    expect(asCastOfClass(Square(0.5)).side, 0.5);
+    expect(() => asCastOfClass(Circle(0.5)), throwsA(isA<TypeError>()));
+  });
+
+  test('inherited method', () {
+    expect(inheritedMethodCall(0.5), 'A shape with area 0.25');
+  });
 }

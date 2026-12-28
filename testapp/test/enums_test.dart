@@ -53,4 +53,17 @@ void main() {
   test('a purchase gives an empty map', () {
     expect(mapWithUnusedEnumAsKey(PurchaseItem.donate5), {});
   });
+
+  test('comparison with an enum value', () {
+    expect(enumComparison(Flavor.production), true);
+    expect(enumComparison(Flavor.development), false);
+  });
+
+  test('method of an enum', () {
+    expect(enhancedEnumMethod(Direction.north), Direction.south);
+  });
+
+  test('getter of an enum', () {
+    expect(enhancedEnumGetter(Coin.dime), 0.1);
+  });
 }

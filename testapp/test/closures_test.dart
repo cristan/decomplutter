@@ -108,4 +108,16 @@ void main() {
     expect(valueOf('theme'), 'dark');
     expect(valueOf('language'), null);
   });
+
+  test('constructor tear-off', () {
+    expect(neverConstant(constructorTearOff)()().valueOf('theme'), 'dark');
+  });
+
+  test('closure that returns a closure', () {
+    expect(closureReturningClosure()(3)(443), 1329);
+  });
+
+  test('async closure', () async {
+    expect(await asyncClosure()(443), 886);
+  });
 }
