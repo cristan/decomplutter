@@ -311,6 +311,15 @@ class Labeled<T> {
   @neverInline
   Labeled<List<T>> withLabels(List<T> labels) => Labeled(labels);
 
+  @neverInline
+  T Function() closureReturningClassType() => () => label;
+
+  @preferInline
+  T Function() inlinedClosureReturningClassType() => () => label;
+
+  @preferInline
+  bool Function(T) inlinedClosureTakingClassType() => (other) => other == label;
+
   @preferInline
   Labeled<T> copy() => Labeled(label);
 
@@ -321,6 +330,30 @@ class Labeled<T> {
   List<T?> twoNulls() => List.filled(2, null);
 }
 
+class LabeledList<E> extends Labeled<List<E>> {
+  LabeledList(super.label);
+
+  @neverInline
+  bool Function(List<E>) closureOfInlinedSuperclassMethod() => inlinedClosureTakingClassType();
+}
+
+class LabelCheck<T> {
+  final bool Function(T) isLabel;
+
+  @preferInline
+  LabelCheck(T label) : isLabel = ((other) => other == label);
+}
+
+class LabelPair<A, B> {
+  final A first;
+  final B second;
+
+  LabelPair(this.first, this.second);
+
+  @neverInline
+  LabelCheck<A> checkOfFirst() => LabelCheck(first);
+}
+
 @neverInline
 Labeled<Object?> copyWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.copy();
 
@@ -329,6 +362,12 @@ Labeled<Object?> copyWithNullableTypeArgumentOfObject(Labeled<Object?> labeled) 
 
 @neverInline
 List<Object?> listWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.twoNulls();
+
+@neverInline
+Object? Function() closureOfInlinedMethodOfGenericClass(Labeled<Object?> labeled) => labeled.inlinedClosureReturningClassType();
+
+@neverInline
+Iterable<Object?> Function(Iterable<Object?>) tearOffInGenericClass(Labeled<Object?> labeled) => labeled.classTypeArgumentPassedOn;
 
 @neverInline
 Labeled<String?> withoutLabel() => Labeled(null);
@@ -464,6 +503,11 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().classTypeArgumentInListTypePassedOn(unknown()));
   use(unknown<Labeled<String>>().withLabel(unknown()));
   use(unknown<Labeled<String>>().withLabels(unknown()));
+  use(unknown<Labeled<String>>().closureReturningClassType());
+  use(LabeledList<String>(unknown()).closureOfInlinedSuperclassMethod());
+  use(LabelPair<String, int>(unknown(), unknown()).checkOfFirst().isLabel);
+  use(closureOfInlinedMethodOfGenericClass(unknown()));
+  use(tearOffInGenericClass(unknown()));
   use(copyWithTypeArgumentOfObject(unknown()));
   use(copyWithNullableTypeArgumentOfObject(unknown()));
   use(listWithTypeArgumentOfObject(unknown()));

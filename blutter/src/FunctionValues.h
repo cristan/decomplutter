@@ -221,6 +221,7 @@ private:
 	bool canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const;
 	std::optional<Expression> tearOff(ILInstr* allocation, const DartFunction& method, Consumed& consumed);
 	std::optional<Expression> createdClosure(const SsaValue* value, Consumed& consumed);
+	std::optional<DartText> classTypeArgumentsComment(ILInstr* closureAllocation, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;

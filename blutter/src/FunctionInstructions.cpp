@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionInstructions.h"
+#include "ClosureLayout.h"
 #include "DartApp.h"
 #include "DartEmitter.h"
 #include "DartFunction.h"
@@ -327,6 +328,15 @@ const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {
 bool FunctionInstructions::CapturesContext(ILInstr* closureAllocation) const {
 	const auto* context = ConstantReadAt(closureAllocation->Start(), A64::Register{ dart::AllocateClosureABI::kContextReg });
 	return context == nullptr || context->RawTypeId() != dart::kNullCid;
+}
+
+const StoreFieldInstr* FunctionInstructions::StoreOfClassTypeArguments(ILInstr* closureAllocation) const {
+	const auto offset = ClassTypeArgumentsOffset(dart::Function::Handle(const_cast<DartFnBase*>(FunctionOfClosure(closureAllocation)->fn)->AsFunction()->Ptr()));
+	for (const auto& il : InstructionsIn(BlockOf(closureAllocation->Start())))
+		if (const auto* store = InstructionOfKindAt<StoreFieldInstr>(il->Start(), ILInstr::StoreField);
+			store != nullptr && (int32_t)store->offset + dart::kHeapObjectTag == offset && ValueReadAt(store->Start(), store->objReg) == ResultOfCallAt(closureAllocation->Start()))
+			return store;
+	return nullptr;
 }
 
 std::optional<CreatedClosure> FunctionInstructions::ClosureCreatedBy(ILInstr* il) const {

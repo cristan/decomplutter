@@ -197,7 +197,7 @@ void FunctionStatements::writeCalls() {
 				const auto createdClosure = *callConsumed.capturingClosures.begin();
 				if (values.NeedsVariable(closure, *const_cast<DartFnBase*>(createdClosure.closure)->AsFunction())) {
 					callAt.emplace(il->Start(), DartCall{ created->text });
-					consumed.capturingClosures.merge(callConsumed.capturingClosures);
+					consume(il->Start(), callConsumed);
 					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(createdClosure));
 				}
 			}

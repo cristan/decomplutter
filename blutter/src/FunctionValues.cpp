@@ -934,6 +934,12 @@ std::optional<Expression> FunctionValues::tearOff(ILInstr* allocation, const Dar
 	if (HoldsThis(allocation->Start(), receiverReg) && ThisClass()->HasOwnVersionOf(method))
 		receiver = literal("super");
 	consumed.instructions.insert(allocation->Start());
+	if (const auto* store = code.StoreOfClassTypeArguments(allocation)) {
+		consumed.instructions.insert(store->Start());
+		const auto* typeArguments = code.ValueReadAt(store->Start(), store->valReg);
+		if (const auto* load = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr)
+			consumed.instructions.insert(load->Start());
+	}
 	const auto classComment = !code.Function().HasFunctionObject() ? " /* " + nameWithClass(method) + " */" : OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
 	return Expression{ operandText(*receiver, kPrimaryPrecedence) + "." + method.Name() + classComment, kPrimaryPrecedence };
 }
@@ -954,7 +960,38 @@ std::optional<Expression> FunctionValues::createdClosure(const SsaValue* value, 
 		consumed.capturingClosures.insert(*closure);
 	}
 	consumed.instructions.insert(allocation->Start());
-	return Expression{ *closure, kPrimaryPrecedence };
+	Consumed typesConsumed;
+	const auto typeArguments = classTypeArgumentsComment(allocation, typesConsumed);
+	if (!typeArguments)
+		return Expression{ *closure, kPrimaryPrecedence };
+	consumed.merge(typesConsumed);
+	return Expression{ *closure + *typeArguments, kPrimaryPrecedence };
+}
+
+// Returns an empty text when the closure needs no comment, and nothing when the type arguments can't be written.
+std::optional<DartText> FunctionValues::classTypeArgumentsComment(ILInstr* closureAllocation, Consumed& consumed) {
+	const auto* store = code.StoreOfClassTypeArguments(closureAllocation);
+	if (store == nullptr)
+		return DartText();
+	consumed.instructions.insert(store->Start());
+	const auto& cls = const_cast<DartFnBase*>(code.FunctionOfClosure(closureAllocation)->fn)->AsFunction()->Class();
+	const auto* value = code.ValueReadAt(store->Start(), store->valReg);
+	const auto* load = value != nullptr ? code.FieldLoadOf(value) : nullptr;
+	if (SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr) {
+		consumed.instructions.insert(load->Start());
+		if (IsThis(object) && ThisClass() == &cls)
+			return DartText();
+		if (const auto objectText = ObjectValue(object, consumed))
+			return " /* of " + cls.Name() + ", with the type arguments of " + objectText->text + " */";
+	}
+	const PassedTypeArguments typeArguments(code, contexts, { (uint64_t)store->Start(), store->valReg }, cls.FirstTypeParameterIndex(), cls.NumTypeParameters());
+	Consumed namesConsumed;
+	std::optional<DartText> types = typeArguments.Names(names.WriterOfClassNames(), namesConsumed);
+	if (types)
+		consumed.merge(namesConsumed);
+	else
+		types = typeArguments.Origin(ObjectValueWriter(), names.WriterOfClassNames(), consumed);
+	return types ? std::optional(" /* of " + cls.Name() + *types + " */") : std::nullopt;
 }
 
 std::optional<std::string> FunctionValues::capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const {

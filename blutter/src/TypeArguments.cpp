@@ -254,7 +254,7 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 	return TypeArgumentsText(instantiated->constant, count, writeClassName, consumed, first, scope);
 }
 
-std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+std::optional<DartText> PassedTypeArguments::Origin(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto instantiated = value != nullptr ? instantiatedTypeArguments(code, value) : std::nullopt;
 	if (instantiated && instantiated->loadFromObject != nullptr) {
 		auto addrs = instantiated->instructionAddrs;
@@ -266,11 +266,16 @@ std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeVal
 			addrs.insert(instantiated->loadFromObject->Start());
 			consumed.instructions.merge(addrs);
 			consumed.aliasedClasses.merge(typesConsumed.aliasedClasses);
-			return "/* " + *types + " of " + object->text + " */";
+			return *types + " of " + object->text;
 		}
 	}
 	const auto object = writeValue(read.addr, read.reg, consumed);
-	return object ? std::optional("/* <" + object->text + "> */") : std::nullopt;
+	return object ? std::optional("<" + object->text + ">") : std::nullopt;
+}
+
+std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	const auto origin = Origin(writeValue, writeClassName, consumed);
+	return origin ? std::optional("/* " + *origin + " */") : std::nullopt;
 }
 
 std::optional<std::string> PassedTypeArguments::WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {

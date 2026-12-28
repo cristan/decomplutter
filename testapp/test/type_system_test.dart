@@ -108,6 +108,28 @@ void main() {
     expect(folders.isLabelOrFuture('Pictures'), false);
   });
 
+  test('gives the label when asked for it later', () {
+    expect(neverConstant<Object? Function()>(Labeled('DCIM').closureReturningClassType())(), 'DCIM');
+    expect(neverConstant(closureOfInlinedMethodOfGenericClass(Labeled('DCIM')))(), 'DCIM');
+  });
+
+  test('recognizes its own list of labels when asked later', () {
+    final labels = ['Music', 'Documents'];
+    final isLabels = neverConstant<Function>(LabeledList(labels).closureOfInlinedSuperclassMethod());
+    expect(isLabels(labels), true);
+    expect(isLabels(['Pictures']), false);
+  });
+
+  test('recognizes the label in a pair of a label and a number when asked later', () {
+    final isLabel = neverConstant<Function>(LabelPair('DCIM', 599).checkOfFirst().isLabel);
+    expect(isLabel('DCIM'), true);
+    expect(isLabel('Music'), false);
+  });
+
+  test('keeps only the texts among the items when asked later', () {
+    expect(neverConstant(tearOffInGenericClass(Labeled<String>('DCIM')))(['Music', 599, ['Documents']]), ['Music']);
+  });
+
   test('copies the label', () {
     expect(copyWithTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
     expect(copyWithNullableTypeArgumentOfObject(Labeled('DCIM')).label, 'DCIM');
