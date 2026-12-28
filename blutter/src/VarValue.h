@@ -248,6 +248,9 @@ struct VarTypeArgument : public VarValue {
 	const DartTypeArguments& typeArgs;
 };
 
+// Returns null when the constant isn't a type.
+const DartAbstractType* TypeIn(const VarValue& value);
+
 // uninitialized object in dart
 struct VarSentinel : public VarValue {
 	explicit VarSentinel() : VarValue(dart::kSentinelCid, false) {}

@@ -383,17 +383,6 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 	return nullptr;
 }
 
-static const DartAbstractType* typeIn(const VarValue& value)
-{
-	switch (value.RawTypeId()) {
-	case dart::kTypeCid: return &static_cast<const VarType&>(value).type;
-	case dart::kRecordTypeCid: return &static_cast<const VarRecordType&>(value).recordType;
-	case dart::kFunctionTypeCid: return &static_cast<const VarFunctionType&>(value).fnType;
-	case dart::kTypeParameterCid: return &static_cast<const VarTypeParameter&>(value).typeParam;
-	default: return nullptr;
-	}
-}
-
 std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processTestTypeInstr(AsmIterator& insn)
 {
 	// FlowGraphCompiler::GenerateTTSCall()
@@ -412,7 +401,7 @@ std::unique_ptr<TestTypeInstr> FunctionAnalyzer::processTestTypeInstr(AsmIterato
 	const auto typeLoad = getObjectPoolInstruction(insn);
 	if (typeLoad.dstReg != A64::Register{ dart::TypeTestABI::kDstTypeReg } || typeLoad.isWrite)
 		return nullptr;
-	const auto* type = typeIn(*typeLoad.item.Value());
+	const auto* type = TypeIn(*typeLoad.item.Value());
 	if (type == nullptr)
 		return nullptr;
 
@@ -456,7 +445,7 @@ void FunctionAnalyzer::joinInstanceOfTestsWithCache()
 	for (size_t callIndex = 0; callIndex < il_insns.size(); ++callIndex) {
 		if (!IsCallTo(il_insns[callIndex].get(), "InstanceOfStub"))
 			continue;
-		const auto& type = *typeIn(*il_insns[callIndex - 2]->GetRegisterLoad().value);
+		const auto& type = *TypeIn(*il_insns[callIndex - 2]->GetRegisterLoad().value);
 		const auto* whereNotInstance = il_insns[callIndex + 2].get();
 		const auto* whereInstance = il_insns[callIndex + 4].get();
 		const uint64_t end = whereInstance->End();

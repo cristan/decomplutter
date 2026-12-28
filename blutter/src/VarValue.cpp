@@ -72,6 +72,17 @@ std::string VarArray::ToString() const
 	return ss.str();
 }
 
+const DartAbstractType* TypeIn(const VarValue& value)
+{
+	switch (value.RawTypeId()) {
+	case dart::kTypeCid: return &static_cast<const VarType&>(value).type;
+	case dart::kRecordTypeCid: return &static_cast<const VarRecordType&>(value).recordType;
+	case dart::kFunctionTypeCid: return &static_cast<const VarFunctionType&>(value).fnType;
+	case dart::kTypeParameterCid: return &static_cast<const VarTypeParameter&>(value).typeParam;
+	default: return nullptr;
+	}
+}
+
 std::string VarItem::Name()
 {
 	switch (storage.kind) {
