@@ -250,6 +250,8 @@ def iterator_calls_with_arguments():
             yield f'{path.name} passes an argument to a method of an iterator, which takes none: {call}'
 
 
+if not shutil.which('flutter'):
+    sys.exit('flutter is not on the PATH')
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
