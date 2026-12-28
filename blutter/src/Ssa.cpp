@@ -474,7 +474,7 @@ private:
 			&& std::ranges::equal(value->operands, other->operands, {}, [&](SsaValue* operand) { return resolve(operand); }, [&](SsaValue* operand) { return resolve(operand); }));
 	}
 	enum class ReturnKind { Double, InR0, InBothRegisters, Unclear };
-	ReturnKind kindOfReturn(int block, uint64_t returnAddr) {
+	ReturnKind kindOfReturn(const FunctionInstructions& code, int block, uint64_t returnAddr) {
 		using enum ReturnKind;
 		std::set<int> visitedBlocks, visitedBlocksOfNumber;
 		const bool setsObject = isSetForReturn(A64::Register::R0, block, returnAddr, visitedBlocks);
@@ -489,6 +489,8 @@ private:
 		const bool isObjectLeftover = mayBeLeftover(object, false, visited);
 		if (isObjectLeftover != mayBeLeftover(number, true, visitedNumbers))
 			return isObjectLeftover ? Double : InR0;
+		if (!code.MayHoldValueWrittenSinceCall(A64::Register::V0, returnAddr, reaching.registersWithPossibleArguments.contains(A64::Register::V0)))
+			return InR0;
 		std::set<SsaValue*> visitedObjects;
 		return !cfg.HasLoop() && mustBeReturned(object, visitedObjects) ? InR0 : Unclear;
 	}
@@ -1195,6 +1197,7 @@ SsaAnnotations SsaBuilder::Build() {
 	std::erase_if(reaching.registerAtCall, holdsNoArgument);
 	std::erase_if(reaching.furtherRegisterAtCall, holdsNoArgument);
 	std::erase_if(reaching.possibleLeftovers, [&](const auto& callAndRegister) { return !reaching.registerAtCall.contains(callAndRegister); });
+	const FunctionInstructions code(cfg, analyzed, reaching);
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
@@ -1202,7 +1205,7 @@ SsaAnnotations SsaBuilder::Build() {
 	for (const auto& il : il_insns) {
 		const int block = il->Kind() == ILInstr::Return && !analyzed.dartFn.IsKnownToReturnNothing() ? blockContaining(il->Start()) : -1;
 		if (block >= 0 && (*idom)[block] != -1)
-			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(&analyzed.dartFn) ? ReturnKind::InR0 : kindOfReturn(block, il->Start());
+			kindOfReturnAt[il->Start()] = unboxedRecordReturns.ofFunction.contains(&analyzed.dartFn) ? ReturnKind::InR0 : kindOfReturn(code, block, il->Start());
 	}
 	// All returns of a function return an unboxed double, or none does.
 	const auto returnsAny = [&](ReturnKind returnKind) { return std::ranges::count(std::views::values(kindOfReturnAt), returnKind) != 0; };
