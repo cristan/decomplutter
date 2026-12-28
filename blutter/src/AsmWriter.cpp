@@ -224,8 +224,8 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		return object ? std::optional("classId(" + object->text + ")") : std::nullopt;
 	}
 	const auto* constant = input.value != nullptr ? code.LoadedConstant(input.value) : code.ConstantReadAt(input.readAddr, input.reg);
-	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt)
-		return constant->ToString();
+	if (const auto number = Immediate(constant))
+		return values.Types().ConstantIntAt(input.readAddr, input.reg, input.value, *number);
 	const auto object = input.value != nullptr ? values.ObjectValue(input.value, consumed) : values.ObjectAt(input.readAddr, input.reg, consumed);
 	if (!object && constant != nullptr)
 		return showsItsContents(*constant) ? std::optional<DartText>(constant->ToString()) : std::nullopt;
@@ -273,6 +273,10 @@ std::string AsmWriter::callWhenEqual(ILInstr* compare) const {
 }
 
 std::optional<DartText> AsmWriter::Write(ILInstr* il, Consumed& consumed) {
+	const auto load = il->GetRegisterLoad();
+	const auto number = Immediate(load.value);
+	if (SsaValue* loaded = number ? valueLeftIn(load.reg, il) : nullptr)
+		return values.Types().ConstantIntAt(il->Start(), load.reg, loaded, *number);
 	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + callWhenEqual(il));
 	const bool readsUnwrittenRegisters = takesArgumentsInRegisters(il) || il->Kind() == ILInstr::Return;
 	for (const auto& input : inputsOf(il)) {

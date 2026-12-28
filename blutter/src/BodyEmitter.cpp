@@ -577,7 +577,11 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 		return std::ranges::subrange(statementAt.lower_bound(blocks[block].startAddr), statementAt.lower_bound(cfg.BlockEnd(block)));
 	};
 	std::map<uint64_t, DartStatement> statementAt;
-	for (const auto& [addr, call] : inBlock(callAt) | std::views::filter([&](const auto& entry) { return std::ranges::count(cfg.AwaitForLoops(), entry.first, &AwaitForLoop::streamStoreAddr) == 0; }))
+	const auto isUnnamedInt = [&](uint64_t addr, const DartCall& call) {
+		const auto load = code.InstructionAt(addr)->GetRegisterLoad();
+		return !call.resultVariable && Immediate(load.value) && code.Reaching().defOf.contains({ addr, (int)load.reg });
+	};
+	for (const auto& [addr, call] : inBlock(callAt) | std::views::filter([&](const auto& entry) { return std::ranges::count(cfg.AwaitForLoops(), entry.first, &AwaitForLoop::streamStoreAddr) == 0 && !isUnnamedInt(entry.first, entry.second); }))
 		statementAt.emplace(addr, call.resultVariable ? DartStatement{ .kind = DartStatement::Assign, .text = "final", .variables = { *call.resultVariable }, .timesRead = call.timesResultRead, .value = resultOf(call) }
 			: DartStatement{ .kind = DartStatement::Simple, .text = call.text + ";" });
 	for (const auto& [addr, store] : inBlock(storeAt))

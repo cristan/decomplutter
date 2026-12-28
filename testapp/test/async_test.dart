@@ -16,6 +16,11 @@ void main() {
     expect(await number, 886);
   });
 
+  test('constant number that an async function returns', () async {
+    expect(await awaitInTryCatch(fetchNumber(443)), 886);
+    expect(await awaitInTryCatch(Future.error(const FormatException())), -1);
+  });
+
   test('Future.then', () async {
     expect(await futureThen(443), 887);
   });

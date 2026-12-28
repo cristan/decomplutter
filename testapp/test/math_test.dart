@@ -4,6 +4,11 @@ import 'package:testapp/features/math.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('constant that is a double on one path and an int on the other', () {
+    expect(timesDoubleOrInt(0.5, neverConstant(true)), 0.45);
+    expect(timesDoubleOrInt(0.5, neverConstant(false)), 0.5);
+  });
+
   test('tells whether a number is less than another', () {
     expect(intLessThan(443, 53317), true);
     expect(intLessThan(53317, 443), false);

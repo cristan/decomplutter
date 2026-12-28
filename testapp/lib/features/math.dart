@@ -290,6 +290,9 @@ String intToHex(int a) => a.toRadixString(16);
 int mathMin(int a, int b) => math.min(a, b);
 
 @neverInline
+double timesDoubleOrInt(double opacity, bool isAppleOS) => opacity * (isAppleOS ? 0.9 : 1);
+
+@neverInline
 Uint8List mathMaxWithConstant(int bytesPerRow, int rows) => Uint8List(math.max(bytesPerRow * rows, 1));
 
 @neverInline
@@ -390,6 +393,7 @@ void exerciseMath() {
   use(doubleToStringAsFixed(unknown()));
   use(intToHex(unknown()));
   use(mathMin(unknown(), unknown()));
+  use(timesDoubleOrInt(unknown(), unknown()));
   use(mathMaxWithConstant(unknown(), unknown()));
   use(mathMax(unknown(), unknown()));
   use(mathSqrt(unknown()));

@@ -35,7 +35,10 @@ DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBr
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 REGISTER_WITHOUT_ITS_VALUE = re.compile(r'^ *// (.*asm\(.*\b((?:r|d|sp)\d+): \2\b.*)', re.M)
 COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d+)"\))')
-FUNCTION_WITHOUT_ZERO_NOTE = re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)
+FUNCTIONS_WITH_UNCLEAR_NUMBERS = {
+    'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
+    'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
+}
 MINUTES_FOR_DECOMPILED_TESTS = 3
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
@@ -217,10 +220,10 @@ def registers_without_their_values():
             yield f'{path.name} does not say what {register} holds: {line}'
 
 
-def functions_without_zero_note():
-    fields = (work / 'decompiled/dart/testapp/features/fields.dart').read_text()
-    for function in FUNCTION_WITHOUT_ZERO_NOTE.findall(fields):
-        yield f'fields.dart does not say that a zero can also be a double: {function}'
+def functions_with_unclear_numbers():
+    for fact, (file, functions_that_do_not_say) in FUNCTIONS_WITH_UNCLEAR_NUMBERS.items():
+        for function in functions_that_do_not_say.findall((work / 'decompiled/dart/testapp/features' / file).read_text()):
+            yield f'{file} does not say {fact}: {function}'
 
 
 copy_source()
@@ -230,7 +233,7 @@ compile_app_with_tests()
 decompile()
 flaws_outside_functions = make_runnable()
 flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *constant_loads(), *function_calls_with_r0(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
-         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *registers_without_their_values(), *functions_without_zero_note()]
+         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *registers_without_their_values(), *functions_with_unclear_numbers()]
 # dart test can't stop a loop that never ends.
 try:
     tests_failed = subprocess.run([shutil.which('dart'), 'test', '--file-reporter', 'json:results.json', 'lib/test'], cwd=work, timeout=MINUTES_FOR_DECOMPILED_TESTS * 60).returncode != 0

@@ -43,6 +43,17 @@ IntEvidence EvidenceOfArgument(ILInstr* call, int reg, const std::function<std::
 	return evidence != evidenceOfArgument.end() ? evidence->second : IntEvidence{};
 }
 
+IntEvidence EvidenceOfInt(const FunctionInstructions& code, SsaValue* value, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context)
+{
+	IntEvidence evidence{ HoldsUnboxedInt(code, value), HoldsObject(code, value) };
+	if (code.ReturnedValues().contains(value))
+		evidence |= code.Function().EvidenceOfReturnedInt();
+	for (const auto& [read, readValue] : code.Reaching().useOf)
+		if (readValue == value)
+			evidence |= EvidenceOfArgument(code.InstructionAt(read.first), read.second, membersCalledBy, context);
+	return evidence;
+}
+
 void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context)
 {
 	if (!hasShiftThatMayMakeSmi(dartFn))
@@ -51,18 +62,10 @@ void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& 
 	{
 		const FunctionAnalysis analysis(*dartFn.GetAnalyzedData(), context);
 		const auto& code = analysis.code;
-		const auto returnedValues = code.ReturnedValues();
 		const auto membersCalledBy = [&](const GdtCallInstr* call) { return context.MembersCalledBy(call, code); };
-		for (SsaValue* shift : shiftsThatMayMakeSmis(code)) {
-			IntEvidence evidence{ HoldsUnboxedInt(code, shift), HoldsObject(code, shift) };
-			if (returnedValues.contains(shift))
-				evidence |= dartFn.EvidenceOfReturnedInt();
-			for (const auto& [read, value] : code.Reaching().useOf)
-				if (value == shift)
-					evidence |= EvidenceOfArgument(code.InstructionAt(read.first), read.second, membersCalledBy, context);
-			if (const auto isUnboxed = evidence.IsUnboxed())
+		for (SsaValue* shift : shiftsThatMayMakeSmis(code))
+			if (const auto isUnboxed = EvidenceOfInt(code, shift, membersCalledBy, context).IsUnboxed())
 				isDoubledAt.emplace(shift->defAddr, *isUnboxed);
-		}
 	}
 	for (auto& il : dartFn.GetAnalyzedData()->il_insns)
 		if (const auto found = isDoubledAt.find(il->Start()); found != isDoubledAt.end()) {
@@ -161,8 +164,8 @@ static std::set<DartFunction*> findFunctionsReturningEvenInts(const DartApp& app
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		auto& evidence = dartFn->EvidenceOfReturnedInt();
-		// Closures and field initializers always return objects.
-		evidence.hasObject = isNonImplicitClosure(*dartFn) || dart::Function::Handle(dartFn->Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
+		// Closures, field initializers and async functions always return objects.
+		evidence.hasObject = isNonImplicitClosure(*dartFn) || dartFn->AsyncMarker() == "async" || dart::Function::Handle(dartFn->Ptr()).kind() == dart::UntaggedFunction::kFieldInitializer;
 		for (SsaValue* value : code.ReturnedValues()) {
 			const auto* constant = code.LoadedConstant(value);
 			const int64_t number = Immediate(constant).value_or(0);

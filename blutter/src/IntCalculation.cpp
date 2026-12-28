@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "IntCalculation.h"
+#include "DartStub.h"
 #include "FunctionInstructions.h"
 #include "il.h"
 #include <algorithm>
@@ -163,6 +164,15 @@ bool anyJoinedValue(SsaValue* value, const std::function<bool(SsaValue*)>& predi
 	return std::ranges::any_of(PossibleValuesOf({ value }), predicate) || std::ranges::any_of(valueAndPhis, predicate);
 }
 
+bool joinsConstantWhere(const FunctionInstructions& code, SsaValue* value, const std::function<bool(const VarValue*)>& predicate) {
+	// A register's value from before a branch is also joined when nothing reads it afterwards.
+	const bool isReadPhi = value->kind == SsaValue::Phi && std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return read.second == value; });
+	return isReadPhi && std::ranges::any_of(PossibleValuesOf({ value }), [&](const SsaValue* possible) {
+		const auto* constant = code.LoadedConstant(possible);
+		return constant != nullptr && predicate(constant);
+	});
+}
+
 bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int>& read) {
 	ILInstr* reader = code.InstructionAt(read.first);
 	if (reader == nullptr)
@@ -189,7 +199,10 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 			const auto callKind = code.InstructionAt(argument.first.first)->Kind();
 			return argument.second == read && (callKind == ILInstr::ClosureCall || callKind == ILInstr::DynamicCall);
 		});
-	case ILInstr::Call: return classIdOfListCreatedBy(reader) != dart::kIllegalCid;
+	case ILInstr::Call: {
+		auto* callee = static_cast<CallInstr*>(reader)->GetFunction();
+		return callee != nullptr && callee->IsStub() && callee->AsStub()->TakesObjectIn(A64::Register::Value(read.second));
+	}
 	case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull() || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::CompareNullableInts || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::Identical;
 	default: return false;
 	}
@@ -220,19 +233,20 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value, bool ign
 		}
 		case ILInstr::StoreArrayElement: {
 			const auto* store = static_cast<const StoreArrayElementInstr*>(reader);
-			return store->idx.kind == VarStorage::Register && (int)store->idx.reg == read.first.second && !store->arrayOp.hasSmiIndex;
+			const bool storesUnboxed = store->arrayOp.arrType != ArrayOp::List && store->arrayOp.arrType != ArrayOp::Unknown;
+			return (storesUnboxed && (int)store->valReg == read.first.second) || (store->idx.kind == VarStorage::Register && (int)store->idx.reg == read.first.second && !store->arrayOp.hasSmiIndex);
 		}
 		default: return CalculatedInt(code, reader) != nullptr;
 		}
 	};
 	return anyJoinedValue(value, [&](SsaValue* number) {
-		return IsSetAsUnboxedInt(code, number) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(number, read); });
+		return IsSetAsUnboxedInt(code, number) || joinsConstantWhere(code, number, [](const VarValue* constant) { return Immediate(constant).value_or(0) % 2 != 0; }) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return isReadUnboxed(number, read); });
 	});
 }
 
 bool HoldsObject(const FunctionInstructions& code, SsaValue* value) {
-	return anyJoinedValue(value, [&](const SsaValue* number) {
-		return std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return read.second == number && readsObject(code, read.first); });
+	return anyJoinedValue(value, [&](SsaValue* number) {
+		return joinsConstantWhere(code, number, [](const VarValue* constant) { return !Immediate(constant); }) || std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) { return read.second == number && readsObject(code, read.first); });
 	});
 }
 

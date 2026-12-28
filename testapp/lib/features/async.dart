@@ -31,9 +31,9 @@ Future<void> asyncWithoutResult(List<int> log, int value) async {
 Future<int> returnFutureWithoutAwait(int value) => fetchNumber(value);
 
 @neverInline
-Future<int> awaitInTryCatch(int value) async {
+Future<int> awaitInTryCatch(Future<int> number) async {
   try {
-    return await fetchNumber(value);
+    return await number;
   } catch (error) {
     return -1;
   }

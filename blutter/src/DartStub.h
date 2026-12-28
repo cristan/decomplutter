@@ -48,6 +48,7 @@ public:
 	bool ThrowsError() const { return name.find("ErrorSharedWith") != std::string::npos; }
 	// Returns the general-purpose registers that the stub takes its arguments in, or nothing when they aren't known.
 	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const;
+	bool TakesObjectIn(A64::Register reg) const;
 	// Returns the class of the list that the stub creates, or kIllegalCid when it doesn't create one.
 	intptr_t CreatedListClassId() const;
 

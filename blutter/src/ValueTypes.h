@@ -42,6 +42,8 @@ public:
 	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;
 	// Returns the int that a path sets a joined value to, or null when that isn't known.
 	std::optional<int64_t> AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const;
+	// Writes `4 /* or 2 */` when it isn't known whether the register holds the int itself or an object, which holds twice the int.
+	std::string ConstantIntAt(uint64_t addr, A64::Register reg, SsaValue* value, int64_t constant);
 	bool UnboxesDouble(const LoadFieldInstr& load);
 
 private:

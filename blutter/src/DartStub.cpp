@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartStub.h"
+#include <algorithm>
 #include <unordered_map>
 
 std::optional<std::vector<A64::Register>> DartStub::ArgumentRegisters() const {
@@ -67,6 +68,11 @@ std::optional<std::vector<A64::Register>> DartStub::ArgumentRegisters() const {
 		return std::vector<Register>{ Register::R4 };
 	const auto known = registersOfStub.find(name);
 	return known != registersOfStub.end() ? std::optional(known->second) : std::nullopt;
+}
+
+bool DartStub::TakesObjectIn(A64::Register reg) const {
+	const auto registers = ArgumentRegisters();
+	return registers && std::ranges::count(*registers, reg) != 0 && name != "AllocateContext" && !name.starts_with("RangeError");
 }
 
 intptr_t DartStub::CreatedListClassId() const {

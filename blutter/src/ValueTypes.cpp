@@ -14,6 +14,7 @@
 #include "Operation.h"
 #include "SourceClasses.h"
 #include "Ssa.h"
+#include "UnboxedInts.h"
 #include <algorithm>
 #include <functional>
 #include <ranges>
@@ -241,7 +242,7 @@ std::string ValueTypes::StaticTypeOfInt(SsaValue* value, std::set<SsaValue*> joi
 bool ValueTypes::MayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const {
 	const auto* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(compare->Start(), operand.reg) : nullptr;
 	auto* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
-	return definition != nullptr && (definition->Kind() == ILInstr::UnaryOp || definition->Kind() == ILInstr::Unknown
+	return definition != nullptr && (definition->Kind() == ILInstr::UnaryOp || definition->Kind() == ILInstr::Unknown || definition->Kind() == ILInstr::LoadInt32
 		|| (definition->Kind() == ILInstr::LoadArrayElement && static_cast<LoadArrayElementInstr*>(definition)->arrayOp.arrType != ArrayOp::List)
 		|| (definition->Kind() == ILInstr::BinaryOp && !NegatesBool(code, static_cast<BinaryOpInstr*>(definition))));
 }
@@ -261,6 +262,25 @@ std::optional<int64_t> ValueTypes::AssignedInt(SsaValue* joinedValue, const SsaV
 	if (returnedValues.contains(joinedValue))
 		return ReturnedInt(assigned);
 	return HoldsObject(code, joinedValue) ? std::optional(*number >> dart::kSmiTagSize) : std::nullopt;
+}
+
+std::string ValueTypes::ConstantIntAt(uint64_t addr, A64::Register reg, SsaValue* value, int64_t constant) {
+	const auto number = std::to_string(constant);
+	if (constant == 0 || constant % 2 != 0 || !dart::Smi::IsValid(constant >> dart::kSmiTagSize))
+		return number;
+	const auto membersCalledBy = [&](const GdtCallInstr* call) { return MembersCalledBy(call); };
+	auto evidence = EvidenceOfArgument(code.InstructionAt(addr), (int)reg, membersCalledBy, decompilationContext);
+	if (value != nullptr)
+		evidence |= EvidenceOfInt(code, value, membersCalledBy, decompilationContext);
+	if (const auto* calculation = code.InstructionOfKindAt<BinaryOpInstr>(addr, ILInstr::BinaryOp))
+		evidence.hasUnboxedInt |= calculation->width == sizeof(int64_t);
+	if (const auto* compare = code.InstructionOfKindAt<CompareInstr>(addr, ILInstr::Compare)) {
+		const bool comparesWholeRegisters = compare->width == sizeof(int64_t);
+		evidence |= { comparesWholeRegisters, !comparesWholeRegisters && !MayBeUnboxedInt(compare, compare->lhs) && !MayBeUnboxedInt(compare, compare->rhs) };
+	}
+	const auto isUnboxed = evidence.IsUnboxed();
+	const auto smi = std::to_string(constant >> dart::kSmiTagSize);
+	return isUnboxed ? *isUnboxed ? number : smi : number + " /* or " + smi + " */";
 }
 
 bool ValueTypes::UnboxesDouble(const LoadFieldInstr& load) {
