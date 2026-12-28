@@ -237,9 +237,6 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	const bool isGetter = func.IsGetterFunction();
 	if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter && !func.IsSetterFunction()) || func.is_static() || func.is_extension_member())
 		return std::nullopt;
-	// A function that wasn't analyzed is of a library with a dart: URL or of Flutter, which dart/ doesn't write, so a call can't name a private one.
-	if (fn.GetAnalyzedData() == nullptr && fn.Name().starts_with('_'))
-		return std::nullopt;
 	Consumed receiverConsumed;
 	auto receiver = arguments.InstanceReceiver(fn, call, receiverConsumed);
 	if (!receiver)
@@ -338,8 +335,6 @@ std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallIn
 	const auto member = extensionMember(fn.Name());
 	if (!member || !Util::IsDartIdentifier(member->extension) || !Util::IsDartIdentifier(member->name))
 		return std::nullopt;
-	if (names.IsPrivateToOtherLibrary(member->extension, fn.Class().Library()) || names.IsPrivateToOtherLibrary(member->name, fn.Class().Library()))
-		return std::nullopt;
 	if (!isDeclaredAsExtensionGetter(fn, decompilationContext.TypeArgumentCountFromCallers(fn))) {
 		consumed.namedFunctions.insert(&fn);
 		return DartCall{ member->extension + "." + member->name + arguments.ArgumentPart(fn, call, consumed) };
@@ -369,7 +364,7 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 	const auto* publicFactory = objectCls.PublicFactoryFor(fn.ConstructorName());
 	const auto& cls = publicFactory != nullptr ? *publicFactory->cls : objectCls;
 	const auto constructorName = publicFactory != nullptr ? publicFactory->name : fn.ConstructorName();
-	if (!names.IsNameableConstructor(cls, constructorName))
+	if (!IsNameableConstructor(cls, constructorName))
 		return std::nullopt;
 	auto passed = arguments.ArgumentsOf(fn, call, consumed);
 	if (passed)

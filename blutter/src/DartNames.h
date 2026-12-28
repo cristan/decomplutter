@@ -13,6 +13,10 @@ class DartLibrary;
 struct FnParams;
 struct VarValue;
 
+// Returns whether the names of the class and the constructor, such as `fromList` of Uint8List, are identifiers.
+// constructorName is empty for an unnamed one.
+bool IsNameableConstructor(const DartClass& cls, const std::string& constructorName);
+
 // How the Dart of a function names classes, fields and constructors.
 class DartNames {
 public:
@@ -24,10 +28,7 @@ public:
 	// Classes of the SDK and Flutter that dart/ doesn't declare can be named too, even when dart/ can't import them.
 	bool IsNameable(const DartClass& cls) const;
 	bool AreNameable(const std::set<const DartClass*>& classes) const;
-	bool IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const;
-	// Returns whether the code can name the constructor, such as `fromList` of Uint8List, when IsNameable holds for its class.
-	// constructorName is empty for an unnamed one.
-	bool IsNameableConstructor(const DartClass& cls, const std::string& constructorName) const;
+	bool IsPrivateToOtherLibrary(const DartClass& cls) const;
 
 	// Returns the name by which the code names the class, which is that of its typedef for a private class of another library.
 	std::string ClassName(const DartClass& cls, Consumed& consumed) const;

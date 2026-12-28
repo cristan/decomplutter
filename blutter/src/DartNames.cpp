@@ -49,12 +49,12 @@ bool DartNames::AreNameable(const std::set<const DartClass*>& classes) const {
 	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return IsNameable(*dartCls); });
 }
 
-bool DartNames::IsPrivateToOtherLibrary(const std::string& name, const DartLibrary& library) const {
-	return name.starts_with('_') && &library != libraryOfPrivateNames;
+bool DartNames::IsPrivateToOtherLibrary(const DartClass& cls) const {
+	return cls.Name().starts_with('_') && &cls.Library() != libraryOfPrivateNames;
 }
 
-bool DartNames::IsNameableConstructor(const DartClass& cls, const std::string& constructorName) const {
-	return Util::IsDartIdentifier(cls.Name()) && (constructorName.empty() || Util::IsDartIdentifier(constructorName)) && !IsPrivateToOtherLibrary(constructorName, cls.Library());
+bool IsNameableConstructor(const DartClass& cls, const std::string& constructorName) {
+	return Util::IsDartIdentifier(cls.Name()) && (constructorName.empty() || Util::IsDartIdentifier(constructorName));
 }
 
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
