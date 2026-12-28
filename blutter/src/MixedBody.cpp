@@ -64,6 +64,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block))
 			return std::nullopt;
 	ShownAssembly shown{ {}, textOf };
+	std::set<uint64_t> constantsCheckedAgain;
 	while (true) {
 		const auto otherOperations = operations.Without(shown.addrs);
 		auto statements = statementsShowing(otherOperations, shown);
@@ -87,6 +88,12 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 			for (const int block : blocksWithUnwrittenCondition)
 				next.insert(code.InstructionsIn(block).back()->Start());
 			if (next.empty()) {
+				// A constant shown because a call was still assembly may be needless now that the call is Dart.
+				// Try once without it.
+				if (std::erase_if(shown.addrs, [&](uint64_t addr) {
+					return code.InstructionAt(addr)->Kind() == ILInstr::LoadValue && !statements.CallAt().at(addr).resultVariable && constantsCheckedAgain.insert(addr).second;
+				}) != 0)
+					continue;
 				if (!emitter.WroteAllTries())
 					return std::nullopt;
 				const auto notedBody = WithNotesOnUncaughtErrors(body);

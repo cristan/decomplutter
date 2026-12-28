@@ -124,15 +124,16 @@ MissingInstructions::RegisterReads MissingInstructions::readsAfter(int block, co
 	return reads;
 }
 
-bool MissingInstructions::isUnusedReturnValue(ILInstr* il, const RegisterReads& laterReads) const {
-	const auto def = reaching.defOf.find({ il->Start(), A64::Register::R0 });
-	return code.Function().IsKnownToReturnNothing() && def != reaching.defOf.end() && !laterReads.any[A64::Register::R0] && !readersOf(def->second).any;
+bool MissingInstructions::isUnreadConstant(ILInstr* load, const RegisterReads& laterReads) const {
+	const auto reg = load->GetRegisterLoad().reg;
+	const auto def = reaching.defOf.find({ load->Start(), (int)reg });
+	return !laterReads.byMissing[reg] && (def == reaching.defOf.end() || !readersOf(def->second).any);
 }
 
 bool MissingInstructions::isShown(ILInstr* il, const RegisterReads& laterReads) const {
 	switch (il->Kind()) {
 	case ILInstr::LoadValue:
-		return il->GetRegisterLoad().reg.IsSet() && (isShownByReaders(il, laterReads) || isUnusedReturnValue(il, laterReads));
+		return il->GetRegisterLoad().reg.IsSet() && (isShownByReaders(il, laterReads) || isUnreadConstant(il, laterReads));
 	case ILInstr::LoadClassId:
 	case ILInstr::BoxInt64:
 	case ILInstr::LoadInt32:

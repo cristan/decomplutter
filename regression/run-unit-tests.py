@@ -27,6 +27,7 @@ CAPTURED_VARIABLE_WITHOUT_NAME = re.compile(
     r'^ *// (.*asm\("bl #\w+  // AllocateContextStub.*|final r.* = asm\("ldur [^`\n]*: closureContext.*|asm\("stur [^`\n]*: contextWith\(.*)', re.M)
 CALL_WITH_CONTEXT = re.compile(r'^ *// (.*asm\("r0 = GDT.*contextWith\(.*)', re.M)
 UNUSED_LOAD_FROM_CLOSURE = re.compile(r'^ *// (asm\("ldur .*: closure\);)', re.M)
+CONSTANT_LOAD = re.compile(r'^ *// +(asm\("(?:r\d+ = const |mov x\d+, NULL|add x\d+, NULL).*)', re.M)
 CONTEXT_WITHOUT_CAPTURED_PARAMETER = re.compile(r'^dynamic closuresCapturingLoopVariableAndParameter\(.*\n(?:(?!}).*\n)*?.*(contextWith\((?!arg1).*?\))', re.M)
 FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n(]*>)?\([^\[{)]*\)', re.M)
 DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
@@ -162,6 +163,12 @@ def unused_loads_from_closures():
             yield f'{path.name} loads something from a closure without using it: {load}'
 
 
+def constant_loads():
+    for path in sorted((work / 'decompiled/dart/testapp').rglob('*.dart')):
+        for constant in CONSTANT_LOAD.findall(path.read_text()):
+            yield f'{path.name} has an assembly line that loads a constant: {constant}'
+
+
 def contexts_without_captured_parameter():
     closures = (work / 'decompiled/dart/testapp/features/closures.dart').read_text()
     for context in CONTEXT_WITHOUT_CAPTURED_PARAMETER.findall(closures):
@@ -206,7 +213,7 @@ run('dart', 'test', 'lib/test')
 compile_app_with_tests()
 decompile()
 flaws_outside_functions = make_runnable()
-flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
+flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *constant_loads(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
          *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *functions_without_zero_note()]
 # dart test can't stop a loop that never ends.
 try:
