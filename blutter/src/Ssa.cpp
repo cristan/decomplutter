@@ -40,16 +40,6 @@ bool isSsaReg(int reg) {
 	return reg == 19 || reg == 20 || (reg >= 23 && reg <= 25) || A64::Register{ (A64::Register::Value)reg }.IsDecimal();
 }
 
-std::string SlotName(int fpOffset) {
-	return std::format("[fp,{:#x}]", fpOffset);
-}
-
-namespace {
-
-std::string regName(int reg) {
-	return A64::Register{ (A64::Register::Value)reg }.Name();
-}
-
 Var RegVar(int reg) {
 	Var var;
 	var.reg = reg;
@@ -61,6 +51,34 @@ Var SlotVar(int offset) {
 	var.slot = true;
 	var.offset = offset;
 	return var;
+}
+
+std::map<Var, int> ParametersAfterPrologue(const FnParams& params) {
+	std::map<Var, int> indexes;
+	for (int index = 0; index < params.NumParam(); ++index)
+		if (params[index].paramReg.IsSet())
+			indexes[RegVar((int)params[index].paramReg)] = index;
+	for (int index = 0; index < params.NumParam(); ++index)
+		for (const auto reg : params[index].copyRegs)
+			indexes[RegVar((int)reg)] = index;
+	for (int index = 0; index < params.NumParam(); ++index) {
+		const auto& param = params[index];
+		if (param.valReg.IsSet())
+			indexes[RegVar((int)param.valReg)] = index;
+		if (param.localOffset != 0)
+			indexes[SlotVar(param.localOffset)] = index;
+	}
+	return indexes;
+}
+
+std::string SlotName(int fpOffset) {
+	return std::format("[fp,{:#x}]", fpOffset);
+}
+
+namespace {
+
+std::string regName(int reg) {
+	return A64::Register{ (A64::Register::Value)reg }.Name();
 }
 
 class SsaBuilder {
@@ -585,21 +603,9 @@ private:
 			valueOfParam.push_back(newParam(i));
 		for (const auto& [index, offset] : stackParamOffsets)
 			seed(SlotVar(offset), valueOfParam[index]);
-		for (int i = 0; i < params.NumParam(); ++i)
-			if (params[i].paramReg.IsSet() && isSsaReg((int)params[i].paramReg))
-				seed(RegVar((int)params[i].paramReg), valueOfParam[i]);
-		for (int i = 0; i < params.NumParam(); ++i)
-			for (const auto reg : params[i].copyRegs)
-				if (isSsaReg((int)reg))
-					seed(RegVar((int)reg), valueOfParam[i]);
-		for (int i = 0; i < params.NumParam(); ++i) {
-			const auto& param = params[i];
-			SsaValue* value = valueOfParam[i];
-			if (param.valReg.IsSet() && isSsaReg((int)param.valReg))
-				seed(RegVar((int)param.valReg), value);
-			if (param.localOffset != 0)
-				seed(SlotVar(param.localOffset), value);
-		}
+		for (const auto& [var, index] : ParametersAfterPrologue(params))
+			if (var.slot || isSsaReg(var.reg))
+				seed(var, valueOfParam[index]);
 	}
 
 	void loadSlot(int reg, int fpOffset, int block, uint64_t addr) {

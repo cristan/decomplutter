@@ -12,6 +12,7 @@ class AnalyzedFnData;
 class DartFnBase;
 class FunctionCfg;
 struct ArgumentsInRegisters;
+struct FnParams;
 
 // The SSA variable domain: one physical register, or one fp-relative frame slot keyed by its offset.
 struct Var {
@@ -22,9 +23,15 @@ struct Var {
 	bool operator<(const Var& other) const;
 };
 
+Var RegVar(int reg);
+Var SlotVar(int offset);
+
 bool isSsaReg(int reg);
 
 std::string SlotName(int fpOffset);
+
+// Returns the index of the parameter in each register and local slot that holds one after the function's prologue.
+std::map<Var, int> ParametersAfterPrologue(const FnParams& params);
 
 struct SsaValue {
 	// Record is the unboxed record that a function returns, and RecordField the r0 or r1 of a call that returns one.
