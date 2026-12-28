@@ -4,6 +4,10 @@ import 'package:testapp/features/collections.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('list literal with more than 61 elements', () {
+    expect(longListLiteral().sublist(61), [510, 511]);
+  });
+
   test('keeps only the numbers above zero', () {
     expect(listWhere([-1, 0, 1]), [1]);
   });

@@ -861,13 +861,25 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 		}
 	}
 
-	if (insn.ops(1).mem.base != CSREG_DART_FP && insn.ops(1).mem.disp != 0) {
+	int32_t offset = insn.ops(1).mem.disp;
+	// The immediate of `stur` is at most 255, so the code loads a larger offset in a register:
+	// mov  x17, #0x103
+	// str  w16, [x0, x17]
+	const bool isFar = insn.id() == ARM64_INS_STR && insn.ops(1).mem.index == CSREG_DART_TMP2 && GetCsRegSize(insn.ops(0).reg) == dart::kCompressedWordSize && !A64::Register{ insn.ops(0).reg }.IsDecimal();
+	if (isFar) {
+		const auto offsetLoad = fnInfo->LastIL()->GetRegisterLoad();
+		const auto farOffset = offsetLoad.reg == A64::TMP2_REG ? Immediate(offsetLoad.value) : std::nullopt;
+		if (!farOffset)
+			return nullptr;
+		offset = (int32_t)*farOffset;
+	}
+
+	if (insn.ops(1).mem.base != CSREG_DART_FP && offset != 0) {
 		// load/store with fixed offset
-		const auto arrayOp = getArrayOp(insn, insn.ops(1).mem.disp);
+		const auto arrayOp = isFar ? ArrayOp(dart::kCompressedWordSize, false, ArrayOp::Unknown) : getArrayOp(insn, offset);
 		if (arrayOp.IsArrayOp()) {
 			const auto valReg = A64::Register{ insn.ops(0).reg };
 			const auto objReg = A64::Register{ insn.ops(1).mem.base };
-			const auto offset = insn.ops(1).mem.disp;
 			const auto accessAddr = insn.address();
 			++insn;
 			const bool isKnownSmi = arrayOp.size == dart::kCompressedWordSize && !valReg.IsDecimal() && !decompressesPointer(insn);

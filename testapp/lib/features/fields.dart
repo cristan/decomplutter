@@ -154,6 +154,21 @@ void fieldOfParameterAssignment(Countdown countdown, Object newLabel) {
   countdown.restart();
 }
 
+class StatusTexts {
+  // dart format off
+  @pragma('vm:entry-point')
+  String? s100, s101, s102, s103, s104,
+      s200, s201, s202, s203, s204, s205, s206, s207, s208, s226,
+      s300, s301, s302, s303, s304, s305, s306, s307, s308,
+      s400, s401, s402, s403, s404, s405, s406, s407, s408, s409, s410, s411, s412, s413, s414, s415, s416, s417, s418,
+      s421, s422, s423, s424, s425, s426, s428, s429, s431, s451,
+      s500, s501, s502, s503, s504, s505, s506, s507, s508, s510, s511;
+  // dart format on
+}
+
+@neverInline
+StatusTexts setFieldAtLargeOffset(StatusTexts texts, String text) => texts..s511 = text;
+
 class LabelledCountdown extends Countdown {
   @neverInline
   void fieldOfSuperclassAssignment(Object newLabel) {
@@ -293,6 +308,8 @@ void exerciseFields() {
   use(addToProgress(transfer, unknown()));
   use(topLevelFinalsReadInARow());
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
+  use(setFieldAtLargeOffset);
+  use(setFieldAtLargeOffset(StatusTexts(), unknown()));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
   use(lateFieldOfNewObjectAssignedAfterCall(unknown()));
   privateStaticFieldOfOtherLibraryAssignment(unknown());
