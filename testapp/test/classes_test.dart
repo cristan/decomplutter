@@ -142,6 +142,12 @@ void main() {
     expect([factoryOfSuperclass('bicycle').wheels, factoryOfSuperclass('car').wheels], [2, 4]);
   });
 
+  test('call after a type test against several classes', () {
+    final address = HttpAddress('0.0.0.0', 53317);
+    expect(callAfterTypeTest(address, StackTrace.current, 'api/localsend/v2/info'), 'http://0.0.0.0:53317/api/localsend/v2/info');
+    expect(callAfterTypeTest(address, neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
+  });
+
   test('even int passed to a method with two implementations', () {
     expect(callWithEvenInt(HttpAddress('0.0.0.0', 53317)), 'http://0.0.0.0:8080');
     expect(callWithEvenInt(HttpsAddress('0.0.0.0', 53317)), 'https://0.0.0.0:8080');

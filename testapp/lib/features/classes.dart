@@ -96,6 +96,8 @@ abstract class DeviceAddress {
   String url(String sessionId, String fileId, String app, String version, String action, String token);
 
   String urlOnPort(int otherPort);
+
+  String urlOfPath(String path);
 }
 
 class HttpAddress extends DeviceAddress {
@@ -109,6 +111,10 @@ class HttpAddress extends DeviceAddress {
   @override
   @neverInline
   String urlOnPort(int otherPort) => 'http://$ip:$otherPort';
+
+  @override
+  @neverInline
+  String urlOfPath(String path) => 'http://$ip:$port/$path';
 }
 
 class HttpsAddress extends DeviceAddress {
@@ -122,6 +128,10 @@ class HttpsAddress extends DeviceAddress {
   @override
   @neverInline
   String urlOnPort(int otherPort) => 'https://$ip:$otherPort';
+
+  @override
+  @neverInline
+  String urlOfPath(String path) => 'https://$ip:$port/$path';
 }
 
 @neverInline
@@ -133,6 +143,10 @@ String callWithInt(DeviceAddress address, int port) => address.urlOnPort(port);
 
 @neverInline
 String callWithEvenInt(DeviceAddress address) => address.urlOnPort(8080);
+
+@neverInline
+String callAfterTypeTest(DeviceAddress address, Object details, String path) =>
+    details is StackTrace ? address.urlOfPath(path) : 'no stack trace';
 
 class Peer {
   final HttpAddress address;
@@ -704,6 +718,8 @@ void exerciseClasses() {
   use(objectHashCode(HttpStatus(unknown())));
   use(callWithArgumentsInRegistersAndOnStack(HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
+  use(callAfterTypeTest(HttpAddress(unknown(), unknown()), unknown(), unknown()));
+  use(callAfterTypeTest(HttpsAddress(unknown(), unknown()), unknown(), unknown()));
   use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
   use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
   use(callWithEvenInt);

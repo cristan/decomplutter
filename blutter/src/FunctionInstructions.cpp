@@ -854,12 +854,14 @@ bool ReturnsInR0(const std::vector<MachineInstr>& code) {
 
 bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const {
 	const auto returnsInR0 = [](DartFunction& callee) { return callee.GetAnalyzedData() != nullptr && ReturnsInR0(callee.GetAnalyzedData()->machineInstrs); };
+	// A type test against several class ids keeps no values in registers, even when it makes no call.
 	const auto callAt = [&](const MachineInstr& instr) -> ILInstr* {
-		if (instr.id != ARM64_INS_BL && instr.id != ARM64_INS_BLR)
-			return nullptr;
 		const auto next = std::ranges::upper_bound(il_insns, instr.addr, {}, &ILInstr::Start);
 		ILInstr* il = next != il_insns.begin() ? std::prev(next)->get() : nullptr;
-		return il != nullptr && il->Range().Has(instr.addr) && (isCall(il) || il->Kind() == ILInstr::InitAsync || il->Kind() == ILInstr::TestType || il->Kind() == ILInstr::InstanceOf) ? il : nullptr;
+		if (il == nullptr || !il->Range().Has(instr.addr))
+			return nullptr;
+		const bool isBranchWithLink = instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR;
+		return il->Kind() == ILInstr::InstanceOf || (isBranchWithLink && (isCall(il) || il->Kind() == ILInstr::InitAsync || il->Kind() == ILInstr::TestType)) ? il : nullptr;
 	};
 	const auto readsR0After = [&](size_t callIndex) {
 		const size_t blockEnd = firstIndexOfBlock[BlockOf(machineInstrs[callIndex].addr) + 1];
