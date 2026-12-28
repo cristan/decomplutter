@@ -64,6 +64,7 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app, Cod
 		.count = argumentCountFromKind(method),
 		.highestCount = HighestArgumentCount(methodPtr, app),
 		.readRegisters = analyzed != nullptr ? ArgumentRegistersReadBy(*analyzed) : ArgumentRegistersReadBy(codeWithoutAnalysis, app),
+		.isSetter = method.IsSetterFunction() || method.IsImplicitSetterFunction(),
 		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
 	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
@@ -109,6 +110,10 @@ bool anyMayTake(const std::vector<MethodArguments>& methods, const PassedArgumen
 	});
 }
 
+bool usesResult(const FunctionInstructions& code, const GdtCallInstr* call) {
+	return std::ranges::count(code.Reaching().useOf | std::views::values, code.ResultOfCallAt(call->Start())) != 0;
+}
+
 bool usesResultAsObject(const FunctionInstructions& code, const GdtCallInstr* call) {
 	const auto* result = code.ResultOfCallAt(call->Start());
 	return std::ranges::any_of(code.Reaching().useOf, [&](const auto& use) {
@@ -149,7 +154,8 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 	std::set<DispatchedMember> members, membersReadingDescriptor;
 	const auto& argumentsOfMembers = argumentsOfMembersAt(call->Offset());
 	const bool isReachableWithSeveralNames = argumentsOfMembers.size() > 1 && code.IsReachable(call->Start());
-	const bool isResultUsed = isReachableWithSeveralNames && usesResultAsObject(code, call);
+	const bool isResultUsed = isReachableWithSeveralNames && usesResult(code, call);
+	const bool isResultUsedAsObject = isReachableWithSeveralNames && usesResultAsObject(code, call);
 	const auto offsetsCalledOnResult = isReachableWithSeveralNames && !targets.hasUnknownMethod ? offsetsOfCallsOnResultOf(call, code) : std::set<int64_t>{};
 	const auto resultMayReceiveItsCalls = [&](const DispatchedMember& member) {
 		return std::ranges::all_of(offsetsCalledOnResult, [&](int64_t offset) {
@@ -165,7 +171,7 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 	for (const auto& [member, methods] : argumentsOfMembers) {
 		if (mayReceiveSmi && !smiMayHave(member))
 			continue;
-		if (isResultUsed && std::ranges::all_of(methods, &MethodArguments::isKnownToReturnVoid))
+		if ((isResultUsed && std::ranges::all_of(methods, &MethodArguments::isSetter)) || (isResultUsedAsObject && std::ranges::all_of(methods, &MethodArguments::isKnownToReturnVoid)))
 			continue;
 		if (!resultMayReceiveItsCalls(member))
 			continue;

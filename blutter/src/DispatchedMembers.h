@@ -21,6 +21,7 @@ struct MethodArguments {
 	std::optional<int> count;
 	std::optional<int> highestCount;
 	std::vector<A64::Register> readRegisters;
+	bool isSetter;
 	bool isKnownToReturnVoid;
 };
 
