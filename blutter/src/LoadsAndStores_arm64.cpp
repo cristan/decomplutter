@@ -808,6 +808,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const auto arrReg = A64::Register{ insn.ops(1).reg };
 			const auto idx = VarStorage(A64::Register{ insn.ops(2).reg });
 			const auto shift = insn.ops(2).shift;
+			const bool isSmiExtended = dart::kCompressedWordSize == dart::kWordSize || insn.ops(2).ext == ARM64_EXT_SXTW;
 			if (shift.type != ARM64_SFT_INVALID && shift.type != ARM64_SFT_LSL)
 				return nullptr;
 			++insn;
@@ -820,7 +821,8 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			if (!arrayOp.IsArrayOp())
 				return nullptr;
 			const auto idxShiftVal = arrayOp.SizeLog2();
-			arrayOp.hasSmiIndex = shift.value + 1 == idxShiftVal;
+			arrayOp.hasSmiIndex = isSmiExtended && shift.value + 1 == idxShiftVal;
+			arrayOp.hasUnscaledIndex = !arrayOp.hasSmiIndex && shift.value != idxShiftVal;
 			if (arrayOp.arrType == ArrayOp::List || arrayOp.arrType == ArrayOp::Unknown) {
 				// A register index is the shape of an array access; a shift that matches no
 				// known element size (a SIMD lane) still leaves it one, so take it without

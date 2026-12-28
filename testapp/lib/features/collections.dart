@@ -490,6 +490,25 @@ int typedListElementsAtLargeOffset(int number) {
   return numbers[71] + elementOfUint32ListParameterAtLargeOffset(numbers);
 }
 
+class Packet {
+  final bytes = Uint8List(16);
+
+  @neverInline
+  int typedListReadWithTwoSizes() => bytes[7] + bytes.buffer.asByteData().getUint16(6, Endian.little);
+
+  @neverInline
+  int twoBytesReadAtIndex(int index) => bytes.buffer.asByteData().getUint16(index, Endian.little);
+
+  @neverInline
+  int fourBytesReadAtTwoOffsets() {
+    final data = bytes.buffer.asByteData();
+    return data.getUint32(0, Endian.little) ^ data.getUint32(12, Endian.little);
+  }
+
+  @neverInline
+  void fourBytesWritten(int number) => bytes.buffer.asByteData().setUint32(4, number, Endian.little);
+}
+
 @neverInline
 int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 
@@ -594,6 +613,11 @@ void exerciseCollections() {
   use(byteDataRead(unknown()));
   use(byteDataWrite());
   use(constantOfClassWithPrivateConstructor(unknown()));
+  final packet = Packet();
+  use(packet.typedListReadWithTwoSizes());
+  use(packet.twoBytesReadAtIndex(unknown()));
+  packet.fourBytesWritten(unknown());
+  use(packet.fourBytesReadAtTwoOffsets());
   use(listElementAtLargeOffset(longListLiteral()));
   use(typedListElementsAtLargeOffset(unknown()));
 }

@@ -53,6 +53,7 @@ struct TypedDataElement {
 	bool hasSmiIndex;
 	// The register that the element is loaded in or stored from.
 	A64::Register reg;
+	uint32_t size;
 };
 
 // A comparison of an index with a length, after which the code throws a RangeError when the index is negative or too large.
@@ -224,11 +225,21 @@ public:
 					objectsWithLength.insert(object);
 		for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
 			if (const auto check = indexCheckAtEndOf(block))
-				if (const auto* load = check->length != nullptr ? lengthLoadOf(check->length, dart::TypedDataBase::length_offset()) : nullptr)
-					typedDataWithCheck.insert(code.ValueReadAt(load->Start(), load->objReg));
+				if (const auto* load = check->length != nullptr ? lengthLoadOf(check->length, dart::TypedDataBase::length_offset()) : nullptr) {
+					auto& checkedIndexes = checkedIndexesOfTypedData[code.ValueReadAt(load->Start(), load->objReg)];
+					if (check->index.constant)
+						checkedIndexes.insert(*check->index.constant);
+				}
 		for (const auto& il : code.All())
-			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il) : std::nullopt; element && element->reg != A64::Register::ZR)
-				holdsDoubles.emplace(code.ValueReadAt(il->Start(), element->arrReg), element->reg.IsDecimal());
+			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il) : std::nullopt) {
+				const auto* typedData = code.ValueReadAt(il->Start(), element->arrReg);
+				if (const auto index = indexOf(il, element->index, element->hasSmiIndex).constant) {
+					auto& largestIndex = largestIndexPerSize[typedData][element->size];
+					largestIndex = std::max(largestIndex, *index);
+				}
+				if (element->reg != A64::Register::ZR)
+					holdsDoubles.emplace(typedData, element->reg.IsDecimal());
+			}
 	}
 
 	std::optional<ListAccess> AccessBy(ILInstr* il) const {
@@ -366,8 +377,10 @@ public:
 private:
 	const FunctionInstructions& code;
 	std::unordered_set<const SsaValue*> objectsWithLength;
-	// The typed data of which the code compares an index with the length.
-	std::unordered_set<const SsaValue*> typedDataWithCheck;
+	// The constant indexes that the code compares with the length, for all typed data with an index check.
+	std::unordered_map<const SsaValue*, std::set<int64_t>> checkedIndexesOfTypedData;
+	// The largest constant index that the code accesses, for each number of bytes that it accesses at once.
+	std::unordered_map<const SsaValue*, std::map<uint32_t, int64_t>> largestIndexPerSize;
 	// Whether the elements are doubles.
 	// Has no typed data in which the code only stores zeros, as 0 and 0.0 are the same bits.
 	std::unordered_map<const SsaValue*, bool> holdsDoubles;
@@ -533,12 +546,12 @@ private:
 			const intptr_t offsetInElements = offset - dart::UntaggedTypedData::payload_offset();
 			// Other typed data has fields of 32 bits where a list like `Uint32List` keeps its elements.
 			const bool mayBeField = size == dart::kCompressedWordSize && !reg.IsDecimal();
-			return offsetInElements >= 0 && offsetInElements % size == 0 && !mayBeField && size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, VarStorage::NewSmallImm(offsetInElements / size), false, reg }) : std::nullopt;
+			return offsetInElements >= 0 && offsetInElements % size == 0 && !mayBeField && size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, VarStorage::NewSmallImm(offsetInElements / size), false, reg, size }) : std::nullopt;
 		};
 		const auto atIndex = [](A64::Register arrReg, const VarStorage& index, const ArrayOp& arrayOp, A64::Register reg) {
 			const bool isElement = arrayOp.arrType == ArrayOp::Unknown ? index.kind == VarStorage::Register || arrayOp.size < dart::kCompressedWordSize
 				: arrayOp.arrType != ArrayOp::List && arrayOp.arrType != ArrayOp::String;
-			return isElement && arrayOp.size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, index, arrayOp.hasSmiIndex, reg }) : std::nullopt;
+			return isElement && !arrayOp.hasUnscaledIndex && arrayOp.size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, index, arrayOp.hasSmiIndex, reg, arrayOp.size }) : std::nullopt;
 		};
 		switch (il->Kind()) {
 		case ILInstr::LoadArrayElement: {
@@ -562,12 +575,20 @@ private:
 		}
 	}
 
+	// To access several bytes of a list at once, code checks the index of the last one.
+	bool isAccessedAsBytes(const SsaValue* typedData, uint32_t size) const {
+		const int64_t lastByte = (largestIndexPerSize.at(typedData).at(size) + 1) * size - 1;
+		return size > 1 && checkedIndexesOfTypedData.at(typedData).contains(lastByte);
+	}
+
 	std::optional<ListAccess> typedDataAccessBy(ILInstr* il) const {
 		const auto element = typedDataElement(il);
 		SsaValue* typedData = element ? code.ValueReadAt(il->Start(), element->arrReg) : nullptr;
-		if (!typedDataWithCheck.contains(typedData) || (element->reg == A64::Register::ZR && !holdsDoubles.contains(typedData)))
+		if (!checkedIndexesOfTypedData.contains(typedData) || (element->reg == A64::Register::ZR && !holdsDoubles.contains(typedData)))
 			return std::nullopt;
 		const auto index = indexOf(il, element->index, element->hasSmiIndex);
+		if (index.constant && isAccessedAsBytes(typedData, element->size))
+			return std::nullopt;
 		const List list{ typedData, { il->Start(), element->arrReg }, nullptr, List::Kind::TypedData };
 		return index.constant || index.value != nullptr ? std::optional(ListAccess{ il, typedData, list, index, checkBefore(il, list, index) }) : std::nullopt;
 	}

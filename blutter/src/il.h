@@ -612,6 +612,7 @@ struct ArrayOp {
 	bool isLoad; // else isStore
 	ArrayType arrType;
 	bool hasSmiIndex = false;
+	bool hasUnscaledIndex = false;
 
 	ArrayOp() : size(0), isLoad(false), arrType(Unknown) {}
 	ArrayOp(uint8_t size, bool isLoad, ArrayType arrType) : size(size), isLoad(isLoad), arrType(arrType) {}
