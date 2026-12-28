@@ -258,6 +258,9 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn);
 // Returns the registers with an argument that the function is known to read or pass on.
 std::vector<A64::Register> ArgumentRegistersReadBy(DartFunction& fn);
 bool ReadsArgumentsDescriptor(DartFunction& fn);
+// Returns the registers with an argument that the code itself reads.
+std::vector<A64::Register> ArgumentRegistersReadBy(const std::vector<MachineInstr>& code, const DartApp& app);
+bool ReadsArgumentsDescriptor(const std::vector<MachineInstr>& code, const DartApp& app);
 
 // Returns the registers that may hold an argument when the function starts.
 std::set<int> RegistersWithPossibleArguments(DartFunction& fn);

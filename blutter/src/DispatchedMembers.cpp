@@ -5,6 +5,7 @@
 #include "DartEmitter.h"
 #include "DartExpression.h"
 #include "DartLibrary.h"
+#include "Disassembler.h"
 #include "FunctionInstructions.h"
 #include "il.h"
 #include <algorithm>
@@ -47,26 +48,29 @@ std::optional<int> argumentCountFromKind(const dart::Function& method) {
 	return known != kOperators.end() ? std::optional(1 + known->second.argumentCount) : std::nullopt;
 }
 
-MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
+MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app, CodeAnalyzer& analyzer) {
 	const auto& method = dart::Function::Handle(methodPtr);
 	const auto& cls = *app.GetClass(method.Owner().untag()->id());
 	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
 	const auto* source = cls.SourceMethod(method.UserVisibleNameCString());
 	auto* registered = app.FunctionOf(method);
-	auto* analyzed = registered != nullptr && !registered->IsStub() && registered->AsFunction()->GetAnalyzedData() != nullptr ? registered->AsFunction() : nullptr;
+	auto* dartFn = registered != nullptr && !registered->IsStub() ? registered->AsFunction() : nullptr;
+	auto* analyzed = dartFn != nullptr && dartFn->GetAnalyzedData() != nullptr ? dartFn : nullptr;
+	const auto codeWithoutAnalysis = dartFn != nullptr && analyzed == nullptr ? analyzer.MachineCodeOf(*dartFn) : std::vector<MachineInstr>();
 	const auto& declaring = cls.Mixin() != nullptr ? *cls.Mixin() : cls;
 	MethodArguments arguments{
 		.mayReadDescriptor = analyzed == nullptr || ReadsArgumentsDescriptor(*analyzed),
 		.isRegularMethodOutsideSdk = method.IsRegularFunction() && !declaring.Library().url.starts_with("dart:"),
 		.count = argumentCountFromKind(method),
 		.highestCount = HighestArgumentCount(methodPtr, app),
+		.readRegisters = analyzed != nullptr ? ArgumentRegistersReadBy(*analyzed) : ArgumentRegistersReadBy(codeWithoutAnalysis, app),
 		.isKnownToReturnVoid = type.IsNull() ? source != nullptr && source->returnType == "void" : dart::AbstractType::Handle(type.result_type()).IsVoidType(),
 	};
 	if (arguments.count || (source != nullptr && source->hasFixedParameters))
 		arguments.haveNoOptionalOrTypeParameters = true;
 	else if (!type.IsNull())
 		arguments.haveNoOptionalOrTypeParameters = !type.IsGeneric() && type.NumOptionalParameters() == 0;
-	else if (analyzed != nullptr && arguments.mayReadDescriptor)
+	else if (analyzed != nullptr ? arguments.mayReadDescriptor : ReadsArgumentsDescriptor(codeWithoutAnalysis, app))
 		arguments.haveNoOptionalOrTypeParameters = false;
 	if (!arguments.count && !type.IsNull() && *arguments.haveNoOptionalOrTypeParameters)
 		arguments.count = arguments.highestCount;
@@ -74,8 +78,6 @@ MethodArguments argumentsOf(dart::FunctionPtr methodPtr, const DartApp& app) {
 		arguments.areOnStack = true;
 	else if ((method.IsGetterFunction() || method.IsImplicitGetterFunction()) && !cls.IsInternal())
 		arguments.areOnStack = false;
-	if (analyzed != nullptr)
-		arguments.readRegisters = ArgumentRegistersReadBy(*analyzed);
 	return arguments;
 }
 
@@ -197,9 +199,11 @@ MemberArgumentCount DispatchedMembers::ArgumentCountOf(const DispatchedMember& m
 
 const std::map<DispatchedMember, std::vector<MethodArguments>>& DispatchedMembers::argumentsOfMembersAt(int64_t offset) const {
 	const auto [known, isNew] = argumentsOfMembersAtOffset.try_emplace(offset);
-	if (isNew)
-		for (const auto& [member, methods] : app.DispatchTable().MembersAt(offset))
-			for (const auto method : methods)
-				known->second[member].push_back(argumentsOf(method, app));
+	if (!isNew)
+		return known->second;
+	CodeAnalyzer analyzer(app);
+	for (const auto& [member, methods] : app.DispatchTable().MembersAt(offset))
+		for (const auto method : methods)
+			known->second[member].push_back(argumentsOf(method, app, analyzer));
 	return known->second;
 }

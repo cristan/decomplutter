@@ -36,7 +36,7 @@ struct MemberArgumentCount {
 
 class DispatchedMembers {
 public:
-	explicit DispatchedMembers(const DartApp& app) : app(app) {}
+	explicit DispatchedMembers(DartApp& app) : app(app) {}
 
 	// Returns the methods that the call can reach, or none when the method called likely lost its name.
 	// argumentsInRegisters has what each call in reachable code passes.
@@ -45,7 +45,7 @@ public:
 	MemberArgumentCount ArgumentCountOf(const DispatchedMember& member, int64_t offset) const;
 
 private:
-	const DartApp& app;
+	DartApp& app;
 	mutable std::unordered_map<int64_t, std::map<DispatchedMember, std::vector<MethodArguments>>> argumentsOfMembersAtOffset;
 
 	const std::map<DispatchedMember, std::vector<MethodArguments>>& argumentsOfMembersAt(int64_t offset) const;

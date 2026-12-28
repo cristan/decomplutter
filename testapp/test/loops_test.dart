@@ -37,6 +37,11 @@ void main() {
     expect(addInSomeIterations(80), [1, 2, 4, 5, 8, 10, 16, 20, 40, 80]);
   });
 
+  test('recognizes reading an element of a list', () {
+    expect(breakOutOfNestedLoops([[443], [80, 53317]], 53317), '1,1');
+    expect(breakOutOfNestedLoops([[443], [80, 53317]], -1), 'none');
+  });
+
   test('gives each row one number more than the row before', () {
     expect(newListInLoop(3), [
       [1],

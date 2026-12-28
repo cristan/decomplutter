@@ -347,6 +347,18 @@ bool ReadsArgumentsDescriptor(DartFunction& fn)
 	return usesRegisterOfCaller(fn, A64::Register::R4);
 }
 
+std::vector<A64::Register> ArgumentRegistersReadBy(const std::vector<MachineInstr>& code, const DartApp& app)
+{
+	auto registers = ArgumentsInRegisters{}.PossibleRegisters();
+	std::erase_if(registers, [&](A64::Register reg) { return !UseOfCallerValue(app, code, reg).isReadUnchanged; });
+	return registers;
+}
+
+bool ReadsArgumentsDescriptor(const std::vector<MachineInstr>& code, const DartApp& app)
+{
+	return UseOfCallerValue(app, code, A64::Register::R4).isReadUnchanged;
+}
+
 std::set<int> RegistersWithPossibleArguments(DartFunction& fn)
 {
 	const auto known = *ArgumentRegistersOf(fn);
