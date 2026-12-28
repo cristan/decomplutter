@@ -81,6 +81,10 @@ std::string regName(int reg) {
 	return A64::Register{ (A64::Register::Value)reg }.Name();
 }
 
+auto firstCpuArgumentRegisters(int count) {
+	return dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(std::max(count, 0)) | std::views::transform([](dart::Register reg) { return A64::Register{ reg }; });
+}
+
 class SsaBuilder {
 public:
 	SsaBuilder(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const std::map<int, int>& stackParamOffsets,
@@ -359,8 +363,7 @@ private:
 			&& std::ranges::any_of(value->operands, [&](SsaValue* operand) { return isClobberedOnSomePath(resolve(operand), visited); }));
 	}
 	void recordRegistersAtCall(std::map<std::pair<uint64_t, int>, SsaValue*>& registerAtCall, int maxArguments, int block, uint64_t addr) {
-		for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxArguments)) {
-			const int reg = (int)A64::Register{ argReg };
+		for (const int reg : firstCpuArgumentRegisters(maxArguments)) {
 			if (reaching.useOf.contains({ addr, reg }))
 				continue;
 			registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
@@ -673,17 +676,15 @@ private:
 				for (const auto reg : *argumentRegisters)
 					useRegister((int)reg, block, addr);
 				const int doubleCount = (int)std::ranges::count_if(*argumentRegisters, &A64::Register::IsDecimal);
-				for (int i = 0; i < registerArgumentCountOfNextCall.value_or(0) - doubleCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
-					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }; std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
+				for (const auto reg : firstCpuArgumentRegisters(registerArgumentCountOfNextCall.value_or(0) - doubleCount))
+					if (std::ranges::find(*argumentRegisters, reg) == argumentRegisters->end())
 						useRegister((int)reg, block, addr);
 				if (!registerArgumentCountOfNextCall)
 					recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.possiblyReadRegisterAt, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
 			}
 			else if (registerArgumentCountOfNextCall)
-				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(*registerArgumentCountOfNextCall)) {
-					const int reg = (int)A64::Register{ argReg };
+				for (const int reg : firstCpuArgumentRegisters(*registerArgumentCountOfNextCall))
 					reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
-				}
 			else
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 			if (fn->OnlyReturnedLiteral()) {
@@ -706,8 +707,8 @@ private:
 		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 			useRegister(0, block, addr);
 		if (il->Kind() == ILInstr::GdtCall && registerArgumentCountOfNextCall)
-			for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
-				useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
+			for (const auto reg : firstCpuArgumentRegisters(*registerArgumentCountOfNextCall))
+				useRegister((int)reg, block, addr);
 		if (il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub())) {
 			reaching.maxFpuArgumentsAtCall[addr] = (callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall.at(addr)).maxInFpuRegisters;
 			recordFpuRegistersAtCall(arguments != nullptr && arguments->maxInCpuRegisters > 0 ? arguments : nullptr, block, addr);
