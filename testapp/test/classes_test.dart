@@ -149,8 +149,8 @@ void main() {
 
   test('call after a type test against several classes', () {
     final address = HttpAddress('0.0.0.0', 53317);
-    expect(callAfterTypeTest(address, StackTrace.current, 'api/localsend/v2/info'), 'http://0.0.0.0:53317/api/localsend/v2/info');
-    expect(callAfterTypeTest(address, neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
+    expect(address.callAfterTypeTest(StackTrace.current, 'api/localsend/v2/info'), 'http://0.0.0.0:53317/api/localsend/v2/info');
+    expect(address.callAfterTypeTest(neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
   });
 
   test('writes the name of a method called on an object of one of two classes', () {

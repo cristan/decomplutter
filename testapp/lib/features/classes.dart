@@ -99,6 +99,9 @@ abstract class DeviceAddress {
 
   String urlOfPath(String path);
 
+  @neverInline
+  String callAfterTypeTest(Object details, String path) => details is StackTrace ? urlOfPath(path) : 'no stack trace';
+
   String downloadUrl(String sessionId, String fileId, String app, String version, String action, String pin);
 }
 
@@ -161,10 +164,6 @@ String callOnEitherObject(bool isHttps, String ip, int port) {
   final address = isHttps ? HttpsAddress(ip, 443) : HttpAddress(ip, 80);
   return address.urlOnPort(port);
 }
-
-@neverInline
-String callAfterTypeTest(DeviceAddress address, Object details, String path) =>
-    details is StackTrace ? address.urlOfPath(path) : 'no stack trace';
 
 @neverInline
 String callPassingOnArgumentOnStack(
@@ -744,8 +743,8 @@ void exerciseClasses() {
   use(objectHashCode(HttpStatus(unknown())));
   use(callWithArgumentsInRegistersAndOnStack(HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
-  use(callAfterTypeTest(HttpAddress(unknown(), unknown()), unknown(), unknown()));
-  use(callAfterTypeTest(HttpsAddress(unknown(), unknown()), unknown(), unknown()));
+  use(HttpAddress(unknown(), unknown()).callAfterTypeTest(unknown(), unknown()));
+  use(HttpsAddress(unknown(), unknown()).callAfterTypeTest(unknown(), unknown()));
   use(callPassingOnArgumentOnStack(
       HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callPassingOnArgumentOnStack(
