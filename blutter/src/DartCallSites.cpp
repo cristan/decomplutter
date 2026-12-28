@@ -168,7 +168,7 @@ void DartDumper::findTypeArgumentsParameter(DartFunction& dartFn)
 {
 	auto& params = dartFn.GetAnalyzedData()->params;
 	auto& typeArgumentCount = dartFn.ArgumentsFromCallers().typeArgumentCount;
-	if (params.empty() || params[0].paramReg != A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] })
+	if (!kPassesArgumentsInRegisters || params.empty() || params[0].paramReg != A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] })
 		typeArgumentCount.reset();
 	if (!typeArgumentCount)
 		return;
