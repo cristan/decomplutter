@@ -361,14 +361,27 @@ private:
 		}
 		return sealed[block] && !reachablePreds[block].empty() && std::ranges::all_of(reachablePreds[block], [&](int pred) { return !visited.insert(pred).second || collectReachingValues(var, pred, visited, values); });
 	}
+	SsaValue* onlyValueReaching(int reg, int block) {
+		std::set<int> visited{ block };
+		std::set<SsaValue*> values;
+		return collectReachingValues(RegVar(reg), block, visited, values) && values.size() == 1 ? *values.begin() : nullptr;
+	}
+	// Without an arguments descriptor, a dispatch call passes its receiver either in r1 or in the highest stack slot.
+	bool passesReceiverInRegister(int block) {
+		const SsaValue* classId = onlyValueReaching(A64::Register::R0, block);
+		const auto load = std::ranges::find_if(il_insns, [&](const auto& il) { return classId != nullptr && il->Kind() == ILInstr::LoadClassId && il->Start() == classId->defAddr; });
+		if (load == il_insns.end())
+			return false;
+		const SsaValue* receiver = resolve(reaching.useOf.at({ classId->defAddr, (int)static_cast<LoadClassIdInstr*>(load->get())->objReg }));
+		const auto highest = reaching.useOf.find(stackArgumentsOfNextCall.rbegin()->second);
+		return onlyValueReaching(A64::Register::R1, block) == receiver && (highest == reaching.useOf.end() || resolve(highest->second) != receiver);
+	}
 	void recordFpuRegistersAtCall(const ArgumentsInRegisters* arguments, int block, uint64_t addr) {
 		for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs); ++index) {
 			const int reg = A64::Register::V0 + (int)dart::DartCallingConvention::kFpuRegistersForArgs[index];
-			std::set<int> visited{ block };
-			std::set<SsaValue*> values;
-			if (reaching.useOf.contains({ addr, reg }) || !collectReachingValues(RegVar(reg), block, visited, values) || values.size() != 1)
+			SsaValue* value = onlyValueReaching(reg, block);
+			if (reaching.useOf.contains({ addr, reg }) || value == nullptr)
 				continue;
-			SsaValue* value = *values.begin();
 			const bool isPossibleLeftover = arguments != nullptr && index < arguments->maxInFpuRegisters && A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal();
 			(isPossibleLeftover ? reaching.registerAtCall : reaching.furtherRegisterAtCall)[{ addr, reg }] = value;
 			if (isPossibleLeftover)
@@ -667,6 +680,9 @@ private:
 				useRegister((int)reg, block, addr);
 			recordRegistersAtCall(reaching.registerAtCall, arguments->maxInCpuRegisters + arguments->possibleLeftoverCount, block, addr);
 			addPossibleLeftovers(addr);
+			// With the receiver in a register, arguments only go on the stack when the registers are full.
+			if (!stackArgumentsOfNextCall.empty() && passesReceiverInRegister(block))
+				recordRegistersAtCall(reaching.furtherRegisterAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 		}
 		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 			useRegister(0, block, addr);

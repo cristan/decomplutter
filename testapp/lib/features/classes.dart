@@ -92,15 +92,31 @@ abstract class DeviceAddress {
 
   @override
   int get hashCode => Object.hash(ip, port);
+
+  String url(String sessionId, String fileId, String app, String version, String action, String token);
 }
 
 class HttpAddress extends DeviceAddress {
   HttpAddress(super.ip, super.port);
+
+  @override
+  @neverInline
+  String url(String sessionId, String fileId, String app, String version, String action, String token) =>
+      'http://$ip:$port/api/$app/$version/$action?sessionId=$sessionId&fileId=$fileId&token=$token';
 }
 
 class HttpsAddress extends DeviceAddress {
   HttpsAddress(super.ip, super.port);
+
+  @override
+  @neverInline
+  String url(String sessionId, String fileId, String app, String version, String action, String token) =>
+      'https://$ip:$port/api/$app/$version/$action?sessionId=$sessionId&fileId=$fileId&token=$token';
 }
+
+@neverInline
+String callWithArgumentsInRegistersAndOnStack(DeviceAddress address, String sessionId, String fileId, String token) =>
+    address.url(sessionId, fileId, 'localsend', 'v2', 'upload', token);
 
 class Peer {
   final HttpAddress address;
@@ -651,6 +667,10 @@ void exerciseClasses() {
   use(objectHashCode(HttpAddress(unknown(), unknown())));
   use(objectHashCode(HttpsAddress(unknown(), unknown())));
   use(objectHashCode(HttpStatus(unknown())));
+  use(callWithArgumentsInRegistersAndOnStack(HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
+  use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
+  use(HttpAddress(unknown(), unknown()).url(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
+  use(HttpsAddress(unknown(), unknown()).url(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(Peer(HttpAddress(unknown(), unknown())).addressNumber);
   use(instanceSetter(unknown()));
   use(createWithZeroDouble());
