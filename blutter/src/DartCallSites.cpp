@@ -266,17 +266,17 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 					frameValues.emplace(code);
 				registersWithoutArgument = frameValues->RegistersWithoutArgumentOf(il.get());
 			}
-			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments, std::set<int>& writtenIndexes) {
-				for (int index = 0; index < (int)std::size(order); ++index) {
-					const A64::Register reg{ (A64::Register::Value)(firstRegister + (int)order[index]) };
+			for (const auto& [registers, maxArguments, indexesWithArgument] : argumentRegisterOrders()) {
+				for (int index = 0; index < (int)registers.size(); ++index) {
+					const auto reg = registers[index];
 					if (code.HoldsValueMadeFor(il.get(), reg)) {
 						passed.withValueMadeForCall.insert((int)reg);
 						// Arguments fill the registers in order, so the registers before this one hold arguments too.
 						for (int earlierIndex = 0; earlierIndex < index; ++earlierIndex)
-							writtenIndexes.insert(earlierIndex);
+							(passed.*indexesWithArgument).insert(earlierIndex);
 					}
 					if (code.IsWrittenOnlyFor(il.get(), reg))
-						writtenIndexes.insert(index);
+						(passed.*indexesWithArgument).insert(index);
 					else if (registersWithoutArgument.contains((int)reg))
 						lowerMaxArguments(passed, maxArguments, index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))
@@ -284,9 +284,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), false))
 						heldSinceEntry.push_back({ dartFn->ArgumentsFromCallers(), passed, index, maxArguments });
 				}
-			};
-			recordArguments(dart::DartCallingConvention::kCpuRegistersForArgs, A64::Register::R0, &ArgumentsInRegisters::maxInCpuRegisters, passed.writtenCpuRegisterIndexes);
-			recordArguments(dart::DartCallingConvention::kFpuRegistersForArgs, A64::Register::V0, &ArgumentsInRegisters::maxInFpuRegisters, passed.writtenFpuRegisterIndexes);
+			}
 			if (callee == nullptr) {
 				const auto dispatchOffset = static_cast<GdtCallInstr*>(il.get())->Offset();
 				const auto& members = app.DispatchTable().MembersAt(dispatchOffset);
