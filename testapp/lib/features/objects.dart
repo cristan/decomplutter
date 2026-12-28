@@ -52,6 +52,9 @@ bool isConstObject(Object token) => identical(token, const Object());
 @neverInline
 int objectHashCode(Object value) => value.hashCode;
 
+@neverInline
+int boolHashCode(int port, bool isHttps) => port ^ isHttps.hashCode;
+
 @entryPoint
 void exerciseObjects() {
   use(identicalCheck(unknown(), unknown()));
@@ -66,4 +69,5 @@ void exerciseObjects() {
   use(tokenOfUnchanged());
   use(isConstObject(unknown()));
   use(objectHashCode(unknown()));
+  use(boolHashCode(unknown(), unknown()));
 }

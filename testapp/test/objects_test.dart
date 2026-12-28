@@ -11,6 +11,10 @@ void main() {
     expect(callAfterCallInBranch('LocalSend', false), false);
   });
 
+  test('gives a server with https another number than one without', () {
+    expect([boolHashCode(53317, true), boolHashCode(53317, false)], [54410, 54416]);
+  });
+
   test('writes a number as text', () {
     expect(objectToString(443), '443');
   });

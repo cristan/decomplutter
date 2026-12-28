@@ -31,7 +31,8 @@ std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, con
 		return SelectedSmi{ select, select->form == SelectInstr::Form::Cset ? 1 : -1, 0, { il->Start() } };
 	}
 	const auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(il) : nullptr;
-	if (binary == nullptr || binary->rhs.kind != CompareInstr::Operand::Imm)
+	const auto operand = binary != nullptr ? code.ImmediateReadAt(il->Start(), binary->rhs) : std::nullopt;
+	if (!operand)
 		return std::nullopt;
 	const SsaValue* value = code.ValueReadAt(il->Start(), binary->lhs.reg);
 	const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
@@ -40,10 +41,10 @@ std::optional<SelectedSmi> selectedNumbers(const FunctionInstructions& code, con
 		return std::nullopt;
 	for (int64_t* number : { &selected->whereTrue, &selected->whereFalse })
 		switch (binary->op) {
-		case Op::Shl: *number <<= binary->rhs.imm; break;
-		case Op::And: *number &= binary->rhs.imm; break;
-		case Op::Add: *number += binary->rhs.imm; break;
-		case Op::Sub: *number -= binary->rhs.imm; break;
+		case Op::Shl: *number <<= *operand; break;
+		case Op::And: *number &= *operand; break;
+		case Op::Add: *number += *operand; break;
+		case Op::Sub: *number -= *operand; break;
 		default: return std::nullopt;
 		}
 	selected->instructionAddrs.insert(il->Start());
