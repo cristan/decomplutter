@@ -11,15 +11,17 @@ PRAGMA_WARNING(pop)
 #include <ranges>
 #include <unordered_set>
 
-static DispatchedMember memberOf(const dart::Function& method)
-{
-	return { method.UserVisibleNameCString(), method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor() };
-}
-
 void DartDispatchTable::RegisterMethod(const dart::Function& method)
 {
 	methodsOfCode[method.entry_point() - app.base()].push_back(method.ptr());
-	methodsOfMember[memberOf(method)].push_back(method.ptr());
+	DispatchedMember member{ method.UserVisibleNameCString(), method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor() };
+	methodsOfMember[member].push_back(method.ptr());
+	memberOfMethod.emplace(method.ptr().untag(), std::move(member));
+}
+
+const DispatchedMember& DartDispatchTable::memberOf(dart::FunctionPtr method) const
+{
+	return memberOfMethod.at(method.untag());
 }
 
 // The dispatch table holds a method at its selector's offset from the id of each class that runs it:
@@ -85,7 +87,7 @@ const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 			const auto* declaring = classes[method.Owner().untag()->id()];
 			if ((receiverClass != declaring && !receiverClass->IsSubclassOf(*declaring)) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
 				continue;
-			targets.methods[memberOf(method)].push_back(methodPtr);
+			targets.methods[memberOf(methodPtr)].push_back(methodPtr);
 		}
 	}
 	return targets;
@@ -119,7 +121,7 @@ std::string DartDispatchTable::NamesOfCodeAt(uint64_t addr) const
 	for (const auto methodPtr : methods->second) {
 		const auto& method = dart::Function::Handle(methodPtr);
 		const auto& declaring = classes[method.Owner().untag()->id()]->DeclaringClass();
-		const auto member = memberOf(method);
+		const auto& member = memberOf(methodPtr);
 		names.insert(std::format("{}{}.{} of {}", member.isGetterOrTearOff ? "get " : "", declaring.Name(), member.name, declaring.Library().url));
 	}
 	std::string text;
@@ -167,7 +169,7 @@ const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTa
 		if (const auto methods = methodsOfCode.find(*addr); methods != methodsOfCode.end())
 			for (const auto method : methods->second)
 				if (isSubtypeOfOwner(*receiverClass, method) && likeliestOffset(dart::Function::Handle(method)) == offset) {
-					methodsOfMembers[memberOf(dart::Function::Handle(method))].push_back(method);
+					methodsOfMembers[memberOf(method)].push_back(method);
 					hasKnownMethod = true;
 				}
 		if (hasKnownMethod || !entryBelongsToOtherClass(offset, *receiverClass, [&](const auto& method, const auto& other, int64_t) { return isSubtypeOfOwner(other, method.ptr()); }))
@@ -225,7 +227,7 @@ bool DartDispatchTable::ObjectsOfTypeMayReceiveCallAt(int64_t offset, const Dart
 		if (!addr || isDispatchTableNullError(*addr))
 			return false;
 		const auto mayBeCalled = [&](const DispatchedMember& member) { return ObjectsOfTypeMayHave(member, *cls, offset); };
-		const auto mayRun = [&](const auto& method, const auto& other, int64_t ownOffset) { return !other.IsAbstract() && ObjectsOfTypeMayHave(memberOf(method), other, ownOffset); };
+		const auto mayRun = [&](const auto& method, const auto& other, int64_t ownOffset) { return !other.IsAbstract() && ObjectsOfTypeMayHave(memberOf(method.ptr()), other, ownOffset); };
 		return !entryBelongsToOtherClass(offset, *cls, mayRun) || std::ranges::any_of(TargetsAt(offset).methods | std::views::keys, mayBeCalled);
 	});
 }
@@ -274,7 +276,7 @@ bool DartDispatchTable::isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr
 // The offset of their own selector is most likely the one that fits most methods with their name.
 std::optional<int64_t> DartDispatchTable::likeliestOffset(const dart::Function& method) const
 {
-	const auto member = memberOf(method);
+	const auto& member = memberOf(method.ptr());
 	const auto [known, isNew] = fittingOffsetsOfMember.try_emplace(member);
 	auto& [offsetsOfMethod, methodCountAtOffset] = known->second;
 	if (isNew)
@@ -315,7 +317,7 @@ std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& met
 // the method itself, or one that overrides it, which can be a method that blutter has no Function object of.
 bool DartDispatchTable::selectorFitsOffset(const dart::Function& method, int64_t offset) const
 {
-	const std::string name = method.UserVisibleNameCString();
+	const std::string& name = memberOf(method.ptr()).name;
 	for (const int64_t cid : classAndSubclassIds.at(method.Owner().untag()->id())) {
 		if (classes[cid]->IsAbstract())
 			continue;
@@ -328,7 +330,7 @@ bool DartDispatchTable::selectorFitsOffset(const dart::Function& method, int64_t
 				return false;
 			continue;
 		}
-		if (std::ranges::none_of(methods->second, [&](dart::FunctionPtr atEntry) { return dart::Function::Handle(atEntry).UserVisibleNameCString() == name; }))
+		if (std::ranges::none_of(methods->second, [&](dart::FunctionPtr atEntry) { return memberOf(atEntry).name == name; }))
 			return false;
 	}
 	return true;

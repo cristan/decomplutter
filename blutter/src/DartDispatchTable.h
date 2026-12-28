@@ -68,6 +68,7 @@ public:
 	bool ObjectsOfTypeMayReceiveCallAt(int64_t offset, const DartClass& type) const;
 
 private:
+	const DispatchedMember& memberOf(dart::FunctionPtr method) const;
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& membersOnType(const DartClass& type, int64_t offset) const;
 	bool mayDeclare(const DartClass& type, const std::string& memberName) const;
 	std::set<const DartClass*> typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
@@ -84,6 +85,7 @@ private:
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
 	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methodsOfMember;
+	std::unordered_map<const dart::UntaggedFunction*, DispatchedMember> memberOfMethod;
 	bool isObfuscated = false;
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
