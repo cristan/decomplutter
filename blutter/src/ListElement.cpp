@@ -56,11 +56,7 @@ struct TypedDataElement {
 	uint32_t size;
 };
 
-// A comparison of an index with a length, after which the code throws a RangeError when the index is negative or too large.
-struct IndexCheck {
-	const CompareInstr* compare;
-	ILInstr* branch;
-	ILInstr* throwingCall;
+struct IndexCheck : IndexComparison {
 	ListIndex index;
 	SsaValue* length;
 };
@@ -650,19 +646,11 @@ private:
 	}
 
 	std::optional<IndexCheck> indexCheckAtEndOf(int block) const {
-		auto* branch = code.InstructionOfKindAt<ConditionalBranchInstr>(code.InstructionsIn(block).back()->Start(), ILInstr::ConditionalBranch);
-		if (branch == nullptr || branch->form != ConditionalBranchInstr::Form::Flags || branch->cc != ARM64_CC_HS)
+		const auto comparison = code.IndexComparisonAtEndOf(block);
+		if (!comparison)
 			return std::nullopt;
-		const auto* compare = code.CompareReadBy(branch);
-		if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || compare->width != sizeof(int64_t) || compare->rhs.kind != CompareInstr::Operand::Reg)
-			return std::nullopt;
-		const auto errorInstructions = code.InstructionsIn(code.BlockOf(branch->trueTarget));
-		const auto throwingCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
-			return IsCallTo(il.get(), "RangeErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "RangeErrorSharedWithFPURegsStub");
-		});
-		if (throwingCall == errorInstructions.end())
-			return std::nullopt;
-		return IndexCheck{ compare, branch, throwingCall->get(), indexIn(code, compare->Start(), compare->lhs.reg), code.ValueReadAt(compare->Start(), compare->rhs.reg) };
+		const auto* compare = comparison->compare;
+		return IndexCheck{ *comparison, indexIn(code, compare->Start(), compare->lhs.reg), code.ValueReadAt(compare->Start(), compare->rhs.reg) };
 	}
 
 	bool isUnchangedBetween(const List& list, intptr_t offset, uint64_t from, uint64_t to) const {

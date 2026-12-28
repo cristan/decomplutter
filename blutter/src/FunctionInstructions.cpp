@@ -1070,6 +1070,20 @@ std::vector<SsaValue*> FunctionInstructions::ValuesInFirstOperand(const Conditio
 	return values;
 }
 
+std::optional<IndexComparison> FunctionInstructions::IndexComparisonAtEndOf(int block) const {
+	auto* branch = InstructionOfKindAt<ConditionalBranchInstr>(InstructionsIn(block).back()->Start(), ILInstr::ConditionalBranch);
+	if (branch == nullptr || branch->form != ConditionalBranchInstr::Form::Flags || branch->cc != ARM64_CC_HS)
+		return std::nullopt;
+	const auto* compare = CompareReadBy(branch);
+	if (compare == nullptr || compare->op != CompareInstr::Op::Cmp || compare->width != sizeof(int64_t) || compare->rhs.kind != CompareInstr::Operand::Reg)
+		return std::nullopt;
+	const auto errorInstructions = InstructionsIn(BlockOf(branch->trueTarget));
+	const auto throwingCall = std::ranges::find_if(errorInstructions, [](const auto& il) {
+		return IsCallTo(il.get(), "RangeErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "RangeErrorSharedWithFPURegsStub");
+	});
+	return throwingCall != errorInstructions.end() ? std::optional(IndexComparison{ compare, branch, throwingCall->get() }) : std::nullopt;
+}
+
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {
 	const auto& condition = blocks[block].branch;
 	if (!condition || !condition->resolved)

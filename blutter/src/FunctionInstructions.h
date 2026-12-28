@@ -45,6 +45,13 @@ struct EqualityBranch {
 	uint64_t targetWhereEqual;
 };
 
+// A comparison of an index with a length, after which the code throws a RangeError when the index is negative or too large.
+struct IndexComparison {
+	const CompareInstr* compare;
+	ILInstr* branch;
+	ILInstr* throwingCall;
+};
+
 // Whether an object's class id is in a range, such as the ids of int's classes for `x is int`.
 struct ClassIdTest {
 	const LoadClassIdInstr* load;
@@ -266,6 +273,7 @@ public:
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
+	std::optional<IndexComparison> IndexComparisonAtEndOf(int block) const;
 	SwitchedInt IntSwitchedOnBy(const JumpThroughTableInstr* jump) const;
 	// Returns the range that the int must be in for the block to continue to `next`, if the block ends in such a check.
 	std::optional<RangeCheck> RangeCheckAtEndOf(int block, int next, SsaValue* number) const;
