@@ -201,6 +201,16 @@ List<String Function()> capturingLocalFunctionTornOffTwice() {
 }
 
 @neverInline
+Future<void> localFunctionCalledInCatch(void Function(String) send, Future<int> size) async {
+  void sendFailure(Object error) => send('Failed: $error');
+  try {
+    send('${await size} bytes');
+  } catch (error) {
+    sendFailure(error);
+  }
+}
+
+@neverInline
 bool Function(String) localFunctionsWithTheSameName(String theme, bool isInverted) {
   if (isInverted) {
     bool matches(String name) => name != theme;
@@ -289,6 +299,7 @@ void exerciseClosures() {
   use(unknown<Counter>().distanceToLargest(unknown()));
   use(localFunctionTornOffTwice());
   use(capturingLocalFunctionTornOffTwice());
+  use(localFunctionCalledInCatch(unknown(), unknown()));
   use(localFunctionsWithTheSameName(unknown(), unknown()));
   use(closureReturningClosure());
   use(asyncClosure());

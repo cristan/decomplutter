@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/async.dart';
 import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/closures.dart';
 
@@ -119,5 +120,12 @@ void main() {
 
   test('async closure', () async {
     expect(await asyncClosure()(443), 886);
+  });
+
+  test('local function that a catch block calls', () async {
+    final sent = <String>[];
+    await localFunctionCalledInCatch(sent.add, fetchNumber(443));
+    await localFunctionCalledInCatch(sent.add, returnFromAwaitFor(Stream.fromFutures([fetchNumber(443)]), 1024));
+    expect(sent, ['886 bytes', 'Failed: Bad state: No number above 1024']);
   });
 }

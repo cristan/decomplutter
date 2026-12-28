@@ -201,19 +201,21 @@ void FunctionStatements::writeCalls() {
 					addCall(il->Start(), DartCall{ tearOff->text }, callConsumed, fromFirstLetter(method->Name()));
 				continue;
 			}
-			if (code.Function().IsKnownToReturnNothing() && order.TimesRead(closure) == 0) {
-				if (const auto unread = values.ObjectValue(closure, callConsumed))
-					addCall(il->Start(), DartCall{ unread->text }, callConsumed, "closure");
+			const auto created = values.ObjectValue(closure, callConsumed);
+			if (!created)
 				continue;
+			const bool isUnread = code.Function().IsKnownToReturnNothing() && order.TimesRead(closure) == 0;
+			const auto createdClosure = callConsumed.capturingClosures.begin();
+			const auto* function = createdClosure != callConsumed.capturingClosures.end() ? const_cast<DartFnBase*>(createdClosure->closure)->AsFunction() : nullptr;
+			if (function != nullptr && (isUnread ? !isAnonymous(*function) : values.NeedsVariable(closure, *function))) {
+				callAt.emplace(il->Start(), DartCall{ created->text });
+				consume(il->Start(), callConsumed);
+				values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(*createdClosure));
+				if (!isAnonymous(*function))
+					consumed.results.insert(closure);
 			}
-			if (const auto created = values.ObjectValue(closure, callConsumed); created && !callConsumed.capturingClosures.empty()) {
-				const auto createdClosure = *callConsumed.capturingClosures.begin();
-				if (values.NeedsVariable(closure, *const_cast<DartFnBase*>(createdClosure.closure)->AsFunction())) {
-					callAt.emplace(il->Start(), DartCall{ created->text });
-					consume(il->Start(), callConsumed);
-					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(createdClosure));
-				}
-			}
+			else if (isUnread)
+				addCall(il->Start(), DartCall{ created->text }, callConsumed, "closure");
 			continue;
 		}
 		if (IsInitAsyncCall(call)) {
