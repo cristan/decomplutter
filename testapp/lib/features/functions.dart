@@ -250,6 +250,9 @@ String callWithDoubleAndOptionalPositional(VolumeMeter meter, String channel, do
     detailed ? meter.withOptionalPositional(channel, volume, unit) : meter.withOptionalPositional(channel, volume);
 
 @neverInline
+Object callWithCastInt(Iterable<Object> items, Object index) => items.elementAt(index as int);
+
+@neverInline
 String callThroughInterface(Describer describer, String first, String second) => describer.describeBriefly(first, second: second);
 
 @neverInline
@@ -354,6 +357,7 @@ void exerciseFunctions() {
   use(historyEntryWithProgress(unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndNamedArgument(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
   use(callWithDoubleAndOptionalPositional(VolumeMeter(), unknown(), unknown(), unknown(), unknown()));
+  use(callWithCastInt(unknown(), unknown()));
   use(callThroughInterface(DescriberUsingAll(), unknown(), unknown()));
   use(callThroughInterface(DescriberUsingLast(), unknown(), unknown()));
   use(callOfOverridePassingArgumentsOn(DescriberPassingOn(unknown()), unknown(), unknown()));

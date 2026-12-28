@@ -107,6 +107,10 @@ void main() {
     expect(arrowFunction('LocalSend'), 'LocalSend');
   });
 
+  test('gives the app at a position', () {
+    expect(callWithCastInt(['LocalSend', 'Aves'], 1), 'Aves');
+  });
+
   test('keeps each name once', () {
     expect(tearOffOfVoidArrowFunction(['LocalSend', 'LocalSend']), {'LocalSend'});
   });

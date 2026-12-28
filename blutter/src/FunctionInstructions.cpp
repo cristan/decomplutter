@@ -703,6 +703,7 @@ static bool onlyWritesValuesThatAreRead(const ILInstr* il) {
 	switch (il->Kind()) {
 	case ILInstr::LoadField:
 	case ILInstr::DecompressPointer:
+	case ILInstr::LoadInt32:
 	case ILInstr::BinaryOp:
 	case ILInstr::UnaryOp:
 	case ILInstr::BinaryDoubleOp:
