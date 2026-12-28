@@ -23,7 +23,7 @@ const std::string kDoublePrefix = "double ";
 std::string constantText(double value) { return std::format("{}{:016x}", kDoublePrefix, std::bit_cast<uint64_t>(value)); }
 std::string constantText(const std::string& value) { return value.find_first_of("\\$'\"\n\t") == std::string::npos ? "\"" + value + "\"" : ""; }
 
-std::string joined(const std::vector<std::string>& parts) {
+std::string joinedIfNoneEmpty(const std::vector<std::string>& parts) {
 	std::string text;
 	for (const auto& part : parts) {
 		if (part.empty())
@@ -305,7 +305,7 @@ std::string sourceConstantText(const dart::Object& value, const std::unordered_m
 		const auto& array = dart::Array::Cast(value);
 		for (intptr_t i = 0; i < array.Length(); i++)
 			elements.push_back(sourceConstantText(dart::Object::Handle(array.At(i)), fieldsConstructorOfClassId));
-		const auto text = joined(elements);
+		const auto text = joinedIfNoneEmpty(elements);
 		return text.empty() && array.Length() != 0 ? "" : "[" + text + "]";
 	}
 	const auto constructor = value.IsInstance() ? fieldsConstructorOfClassId.find((uint32_t)value.GetClassId()) : fieldsConstructorOfClassId.end();
@@ -323,7 +323,7 @@ std::string sourceConstantText(const dart::Object& value, const std::unordered_m
 	std::vector<std::string> values;
 	for (const auto& fieldValue : std::views::values(fieldValuesOf(dart::Instance::Cast(value), cls, fieldsConstructorOfClassId)))
 		values.push_back(fieldValue.constantText);
-	const auto text = joined(values);
+	const auto text = joinedIfNoneEmpty(values);
 	return text.empty() && !values.empty() ? "" : cls.Name() + "(" + text + ")";
 }
 
@@ -353,7 +353,7 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 }
 
 std::string SourceConstructorCall::UnknownArgumentsComment() const {
-	return unknownRequiredArguments.empty() ? "" : "/* unknown arguments: " + joined(unknownRequiredArguments) + " */";
+	return unknownRequiredArguments.empty() ? "" : "/* unknown arguments: " + joinedIfNoneEmpty(unknownRequiredArguments) + " */";
 }
 
 std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant) {
