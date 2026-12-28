@@ -641,6 +641,9 @@ const std::vector<bool>& FunctionInstructions::blocksBefore(int end, int stopBlo
 
 // Returns whether the function can run the block again without running the other one in between.
 bool FunctionInstructions::canRepeatWithout(int block, int other) const {
+	const auto [known, isNew] = knownCanRepeatWithout.try_emplace({ block, other });
+	if (!isNew)
+		return known->second;
 	std::vector<bool> reached(blocks.size());
 	for (std::vector<int> pending{ block }; !pending.empty() && !reached[block]; ) {
 		const int current = pending.back();
@@ -651,7 +654,7 @@ bool FunctionInstructions::canRepeatWithout(int block, int other) const {
 				pending.push_back(next);
 			}
 	}
-	return reached[block];
+	return known->second = reached[block];
 }
 
 bool FunctionInstructions::AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const {

@@ -299,6 +299,7 @@ private:
 	std::vector<size_t> firstIndexOfBlock;
 	mutable std::map<int, std::vector<bool>> knownBlocksAfter;
 	mutable std::map<std::pair<int, int>, std::vector<bool>> knownBlocksBefore;
+	mutable std::map<std::pair<int, int>, bool> knownCanRepeatWithout;
 	std::unordered_map<const SsaValue*, StoreFieldInstr*> storeInBoxedDouble;
 	std::unordered_set<uint64_t> addrsOfLengthLoadsInIndexChecks;
 
