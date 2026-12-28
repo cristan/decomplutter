@@ -108,6 +108,8 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(lookup));
 			if (auto interpolation = FindStringInterpolation(code, call))
 				operations.Add(std::move(interpolation));
+			if (auto type = FindTypeValue(code, call, contexts))
+				operations.Add(std::move(type));
 		}
 	for (const auto& il : reachable)
 		if (const auto* test = code.InstructionOfKindAt<InstanceOfInstr>(il->Start(), ILInstr::InstanceOf))

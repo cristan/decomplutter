@@ -91,6 +91,14 @@ void main() {
     expect(isCheckOfTypeArgument<int>('LocalSend'), false);
   });
 
+  test('writes the type parameter of a function where the function uses it as a value', () {
+    expect([typeParameterAsValue<String>(), typeParameterAsValue<int>()], [String, int]);
+  });
+
+  test('writes the type parameter of a class where a method uses it as a value', () {
+    expect(Labeled('DCIM').describeWithType(), 'Labeled<String>(DCIM)');
+  });
+
   test('takes a text as a text label, now or in the future, but not a number', () {
     expect(Labeled('DCIM').isLabelOrFuture('Music'), true);
     expect(Labeled('DCIM').isLabelOrFuture((() async => 'Music')()), true);

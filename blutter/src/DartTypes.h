@@ -60,6 +60,7 @@ public:
 	virtual std::set<const DartClass*> NamedClasses() const = 0;
 
 	bool IsType() const { return kind == Kind::Type; }
+	bool IsRecordType() const { return kind == Kind::RecordType; }
 
 	DartType* AsType() {
 		ASSERT(kind == Type);

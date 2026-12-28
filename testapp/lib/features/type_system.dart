@@ -336,6 +336,9 @@ class Labeled<T> {
   Iterable<List<T>> classTypeArgumentInListTypePassedOn(Iterable<Object?> items) => items.whereType<List<T>>();
 
   @neverInline
+  String describeWithType() => 'Labeled<$T>($label)';
+
+  @neverInline
   Labeled<T> withLabel(T other) => Labeled(other);
 
   @neverInline
@@ -465,6 +468,9 @@ bool isCheckOfListOfInt(Object value) => value is List<int>;
 bool isCheckOfTypeArgument<T>(Object? value) => value is T;
 
 @neverInline
+Type typeParameterAsValue<T>() => T;
+
+@neverInline
 String asCast(Object value) => value as String;
 
 @neverInline
@@ -535,6 +541,7 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentPassedOn(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentInListTypePassedOn(unknown()));
+  use(unknown<Labeled<String>>().describeWithType());
   use(unknown<Labeled<String>>().withLabel(unknown()));
   use(unknown<Labeled<String>>().withLabels(unknown()));
   use(unknown<Labeled<String>>().closureReturningClassType());
@@ -556,6 +563,8 @@ void exerciseTypeSystem() {
   use(isCheckOfListOfInt(unknown()));
   use(isCheckOfTypeArgument<String>(unknown()));
   use(isCheckOfTypeArgument<int>(unknown()));
+  use(typeParameterAsValue<String>());
+  use(typeParameterAsValue<int>());
   use(asCast(unknown()));
   use(asCastOfClass(unknown()));
   use(squareOrSide(unknown(), unknown()));

@@ -65,13 +65,13 @@ private:
 	std::string suggestedName;
 };
 
-// A type that the code checks a value against.
+// A type that the code checks a value against or uses as a value.
 class CheckedType {
 public:
 	static std::optional<CheckedType> At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, FunctionContexts& contexts);
 
 	std::optional<DartText> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
-	std::vector<SsaValue*> ReadValues(SsaValue* checkedValue) const;
+	std::vector<SsaValue*> ReadValues() const;
 	const DartAbstractType& Type() const { return type; }
 	const LoadFieldInstr* TypeArgumentsLoad() const { return typeArgumentsLoad; }
 	SsaValue* TypeArgumentsOwner() const { return typeArgumentsOwner; }
@@ -95,7 +95,7 @@ public:
 	TypeCheck(const TestTypeInstr* test, SsaValue* value, const CheckedType& type, const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr);
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override;
-	std::vector<SsaValue*> ReadValues() const override { return type.ReadValues(value); }
+	std::vector<SsaValue*> ReadValues() const override;
 	const TypeCheck* WrittenTypeCheck() const override { return this; }
 
 	const TestTypeInstr* Test() const { return test; }
@@ -173,6 +173,9 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 // Returns the calculation when it is `%`, or divides or shifts by an int that isn't constant, or null.
 // Its check for 0 or a negative int is part of it, and so is what makes `%` of the division.
 std::unique_ptr<Operation> FindIntDivisionOrShift(const FunctionInstructions& code, const BinaryOpInstr* calculation);
+
+// Returns null when the call makes no type from a type parameter, or when that type can't be written.
+std::unique_ptr<Operation> FindTypeValue(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts);
 
 // Returns null when the type or value can't be written.
 std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, FunctionContexts& contexts);
