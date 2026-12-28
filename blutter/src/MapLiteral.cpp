@@ -35,16 +35,16 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 	if (classId != dart::kMapCid && classId != dart::kSetCid)
 		return nullptr;
 	const auto object = code.ObjectAllocatedBy(call);
-	if (!object)
+	if (object.HasFieldOnlySetLater())
 		return nullptr;
-	const auto& stores = object->storeOfField;
+	const auto& stores = object.storeOfField;
 	const auto storesZeroAt = [&](intptr_t offset) { const auto store = stores.find((int32_t)offset); return store != stores.end() && store->second->valReg == A64::Register::ZR; };
 	const auto dataStore = stores.find(dart::LinkedHashBase::data_offset());
 	const bool isEmpty = dataStore != stores.end() && isEmptyArray(code.ConstantReadAt(dataStore->second->Start(), dataStore->second->valReg))
 		&& storesZeroAt(dart::LinkedHashBase::used_data_offset()) && storesZeroAt(dart::LinkedHashBase::deleted_keys_offset());
 	const bool isMap = classId == dart::kMapCid;
 	const RegisterRead read{ (uint64_t)call->Start(), A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
-	return isEmpty ? std::make_unique<EmptyMapOrSet>(object->object, isMap, PassedTypeArguments(code, contexts, read, 0, isMap ? 2 : 1), object->instructionAddrs) : nullptr;
+	return isEmpty ? std::make_unique<EmptyMapOrSet>(object.object, isMap, PassedTypeArguments(code, contexts, read, 0, isMap ? 2 : 1), object.instructionAddrs) : nullptr;
 }
 
 // Returns the Dart of the entries of the map that the call creates, each on its own line, such as `"vue": Ghl,`.

@@ -52,6 +52,20 @@ void main() {
     expect(privateLateFieldOfOtherLibrary(lateFieldOfNewObjectAssignedAfterCall('dark')), 'dark');
   });
 
+  test('an installation gets its file after it is shown', () {
+    final file = ReceivedFile('LocalSend.apk', null, 'Pixel', null);
+    final installation = fieldAssignedAfterCallOnNewObject('LocalSend', file);
+    expect(installation.app, 'LocalSend');
+    expect(installation.step, 1);
+    expect(installation.file, file);
+  });
+
+  test('an installation only gets a file that is saved somewhere', () {
+    final file = ReceivedFile('LocalSend.apk', null, 'Pixel', '/Music');
+    expect(fieldOfNewObjectAssignedOnOnePath('LocalSend', file).file, file);
+    expect(fieldOfNewObjectAssignedOnOnePath('LocalSend', ReceivedFile('LocalSend.apk', null, 'Pixel', null)).file, null);
+  });
+
   test('the progress of a transfer starts at zero and can be set back to zero', () {
     final transfer = createWithZeroInFieldOfUnknownType();
     expect(addToProgress(transfer, 0.25), 0.25);

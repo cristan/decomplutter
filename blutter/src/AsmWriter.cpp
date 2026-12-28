@@ -90,8 +90,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		if (A64::Register{ A64::Register::Value(read.second) }.IsDecimal())
 			continue;
 		const auto* allocation = code.InstructionOfKindAt<CallInstr>(value->defAddr, ILInstr::Call);
-		const auto object = allocation != nullptr ? code.ObjectAllocatedBy(allocation) : std::nullopt;
-		if (!object || *object->instructionAddrs.rbegin() < il->Start())
+		if (allocation == nullptr || *code.ObjectAllocatedBy(allocation).instructionAddrs.rbegin() < il->Start())
 			add(A64::Register::Value(read.second), il->Start(), value);
 	}
 	for (const auto& [callAndSlot, store] : valuesAt(reaching.stackArgumentAtCall)) {

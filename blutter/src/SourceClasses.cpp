@@ -90,8 +90,8 @@ struct MatchedFields {
 	bool hasCalculatedArgument = false;
 	// The offsets of fields that aren't null and whose value the constructor doesn't explain.
 	std::vector<int32_t> unexplainedOffsets;
-	// The parameters that set fields without a known offset, such as those that the compiler dropped.
-	std::set<std::string> parametersOfFieldsWithoutOffset;
+	// The parameters of fields that are only set later, or that have no known offset, such as those that the compiler dropped.
+	std::set<std::string> parametersOfFieldsWithoutValue;
 	// The parameters whose argument may be written as `field_c: value`.
 	std::set<std::string> parametersInUnexplainedFields;
 	bool isExact = true;
@@ -124,14 +124,15 @@ std::optional<MatchedFields> matchFields(const SourceClass::Constructor& constru
 			const auto& expected = constructor.fieldValues[index];
 			const bool isFromParameter = expected.starts_with(kArgumentPrefix);
 			const auto found = offsets[i] ? valueOfField.find(*offsets[i]) : valueOfField.end();
-			if (!offsets[i] || (found == valueOfField.end() && isFieldSetByKeptConstructor)) {
-				if (!offsets[i] && isFromParameter) {
+			const bool isSetLater = found != valueOfField.end() && found->second.isSetLater;
+			if (!offsets[i] || isSetLater || (found == valueOfField.end() && isFieldSetByKeptConstructor)) {
+				if ((!offsets[i] || isSetLater) && isFromParameter) {
 					const auto parameter = expected.substr(kArgumentPrefix.size());
-					matched.parametersOfFieldsWithoutOffset.insert(parameter);
+					matched.parametersOfFieldsWithoutValue.insert(parameter);
 					const auto mayBeArgument = [&](const auto& offsetAndValue) {
-						return offsetAndValue.second.constantText != kNull && layer->MayBeUnfoundSourceField(offsetAndValue.first, layer->Source()->fields[i]);
+						return !offsetAndValue.second.isSetLater && offsetAndValue.second.constantText != kNull && layer->MayBeUnfoundSourceField(offsetAndValue.first, layer->Source()->fields[i]);
 					};
-					if (std::ranges::any_of(valueOfField, mayBeArgument))
+					if (!offsets[i] && std::ranges::any_of(valueOfField, mayBeArgument))
 						matched.parametersInUnexplainedFields.insert(parameter);
 				}
 				matched.isExact = false;
@@ -162,7 +163,7 @@ std::optional<MatchedFields> matchFields(const SourceClass::Constructor& constru
 	for (const auto& argument : *calculatedArguments)
 		matched.isExact &= matched.argumentOfParameter.insert(argument).second;
 	for (const auto& [offset, value] : valueOfField)
-		if (!explainedOffsets.contains(offset) && value.constantText != kNull)
+		if (!explainedOffsets.contains(offset) && !value.isSetLater && value.constantText != kNull)
 			matched.unexplainedOffsets.push_back(offset);
 	matched.isExact &= matched.unexplainedOffsets.empty();
 	return matched;
@@ -183,7 +184,7 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 	for (const auto& parameter : constructor.parameters) {
 		const auto known = matched->argumentOfParameter.find(parameter.name);
 		if (known == matched->argumentOfParameter.end()) {
-			if (parameter.isRequired && !parameter.isNamed && !matched->parametersOfFieldsWithoutOffset.contains(parameter.name))
+			if (parameter.isRequired && !parameter.isNamed && !matched->parametersOfFieldsWithoutValue.contains(parameter.name))
 				return std::nullopt;
 			if (parameter.isRequired && !matched->parametersInUnexplainedFields.contains(parameter.name))
 				fit.call.unknownRequiredArguments.push_back(parameter.name);

@@ -191,6 +191,9 @@ class _SearchFieldState extends State<SearchField> {
 @neverInline
 Widget textFieldWithController() => const SearchField();
 
+@neverInline
+Widget rotated(double angle, Widget child) => Transform.rotate(angle: angle, child: child);
+
 const _channel = MethodChannel('com.example.testapp/battery');
 
 @neverInline
@@ -215,5 +218,6 @@ void exerciseWidgets() {
   use(navigatorPush(unknown(), unknown()));
   use(showConfirmationDialog(unknown(), unknown()));
   use(textFieldWithController());
+  use(rotated(unknown(), unknown()));
   use(methodChannelCall(unknown()));
 }

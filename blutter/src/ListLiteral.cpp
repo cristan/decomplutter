@@ -60,22 +60,22 @@ std::unique_ptr<Operation> FindListLiteral(const FunctionInstructions& code, Cal
 
 	const auto isInOperation = [&](uint64_t addr) { return operations.Containing(addr) != nullptr; };
 	const auto list = code.ObjectAllocatedBy(call, isInOperation);
-	if (!list || list->storeOfField.size() != 2)
+	if (list.HasFieldOnlySetLater() || list.storeOfField.size() != 2)
 		return nullptr;
-	const auto dataStore = list->storeOfField.find(dart::GrowableObjectArray::data_offset());
-	const auto lengthStore = list->storeOfField.find(dart::GrowableObjectArray::length_offset());
-	if (dataStore == list->storeOfField.end() || lengthStore == list->storeOfField.end())
+	const auto dataStore = list.storeOfField.find(dart::GrowableObjectArray::data_offset());
+	const auto lengthStore = list.storeOfField.find(dart::GrowableObjectArray::length_offset());
+	if (dataStore == list.storeOfField.end() || lengthStore == list.storeOfField.end())
 		return nullptr;
 	SsaValue* data = code.ValueReadAt(dataStore->second->Start(), dataStore->second->valReg);
 	const auto* constantData = data != nullptr ? code.LoadedConstant(data) : nullptr;
 	if (lengthStore->second->valReg == A64::Register::ZR && LengthOfConstantList(constantData) == 0)
-		return std::make_unique<ListLiteral>(list->object, list->instructionAddrs, typeArguments, std::vector<FilledArray::Element>{});
+		return std::make_unique<ListLiteral>(list.object, list.instructionAddrs, typeArguments, std::vector<FilledArray::Element>{});
 	const auto isHiddenFromDart = [&](uint64_t addr) {
 		return isInOperation(addr) && std::ranges::none_of(operations.AllContaining(addr), [&](const Operation* operation) { return std::ranges::count(operation->ReadValues(), data) != 0; });
 	};
 	auto array = data != nullptr ? FilledArrayUsedAt(code, data, dataStore->second->Start(), isHiddenFromDart) : std::nullopt;
 	if (!array || !equalsInt(code.ConstantReadAt(lengthStore->second->Start(), lengthStore->second->valReg), (int64_t)array->elements.size() << dart::kSmiTagSize))
 		return nullptr;
-	array->instructionAddrs.insert(list->instructionAddrs.begin(), list->instructionAddrs.end());
-	return std::make_unique<ListLiteral>(list->object, array->instructionAddrs, typeArguments, std::move(array->elements));
+	array->instructionAddrs.insert(list.instructionAddrs.begin(), list.instructionAddrs.end());
+	return std::make_unique<ListLiteral>(list.object, array->instructionAddrs, typeArguments, std::move(array->elements));
 }

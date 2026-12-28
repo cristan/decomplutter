@@ -109,6 +109,8 @@ struct FieldValue {
 	std::string constantText;
 	// Equal for two fields that hold the same value.
 	const void* identity;
+	// Whether the function only sets the field after it creates the object, so that nothing shows what the constructor sets it to.
+	bool isSetLater = false;
 
 	bool Equals(const FieldValue& other) const { return constantText.empty() ? identity != nullptr && identity == other.identity : constantText == other.constantText; }
 };

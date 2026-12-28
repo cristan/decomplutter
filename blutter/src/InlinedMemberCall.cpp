@@ -133,13 +133,13 @@ private:
 			return false;
 		const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(allocation));
 		const auto offsets = offsetsOfSourceFields(*part.cls);
-		if (!initialized || !offsets || offsets->size() != part.parts.size())
+		if (initialized.HasFieldOnlySetLater() || !offsets || offsets->size() != part.parts.size())
 			return false;
 		if (part.cls->NumTypeParameters() != 0)
 			typeArguments.push_back(code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }));
-		instructionAddrs.insert(initialized->instructionAddrs.begin(), initialized->instructionAddrs.end());
+		instructionAddrs.insert(initialized.instructionAddrs.begin(), initialized.instructionAddrs.end());
 		std::map<int32_t, FieldStore> storeOfField;
-		for (const auto& [offset, store] : initialized->storeOfField)
+		for (const auto& [offset, store] : initialized.storeOfField)
 			storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };
 		auto valueOfField = fieldValuesOf(code, *part.cls, storeOfField, fieldsConstructorOfClassId);
 		for (size_t i = 0; i < offsets->size(); ++i) {

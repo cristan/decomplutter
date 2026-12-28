@@ -234,6 +234,23 @@ Notifier lateFieldOfNewObjectAssignedAfterCall(String state) {
   return notifier;
 }
 
+@neverInline
+Installation fieldAssignedAfterCallOnNewObject(String app, ReceivedFile file) {
+  final installation = Installation(app, 1, null);
+  installation.show();
+  installation.file = file;
+  return installation;
+}
+
+@neverInline
+Installation fieldOfNewObjectAssignedOnOnePath(String app, ReceivedFile file) {
+  final installation = Installation(app, 1, null);
+  if (file.path != null) {
+    installation.file = file;
+  }
+  return installation;
+}
+
 @entryPoint
 void exerciseFields() {
   use(RetryPolicy(unknown(), unknown()).toList());
@@ -265,6 +282,8 @@ void exerciseFields() {
   use(labelledCountdown.label);
   use(countdown.doubleReturnedAfterIntAssignment(unknown()));
   use(countdown.limit);
+  use(fieldAssignedAfterCallOnNewObject(unknown(), unknown()));
+  use(fieldOfNewObjectAssignedOnOnePath(unknown(), unknown()));
   final file = ReceivedFile(unknown(), unknown(), unknown(), unknown());
   fieldsAssignedAroundCall(Installation(unknown(), unknown(), file), unknown());
   use(file.toList());

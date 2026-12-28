@@ -74,13 +74,17 @@ struct RangeCheck {
 	std::set<uint64_t> instructionAddrs;
 };
 
-// An object that a function allocates and whose fields it sets, before it uses the object for anything else.
+// An object that a function allocates, and the stores that always set its fields before the function uses the object for anything else.
 struct InitializedObject {
 	SsaValue* object;
 	// By the offsets of the fields.
 	std::map<int32_t, StoreFieldInstr*> storeOfField;
 	// The addresses of the allocation, the stores and their write barriers.
 	std::set<uint64_t> instructionAddrs;
+	// The offsets of the fields that the function sets after another use or on some paths, even if storeOfField has them too.
+	std::set<int32_t> offsetsSetLater;
+
+	bool HasFieldOnlySetLater() const { return std::ranges::any_of(offsetsSetLater, [&](int32_t offset) { return !storeOfField.contains(offset); }); }
 };
 
 // An instruction that reads a register, such as a call or the store that puts an argument on the stack.
@@ -184,9 +188,8 @@ public:
 	// Dart before 3.13 passes them as the first argument.
 	std::optional<RegisterRead> ReadOfFactoryTypeArguments(const ILInstr* call) const;
 
-	// Returns the object that the call allocates, unless the function may skip or repeat a field store, or uses the object before the last one.
-	// A field store that is part of an operation counts as a use.
-	std::optional<InitializedObject> ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation = [](uint64_t) { return false; }) const;
+	// A field store that is part of an operation counts as a use of the object.
+	InitializedObject ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation = [](uint64_t) { return false; }) const;
 
 	// Returns the constant that the register holds at the address, when the instruction that last wrote the register loaded one.
 	VarValue* ConstantReadAt(uint64_t addr, A64::Register reg) const;

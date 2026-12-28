@@ -15,8 +15,7 @@
 
 namespace {
 
-// An object the function creates, written as a call of its FieldsConstructor: the call that allocates it, and the stores that set its fields.
-// The object is complete after its last store, and nothing uses it before.
+// An object the function creates, written as a call of its FieldsConstructor: its allocation and the stores that set its fields before anything uses it.
 class ObjectCreation : public Operation {
 public:
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, std::optional<PassedTypeArguments> typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
@@ -122,11 +121,9 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	if (constructor == fieldsConstructorOfClassId.end())
 		return nullptr;
 	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(il));
-	if (!initialized)
-		return nullptr;
 	std::map<int32_t, FieldStore> storeOfField;
 	std::string unsetFieldNames;
-	for (const auto& [offset, store] : initialized->storeOfField) {
+	for (const auto& [offset, store] : initialized.storeOfField) {
 		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
 		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid) {
 			unsetFieldNames += (unsetFieldNames.empty() ? "" : ", ") + constructor->second.cls->FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
@@ -134,8 +131,12 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		}
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };
 	}
-	auto sourceCall = sourceConstructorCall(*constructor->second.cls, fieldValuesOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId), false);
-	return std::make_unique<ObjectCreation>(initialized->object, constructor->second, TypeArgumentsOfObjectAllocatedAt(code, contexts, il->Start(), *constructor->second.cls), std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized->instructionAddrs);
+	auto valueOfField = fieldValuesOf(code, *constructor->second.cls, storeOfField, fieldsConstructorOfClassId);
+	for (const auto offset : initialized.offsetsSetLater)
+		if (!initialized.storeOfField.contains(offset))
+			valueOfField.emplace(offset, FieldValue{ .constantText = "", .identity = nullptr, .isSetLater = true });
+	auto sourceCall = sourceConstructorCall(*constructor->second.cls, valueOfField, false);
+	return std::make_unique<ObjectCreation>(initialized.object, constructor->second, TypeArgumentsOfObjectAllocatedAt(code, contexts, il->Start(), *constructor->second.cls), std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized.instructionAddrs);
 }
 
 namespace {
