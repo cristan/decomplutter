@@ -559,7 +559,8 @@ std::vector<ILInstr*> FunctionInstructions::InExecutionOrder() const {
 }
 
 std::span<const MachineInstr> FunctionInstructions::MachineInstructionsOf(const ILInstr* il) const {
-	return std::span(machineInstrs).subspan(indexOf(il->Start()), indexOf(il->End()) - indexOf(il->Start()));
+	const auto fromStart = std::span(machineInstrs).subspan(indexOf(il->Start()));
+	return { fromStart.begin(), std::ranges::find_if(fromStart, [&](const MachineInstr& instr) { return instr.addr >= il->End(); }) };
 }
 
 bool FunctionInstructions::ReadsFlags(const ILInstr* il) const {
