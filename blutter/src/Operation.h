@@ -37,7 +37,7 @@ struct TypeArgumentsHolder {
 	std::vector<SsaValue*> ReadValues(const FunctionInstructions& code) const;
 };
 
-// Returns the Dart of an element of a list or map literal.
+// Returns the Dart of an element of a list or map literal, or of a field of a record.
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
 
 // Something that one or more instructions do, and that Dart writes as one expression, such as a map lookup.
@@ -160,6 +160,9 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
 // or null when that can't be written as one expression.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
+
+// Returns null when the call creates no record, or when the function sets its fields after using it.
+std::unique_ptr<Operation> FindRecordCreation(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the inlined constructor or getter of Flutter or the Dart SDK that creates the object that `call` allocates, such as `File(path)`, or null.
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);

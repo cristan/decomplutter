@@ -35,6 +35,11 @@ bool allocatesContext(ILInstr* il) {
 	return IsCallTo(il, "AllocateContextStub") && !allocatesObject(il);
 }
 
+bool allocatesRecord(ILInstr* il) {
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() && callee->Name().starts_with("AllocateRecord") && !allocatesObject(il);
+}
+
 bool clonesContext(ILInstr* il) {
 	return IsCallTo(il, "CloneContextStub");
 }
@@ -49,7 +54,7 @@ int64_t listElementSize(intptr_t classId) {
 }
 
 bool callsOrStoresField(ILInstr* il) {
-	if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
+	if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || allocatesRecord(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 		return false;
 	return isCall(il) || il->Kind() == ILInstr::CallLeafRuntime || il->Kind() == ILInstr::StoreField || il->Kind() == ILInstr::StoreStaticField
 		|| (il->Kind() == ILInstr::Unknown && static_cast<UnknownInstr*>(il)->machineInstr.mayStoreToMemory);
@@ -121,7 +126,7 @@ bool FunctionInstructions::MayThrow(ILInstr* il) const {
 	case ILInstr::DoubleToInt:
 		return true;
 	case ILInstr::Call:
-		if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || clonesContext(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
+		if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || clonesContext(il) || allocatesRecord(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 			return false;
 		break;
 	default:
@@ -265,6 +270,31 @@ DartClass* FunctionInstructions::ClassOfObjectCreatedBy(ILInstr* il) const {
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {
 	ILInstr* definition = DefinitionOf(object);
 	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;
+}
+
+std::optional<dart::RecordShape> FunctionInstructions::ShapeOfRecord(SsaValue* value) const {
+	std::optional<dart::RecordShape> shape;
+	for (const SsaValue* possible : PossibleValuesOf({ value })) {
+		const auto* constant = LoadedConstant(possible);
+		if (possible->kind == SsaValue::Phi || (constant != nullptr && constant->RawTypeId() == dart::kNullCid))
+			continue;
+		std::optional<dart::RecordShape> possibleShape;
+		if (const auto& object = dart::Object::Handle(constant != nullptr ? constant->Instance() : dart::Instance::null()); object.IsRecord())
+			possibleShape = dart::Record::Cast(object).shape();
+		else if (ILInstr* definition = DefinitionOf(possible); definition != nullptr && allocatesRecord(definition))
+			possibleShape = ShapeOfRecordCreatedBy(static_cast<CallInstr*>(definition));
+		if (!possibleShape || (shape && *shape != *possibleShape))
+			return std::nullopt;
+		shape = possibleShape;
+	}
+	return shape;
+}
+
+dart::RecordShape FunctionInstructions::ShapeOfRecordCreatedBy(CallInstr* allocation) const {
+	const auto registers = *allocation->GetFunction()->AsStub()->ArgumentRegisters();
+	if (registers.front() != A64::Register{ dart::AllocateRecordABI::kShapeReg })
+		return dart::RecordShape::ForUnnamed(registers.size());
+	return dart::RecordShape(static_cast<const VarInteger*>(ConstantReadAt(allocation->Start(), registers.front()))->val >> dart::kSmiTagSize);
 }
 
 std::optional<ListLength> FunctionInstructions::LengthOfListCreatedBy(ILInstr* il) const {

@@ -573,7 +573,8 @@ std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
-	const auto name = names.InstanceFieldName(types.ClassWithFieldsOf(object), offset, isSetter, consumed);
+	const auto shape = code.ShapeOfRecord(object);
+	const auto name = shape && offset >= dart::Record::field_offset(0) ? RecordFieldNames(*shape)[(offset - dart::Record::field_offset(0)) / dart::kCompressedWordSize] : names.InstanceFieldName(types.ClassWithFieldsOf(object), offset, isSetter, consumed);
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
 

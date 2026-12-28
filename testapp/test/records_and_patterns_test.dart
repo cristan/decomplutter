@@ -16,6 +16,16 @@ void main() {
     expect(mayFlingLTRB(false).toString(), '(false, false, false, false)');
   });
 
+  test('writes the fields of a created record', () {
+    expect(recordOfThree('LocalSend', 53317, true).toString(), '(LocalSend, 53317, true)');
+    expect(recordWithNullAndNamedField('0.0.0.0', 53317, true).toString(), '(0.0.0.0, 53317, null, https: true)');
+  });
+
+  test('writes the names of the fields of a record created on two paths', () {
+    expect(recordFieldsOnTwoPaths(true, 16, null), 'left: null, right: 16');
+    expect(recordFieldsOnTwoPaths(false, 16, null), 'left: 16, right: null');
+  });
+
   test('uses the default multicast address when the list is null', () {
     expect(multicastAddresses(neverConstant(null)).toString(), '[(group: 224.0.0.167, port: 53317)]');
   });

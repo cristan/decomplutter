@@ -25,6 +25,15 @@ String namedRecordField(({String name, int age}) person) => '${person.name} is $
 (String, int, bool) recordOfThree(String a, int b, bool c) => (a, b, c);
 
 @neverInline
+(String, int, String?, {bool https}) recordWithNullAndNamedField(String ip, int port, bool https) => (ip, port, null, https: https);
+
+@neverInline
+String recordFieldsOnTwoPaths(bool isRightToLeft, int? start, int? end) {
+  final (:left, :right) = isRightToLeft ? (right: start, left: end) : (left: start, right: end);
+  return 'left: $left, right: $right';
+}
+
+@neverInline
 Record mayFlingLTRB(bool isAllowed) => isAllowed ? const (true, true, true, true) : const (false, false, false, false);
 
 @neverInline
@@ -91,6 +100,8 @@ void exerciseRecordsAndPatterns() {
   use(recordField(unknown()));
   use(namedRecordField(unknown()));
   use(recordOfThree(unknown(), unknown(), unknown()));
+  use(recordWithNullAndNamedField(unknown(), unknown(), unknown()));
+  use(recordFieldsOnTwoPaths(unknown(), unknown(), unknown()));
   use(mayFlingLTRB(unknown()));
   use(multicastAddresses(unknown()));
   use(destructuring(unknown()));

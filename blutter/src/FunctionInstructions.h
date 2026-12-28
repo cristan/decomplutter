@@ -28,6 +28,8 @@ bool allocatesClosure(ILInstr* il);
 
 bool allocatesContext(ILInstr* il);
 
+bool allocatesRecord(ILInstr* il);
+
 bool clonesContext(ILInstr* il);
 
 // Returns kIllegalCid when the instruction doesn't create a list.
@@ -35,8 +37,7 @@ intptr_t classIdOfListCreatedBy(ILInstr* il);
 
 int64_t listElementSize(intptr_t classId);
 
-// Returns whether the instruction stores a field or makes a call.
-// Calls of the stubs that allocate an object, a closure, a context or a list don't count, as those can't change a field.
+// Calls that only allocate don't count, as those can't change a field.
 bool callsOrStoresField(ILInstr* il);
 
 // The compare whose two values the branch at the end of a block tests for equality, and the address where the code goes on when they are equal.
@@ -176,6 +177,9 @@ public:
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
 	std::optional<ListLength> LengthOfListCreatedBy(ILInstr* il) const;
+	// Returns nothing unless every record that the value can be is a constant or created by this function, all with the same shape.
+	std::optional<dart::RecordShape> ShapeOfRecord(SsaValue* value) const;
+	dart::RecordShape ShapeOfRecordCreatedBy(CallInstr* allocation) const;
 	// Returns false for a store in typed data, where 32 bits can be part of an unboxed int.
 	bool StoresObject(const StoreFieldInstr& store) const;
 	// With compressed pointers, returns whether the value comes from a field that holds an address or a number instead of an object.

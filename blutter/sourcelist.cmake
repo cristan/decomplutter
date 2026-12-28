@@ -162,6 +162,7 @@ set(SRCS
     Parameters_arm64.cpp
     ProcessResults.cpp
     ProcessResults.h
+    RecordCreation.cpp
     RegisterParameters_arm64.cpp
     SourceClasses.cpp
     SourceClasses.h
