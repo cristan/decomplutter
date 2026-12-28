@@ -10,22 +10,19 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <format>
 
 namespace {
 
 std::optional<std::string> constantRecord(const dart::Record& record, const std::function<std::optional<std::string>(const dart::Object&)>& fieldText) {
-	const auto& names = dart::Array::Handle(record.GetFieldNames(dart::Thread::Current()));
-	const intptr_t fieldCount = record.num_fields();
-	const intptr_t positionalCount = fieldCount - names.Length();
-	std::string fields;
-	for (intptr_t i = 0; i < fieldCount; i++) {
+	std::vector<DartText> fields;
+	for (intptr_t i = 0; i < record.num_fields(); i++) {
 		const auto value = fieldText(dart::Object::Handle(record.FieldAt(i)));
 		if (!value)
 			return std::nullopt;
-		const auto name = i < positionalCount ? "" : std::string(dart::Object::Handle(names.At(i - positionalCount)).ToCString()) + ": ";
-		fields += (i == 0 ? "" : ", ") + name + *value;
+		fields.push_back(*value);
 	}
-	return "(" + fields + (fieldCount == 1 ? ",)" : ")");
+	return RecordText(RecordFieldNames(record.shape()), fields).String();
 }
 
 }  // namespace
@@ -89,6 +86,24 @@ std::optional<std::string> DartLiteral(const dart::Object& value) {
 	if (!value.IsString())
 		return std::nullopt;
 	return encodeDartString(Util::Utf8(dart::String::Cast(value)));
+}
+
+std::vector<std::string> RecordFieldNames(dart::RecordShape shape) {
+	const auto& names = dart::Array::Handle(shape.GetFieldNames(dart::Thread::Current()));
+	const intptr_t positionalCount = shape.num_fields() - names.Length();
+	std::vector<std::string> fieldNames;
+	for (intptr_t i = 0; i < shape.num_fields(); ++i)
+		fieldNames.push_back(i < positionalCount ? std::format("${}", i + 1) : Util::Utf8(dart::String::Handle(dart::String::RawCast(names.At(i - positionalCount)))));
+	return fieldNames;
+}
+
+DartText RecordText(const std::vector<std::string>& fieldNames, const std::vector<DartText>& fields) {
+	DartText text;
+	for (size_t i = 0; i < fields.size(); ++i) {
+		const bool isPositional = fieldNames[i] == std::format("${}", i + 1);
+		text += (i > 0 ? ", " : "") + (isPositional ? "" : fieldNames[i] + ": ") + fields[i];
+	}
+	return "(" + text + (fields.size() == 1 ? ",)" : ")");
 }
 
 std::optional<std::string> ConstantCollection(const dart::Object& collection, DartTypeDb& typeDb, const DartTypeScope& scope, const std::function<std::optional<std::string>(const dart::Object&)>& elementText) {

@@ -2,6 +2,7 @@
 #include "DartDumper.h"
 #include "ArgumentCountNarrower.h"
 #include "DartEmitter.h"
+#include "DartLiterals.h"
 #include "DartSignature.h"
 #include "DispatchedMembers.h"
 #include "FrameValues.h"
@@ -43,11 +44,7 @@ static std::optional<std::vector<std::string>> namedFieldsOfRecord(std::span<con
 	if (std::distance(shapeLoad, afterCall.end()) < 2 || !IsCallTo(std::next(shapeLoad)->get(), "AllocateRecord2NamedStub"))
 		return std::nullopt;
 	const auto* shape = static_cast<VarInteger*>((*shapeLoad)->GetRegisterLoad().value);
-	const auto& names = dart::Array::Handle(dart::RecordShape(shape->val >> dart::kSmiTagSize).GetFieldNames(dart::Thread::Current()));
-	auto fieldNames = kPositionalFieldNames;
-	for (intptr_t i = 0; i < names.Length(); ++i)
-		fieldNames[fieldNames.size() - names.Length() + i] = dart::String::Handle(dart::String::RawCast(names.At(i))).ToCString();
-	return fieldNames;
+	return RecordFieldNames(dart::RecordShape(shape->val >> dart::kSmiTagSize));
 }
 
 // Returns whether r1 is set, and not read afterwards, by the moves and loads right before a return.

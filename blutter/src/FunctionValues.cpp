@@ -439,18 +439,16 @@ bool FunctionValues::isInPromotableVariable(SsaValue* value) {
 	return namedResults.contains(value) || joinedValues.HasVariable(value) || (captured && captured->isFinal) || paramText(value, ignored);
 }
 
-// Returns the Dart of a record the function creates, such as `(age: arg1, name: arg0)`, when all its fields can be written.
+// Returns the Dart of a record that the function returns unboxed, such as `(age: arg1, name: arg0)`, when all its fields can be written.
 std::optional<Expression> FunctionValues::recordLiteral(const SsaValue& record, Consumed& consumed) {
-	DartText fields;
-	for (size_t i = 0; i < record.operands.size(); ++i) {
-		const auto field = ObjectValue(record.operands[i], consumed);
+	std::vector<DartText> fields;
+	for (SsaValue* operand : record.operands) {
+		const auto field = ObjectValue(operand, consumed);
 		if (!field)
 			return std::nullopt;
-		const auto& name = record.fieldNames[i];
-		const bool isPositional = name == std::format("${}", i + 1);
-		fields += (i > 0 ? ", " : "") + (isPositional ? "" : name + ": ") + field->text;
+		fields.push_back(field->text);
 	}
-	return Expression{ "(" + fields + ")", kPrimaryPrecedence };
+	return Expression{ RecordText(record.fieldNames, fields), kPrimaryPrecedence };
 }
 
 std::optional<std::string> FunctionValues::NameOfCaughtObject(int catchBlock, int reg) const {

@@ -1,8 +1,10 @@
 #pragma once
+#include "DartText.h"
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 class AnalyzedFnData;
 class DartTypeDb;
@@ -21,6 +23,12 @@ std::string bitMaskText(int64_t mask);
 
 // Returns the Dart literal of null, an int, a bool, a double or a String, or nothing for other values.
 std::optional<std::string> DartLiteral(const dart::Object& value);
+
+// Returns the name of each field, which is `$1`, `$2` and so on for the ones without a name.
+std::vector<std::string> RecordFieldNames(dart::RecordShape shape);
+
+// Returns the Dart of a record, such as `(arg1, name: arg0)`.
+DartText RecordText(const std::vector<std::string>& fieldNames, const std::vector<DartText>& fields);
 
 // Returns a const list, map, set or record without `const`,
 // or nothing for arguments descriptors, other objects or unwritable types and elements.
