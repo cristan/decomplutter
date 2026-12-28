@@ -150,14 +150,6 @@ std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters()
 	return PossibleRegisters();
 }
 
-std::optional<bool> ArgumentsInRegisters::HoldsUnboxedInt(A64::Register reg) const
-{
-	IntEvidence evidence{ withUnboxedInt.contains((int)reg), withObject.contains((int)reg) };
-	if (const auto fromUse = evidenceFromUse.find((int)reg); fromUse != evidenceFromUse.end())
-		evidence |= fromUse->second;
-	return evidence.IsUnboxed();
-}
-
 int ArgumentsInRegisters::CountBeforeStack() const
 {
 	const bool areCountsKnown = MinInCpuRegisters() == maxInCpuRegisters && MinInFpuRegisters() == maxInFpuRegisters;

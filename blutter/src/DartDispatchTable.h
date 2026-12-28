@@ -54,6 +54,7 @@ public:
 	// Entries that only throw a null error are skipped.
 	std::set<DartFnBase*> EntriesAt(int64_t offset) const;
 	bool UnrelatedMethodsOftenShare(int64_t offset) const;
+	bool MayRunUnrelatedMethodsAt(int64_t offset) const { return UnrelatedMethodsOftenShare(offset) && MembersAt(offset).size() != 1; }
 	// Returns the methods at the offset by name,
 	// or none when a call with the offset likely reaches one that lost its name.
 	const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& MembersAt(int64_t offset) const;

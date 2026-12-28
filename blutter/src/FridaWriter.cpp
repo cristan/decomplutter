@@ -24,7 +24,7 @@ static std::string argumentPlaces(DartFunction& fn)
 			registers += std::format("[\"{}\",\"d{}\"],", params.ArgName(i), (int)reg - (int)A64::Register::V0);
 			continue;
 		}
-		const auto isInt = fn.ArgumentsFromCallers().HoldsUnboxedInt(reg);
+		const auto isInt = fn.ArgumentsFromCallers().intEvidence[(int)reg].IsUnboxed();
 		registers += std::format("[\"{}\",\"x{}\"{}],", params.ArgName(i), (int)reg, !isInt ? "" : *isInt ? ",\"int\"" : ",\"object\"");
 	}
 	std::string names;

@@ -28,14 +28,12 @@ static std::vector<SsaValue*> shiftsThatMayMakeSmis(const FunctionInstructions& 
 	return shifts;
 }
 
-static std::vector<std::pair<DartFunction*, int>> parametersSetTo(const FunctionInstructions& code, const SsaValue* argument)
+IntEvidence EvidenceOfArgument(ILInstr* call, int reg, const DecompilationContext& context)
 {
-	std::vector<std::pair<DartFunction*, int>> parameters;
-	for (const auto& [read, value] : code.Reaching().useOf) {
-		if (auto* callee = value == argument ? calledFunction(code.InstructionAt(read.first)) : nullptr)
-			parameters.emplace_back(callee, read.second);
-	}
-	return parameters;
+	if (auto* callee = calledFunction(call))
+		return callee->ArgumentsFromCallers().intEvidence[reg];
+	const auto evidence = call->Kind() == ILInstr::GdtCall ? context.evidenceOfDispatchedArgument.find({ static_cast<GdtCallInstr*>(call)->Offset(), reg }) : context.evidenceOfDispatchedArgument.end();
+	return evidence != context.evidenceOfDispatchedArgument.end() ? evidence->second : IntEvidence{};
 }
 
 void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context)
@@ -51,8 +49,9 @@ void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& 
 			IntEvidence evidence{ HoldsUnboxedInt(code, shift), HoldsObject(code, shift) };
 			if (returnedValues.contains(shift))
 				evidence |= dartFn.EvidenceOfReturnedInt();
-			for (const auto& [callee, reg] : parametersSetTo(code, shift))
-				evidence |= callee->ArgumentsFromCallers().evidenceFromUse[reg];
+			for (const auto& [read, value] : code.Reaching().useOf)
+				if (value == shift)
+					evidence |= EvidenceOfArgument(code.InstructionAt(read.first), read.second, context);
 			if (const auto isUnboxed = evidence.IsUnboxed())
 				isDoubledAt.emplace(shift->defAddr, *isUnboxed);
 		}
@@ -68,46 +67,64 @@ void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& 
 		}
 }
 
-void findWhetherEvenNumbersAreSmis(const DartApp& app, const DecompilationContext& context)
+void findWhetherArgumentsAreUnboxedInts(const DartApp& app, DecompilationContext& context)
 {
-	std::vector<std::pair<DartFunction*, int>> pending;
+	std::map<IntEvidence*, std::set<IntEvidence*>> evidenceWherePassedOn;
+	const auto evidenceOfPassedArgument = [&](ILInstr* call, int reg) -> IntEvidence* {
+		if (auto* callee = calledFunction(call))
+			return &callee->ArgumentsFromCallers().intEvidence[reg];
+		const auto offset = call->Kind() == ILInstr::GdtCall ? std::optional(static_cast<GdtCallInstr*>(call)->Offset()) : std::nullopt;
+		if (!offset || app.DispatchTable().MayRunUnrelatedMethodsAt(*offset))
+			return nullptr;
+		const auto [evidence, isNew] = context.evidenceOfDispatchedArgument.try_emplace({ *offset, reg });
+		if (isNew)
+			for (const auto& methods : app.DispatchTable().MembersAt(*offset) | std::views::values)
+				for (const auto method : methods)
+					if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub())
+						evidenceWherePassedOn[&evidence->second].insert(&fn->AsFunction()->ArgumentsFromCallers().intEvidence[reg]);
+		return &evidence->second;
+	};
 	for (auto* dartFn : app.AllFunctions()) {
-		for (const int reg : dartFn->ArgumentsFromCallers().withEvenNumber)
-			pending.emplace_back(dartFn, reg);
-		if (!hasShiftThatMayMakeSmi(*dartFn))
-			continue;
-		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
-		for (const SsaValue* shift : shiftsThatMayMakeSmis(analysis.code))
-			std::ranges::copy(parametersSetTo(analysis.code, shift), std::back_inserter(pending));
-	}
-	std::map<std::pair<DartFunction*, int>, std::vector<std::pair<DartFunction*, int>>> passedOnTo;
-	for (size_t i = 0; i < pending.size(); ++i) {
-		const auto [dartFn, reg] = pending[i];
-		if (dartFn->GetAnalyzedData() == nullptr || !passedOnTo.try_emplace(pending[i]).second)
+		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;
 		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		const auto& params = dartFn->GetAnalyzedData()->params;
-		const auto argument = std::ranges::find_if(code.Reaching().pool, [&](const auto& value) {
-			return value->kind == SsaValue::Param ? value->paramIndex < params.NumParam() && params.params[value->paramIndex].paramReg == A64::Register::Value{ reg }
-				: value->kind == SsaValue::LiveIn && !value->var.slot && value->var.reg == reg;
-		});
-		if (argument == code.Reaching().pool.end())
-			continue;
-		dartFn->ArgumentsFromCallers().evidenceFromUse[reg] = { HoldsUnboxedInt(code, argument->get()), HoldsObject(code, argument->get()) };
-		for (const auto& parameter : parametersSetTo(code, argument->get())) {
-			pending.push_back(parameter);
-			passedOnTo[{ dartFn, reg }].push_back(parameter);
+		std::map<const SsaValue*, IntEvidence*> evidenceOfParameter;
+		for (const auto& value : code.Reaching().pool) {
+			const auto reg = value->kind == SsaValue::Param && value->paramIndex < params.NumParam() ? params.params[value->paramIndex].paramReg
+				: value->kind == SsaValue::LiveIn && !value->var.slot ? A64::Register{ (A64::Register::Value)value->var.reg } : A64::Register{};
+			if (!reg.IsSet())
+				continue;
+			auto& evidence = dartFn->ArgumentsFromCallers().intEvidence[(int)reg];
+			evidence |= { HoldsUnboxedInt(code, value.get(), true), HoldsObject(code, value.get()) };
+			evidenceOfParameter.emplace(value.get(), &evidence);
 		}
+		const auto evidenceFromConstant = [&](const SsaValue* value) {
+			const auto* constant = code.LoadedConstant(value);
+			const auto number = Immediate(constant);
+			return IntEvidence{ number.value_or(0) % 2 != 0, constant != nullptr && !number };
+		};
+		for (const auto& [read, value] : code.Reaching().useOf) {
+			auto* evidence = evidenceOfPassedArgument(code.InstructionAt(read.first), read.second);
+			if (evidence == nullptr)
+				continue;
+			*evidence |= evidenceFromConstant(value);
+			*evidence |= { IsSetAsUnboxedInt(code, value), IsSetAsObject(code, value) };
+			if (const auto parameter = evidenceOfParameter.find(value); parameter != evidenceOfParameter.end())
+				evidenceWherePassedOn[parameter->second].insert(evidence);
+		}
+		for (const auto& [read, value] : code.Reaching().registerAtCall)
+			if (auto* evidence = !code.Reaching().possibleLeftovers.contains(read) ? evidenceOfPassedArgument(code.InstructionAt(read.first), read.second) : nullptr)
+				*evidence |= evidenceFromConstant(value);
 	}
 	for (bool changed = true; changed; ) {
 		changed = false;
-		for (const auto& [parameter, passedOn] : passedOnTo) {
-			auto& evidence = parameter.first->ArgumentsFromCallers().evidenceFromUse[parameter.second];
-			const auto previousEvidence = evidence;
-			for (const auto& [callee, reg] : passedOn)
-				evidence |= callee->ArgumentsFromCallers().evidenceFromUse[reg];
-			changed |= evidence != previousEvidence;
+		for (const auto& [evidence, evidenceOfPassedArguments] : evidenceWherePassedOn) {
+			const auto previousEvidence = *evidence;
+			for (const auto* passedOn : evidenceOfPassedArguments)
+				*evidence |= *passedOn;
+			changed |= *evidence != previousEvidence;
 		}
 	}
 }

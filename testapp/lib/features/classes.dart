@@ -94,6 +94,8 @@ abstract class DeviceAddress {
   int get hashCode => Object.hash(ip, port);
 
   String url(String sessionId, String fileId, String app, String version, String action, String token);
+
+  String urlOnPort(int otherPort);
 }
 
 class HttpAddress extends DeviceAddress {
@@ -103,6 +105,10 @@ class HttpAddress extends DeviceAddress {
   @neverInline
   String url(String sessionId, String fileId, String app, String version, String action, String token) =>
       'http://$ip:$port/api/$app/$version/$action?sessionId=$sessionId&fileId=$fileId&token=$token';
+
+  @override
+  @neverInline
+  String urlOnPort(int otherPort) => 'http://$ip:$otherPort';
 }
 
 class HttpsAddress extends DeviceAddress {
@@ -112,11 +118,21 @@ class HttpsAddress extends DeviceAddress {
   @neverInline
   String url(String sessionId, String fileId, String app, String version, String action, String token) =>
       'https://$ip:$port/api/$app/$version/$action?sessionId=$sessionId&fileId=$fileId&token=$token';
+
+  @override
+  @neverInline
+  String urlOnPort(int otherPort) => 'https://$ip:$otherPort';
 }
 
 @neverInline
 String callWithArgumentsInRegistersAndOnStack(DeviceAddress address, String sessionId, String fileId, String token) =>
     address.url(sessionId, fileId, 'localsend', 'v2', 'upload', token);
+
+@neverInline
+String callWithInt(DeviceAddress address, int port) => address.urlOnPort(port);
+
+@neverInline
+String callWithEvenInt(DeviceAddress address) => address.urlOnPort(8080);
 
 class Peer {
   final HttpAddress address;
@@ -669,6 +685,10 @@ void exerciseClasses() {
   use(objectHashCode(HttpStatus(unknown())));
   use(callWithArgumentsInRegistersAndOnStack(HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
+  use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
+  use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
+  use(callWithEvenInt(HttpAddress(unknown(), unknown())));
+  use(callWithEvenInt(HttpsAddress(unknown(), unknown())));
   use(HttpAddress(unknown(), unknown()).url(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(HttpsAddress(unknown(), unknown()).url(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(Peer(HttpAddress(unknown(), unknown())).addressNumber);

@@ -135,4 +135,9 @@ void main() {
   test('factory constructor', () {
     expect([factoryOfSuperclass('bicycle').wheels, factoryOfSuperclass('car').wheels], [2, 4]);
   });
+
+  test('even int passed to a method with two implementations', () {
+    expect(callWithEvenInt(HttpAddress('0.0.0.0', 53317)), 'http://0.0.0.0:8080');
+    expect(callWithEvenInt(HttpsAddress('0.0.0.0', 53317)), 'https://0.0.0.0:8080');
+  });
 }

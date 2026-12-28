@@ -544,19 +544,11 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 						break;
 					}
 			}
-			else {
-				for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++index) {
-					const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] };
-					const auto* constant = code.ConstantReadAt(il->Start(), reg);
-					const auto number = Immediate(constant);
-					if (index == 0 && callee->AsFunction()->Ptr() == dart::Function::null() && constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
-						const int count = (int)static_cast<const VarTypeArgument*>(constant)->typeArgs.Length();
-						passed.typeArgumentCount = std::min(passed.typeArgumentCount.value_or(count), count);
-					}
-					if (constant != nullptr && number != 0)
-						(!number ? passed.withObject : *number % 2 == 0 ? passed.withEvenNumber : passed.withUnboxedInt).insert((int)reg);
+			else if (kPassesArgumentsInRegisters && callee->AsFunction()->Ptr() == dart::Function::null())
+				if (const auto* constant = code.ConstantReadAt(il->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }); constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
+					const int count = (int)static_cast<const VarTypeArgument*>(constant)->typeArgs.Length();
+					passed.typeArgumentCount = std::min(passed.typeArgumentCount.value_or(count), count);
 				}
-			}
 			if (callee != nullptr && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null())
 				passingOnStackWithoutDescriptor.insert(&passed);
 		}
@@ -610,7 +602,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	};
 	const auto shareCountsAtOffsets = [&] {
 		for (const auto& [offset, calls] : callsAtOffset)
-			if (!app.DispatchTable().UnrelatedMethodsOftenShare(offset) || app.DispatchTable().MembersAt(offset).size() == 1)
+			if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
 				shareArgumentCounts(calls);
 	};
 	shareCountsAtOffsets();

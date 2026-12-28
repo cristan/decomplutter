@@ -8,6 +8,7 @@
 #include "DecompilationContext.h"
 #include "StackParams.h"
 #include "TypeArguments.h"
+#include "UnboxedInts.h"
 #include "il.h"
 #include <algorithm>
 #include <iterator>
@@ -418,8 +419,7 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::opt
 
 std::optional<Expression> CallArguments::registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed) {
 	SsaValue* value = code.ArgumentIn(call, reg);
-	auto* callee = call->Kind() == ILInstr::Call ? static_cast<CallInstr*>(call)->GetFunction() : nullptr;
-	return value != nullptr ? argumentValue(value, callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers().HoldsUnboxedInt(reg) : std::nullopt, consumed) : std::nullopt;
+	return value != nullptr ? argumentValue(value, EvidenceOfArgument(call, (int)reg, decompilationContext).IsUnboxed(), consumed) : std::nullopt;
 }
 
 std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Consumed& consumed) {

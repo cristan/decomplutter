@@ -23,6 +23,8 @@ struct DecompilationContext {
 	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
+	// The key is an offset in the dispatch table, and an argument register.
+	std::map<std::pair<int64_t, int>, IntEvidence> evidenceOfDispatchedArgument;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;

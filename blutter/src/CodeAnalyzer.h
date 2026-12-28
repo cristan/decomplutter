@@ -121,12 +121,8 @@ struct ArgumentsInRegisters {
 	// Whether the direct calls show that the function takes no more arguments than those known to come in registers.
 	bool areAllKnown = false;
 
-	// The registers in which some call passes an even number except 0: the int itself, or a Smi, which is twice the int.
-	std::set<int> withEvenNumber;
-	std::set<int> withUnboxedInt;
-	std::set<int> withObject;
-	// How the function itself, and the functions it passes the argument on to, use it, by register.
-	std::map<int, IntEvidence> evidenceFromUse;
+	// By register: whether the argument is an int or an object, judging by direct callers and the code that gets it.
+	std::map<int, IntEvidence> intEvidence;
 	std::set<int> withValueMadeForCall;
 	// For functions without a name: the length of the shortest constant list that a call passes,
 	// as the compiler can pass more than needed.
@@ -145,8 +141,6 @@ struct ArgumentsInRegisters {
 	std::vector<A64::Register> FpuRegisters() const;
 	// Returns how many arguments, type arguments included, come before those on the stack, or 0 when that isn't known.
 	int CountBeforeStack() const;
-	// Returns nothing when that isn't known.
-	std::optional<bool> HoldsUnboxedInt(A64::Register reg) const;
 };
 
 // The type arguments that a function is called with, and where its prologue leaves them.

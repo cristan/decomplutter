@@ -98,4 +98,9 @@ void main() {
     expect([switchInsideRangeCheck(1), switchInsideRangeCheck(2)], ['none', 'none']);
     expect([switchInsideRangeCheck(3), switchInsideRangeCheck(8), switchInsideRangeCheck(18)], ['covers', 'entry, metadata', 'none']);
   });
+
+  test('choosing between an even and an odd number', () {
+    expect(conditionalExpression(neverConstant(true), 500, 53317), 500);
+    expect(conditionalExpression(neverConstant(false), 500, 53317), 53317);
+  });
 }
