@@ -186,6 +186,30 @@ List<int> listReversed(List<int> numbers) => numbers.reversed.toList();
 List<int> listSublist(List<int> numbers) => numbers.sublist(1, 3);
 
 @neverInline
+int listSublistAfterTypeCheck(Object? source) {
+  final List<int> numbers = source as List<int>;
+  return numbers.sublist(1, 3).length;
+}
+
+@neverInline
+int listSublistAfterTypeCheckPhi(Object? left, Object? right, bool useLeft) {
+  final List<int> numbers = useLeft ? left as List<int> : right as List<int>;
+  return numbers.sublist(1, 3).length;
+}
+
+@neverInline
+int listSublistAfterUncheckedPhi(Object? checked, Object? unchecked, bool useChecked) {
+  final dynamic numbers = useChecked ? checked as List<int> : unchecked;
+  return numbers.sublist(1, 3).length;
+}
+
+@neverInline
+int listSublistAfterNullableTypeCheck(Object? source) {
+  final List<int>? numbers = source as List<int>?;
+  return numbers?.sublist(1, 3).length ?? 0;
+}
+
+@neverInline
 List<int> listRemoveWhere(List<int> numbers) {
   numbers.removeWhere((number) => number == 0);
   return numbers;
@@ -208,6 +232,21 @@ List<String> collectionFor(List<int> numbers) => ['start', for (final number in 
 
 @neverInline
 Map<String, String> mapLiteral(String theme) => {'theme': theme, 'language': 'en'};
+
+@neverInline
+String Function() capturedMessage(String message) => () => message;
+
+@neverInline
+Map<String, String Function()> mapOfFixedMessages() => {
+  'fixedHello': () => 'Fixed hello message',
+  'fixedBye': () => 'Fixed farewell message',
+};
+
+@neverInline
+Map<String, String Function()> mapOfCapturedMessages() => {
+  'greeting': capturedMessage('Hello from a captured closure'),
+  'farewell': capturedMessage('Goodbye from another captured closure'),
+};
 
 @neverInline
 Map<String, Object?> nestedMap(String theme, Object? newMap) => {
@@ -442,6 +481,16 @@ int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 @neverInline
 int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 
+@neverInline
+Float64List float64ListStore(double value) {
+  final values = Float64List(4);
+  values[0] = value;
+  values[1] = value + 1;
+  values[2] = value + 2;
+  values[3] = value + 3;
+  return values;
+}
+
 @entryPoint
 void exerciseCollections() {
   use(listLiteral(unknown()));
@@ -477,6 +526,10 @@ void exerciseCollections() {
   use(listSort(unknown()));
   use(listReversed(unknown()));
   use(listSublist(unknown()));
+  use(listSublistAfterTypeCheck(unknown()));
+  use(listSublistAfterTypeCheckPhi(unknown(), unknown(), true));
+  use(listSublistAfterUncheckedPhi(unknown(), unknown(), true));
+  use(listSublistAfterNullableTypeCheck(unknown()));
   use(listRemoveWhere(unknown()));
   use(spread(unknown(), unknown()));
   use(nullAwareSpread(unknown()));
@@ -484,6 +537,8 @@ void exerciseCollections() {
   use(collectionIfWithCall(unknown(), unknown()));
   use(collectionFor(unknown()));
   use(mapLiteral(unknown()));
+  use(mapOfCapturedMessages());
+  use(mapOfFixedMessages());
   use(nestedMap(unknown(), unknown()));
   use(nestedMapWithCall(newMap: unknown()));
   use(emptyMap());
@@ -530,4 +585,5 @@ void exerciseCollections() {
   use(storedInInt32List(unknown(), unknown()));
   use(int32ListDecrement(unknown()));
   use(byteDataRead(unknown()));
+  use(float64ListStore(unknown()));
 }

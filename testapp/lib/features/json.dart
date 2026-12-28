@@ -56,11 +56,30 @@ class User {
   };
 }
 
+// A json_serializable-shaped helper kept in the same library as its model.
+// The public factory is legal to call from other libraries even when AOT
+// inlines it to this private helper.
+class GeneratedJsonFixture {
+  final int value;
+
+  const GeneratedJsonFixture(this.value);
+
+  factory GeneratedJsonFixture.fromJson(Map<String, dynamic> json) =>
+      _$GeneratedJsonFixtureFromJson(json);
+}
+
+GeneratedJsonFixture _$GeneratedJsonFixtureFromJson(Map<String, dynamic> json) =>
+    GeneratedJsonFixture(json['value'] as int);
+
 @neverInline
 User fromJson(Map<String, dynamic> json) => User.fromJson(json);
 
 @neverInline
 Map<String, dynamic> toJson(User user) => user.toJson();
+
+@neverInline
+GeneratedJsonFixture fromGeneratedJsonSameLibrary(Map<String, dynamic> json) =>
+    GeneratedJsonFixture.fromJson(json);
 
 @neverInline
 List<User> listFromJson(List<dynamic> json) => json.map((item) => User.fromJson(item as Map<String, dynamic>)).toList();
@@ -81,6 +100,7 @@ String dynamicJsonChain(dynamic json) => json['data']['items'][0]['name'] as Str
 void exerciseJson() {
   use(fromJson(unknown()));
   use(toJson(unknown()));
+  use(fromGeneratedJsonSameLibrary(unknown()));
   use(listFromJson(unknown()));
   use(jsonDecodeObject(unknown()));
   use(jsonEncodeObject(unknown()));

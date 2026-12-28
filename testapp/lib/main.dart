@@ -12,8 +12,10 @@ class MainApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final leafRuntimeValue = leafRuntimeImmediateCopyProbe(DateTime.now().millisecond);
+    final collectionValue = listTakeSkip([1, 2, 3]).join(',');
     return MaterialApp(
-      home: Center(child: Text(exerciseUnusedParameters(DateTime.now().toString()))),
+      home: Center(child: Text('${exerciseUnusedParameters(DateTime.now().toString())} $leafRuntimeValue $collectionValue')),
     );
   }
 }
