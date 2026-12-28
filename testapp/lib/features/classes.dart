@@ -706,6 +706,7 @@ void exerciseClasses() {
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
   use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
+  use(callWithEvenInt);
   use(callWithEvenInt(HttpAddress(unknown(), unknown())));
   use(callWithEvenInt(HttpsAddress(unknown(), unknown())));
   use(HttpAddress(unknown(), unknown()).url(unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));

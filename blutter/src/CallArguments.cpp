@@ -419,7 +419,8 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::opt
 
 std::optional<Expression> CallArguments::registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed) {
 	SsaValue* value = code.ArgumentIn(call, reg);
-	return value != nullptr ? argumentValue(value, EvidenceOfArgument(call, (int)reg, decompilationContext).IsUnboxed(), consumed) : std::nullopt;
+	const auto membersCalledBy = [&](const GdtCallInstr* dispatchCall) { return values.MembersCalledBy(dispatchCall); };
+	return value != nullptr ? argumentValue(value, EvidenceOfArgument(call, (int)reg, membersCalledBy, decompilationContext).IsUnboxed(), consumed) : std::nullopt;
 }
 
 std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Consumed& consumed) {

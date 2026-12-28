@@ -7,8 +7,10 @@
 #include "Ssa.h"
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -23,8 +25,8 @@ struct DecompilationContext {
 	UnboxedRecordReturns unboxedRecordReturns;
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsOfFunction;
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
-	// The key is an offset in the dispatch table, and an argument register.
-	std::map<std::pair<int64_t, int>, IntEvidence> evidenceOfDispatchedArgument;
+	// The key is an offset in the dispatch table, the member called when unrelated methods may share the offset, and an argument register.
+	std::map<std::tuple<int64_t, std::optional<DispatchedMember>, int>, IntEvidence> evidenceOfDispatchedArgument;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
 	std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
