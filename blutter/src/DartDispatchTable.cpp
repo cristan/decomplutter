@@ -147,10 +147,23 @@ const std::map<DispatchedMember, std::vector<dart::FunctionPtr>>& DartDispatchTa
 	// A call at an offset that unrelated methods share can reach one without a name.
 	if (!isNew || (UnrelatedMethodsOftenShare(offset) && targets.hasUnknownMethod))
 		return known->second;
+	const auto hasOwnEntry = [&](dart::FunctionPtr method) {
+		return std::ranges::any_of(classAndSubclassIds.at(dart::Function::Handle(method).Owner().untag()->id()), [&](uint32_t cid) {
+			return !classes[cid]->IsAbstract() && !entryBelongsToOtherClass(offset, *classes[cid], [&](const auto& other, const auto& otherClass, int64_t) { return isSubtypeOfOwner(otherClass, other.ptr()); });
+		});
+	};
+	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> membersWithSeveralLikelyOffsets;
 	for (const auto& [member, methods] : targets.methods)
-		for (const auto method : methods)
-			if (likeliestOffset(dart::Function::Handle(method)) == offset)
+		for (const auto method : methods) {
+			const auto likeliest = likeliestOffset(dart::Function::Handle(method));
+			if (likeliest == offset)
 				known->second[member].push_back(method);
+			else if (!likeliest && hasOwnEntry(method))
+				membersWithSeveralLikelyOffsets[member].push_back(method);
+		}
+	if (known->second.size() > 1)
+		for (const auto& [member, methods] : membersWithSeveralLikelyOffsets)
+			std::ranges::copy(methods, std::back_inserter(known->second[member]));
 	return known->second;
 }
 
