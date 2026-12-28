@@ -226,6 +226,14 @@ void fieldsAssignedAroundCall(Installation installation, Object path) {
   installation.file!.path = path;
 }
 
+@neverInline
+Notifier lateFieldOfNewObjectAssignedAfterCall(String state) {
+  final notifier = Notifier();
+  use(notifier);
+  notifier.state = state;
+  return notifier;
+}
+
 @entryPoint
 void exerciseFields() {
   use(RetryPolicy(unknown(), unknown()).toList());
@@ -267,6 +275,7 @@ void exerciseFields() {
   use(topLevelFinalsReadInARow());
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
+  use(lateFieldOfNewObjectAssignedAfterCall(unknown()));
   privateStaticFieldOfOtherLibraryAssignment(unknown());
   use(PlatformInterface.instance);
 }

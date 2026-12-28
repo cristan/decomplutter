@@ -1158,8 +1158,8 @@ const DartClass* FunctionValues::classWithFieldReadBy(const LoadFieldInstr& load
 }
 
 const DartClass* FunctionValues::classWithFieldsOf(SsaValue* object) {
-	if (IsThis(object))
-		return ThisClass();
+	if (const auto* cls = ClassOfThisOrCreatedObject(object))
+		return cls;
 	const auto* cls = DeclaredClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
 }

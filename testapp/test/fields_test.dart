@@ -48,6 +48,10 @@ void main() {
     expect(file.path, '/Music');
   });
 
+  test('remembers the state that is set after creation', () {
+    expect(privateLateFieldOfOtherLibrary(lateFieldOfNewObjectAssignedAfterCall('dark')), 'dark');
+  });
+
   test('the progress of a transfer starts at zero and can be set back to zero', () {
     final transfer = createWithZeroInFieldOfUnknownType();
     expect(addToProgress(transfer, 0.25), 0.25);
