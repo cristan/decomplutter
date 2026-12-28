@@ -569,15 +569,21 @@ private:
 		return isUnchanged(dart::GrowableObjectArray::length_offset()) && isUnchanged(dart::GrowableObjectArray::data_offset()) ? std::optional(ListAccess{ il, array, list, index, checkOfList }) : std::nullopt;
 	}
 
+	// Returns whether code calculates with the loaded 32 bits as they are, so they aren't those of a small int, which are twice its value.
+	bool isCalculatedWith(const LoadFieldInstr& load) const {
+		return std::ranges::any_of(code.Reaching().useOf, [&](const auto& read) {
+			const auto* calculation = code.FieldLoadOf(read.second) == &load ? code.InstructionOfKindAt<BinaryOpInstr>(read.first.first, ILInstr::BinaryOp) : nullptr;
+			return calculation != nullptr && calculation->op != BinaryOpInstr::Op::AShr;
+		});
+	}
+
 	// Returns the element of typed data that the instruction loads or stores if its object is typed data, which the caller has to check.
 	std::optional<TypedDataElement> typedDataElement(ILInstr* il) const {
 		// The 16 bytes of an element of a list such as Float32x4List aren't a number.
 		constexpr uint32_t maxNumberSize = sizeof(double);
 		const auto atOffset = [](A64::Register arrReg, intptr_t offset, uint32_t size, A64::Register reg) {
 			const intptr_t offsetInElements = offset - dart::UntaggedTypedData::payload_offset();
-			// Other typed data has fields of 32 bits where a list like `Uint32List` keeps its elements.
-			const bool mayBeField = size == dart::kCompressedWordSize && !reg.IsDecimal();
-			return offsetInElements >= 0 && offsetInElements % size == 0 && !mayBeField && size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, VarStorage::NewSmallImm(offsetInElements / size), false, reg, size }) : std::nullopt;
+			return offsetInElements >= 0 && offsetInElements % size == 0 && size <= maxNumberSize ? std::optional(TypedDataElement{ arrReg, VarStorage::NewSmallImm(offsetInElements / size), false, reg, size }) : std::nullopt;
 		};
 		const auto atIndex = [](A64::Register arrReg, const VarStorage& index, const ArrayOp& arrayOp, A64::Register reg) {
 			const bool isElement = arrayOp.arrType == ArrayOp::Unknown ? index.kind == VarStorage::Register || arrayOp.size < dart::kCompressedWordSize
@@ -595,11 +601,16 @@ private:
 		}
 		case ILInstr::LoadField: {
 			auto* load = static_cast<LoadFieldInstr*>(il);
-			return atOffset(load->objReg, offsetInObject(load->offset), load->size, load->dstReg);
+			// A view keeps the object with its elements and their offset where a list like `Uint32List` has its first elements.
+			const bool mayBeField = load->size == dart::kCompressedWordSize && !load->dstReg.IsDecimal()
+				&& (!load->isKnownSmi || (offsetInObject(load->offset) == dart::TypedDataView::offset_in_bytes_offset() && !isCalculatedWith(*load)));
+			return mayBeField ? std::nullopt : atOffset(load->objReg, offsetInObject(load->offset), load->size, load->dstReg);
 		}
 		case ILInstr::StoreField: {
 			auto* store = static_cast<StoreFieldInstr*>(il);
-			return atOffset(store->objReg, offsetInObject(store->offset), store->size, store->valReg);
+			const auto* object = code.ValueReadAt(il->Start(), store->objReg);
+			const bool mayBeField = object != nullptr && code.ClassOfObjectCreatedBy(code.DefinitionOf(object)) != nullptr;
+			return mayBeField ? std::nullopt : atOffset(store->objReg, offsetInObject(store->offset), store->size, store->valReg);
 		}
 		default:
 			return std::nullopt;

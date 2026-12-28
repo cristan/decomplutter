@@ -293,8 +293,10 @@ private:
 	mutable std::map<int, std::vector<bool>> knownBlocksAfter;
 	mutable std::map<std::pair<int, int>, std::vector<bool>> knownBlocksBefore;
 	std::unordered_map<const SsaValue*, StoreFieldInstr*> storeInBoxedDouble;
+	std::unordered_set<uint64_t> addrsOfLengthLoadsInIndexChecks;
 
 	void findBoxedDoubles();
+	void findLengthLoadsInIndexChecks();
 	std::optional<int64_t> constantIntStoredAt(uint64_t storeAddr, A64::Register objReg, A64::Register valReg, uint32_t size) const;
 
 	const std::vector<bool>& blocksAfter(int start) const;

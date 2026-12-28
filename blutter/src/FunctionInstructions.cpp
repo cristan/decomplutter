@@ -68,6 +68,7 @@ FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const Analyze
 		firstIndexOfBlock.push_back(indexOf(block.startAddr));
 	firstIndexOfBlock.push_back(machineInstrs.size());
 	findBoxedDoubles();
+	findLengthLoadsInIndexChecks();
 }
 
 DartFunction& FunctionInstructions::Function() const {
@@ -147,6 +148,8 @@ bool FunctionInstructions::ReadsLength(const LoadFieldInstr& load) const {
 	const bool isArgumentsDescriptor = object == nullptr || object->kind == SsaValue::LiveIn;
 	if (!load.isKnownSmi || (offset(load) != dart::String::length_offset() && offset(load) != dart::Array::length_offset() && (!isTypedDataLength || isArgumentsDescriptor)))
 		return false;
+	if (addrsOfLengthLoadsInIndexChecks.contains(load.Start()))
+		return true;
 	return std::ranges::none_of(All(), [&](const auto& il) {
 		auto* other = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
 		if (other == nullptr || offset(*other) == offset(load) || ValueReadAt(other->Start(), other->objReg) != object)
@@ -1082,6 +1085,15 @@ std::optional<IndexComparison> FunctionInstructions::IndexComparisonAtEndOf(int 
 		return IsCallTo(il.get(), "RangeErrorSharedWithoutFPURegsStub") || IsCallTo(il.get(), "RangeErrorSharedWithFPURegsStub");
 	});
 	return throwingCall != errorInstructions.end() ? std::optional(IndexComparison{ compare, branch, throwingCall->get() }) : std::nullopt;
+}
+
+void FunctionInstructions::findLengthLoadsInIndexChecks() {
+	for (int block = 0; block < (int)blocks.size(); ++block) {
+		const auto comparison = IndexComparisonAtEndOf(block);
+		SsaValue* length = comparison ? ValueReadAt(comparison->compare->Start(), comparison->compare->rhs.reg) : nullptr;
+		if (const auto* load = length != nullptr ? FieldLoadOf(WithoutIntConversion(length)) : nullptr)
+			addrsOfLengthLoadsInIndexChecks.insert(load->Start());
+	}
 }
 
 std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int block) const {

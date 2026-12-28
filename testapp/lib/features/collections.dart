@@ -496,14 +496,33 @@ int firstElementReadInLoopFromOne(List<String?> names) {
 }
 
 @neverInline
+void uint32ListIndexAssignment(Uint32List numbers, int number) {
+  numbers[5] = number;
+  numbers[2] = 8080;
+  numbers[0] = numbers[4];
+}
+
+@neverInline
+Uint32List uint32List(int number) {
+  final numbers = Uint32List(6);
+  numbers[4] = 443;
+  uint32ListIndexAssignment(numbers, number);
+  return numbers;
+}
+
+@neverInline
 int elementOfUint32ListParameterAtLargeOffset(Uint32List numbers) => numbers[70];
+
+@pragma('vm:unsafe:no-bounds-checks')
+@neverInline
+int elementOfUint32ListWithoutIndexCheck(Uint32List numbers) => numbers.length > 70 ? numbers[70] : 0;
 
 @neverInline
 int typedListElementsAtLargeOffset(int number) {
   final numbers = Uint32List(100);
   numbers[70] = number;
   numbers[71] = 8080;
-  return numbers[71] + elementOfUint32ListParameterAtLargeOffset(numbers);
+  return numbers[71] + elementOfUint32ListParameterAtLargeOffset(numbers) + elementOfUint32ListWithoutIndexCheck(numbers);
 }
 
 class Packet {
@@ -638,4 +657,5 @@ void exerciseCollections() {
   use(typedListElementsAtLargeOffset(unknown()));
   use(listIndexAfterHigherIndex(listFilledIndexAssignment(unknown()), unknown()));
   use(firstElementReadInLoopFromOne(listFilledWithName(unknown(), unknown())));
+  use(uint32List(unknown()));
 }

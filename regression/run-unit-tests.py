@@ -39,9 +39,10 @@ CAST_BEFORE_ADD = re.compile(r'^ *final (\w+) = .* as X0 .*\n *\w+\.add\(\1\);',
 CALL_ON_ITERATOR_WITH_ARGUMENT = re.compile(r'^ *// (.*asm\("r0 = GDT.*, r1: iteratorResult\d*, r2: .*)', re.M)
 FUNCTIONS_WITH_UNCLEAR_NUMBERS = {
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
-    'that the function reads at offset 303': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListParameterAtLargeOffset\((?:(?!^}|\b303\b)[\s\S])*^}', re.M)),
+    'that the function reads at offset 303': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListWithoutIndexCheck\((?:(?!^}|\b303\b)[\s\S])*^}', re.M)),
     'that the function reads 2 bytes at once': ('collections.dart', re.compile(r'^  (?:\w+ )?typedListReadWithTwoSizes\((?:(?!^  }|ldurh)[\s\S])*^  }', re.M)),
     'that the function accesses several bytes instead of an element': ('collections.dart', re.compile(r'^  (?:\w+ )?(?:twoBytesReadAtIndex|fourBytesReadAtTwoOffsets|fourBytesWritten)\((?:(?!^  })[\s\S])*?field_8\[', re.M)),
+    'that the function reads element 70': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListParameterAtLargeOffset\((?:(?!^}|\[70\])[\s\S])*^}', re.M)),
     'that the function writes 8080': ('collections.dart', re.compile(r'^\w+ byteDataWrite\((?:(?!^}|\b8080\b(?! /\*))[\s\S])*^}', re.M)),
     'that the constructor passes on both type arguments': ('type_system.dart', re.compile(r'^  factory DatedLabel\.withoutDate\((?:(?!^  }|<Y0, Y1> of <typeArguments>)[\s\S])*^  }', re.M)),
     'that the function casts to the second type argument': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bX1\b)[\s\S])*^}', re.M)),

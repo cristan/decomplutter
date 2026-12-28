@@ -21,6 +21,10 @@ void main() {
     expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'Music')), 1);
   });
 
+  test('writes Uint32List elements as elements, not fields', () {
+    expect(uint32List(-1), [443, 0, 8080, 0, 443, 4294967295]);
+  });
+
   test('list literal with more than 61 elements', () {
     expect(longListLiteral().sublist(61), [510, 511]);
   });
