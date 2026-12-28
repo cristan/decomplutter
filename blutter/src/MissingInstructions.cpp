@@ -257,7 +257,7 @@ std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) 
 			values = operation->ReadValues();
 		else if (const auto entries = IsCallTo(il, kMapFromLiteral) ? FilledArrayPassedTo(code, il) : std::nullopt)
 			std::ranges::copy(entries->elements | std::views::transform(&FilledArray::Element::value) | std::views::filter([](SsaValue* value) { return value != nullptr; }), std::back_inserter(values));
-		std::erase_if(values, [&](SsaValue* value) { return statements.Values().LoadedConstant(value) != nullptr || (isWritable(value) && !isResultOfUnwrittenCall(value)); });
+		std::erase_if(values, [&](SsaValue* value) { return code.LoadedConstant(value) != nullptr || (isWritable(value) && !isResultOfUnwrittenCall(value)); });
 		if (!values.empty())
 			return values;
 	}

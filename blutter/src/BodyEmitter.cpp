@@ -49,12 +49,12 @@ void BodyEmitter::computeReturns() {
 		if (returnValue == reaching.returnOf.end() || values.ResultVariable(returnValue->second))
 			continue;
 		Consumed objectConsumed;
-		if (const auto tearOff = names.TearOff(values.LoadedConstant(returnValue->second), objectConsumed)) {
+		if (const auto tearOff = names.TearOff(code.LoadedConstant(returnValue->second), objectConsumed)) {
 			computedReturnOfBlock.emplace(block, ComputedReturn{ *tearOff, EmitterOutcome::Closure, objectConsumed.instructions, objectConsumed.VariablesRead() });
 			consumed.merge(objectConsumed);
 			continue;
 		}
-		if (const auto object = values.ConstantObject(values.LoadedConstant(returnValue->second), objectConsumed)) {
+		if (const auto object = values.ConstantObject(code.LoadedConstant(returnValue->second), objectConsumed)) {
 			computedReturnOfBlock.emplace(block, ComputedReturn{ *object, EmitterOutcome::Literal, objectConsumed.instructions, objectConsumed.VariablesRead() });
 			consumed.merge(objectConsumed);
 			continue;

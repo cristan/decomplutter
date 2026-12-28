@@ -410,7 +410,7 @@ std::vector<std::optional<Expression>> CallArguments::stackArguments(ILInstr* ca
 std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::optional<bool> holdsUnboxedInt, Consumed& consumed) {
 	if (auto argument = values.ObjectValue(value, consumed))
 		return argument;
-	const auto number = Immediate(values.LoadedConstant(value));
+	const auto number = Immediate(code.LoadedConstant(value));
 	const bool isEven = number && *number % 2 == 0;
 	if (!number || (isEven && number != 0 && !holdsUnboxedInt))
 		return std::nullopt;

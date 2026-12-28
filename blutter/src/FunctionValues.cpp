@@ -241,7 +241,7 @@ std::optional<SwitchedValue> FunctionValues::ValueSwitchedOnBy(const JumpThrough
 	const auto number = code.IntSwitchedOnBy(jump);
 	if (auto switched = enumSwitchedOnBy(jump, number, consumed))
 		return switched;
-	const auto index = Immediate(LoadedConstant(number.value));
+	const auto index = Immediate(code.LoadedConstant(number.value));
 	const auto value = index ? literal(std::to_string(*index >> dart::kSmiTagSize)) : ObjectValue(number.value, consumed);
 	if (!value)
 		return std::nullopt;
@@ -404,7 +404,7 @@ std::optional<Expression> FunctionValues::negatedBool(BinaryOpInstr* binary, Con
 
 std::optional<Expression> FunctionValues::calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed) {
 	const auto* value = code.ValueReadAt(addr, reg);
-	const auto number = Immediate(value != nullptr ? LoadedConstant(value) : code.ConstantReadAt(addr, reg));
+	const auto number = Immediate(value != nullptr ? code.LoadedConstant(value) : code.ConstantReadAt(addr, reg));
 	return number ? literal(std::to_string(*number)) : ObjectAt(addr, reg, consumed);
 }
 
@@ -417,7 +417,7 @@ std::optional<Expression> FunctionValues::Uint32At(uint64_t addr, A64::Register 
 std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {
 	const auto arrayText = ObjectAt(addr, array, consumed);
 	const auto* indexValue = index.kind == VarStorage::Register ? code.ValueReadAt(addr, index.reg) : nullptr;
-	const auto constantIndex = Immediate(indexValue != nullptr ? LoadedConstant(indexValue) : nullptr);
+	const auto constantIndex = Immediate(indexValue != nullptr ? code.LoadedConstant(indexValue) : nullptr);
 	const auto indexText = constantIndex ? std::optional(literal(std::to_string(*constantIndex >> (arrayOp.hasSmiIndex ? dart::kSmiTagSize : 0))))
 		: index.kind == VarStorage::Register ? ObjectAt(addr, index.reg, consumed) : literal(index.Name());
 	if (!arrayText || !indexText)
@@ -656,10 +656,6 @@ std::optional<Expression> FunctionValues::ObjectAt(uint64_t addr, A64::Register 
 	return expression || constant == nullptr || !describesUnwritableValues || mayBeSmi(constant) ? expression : literal(constant->ToString());
 }
 
-const VarValue* FunctionValues::LoadedConstant(const SsaValue* value) const {
-	return code.LoadedConstant(value);
-}
-
 std::optional<Expression> FunctionValues::tearOffOrObject(const VarValue* constant, Consumed& consumed) const {
 	auto tearOff = names.TearOff(constant, consumed);
 	return tearOff ? tearOff : ConstantObject(constant, consumed);
@@ -703,7 +699,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 		return recordLiteral(*value, consumed);
 	if (auto expression = constantOrParameter(value, consumed))
 		return expression;
-	if (auto constant = tearOffOrObject(LoadedConstant(value), consumed))
+	if (auto constant = tearOffOrObject(code.LoadedConstant(value), consumed))
 		return constant;
 	if (SsaValue* source = code.WithoutIntConversion(value); source != value) {
 		auto number = ObjectValue(source, consumed);
@@ -852,7 +848,7 @@ bool FunctionValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 }
 
 std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const {
-	const auto number = Immediate(LoadedConstant(value));
+	const auto number = Immediate(code.LoadedConstant(value));
 	if (!number || number == 0)
 		return number;
 	const auto returnsUnboxedInt = code.Function().EvidenceOfReturnedInt().IsUnboxed();
@@ -860,7 +856,7 @@ std::optional<int64_t> FunctionValues::ReturnedInt(const SsaValue* value) const 
 }
 
 std::optional<int64_t> FunctionValues::AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const {
-	const auto number = Immediate(LoadedConstant(assigned));
+	const auto number = Immediate(code.LoadedConstant(assigned));
 	if (!number || HoldsUnboxedInt(code, joinedValue))
 		return number;
 	if (returnedValues.contains(joinedValue))
@@ -1266,14 +1262,14 @@ bool FunctionValues::isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto
 // In Dart, an `int` plus, minus or times a `dynamic` is a `num`.
 std::string FunctionValues::staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const {
 	value = code.WithoutIntConversion(value);
-	if (Immediate(LoadedConstant(value)))
+	if (Immediate(code.LoadedConstant(value)))
 		return "int";
 	if (value->kind == SsaValue::Phi) {
 		if (!joinedInts.insert(value).second)
 			return "int";
 		return std::ranges::all_of(value->operands, [&](SsaValue* operand) {
 			SsaValue* assigned = finalReplacement(operand);
-			return assigned == value || Immediate(LoadedConstant(assigned)) || (isKnownInt(assigned) && staticTypeOfInt(assigned, joinedInts) != "num");
+			return assigned == value || Immediate(code.LoadedConstant(assigned)) || (isKnownInt(assigned) && staticTypeOfInt(assigned, joinedInts) != "num");
 		}) ? "int" : "dynamic";
 	}
 	const ILInstr* definition = code.DefinitionOf(value);
@@ -1477,7 +1473,7 @@ std::optional<Condition> FunctionValues::conditionOfDoubles(CompareDoubleInstr* 
 	const auto& [op, opWithSwappedOperands, isNegated] = condition->second;
 	const int precedence = op == "==" ? kEqualityPrecedence + 1 : kRelationalPrecedence + 1;
 	// The compiler turns `x < 0.0` into `0.0 > x`.
-	const auto text = LoadedConstant(code.ValueReadAt(compare->Start(), compare->lhsReg)) != nullptr
+	const auto text = code.LoadedConstant(code.ValueReadAt(compare->Start(), compare->lhsReg)) != nullptr
 		? operandText(*rhs, precedence) + " " + opWithSwappedOperands + " " + operandText(*lhs, precedence)
 		: operandText(*lhs, precedence) + " " + op + " " + operandText(*rhs, precedence);
 	const Condition ordered{ text, op == "==" ? operandText(*lhs, precedence) + " != " + operandText(*rhs, precedence) : "!(" + text + ")" };

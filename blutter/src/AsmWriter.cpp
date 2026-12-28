@@ -221,7 +221,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		const auto object = values.ObjectAt(definition->Start(), static_cast<LoadClassIdInstr*>(definition)->objReg, consumed);
 		return object ? std::optional("classId(" + object->text + ")") : std::nullopt;
 	}
-	const auto* constant = input.value != nullptr ? values.LoadedConstant(input.value) : code.ConstantReadAt(input.readAddr, input.reg);
+	const auto* constant = input.value != nullptr ? code.LoadedConstant(input.value) : code.ConstantReadAt(input.readAddr, input.reg);
 	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt)
 		return constant->ToString();
 	const auto object = input.value != nullptr ? values.ObjectValue(input.value, consumed) : values.ObjectAt(input.readAddr, input.reg, consumed);
