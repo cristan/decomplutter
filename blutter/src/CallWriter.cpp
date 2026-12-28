@@ -269,7 +269,7 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 		return std::nullopt;
 	if (member->isGetterOrTearOff)
 		return CallText{ DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name }, member->name };
-	const auto passed = arguments.DispatchArguments(call, consumed);
+	const auto passed = arguments.DispatchArguments(call, *member, consumed);
 	auto dart = memberCall(*receiver, member->name, passed);
 	return dart ? std::optional(CallText{ std::move(*dart), member->name }) : std::nullopt;
 }

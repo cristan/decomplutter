@@ -16,6 +16,7 @@ class FunctionInstructions;
 class FunctionValues;
 class PassedTypeArguments;
 struct DecompilationContext;
+struct DispatchedMember;
 
 // Returns whether a parameter of the type may hold a double, which Dart may pass unboxed in a floating-point register.
 bool mayHoldDouble(const dart::AbstractType& type);
@@ -49,7 +50,7 @@ public:
 	bool MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const;
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);
-	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, Consumed& consumed);
+	std::optional<PassedArguments> DispatchArguments(GdtCallInstr* call, const DispatchedMember& member, Consumed& consumed);
 	bool PassesReceiverInRegister(DartFunction& fn, const ILInstr* call) const;
 	std::optional<Receiver> InstanceReceiver(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<Expression> DynamicReceiver(DynamicCallInstr* call, Consumed& consumed);
@@ -87,7 +88,7 @@ private:
 	const DartNames& names;
 	FunctionValues& values;
 
-	DispatchRegisters argumentRegistersOf(const GdtCallInstr* call) const;
+	DispatchRegisters argumentRegistersOf(const GdtCallInstr* call, const DispatchedMember& member) const;
 	bool holdsReturnedObject(const ILInstr* call, A64::Register fpuRegister) const;
 	std::vector<A64::Register> registersUpToLastWrittenFor(const ILInstr* call) const;
 	bool mayPassDouble(const ILInstr* call) const;

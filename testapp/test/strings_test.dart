@@ -1,6 +1,8 @@
 import 'package:test/test.dart' hide startsWith;
 import 'package:testapp/features/strings.dart';
 
+import 'never_constant.dart';
+
 void main() {
   test('puts a value inside a text', () {
     expect(interpolateString('LocalSend'), 'Hello, LocalSend!');
@@ -8,6 +10,11 @@ void main() {
 
   test('replaces every space', () {
     expect(replaceAll('Save media to gallery'), 'Save_media_to_gallery');
+  });
+
+  test('repeats a text', () {
+    final folders = neverConstant(['Music', 'Documents']);
+    expect(repeat('0', folders.length), '00');
   });
 
   test('puts commas between texts', () {

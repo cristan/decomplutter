@@ -180,6 +180,21 @@ std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const
 	return areMethodsWithDescriptorKnown && !passed->haveTypeArguments && !membersReadingDescriptor.empty() ? membersReadingDescriptor : members;
 }
 
+MemberArgumentCount DispatchedMembers::ArgumentCountOf(const DispatchedMember& member, int64_t offset) const {
+	const auto& argumentsOfMembers = argumentsOfMembersAt(offset);
+	const auto methods = argumentsOfMembers.find(member);
+	if (methods == argumentsOfMembers.end() || std::ranges::any_of(methods->second, [](const MethodArguments& method) { return method.haveNoOptionalOrTypeParameters == false; }))
+		return {};
+	const auto sharedCount = [&](std::optional<int> MethodArguments::* count) {
+		std::set<int> counts;
+		for (const auto& method : methods->second)
+			if (method.*count)
+				counts.insert(*(method.*count));
+		return counts.size() == 1 ? std::optional(*counts.begin()) : std::nullopt;
+	};
+	return { sharedCount(&MethodArguments::count), sharedCount(&MethodArguments::highestCount) };
+}
+
 const std::map<DispatchedMember, std::vector<MethodArguments>>& DispatchedMembers::argumentsOfMembersAt(int64_t offset) const {
 	const auto [known, isNew] = argumentsOfMembersAtOffset.try_emplace(offset);
 	if (isNew)

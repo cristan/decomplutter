@@ -208,4 +208,11 @@ void main() {
     expect(listOfNullsWithTypeArgument<String>(folders.length), [null, null]);
     expect(listOfNullsWithTypeArgument<String>(folders.length) is List<int?>, false);
   });
+
+  test('removes the count of a folder, and gives nothing for a folder without one', () {
+    final counts = {'DCIM': 2, 'Download': 1};
+    expect(mapRemove(counts, 'DCIM'), 2);
+    expect(mapRemove(counts, 'DCIM'), null);
+    expect(counts, {'Download': 1});
+  });
 }

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <iterator>
 #include <ranges>
+#include <utility>
 
 namespace {
 
@@ -72,7 +73,7 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 	return !type.HasTypeClass() || dart::Type::Handle(dart::Type::Double()).IsSubtypeOf(type, dart::Heap::kNew);
 }
 
-std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, Consumed& consumed) {
+std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, const DispatchedMember& member, Consumed& consumed) {
 	const auto& fromCallers = decompilationContext.argumentsOfDispatchCall.at(call->Start());
 	Consumed argumentsConsumed;
 	DartText typesText, argumentsComment;
@@ -86,7 +87,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
 	else if (!described && fromCallers.maxInCpuRegisters > 0 && !code.HasStackArguments(call)) {
-		const auto registers = argumentRegistersOf(call);
+		const auto registers = argumentRegistersOf(call, member);
 		const auto certain = registers.certain | std::views::drop(1);
 		const auto doubleCount = std::ranges::count_if(certain, &A64::Register::IsDecimal) + std::ranges::count_if(registers.possible, &A64::Register::IsDecimal);
 		arguments = argumentsInRegisters(call, certain, argumentsConsumed);
@@ -104,8 +105,9 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	return PassedArguments{ std::move(typesText), std::move(written), std::move(argumentsComment) };
 }
 
-CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCallInstr* call) const {
+CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCallInstr* call, const DispatchedMember& member) const {
 	const auto& passed = decompilationContext.argumentsOfDispatchCall.at(call->Start());
+	const auto count = decompilationContext.dispatchedMembers.ArgumentCountOf(member, call->Offset());
 	DispatchRegisters registers;
 	auto& [certain, possible] = registers;
 	const auto add = [&](const std::vector<A64::Register>& inOrder, int certainCount) {
@@ -115,6 +117,13 @@ CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCal
 	add(passed.CpuRegistersWithPossibleLeftovers(), std::max(passed.MinInCpuRegisters(), (int)registersUpToLastWrittenFor(call).size()));
 	add(passed.FpuRegisters(), passed.MinInFpuRegisters());
 	std::erase_if(possible, [&](A64::Register reg) { return reg.IsDecimal() && holdsReturnedObject(call, reg); });
+
+	const int maxUncertainArguments = count.highest.value_or(-1) - (int)certain.size();
+	const bool includesDouble = std::ranges::any_of(possible, &A64::Register::IsDecimal);
+	if (maxUncertainArguments == 0 || (maxUncertainArguments > 0 && !includesDouble && maxUncertainArguments < (int)possible.size()))
+		possible.resize(maxUncertainArguments);
+	if (count.exact == (int)(certain.size() + possible.size()))
+		std::ranges::move(std::exchange(possible, {}), std::back_inserter(certain));
 	return registers;
 }
 

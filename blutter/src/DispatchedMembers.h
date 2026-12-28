@@ -27,6 +27,13 @@ struct MethodArguments {
 // Returns the most arguments that the method can take, `this` included, or nothing when that isn't known.
 std::optional<int> HighestArgumentCount(dart::FunctionPtr method, const DartApp& app);
 
+// Both counts include `this`.
+struct MemberArgumentCount {
+	std::optional<int> exact;
+	// The compiler can drop parameters that the source declares.
+	std::optional<int> highest;
+};
+
 class DispatchedMembers {
 public:
 	explicit DispatchedMembers(const DartApp& app) : app(app) {}
@@ -34,6 +41,8 @@ public:
 	// Returns the methods that the call can reach, or none when the method called likely lost its name.
 	// argumentsInRegisters has what each call in reachable code passes.
 	std::set<DispatchedMember> Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) const;
+
+	MemberArgumentCount ArgumentCountOf(const DispatchedMember& member, int64_t offset) const;
 
 private:
 	const DartApp& app;
