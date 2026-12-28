@@ -28,3 +28,4 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
   and compare its decompiled Dart with its source. Add a minimal feature only when none does.
 - The test app serves real apps: change it to reproduce what real apps do, not to raise how much of it decompiles.
 - Whenever you decompile a new construct or fix an issue, add a unit test for it.
+- Name a unit test after what decomplutter does, such as `await` or `spread`, not after what the feature computes.
