@@ -178,8 +178,6 @@ public:
 	// Returns `tornOffCode` of the closure that the instruction creates, or null.
 	const DartFunction* MethodTornOffBy(ILInstr* il) const;
 	bool CapturesContext(ILInstr* closureAllocation) const;
-	// Returns the store of the type arguments that a closure gets from the class around it, or null.
-	const StoreFieldInstr* StoreOfClassTypeArguments(ILInstr* closureAllocation) const;
 	// Returns nothing when the instruction creates no closure or when the closure isn't known.
 	std::optional<CreatedClosure> ClosureCreatedBy(ILInstr* il) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
