@@ -36,25 +36,32 @@ std::optional<CallArguments::PassedArguments> withTypeArguments(DartText typeArg
 
 }  // namespace
 
-static DartText joined(const std::vector<Expression>& arguments) {
+static DartText joined(const std::vector<DartText>& parts, const char* separator) {
 	DartText text;
-	for (const auto& argument : arguments)
-		text += (text == "" ? "" : ", ") + argument.text;
+	for (const auto& part : parts)
+		if (part != "")
+			text += (text == "" ? "" : separator) + part;
 	return text;
 }
 
-// Such as `/* maybe bounds */` for `view.layout(bounds)`, which can compile to the same instructions as `view.layout(bounds, bounds)`.
-static std::optional<Expression> commentWith(const std::vector<std::optional<Expression>>& possibleLeftovers) {
-	const auto passed = withTypeArguments("", possibleLeftovers);
-	return passed ? std::optional(Expression{ "/* maybe " + joined(passed->arguments) + " */", kPrimaryPrecedence }) : std::nullopt;
+static DartText joined(const std::vector<Expression>& arguments) {
+	std::vector<DartText> texts;
+	std::ranges::transform(arguments, std::back_inserter(texts), &Expression::text);
+	return joined(texts, ", ");
 }
 
-bool CallArguments::PassedArguments::EndsWithUnknownArguments() const {
-	return !arguments.empty() && arguments.back().text == DartText(UnknownPart::Arguments);
+// Such as `/* maybe bounds */` for `view.layout(bounds)`, which can compile to the same instructions as `view.layout(bounds, bounds)`.
+static std::optional<DartText> commentWith(const std::vector<std::optional<Expression>>& possibleLeftovers) {
+	if (possibleLeftovers.empty())
+		return "";
+	const auto passed = withTypeArguments("", possibleLeftovers);
+	return passed ? std::optional("/* maybe " + joined(passed->arguments) + " */") : std::nullopt;
 }
 
 DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
-	return passed ? passed->typeArguments + "(" + joined(passed->arguments) + ")" : "(" + DartText(UnknownPart::Arguments) + ")";
+	if (!passed)
+		return "(" + DartText(UnknownPart::Arguments) + ")";
+	return passed->typeArguments + "(" + joined({ joined(passed->arguments), passed->argumentsComment }, ", ") + ")";
 }
 
 bool mayHoldDouble(const dart::AbstractType& type) {
@@ -65,7 +72,7 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	const auto& fromCallers = decompilationContext.argumentsOfDispatchCall.at(call->Start());
 	const auto registers = fromCallers.KnownRegisters();
 	Consumed argumentsConsumed;
-	DartText typesText;
+	DartText typesText, argumentsComment;
 	std::vector<std::optional<Expression>> arguments;
 	if (const auto described = argumentsInDescriptor(call); described && fromCallers.maxInFpuRegisters == 0) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
@@ -77,17 +84,19 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	}
 	else if (!described && (registers || !mayPassDouble(call)) && !code.HasStackArguments(call)) {
 		arguments = argumentsInRegisters(call, registers.value_or(registersUpToLastWrittenFor(call)) | std::views::drop(1), argumentsConsumed);
-		if (!registers)
-			arguments.push_back(Expression{ UnknownPart::Arguments, kPrimaryPrecedence });
-		else if (const auto leftovers = possibleLeftovers(call, fromCallers, argumentsConsumed); !leftovers.empty())
-			arguments.push_back(commentWith(leftovers));
+		const auto comment = registers ? commentWith(possibleLeftovers(call, fromCallers, argumentsConsumed)) : UnknownPart::Arguments;
+		if (!comment)
+			return std::nullopt;
+		argumentsComment = *comment;
 	}
 	else {
 		return std::nullopt;
 	}
 	auto passed = withTypeArguments(std::move(typesText), arguments);
-	if (passed)
+	if (passed) {
+		passed->argumentsComment = std::move(argumentsComment);
 		consumed.merge(argumentsConsumed);
+	}
 	return passed;
 }
 
@@ -100,7 +109,7 @@ std::vector<std::optional<Expression>> CallArguments::possibleLeftovers(GdtCallI
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
 	Consumed argumentsConsumed;
-	DartText typesText;
+	DartText typesText, argumentsComment;
 	std::vector<std::optional<Expression>> arguments;
 	if (const auto described = argumentsInDescriptor(call); described && !mayPassDouble(call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
@@ -112,14 +121,16 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiv
 		const auto nextRegister = dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size()) | std::views::take(1);
 		arguments = argumentsInRegisters(call, registers, argumentsConsumed);
 		if (!known && (mayPassDouble(call) || std::ranges::any_of(nextRegister, [&](auto reg) { return code.MayHoldValueWrittenSinceCall(A64::Register{ reg }, call->Start(), true); })))
-			arguments.push_back(Expression{ UnknownPart::Arguments, kPrimaryPrecedence });
+			argumentsComment = UnknownPart::Arguments;
 	}
 	else {
 		return std::nullopt;
 	}
 	auto passed = withTypeArguments(std::move(typesText), arguments);
-	if (passed)
+	if (passed) {
+		passed->argumentsComment = std::move(argumentsComment);
 		consumed.merge(argumentsConsumed);
+	}
 	return passed;
 }
 

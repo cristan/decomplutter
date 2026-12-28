@@ -211,7 +211,7 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 	if (const auto* member = fn.HasFunctionObject() ? names.PublicMemberFor(fn.Name(), fn.Class()) : nullptr) {
 		Consumed memberConsumed;
 		const auto passed = member->isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, memberConsumed);
-		if (member->isGetter || (passed && !passed->EndsWithUnknownArguments() && (int)passed->arguments.size() == member->parameterCount && !arguments.LacksUsedArguments(fn, call))) {
+		if (member->isGetter || (passed && !passed->HasUnknownArguments() && (int)passed->arguments.size() == member->parameterCount && !arguments.LacksUsedArguments(fn, call))) {
 			const auto memberName = names.PublicMemberName(*member, memberConsumed);
 			consumed.merge(memberConsumed);
 			return DartCall{ member->isGetter ? DartText(memberName) : memberName + CallArguments::Text(passed) };
@@ -277,7 +277,7 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {
 	if (Util::IsDartIdentifier(name))
 		return DartCall{ operandText(receiver, kPrimaryPrecedence) + "." + name + CallArguments::Text(passed) };
-	if (!passed || passed->EndsWithUnknownArguments())
+	if (!passed || passed->argumentsComment != "")
 		return std::nullopt;
 	const auto assignedName = name.substr(0, name.size() - 1);
 	if (name.ends_with('=') && Util::IsDartIdentifier(assignedName)) {
@@ -375,9 +375,8 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 		passed->typeArguments = {};
 	if (publicFactory != nullptr && !publicFactory->addedArgument.empty()) {
 		if (!passed)
-			passed = CallArguments::PassedArguments{ .arguments = { Expression{ UnknownPart::Arguments, kPrimaryPrecedence } } };
-		auto& written = passed->arguments;
-		written.insert(written.end() - (passed->EndsWithUnknownArguments() ? 1 : 0), literal(publicFactory->addedArgument));
+			passed = CallArguments::PassedArguments{ .argumentsComment = UnknownPart::Arguments };
+		passed->arguments.push_back(literal(publicFactory->addedArgument));
 	}
 	const auto className = names.ClassName(cls, consumed);
 	const auto type = className + typeArguments;

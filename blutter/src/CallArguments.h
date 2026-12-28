@@ -32,8 +32,10 @@ public:
 	struct PassedArguments {
 		DartText typeArguments;
 		std::vector<Expression> arguments;
+		// Such as `/* maybe bounds */`.
+		DartText argumentsComment;
 
-		bool EndsWithUnknownArguments() const;
+		bool HasUnknownArguments() const { return argumentsComment.HasUnknownArguments(); }
 	};
 
 	CallArguments(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names, FunctionValues& values)
