@@ -891,8 +891,10 @@ bool FunctionInstructions::MayHoldValueWrittenSinceCall(A64::Register reg, uint6
 			isClobberedOnSomePath |= !mayReturnDouble;
 			return mayReturnDouble;
 		}
-		if (block == 0)
+		if (block == 0) {
+			isClobberedOnSomePath |= !heldAtEntry;
 			return heldAtEntry;
+		}
 		if (!visited.insert(block).second)
 			return false;
 		if (cfg.IsCatchBlock(block)) {

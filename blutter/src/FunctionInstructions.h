@@ -246,7 +246,7 @@ public:
 	// Returns whether the register still holds a value that code before the call read,
 	// and that was copied to another register to pass it.
 	bool IsLeftoverOfCopiedArgument(const ILInstr* call, A64::Register reg) const;
-	// Returns false if a call was the last to overwrite the register on any path, unless that call may return a double in it.
+	// Returns whether every path to the instruction may leave a value in the register, such as a double that the last call returned.
 	bool MayHoldValueWrittenSinceCall(A64::Register reg, uint64_t addr, bool heldAtEntry) const;
 
 	CompareInstr* CompareReadBy(const ILInstr* il) const;
