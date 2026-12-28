@@ -99,6 +99,8 @@ set(SRCS
     FieldTypes.h
     FilledArray.cpp
     FilledArray.h
+    FrameValues.cpp
+    FrameValues.h
     FridaWriter.cpp
     FridaWriter.h
     FunctionAnalysis.h

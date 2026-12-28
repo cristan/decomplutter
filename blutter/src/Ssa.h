@@ -21,6 +21,7 @@ struct Var {
 	int offset = 0;
 
 	bool operator<(const Var& other) const;
+	bool operator==(const Var& other) const = default;
 };
 
 Var RegVar(int reg);

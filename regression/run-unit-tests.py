@@ -35,6 +35,7 @@ DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBr
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 REGISTER_WITHOUT_ITS_VALUE = re.compile(r'^ *// (.*asm\(.*\b((?:r|d|sp)\d+): \2\b.*)', re.M)
 COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d+)"\))')
+CALL_ON_ITERATOR_WITH_ARGUMENT = re.compile(r'^ *// (.*asm\("r0 = GDT.*, r1: iteratorResult\d*, r2: .*)', re.M)
 FUNCTIONS_WITH_UNCLEAR_NUMBERS = {
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
     'that the function reads at offset 303': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListParameterAtLargeOffset\((?:(?!^}|\b303\b)[\s\S])*^}', re.M)),
@@ -228,6 +229,12 @@ def functions_with_unclear_numbers():
             yield f'{file} does not say {fact}: {function}'
 
 
+def iterator_calls_with_arguments():
+    for path in sorted((work / 'decompiled/dart/testapp').rglob('*.dart')):
+        for call in CALL_ON_ITERATOR_WITH_ARGUMENT.findall(path.read_text()):
+            yield f'{path.name} passes an argument to a method of an iterator, which takes none: {call}'
+
+
 copy_source()
 run('flutter', 'pub', 'get')
 run('dart', 'test', 'lib/test')
@@ -235,7 +242,7 @@ compile_app_with_tests()
 decompile()
 flaws_outside_functions = make_runnable()
 flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *constant_loads(), *function_calls_with_r0(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
-         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *registers_without_their_values(), *functions_with_unclear_numbers()]
+         *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *registers_without_their_values(), *functions_with_unclear_numbers(), *iterator_calls_with_arguments()]
 # dart test can't stop a loop that never ends.
 try:
     tests_failed = subprocess.run([shutil.which('dart'), 'test', '--file-reporter', 'json:results.json', 'lib/test'], cwd=work, timeout=MINUTES_FOR_DECOMPILED_TESTS * 60).returncode != 0

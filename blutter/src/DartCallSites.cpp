@@ -3,6 +3,7 @@
 #include "DartEmitter.h"
 #include "DartSignature.h"
 #include "DispatchedMembers.h"
+#include "FrameValues.h"
 #include "FunctionCfg.h"
 #include "FunctionInstructions.h"
 #include "Disassembler.h"
@@ -486,6 +487,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		const auto cfg = FunctionCfg::Build(*data);
 		const SsaReachingDefs noReachingDefs;
 		const FunctionInstructions code(cfg, *data, noReachingDefs);
+		std::optional<FrameValues> frameValues;
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
@@ -505,11 +507,15 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 					continue;
 				}
 			}
+			std::set<int> registersWithoutArgument;
 			if (callee == nullptr) {
 				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
 				passed.writtenCpuRegisterIndexes.insert(0);
 				if (code.HasStackArguments(il.get()))
 					passed.maxInCpuRegisters = 0;
+				if (!frameValues)
+					frameValues.emplace(code);
+				registersWithoutArgument = frameValues->RegistersWithoutArgumentOf(il.get());
 			}
 			const auto recordArguments = [&](const auto& order, int firstRegister, int ArgumentsInRegisters::* maxArguments, std::set<int>& writtenIndexes) {
 				for (int index = 0; index < (int)std::size(order); ++index) {
@@ -522,6 +528,8 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 					}
 					if (code.IsWrittenOnlyFor(il.get(), reg))
 						writtenIndexes.insert(index);
+					else if (registersWithoutArgument.contains((int)reg))
+						lowerMaxArguments(passed, maxArguments, index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), true))
 						lowerMaxArguments(passed, maxArguments, index);
 					else if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), false))
