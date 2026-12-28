@@ -18,7 +18,7 @@ struct DartStatement {
 		Case,     // body, for the values in constants, and if isDefault also for all values that no Case has
 		Labeled,  // body, which a Break to the same block leaves
 		Break,
-		Loop,       // body, which repeats while condition holds, or until a BreakLoop when it has none
+		Loop,       // body, which repeats while condition holds, for each event of the stream in value with the variable that text declares, or until a BreakLoop when it has neither
 		BreakLoop,
 		Continue,
 		Try,        // body, with its Catch statements in elseBody
@@ -78,6 +78,8 @@ std::vector<DartStatement> WithChoicesAsValues(std::vector<DartStatement> statem
 std::optional<std::vector<DartStatement>> WithNotesOnUncaughtErrors(std::vector<DartStatement> statements);
 
 DartStatement LoopOver(std::vector<DartStatement> body, int header);
+
+DartStatement AwaitForOver(const Expression& stream, const DartText& eventDeclaration, std::vector<DartStatement> body, int header);
 
 // Returns the statements as Dart, such as `if (arg0 == null) {\n  return "none";\n}`.
 // The else statements follow the if statement without an `else` when its body never reaches its end.

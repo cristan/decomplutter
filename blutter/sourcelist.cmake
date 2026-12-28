@@ -1,6 +1,8 @@
 set(SRCS 
     AsmWriter.cpp
     AsmWriter.h
+    AwaitForLoop.cpp
+    AwaitForLoop.h
     BodyEmitter.cpp
     BodyEmitter.h
     BoxedDoubles.cpp

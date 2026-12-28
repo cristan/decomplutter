@@ -23,4 +23,54 @@ void main() {
   test('Future.wait', () async {
     expect(await futureWait(443, 53317), [886, 106634]);
   });
+
+  test('await for', () async {
+    expect(await awaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)])), 107520);
+  });
+
+  test('break in an await for', () async {
+    expect(await breakFromAwaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(53317), fetchNumber(443)]), 1024), 886);
+  });
+
+  test('continue in an await for', () async {
+    expect(await continueInAwaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(0), fetchNumber(53317)])), 215040);
+  });
+
+  test('return in an await for', () async {
+    expect(await returnFromAwaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)]), 1024), 106634);
+  });
+
+  test('return without a value in an await for', () async {
+    final received = <int>[];
+    await returnWithoutValueFromAwaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(0), fetchNumber(53317)]), received);
+    expect(received, [886]);
+  });
+
+  test('leaving an await for from a loop inside it', () async {
+    expect(await breakFromAwaitForInInnerLoop(Stream.fromFutures([futureWait(443, 53317), futureWait(443, 0), futureWait(443, 443)])), 108406);
+  });
+
+  test('a call after an await for with a break', () async {
+    final received = <int>[];
+    await callAfterBreakFromAwaitFor(Stream.fromFutures([fetchNumber(443), fetchNumber(0), fetchNumber(53317)]), received);
+    expect(received, [886, -1]);
+  });
+
+  test('await for over doubles', () async {
+    final received = <double>[];
+    await awaitForOverDoubles(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)]).map((sent) => sent / 106634), received);
+    expect(received, [1.0]);
+  });
+
+  test('a closure that keeps the event of its own round of an await for', () async {
+    final readers = <int Function()>[];
+    await awaitForWithCapturedEvent(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)]), readers);
+    expect([for (final reader in readers) reader()], [886, 106634]);
+  });
+
+  test('catching an error of the stream of an await for', () async {
+    expect(await awaitForInTryCatch(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)])), 107520);
+    final failing = returnFromAwaitFor(Stream.fromFutures([fetchNumber(443)]), 1024);
+    expect(await awaitForInTryCatch(Stream.fromFutures([fetchNumber(443), failing])), -1);
+  });
 }

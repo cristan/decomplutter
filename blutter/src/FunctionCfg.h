@@ -1,4 +1,5 @@
 #pragma once
+#include "AwaitForLoop.h"
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -66,6 +67,10 @@ class FunctionCfg {
 public:
 	static FunctionCfg Build(AnalyzedFnData& fnData);
 
+	// Leaves out the code that the loops' `await for` implies.
+	void HideCodeImpliedBy(std::vector<AwaitForLoop> loops);
+	const std::vector<AwaitForLoop>& AwaitForLoops() const { return awaitForLoops; }
+
 	bool HasLoop() const;
 	// Terminator address -> rendered taken-edge condition, for the resolved branches only.
 	std::unordered_map<uint64_t, std::string> RecoveredConditions() const;
@@ -75,8 +80,8 @@ public:
 	// only for reducible control flow.
 	bool IsIrreducible() const { return isIrreducible; }
 
-	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to.
-	bool IsSlowPath(int block) const { return slowPaths.contains(block); }
+	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to, or code that an `await for` implies.
+	bool NeedsNoDart(int block) const { return blocksWithoutDart.contains(block); }
 
 	bool HasCatchBlock() const { return !reachableCallsInTry.empty(); }
 	bool IsCatchBlock(int block) const { return !blocks[block].throwingBlocks.empty(); }
@@ -115,6 +120,7 @@ public:
 
 private:
 	FunctionCfg() = default;
+	void computeDominators();
 	void ComputeIpdom();
 	bool hasIrreducibleCycle() const;
 
@@ -124,7 +130,8 @@ private:
 	std::vector<int> ipdom;
 	std::vector<int> postorder;
 	bool isIrreducible = false;
-	std::unordered_set<int> slowPaths;
+	std::unordered_set<int> blocksWithoutDart;
+	std::vector<AwaitForLoop> awaitForLoops;
 	std::vector<ReachableCallInTry> reachableCallsInTry;
 	std::unordered_set<int> throwingStubCallBlocks;
 	std::unordered_set<uint64_t> skippableAddrs;

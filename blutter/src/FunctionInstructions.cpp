@@ -57,7 +57,7 @@ FunctionInstructions::FunctionInstructions(const FunctionCfg& cfg, const Analyze
 	: analyzed(analyzed), cfg(cfg), blocks(cfg.Blocks()), il_insns(analyzed.il_insns), machineInstrs(analyzed.machineInstrs), reaching(reaching), loops(cfg) {
 	for (const auto& il : il_insns) {
 		ilAt[il->Start()] = il.get();
-		if (!cfg.IsSlowPath(BlockOf(il->Start())))
+		if (!cfg.NeedsNoDart(BlockOf(il->Start())))
 			instructionsWithDart.push_back(il.get());
 	}
 	for (const auto& block : blocks)
@@ -751,7 +751,7 @@ bool FunctionInstructions::IsLeftoverOfCopiedArgument(const ILInstr* call, A64::
 	};
 	const auto onlyPredecessor = [&](int block) {
 		auto preds = cfg.ReachablePreds(block);
-		std::erase_if(preds, [&](int pred) { return cfg.IsSlowPath(pred) || pred >= block; });
+		std::erase_if(preds, [&](int pred) { return cfg.NeedsNoDart(pred) || pred >= block; });
 		return preds.size() == 1 ? std::optional(preds.front()) : std::nullopt;
 	};
 	std::set<int> laterWritten;

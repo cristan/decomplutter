@@ -23,7 +23,7 @@ BodyEmitter::BodyEmitter(const FunctionInstructions& code, FunctionStatements& f
 
 void BodyEmitter::findImmediatelyDominatedBlocks() {
 	for (const int block : cfg.PostOrder() | std::views::reverse) {
-		if (block == 0)
+		if (block == 0 || awaitForLoopWith(block, &AwaitForLoop::catchBlock) != nullptr)
 			continue;
 		// A failed check's code is written with the check, so a catch block that only it leads to belongs to the block before.
 		int dominator = block;
@@ -209,7 +209,7 @@ std::vector<SsaValue*> BodyEmitter::joinedValuesWhere(const std::function<bool(i
 // That isn't the case for a branch that is part of an expression or of one instruction,
 // such as the Smi test of an unboxing that skips its Mint load, or the slow path of an allocation.
 bool BodyEmitter::needsIfStatement(int block) const {
-	if (isConsumedBranch(block))
+	if (isConsumedBranch(block) || awaitForLoopWith(block, &AwaitForLoop::awaitBlock) != nullptr)
 		return false;
 	if (asmWriter.Shows(code.InstructionsIn(block).back()->Start()))
 		return true;
@@ -255,6 +255,11 @@ bool BodyEmitter::skipsAssembly(int block) const {
 	return false;
 }
 
+const AwaitForLoop* BodyEmitter::awaitForLoopWith(int block, int AwaitForLoop::* member) const {
+	const auto loop = std::ranges::find(cfg.AwaitForLoops(), block, member);
+	return loop != cfg.AwaitForLoops().end() ? &*loop : nullptr;
+}
+
 bool BodyEmitter::isJoin(int block) const {
 	std::set<int> leading;
 	for (const int pred : cfg.ReachablePreds(block))
@@ -297,7 +302,7 @@ void BodyEmitter::declareJoinedValues(const std::vector<SsaValue*>& joinedValues
 
 void BodyEmitter::writeFrom(std::optional<int> block, std::vector<DartStatement>& out) {
 	while (block) {
-		const auto* loop = code.AllLoops().StartingAt(*block);
+		const auto* loop = awaitForLoopWith(*block, &AwaitForLoop::header) == nullptr ? code.AllLoops().StartingAt(*block) : nullptr;
 		block = loop ? writeLoop(*loop, out) : writeBlock(*block, out);
 	}
 }
@@ -317,6 +322,27 @@ std::optional<int> BodyEmitter::writeLoop(const Loop& loop, std::vector<DartStat
 	openLoops.pop_back();
 	out.push_back(LoopOver(std::move(body), loop.header));
 	return blockAfter && !followsOnlyThisLoop ? writeGoTo(*blockAfter, out) : blockAfter;
+}
+
+std::optional<int> BodyEmitter::writeAwaitFor(const AwaitForLoop& loop, std::vector<DartStatement>& out) {
+	// A `break` skips blockAfter, so that block may do nothing but cancel the subscription.
+	const auto& succs = blocks[loop.blockAfter].succs;
+	const bool canBreak = succs.size() == 1 && statementsOf(loop.blockAfter).empty() && joinedValuesWhere([&](int join) { return join == succs.front(); }).empty();
+	openLoops.push_back({ loop.header, canBreak ? std::optional(succs.front()) : std::nullopt });
+	std::vector<DartStatement> body;
+	writeFrom(writeJump(loop.awaitBlock, loop.bodyBlock, body), body);
+	openLoops.pop_back();
+	const auto stream = callAt.find(loop.streamStoreAddr);
+	if (stream == callAt.end()) {
+		allReturnsWritten = false;
+		return std::nullopt;
+	}
+	const auto& [text, namedClass, event, timesEventRead, precedence, condition, eventType] = stream->second;
+	auto statement = AwaitForOver({ text, precedence }, "final " + (eventType ? *eventType + " " : "") + event.value_or("_"), std::move(body), loop.header);
+	statement.instructionAddrs = instructionsOfStatement.at(loop.streamStoreAddr);
+	statement.variablesRead = variablesOf(valuesReadByStatement.at(loop.streamStoreAddr));
+	out.push_back(std::move(statement));
+	return writeJump(loop.awaitBlock, loop.blockAfter, out);
 }
 
 // A join comes after the statements that lead to it, which reach it by a `break` or by ending.
@@ -354,8 +380,12 @@ std::optional<int> BodyEmitter::writeBlock(int block, std::vector<DartStatement>
 }
 
 std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> statements, int catchBlock) {
+	auto caughtCalls = cfg.CallsCaughtBy(catchBlock);
+	for (size_t i = 0; i < caughtCalls.size(); ++i)
+		if (const auto loop = std::ranges::find(cfg.AwaitForLoops(), caughtCalls[i].addr, &AwaitForLoop::rethrowAddr); loop != cfg.AwaitForLoops().end())
+			std::ranges::copy(cfg.CallsCaughtBy(loop->catchBlock), std::back_inserter(caughtCalls));
 	std::set<uint64_t> caughtAddrs;
-	for (const auto& call : cfg.CallsCaughtBy(catchBlock))
+	for (const auto& call : caughtCalls)
 		if (ILInstr* il = code.InstructionContaining(call.addr); code.MayThrow(il))
 			caughtAddrs.insert(il->Start());
 	const auto isCaught = [&](uint64_t addr) { return caughtAddrs.contains(addr); };
@@ -441,6 +471,8 @@ std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement
 		out.push_back(switchStatement(tableSwitch->second));
 		return std::nullopt;
 	}
+	if (const auto* loop = awaitForLoopWith(block, &AwaitForLoop::awaitBlock))
+		return writeAwaitFor(*loop, out);
 	const auto& succs = blocks[block].succs;
 	if (succs.size() == 1) {
 		const auto blockAfter = writeJump(block, succs[0], out);
@@ -545,7 +577,7 @@ std::vector<DartStatement> BodyEmitter::statementsOf(int block) const {
 		return std::ranges::subrange(statementAt.lower_bound(blocks[block].startAddr), statementAt.lower_bound(cfg.BlockEnd(block)));
 	};
 	std::map<uint64_t, DartStatement> statementAt;
-	for (const auto& [addr, call] : inBlock(callAt))
+	for (const auto& [addr, call] : inBlock(callAt) | std::views::filter([&](const auto& entry) { return std::ranges::count(cfg.AwaitForLoops(), entry.first, &AwaitForLoop::streamStoreAddr) == 0; }))
 		statementAt.emplace(addr, call.resultVariable ? DartStatement{ .kind = DartStatement::Assign, .text = "final", .variables = { *call.resultVariable }, .timesRead = call.timesResultRead, .value = resultOf(call) }
 			: DartStatement{ .kind = DartStatement::Simple, .text = call.text + ";" });
 	for (const auto& [addr, store] : inBlock(storeAt))

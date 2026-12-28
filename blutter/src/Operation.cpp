@@ -18,12 +18,14 @@ void Operations::Add(std::unique_ptr<Operation> operation) {
 		operationsOfInstruction.emplace(addr, added);
 	for (const auto& [value, fieldName] : added->FieldsOfResult())
 		operationCreatingObjectHolding.emplace(value, added);
+	if (const auto* check = added->WrittenTypeCheck())
+		operationCheckingValue.emplace(check->Value(), added);
 }
 
 Operations Operations::Without(const std::set<uint64_t>& instructionAddrs) const {
 	const auto isPartOf = [&](const Operation* operation) { return std::ranges::any_of(operation->InstructionAddrs(), [&](uint64_t addr) { return instructionAddrs.contains(addr); }); };
 	Operations others = *this;
-	std::erase_if(others.typeCheckOfValue, [&](const auto& entry) { return isPartOf(entry.second); });
+	std::erase_if(others.operationCheckingValue, [&](const auto& entry) { return isPartOf(entry.second.get()); });
 	std::erase_if(others.operationsOfInstruction, [&](const auto& entry) { return isPartOf(entry.second.get()); });
 	std::erase_if(others.operationCreatingObjectHolding, [&](const auto& entry) { return isPartOf(entry.second.get()); });
 	return others;
@@ -47,14 +49,9 @@ std::vector<const Operation*> Operations::AllContaining(uint64_t addr) const {
 	return containing;
 }
 
-void Operations::AddTypeCheck(std::unique_ptr<TypeCheck> check) {
-	typeCheckOfValue.emplace(check->Value(), check.get());
-	Add(std::move(check));
-}
-
 const TypeCheck* Operations::TypeCheckOf(const SsaValue* value) const {
-	const auto check = typeCheckOfValue.find(value);
-	return check != typeCheckOfValue.end() ? check->second : nullptr;
+	const auto operation = operationCheckingValue.find(value);
+	return operation != operationCheckingValue.end() ? operation->second->WrittenTypeCheck() : nullptr;
 }
 
 const Operation* Operations::CreatingObjectHolding(const SsaValue* value) const {
@@ -86,6 +83,8 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 	};
 	auto reachable = code.All() | std::views::filter(isReachable);
 	std::set<uint64_t> constructedAllocations;
+	for (const auto& loop : code.Cfg().AwaitForLoops())
+		operations.Add(FindStreamOf(loop, code, contexts));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
 			if (SsaValue* object = ConstructedObject(code, call))
@@ -134,6 +133,6 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(list));
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
-			operations.AddTypeCheck(std::move(check));
+			operations.Add(std::move(check));
 	return operations;
 }

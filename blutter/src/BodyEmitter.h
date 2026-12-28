@@ -113,6 +113,7 @@ private:
 	std::optional<Expression> takeCallAtEnd(SsaValue* value, std::vector<DartStatement>& out, DartStatement& reader);
 	void moveCallAtEndIntoAssignment(int from, int to, std::vector<DartStatement>& statementsOfBlock, std::vector<DartStatement>& assignments);
 	void moveCallAtEndIntoCondition(int block, DartStatement& ifStatement, std::vector<DartStatement>& out);
+	const AwaitForLoop* awaitForLoopWith(int block, int AwaitForLoop::* member) const;
 	bool isJoin(int block) const;
 	bool isWrittenAfterOpenLoop(int block) const;
 	bool isLoopEnteredFromOnePlace(int block) const { return code.AllLoops().StartingAt(block) != nullptr && !isJoin(block); }
@@ -126,6 +127,7 @@ private:
 
 	// These return the block whose code comes next in out, if any.
 	std::optional<int> writeLoop(const Loop& loop, std::vector<DartStatement>& out);
+	std::optional<int> writeAwaitFor(const AwaitForLoop& loop, std::vector<DartStatement>& out);
 	std::optional<int> writeBlock(int block, std::vector<DartStatement>& out);
 	// Puts the statements whose errors the catch block catches in a `try`.
 	std::vector<DartStatement> withTry(std::vector<DartStatement> statements, int catchBlock);

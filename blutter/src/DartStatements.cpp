@@ -196,8 +196,8 @@ std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, 
 			texts.push_back(needsLabel(statement, around) ? std::format("break block{};", statement.block) : "break;");
 			break;
 		case DartStatement::Loop:
-			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}: ", statement.block) : "") + ("while (" + (statement.condition ? statement.condition->text : "true") + ") {\n")
-				+ indentedTexts(statement.body, around.Inside(statement)) + "}");
+			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}: ", statement.block) : "") + (statement.value.text != DartText() ? "await for (" + statement.text + " in " + statement.value.text : "while (" + (statement.condition ? statement.condition->text : "true"))
+				+ ") {\n" + indentedTexts(statement.body, around.Inside(statement)) + "}");
 			break;
 		case DartStatement::Try:
 			texts.push_back("try {\n" + indentedTexts(statement.body, around) + "}");
@@ -238,7 +238,7 @@ bool CanReachEnd(const std::vector<DartStatement>& statements) {
 	case DartStatement::Catch:
 		return CanReachEnd(last.body);
 	case DartStatement::Loop:
-		return last.condition || containsJump(last.body, DartStatement::BreakLoop, last.block);
+		return last.condition || last.value.text != DartText() || containsJump(last.body, DartStatement::BreakLoop, last.block);
 	case DartStatement::Return:
 	case DartStatement::Break:
 	case DartStatement::BreakLoop:
@@ -519,6 +519,11 @@ DartStatement LoopOver(std::vector<DartStatement> body, int header) {
 	repeated.insert(repeated.end(), std::make_move_iterator(loop.body.begin() + 1), std::make_move_iterator(loop.body.end()));
 	loop.body = std::move(repeated);
 	return loop;
+}
+
+DartStatement AwaitForOver(const Expression& stream, const DartText& eventDeclaration, std::vector<DartStatement> body, int header) {
+	removeJumpsAtEnd(body, DartStatement::Continue, header);
+	return { .kind = DartStatement::Loop, .text = eventDeclaration, .value = stream, .block = header, .body = std::move(body) };
 }
 
 std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements) {

@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+struct AwaitForLoop;
 class BinaryOpInstr;
 class CallInstr;
 class FunctionInstructions;
@@ -20,6 +21,7 @@ class InstanceOfInstr;
 class LoadFieldInstr;
 class TestTypeInstr;
 class FunctionContexts;
+class TypeCheck;
 
 // Returns the Dart of the value that the instruction at addr reads from reg, and adds what it takes from the code to consumed.
 using ValueWriter = std::function<std::optional<Expression>(uint64_t addr, A64::Register reg, Consumed& consumed)>;
@@ -40,6 +42,7 @@ public:
 	virtual std::string OmissionComment() const { return {}; }
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
+	virtual const TypeCheck* WrittenTypeCheck() const { return nullptr; }
 
 	// Returns the values that the code uses without reading them from the result, by the public field that holds them, such as `future` for `Completer()`.
 	virtual std::map<const SsaValue*, std::string> FieldsOfResult() const { return {}; }
@@ -93,12 +96,14 @@ public:
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override;
 	std::vector<SsaValue*> ReadValues() const override { return type.ReadValues(value); }
+	const TypeCheck* WrittenTypeCheck() const override { return this; }
 
 	const TestTypeInstr* Test() const { return test; }
 	SsaValue* Value() const { return value; }
 	bool ChecksElementTypeOf(const SsaValue* list) const;
 	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
 	std::string NameOr(const std::string& otherName) const;
+	std::optional<DartText> TypeText(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const { return type.Write(writeValue, writeClassName, consumed); }
 	std::optional<DartText> Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	bool IsForDouble() const;
 
@@ -112,7 +117,6 @@ private:
 class Operations {
 public:
 	void Add(std::unique_ptr<Operation> operation);
-	void AddTypeCheck(std::unique_ptr<TypeCheck> check);
 	// Returns the operations that none of the instructions at the addresses are part of.
 	Operations Without(const std::set<uint64_t>& instructionAddrs) const;
 	// Returns the operation that is written at the address, or null.
@@ -131,7 +135,7 @@ public:
 
 private:
 	std::unordered_multimap<uint64_t, std::shared_ptr<const Operation>> operationsOfInstruction;
-	std::unordered_map<const SsaValue*, const TypeCheck*> typeCheckOfValue;
+	std::unordered_map<const SsaValue*, std::shared_ptr<const Operation>> operationCheckingValue;
 	std::map<const SsaValue*, std::shared_ptr<const Operation>> operationCreatingObjectHolding;
 };
 
@@ -175,6 +179,9 @@ std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, cons
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, FunctionContexts& contexts);
+
+// Returns the stream of the `await for`, written at the address where the code stores it in the iterator.
+std::unique_ptr<Operation> FindStreamOf(const AwaitForLoop& loop, const FunctionInstructions& code, FunctionContexts& contexts);
 
 Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 

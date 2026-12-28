@@ -75,6 +75,92 @@ Future<int> awaitFor(Stream<int> numbers) async {
 }
 
 @neverInline
+Future<int> breakFromAwaitFor(Stream<int> numbers, int limit) async {
+  var total = 0;
+  await for (final number in numbers) {
+    if (number > limit) break;
+    total += number;
+  }
+  return total;
+}
+
+@neverInline
+Future<int> continueInAwaitFor(Stream<int> numbers) async {
+  var total = 0;
+  await for (final number in numbers) {
+    if (number == 0) continue;
+    total += await fetchNumber(number);
+  }
+  return total;
+}
+
+@neverInline
+Future<int> returnFromAwaitFor(Stream<int> numbers, int limit) async {
+  await for (final number in numbers) {
+    if (number > limit) return number;
+  }
+  throw StateError('No number above $limit');
+}
+
+@neverInline
+Future<void> returnWithoutValueFromAwaitFor(Stream<int> numbers, List<int> received) async {
+  await for (final number in numbers) {
+    if (number == 0) return;
+    received.add(number);
+  }
+  received.add(-1);
+}
+
+@neverInline
+Future<int> breakFromAwaitForInInnerLoop(Stream<List<int>> chunks) async {
+  var total = 0;
+  loop:
+  await for (final chunk in chunks) {
+    for (var index = 0; index < chunk.length; index++) {
+      if (chunk[index] == 0) break loop;
+      total += chunk[index];
+    }
+  }
+  return total;
+}
+
+@neverInline
+Future<void> callAfterBreakFromAwaitFor(Stream<int> numbers, List<int> received) async {
+  await for (final number in numbers) {
+    if (number == 0) break;
+    received.add(number);
+  }
+  received.add(-1);
+}
+
+@neverInline
+Future<void> awaitForOverDoubles(Stream<double> fractions, List<double> received) async {
+  await for (final fraction in fractions) {
+    if (fraction > 0.5) received.add(fraction);
+  }
+}
+
+@neverInline
+Future<void> awaitForWithCapturedEvent(Stream<int> numbers, List<int Function()> readers) async {
+  await for (final number in numbers) {
+    readers.add(() => number);
+  }
+}
+
+@neverInline
+Future<int> awaitForInTryCatch(Stream<int> numbers) async {
+  var total = 0;
+  try {
+    await for (final number in numbers) {
+      total += number;
+    }
+  } catch (error) {
+    return -1;
+  }
+  return total;
+}
+
+@neverInline
 Iterable<int> syncGenerator(int count) sync* {
   for (var index = 0; index < count; index++) {
     yield index * index;
@@ -145,6 +231,15 @@ void exerciseAsync() {
   use(completer(unknown()));
   use(asyncGenerator(unknown()));
   use(awaitFor(unknown()));
+  use(breakFromAwaitFor(unknown(), unknown()));
+  use(continueInAwaitFor(unknown()));
+  use(returnFromAwaitFor(unknown(), unknown()));
+  use(returnWithoutValueFromAwaitFor(unknown(), unknown()));
+  use(breakFromAwaitForInInnerLoop(unknown()));
+  use(callAfterBreakFromAwaitFor(unknown(), unknown()));
+  use(awaitForOverDoubles(unknown(), unknown()));
+  use(awaitForWithCapturedEvent(unknown(), unknown()));
+  use(awaitForInTryCatch(unknown()));
   use(syncGenerator(unknown()));
   use(syncGeneratorWithCapturedParameter(unknown(), unknown()));
   use(streamListen(unknown(), unknown()));

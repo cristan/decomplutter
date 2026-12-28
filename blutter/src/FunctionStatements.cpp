@@ -119,6 +119,9 @@ void FunctionStatements::writeCalls() {
 				if (operation->Result() == nullptr) {
 					operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
 					consume(il->Start(), operationConsumed);
+					const auto& loops = code.Cfg().AwaitForLoops();
+					if (const auto loop = std::ranges::find(loops, il->Start(), &AwaitForLoop::streamStoreAddr); loop != loops.end())
+						values.AddNamedResult(code.Reaching().defOf.lower_bound({ loop->eventLoadAddr, 0 })->second, il->Start(), operation->SuggestedName(), written->createdType);
 					callAt.emplace(describesUnwritableValues ? operation->AssemblyCommentAddr() : il->Start(), std::move(*written));
 					continue;
 				}

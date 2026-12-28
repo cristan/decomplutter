@@ -94,7 +94,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	auto& values = functionStatements.Values();
 	auto& consumed = functionStatements.ConsumedByStatements();
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
-		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
+		if (cfg.Idom()[block] == -1 && !cfg.NeedsNoDart(block)) {
 			stats.outcomes.push_back(EmitterOutcome::RejectUnreachableCode);
 			return std::nullopt;
 		}

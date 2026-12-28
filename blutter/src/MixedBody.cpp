@@ -61,7 +61,7 @@ std::optional<std::vector<DartText>> MixedBody(const FunctionInstructions& code,
 	if (cfg.IsLoopHeader(0))
 		return std::nullopt;
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
-		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block))
+		if (cfg.Idom()[block] == -1 && !cfg.NeedsNoDart(block))
 			return std::nullopt;
 	ShownAssembly shown{ {}, textOf };
 	std::set<uint64_t> constantsCheckedAgain;

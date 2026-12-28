@@ -316,7 +316,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 		blockOfAddr[leaders[i]] = i;
 	}
 	for (const auto addr : jumpToSlowPathAt | std::views::keys)
-		cfg.slowPaths.insert(blockOfAddr.at(addr));
+		cfg.blocksWithoutDart.insert(blockOfAddr.at(addr));
 
 	for (int i = 0; i < (int)cfg.blocks.size(); ++i) {
 		const size_t endInstrIdx = (i + 1 < (int)cfg.blocks.size()) ? instrIdxOfAddr.at(cfg.blocks[i + 1].startAddr) : n;
@@ -375,13 +375,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	}
 	std::ranges::sort(cfg.reachableCallsInTry, {}, &ReachableCallInTry::addr);
 
-	auto tree = dominatorTree(cfg.blocks, 0);
-	cfg.idom = std::move(tree.immediateDominators);
-	std::erase_if(cfg.reachableCallsInTry, [&](const ReachableCallInTry& call) { return cfg.idom[call.block] == -1; });
-	cfg.postorder = std::move(tree.postorder);
-	cfg.isIrreducible = cfg.hasIrreducibleCycle();
-
-	cfg.ComputeIpdom();
+	cfg.computeDominators();
 
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
@@ -400,6 +394,28 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	}
 
 	return cfg;
+}
+
+void FunctionCfg::computeDominators() {
+	auto tree = dominatorTree(blocks, 0);
+	idom = std::move(tree.immediateDominators);
+	std::erase_if(reachableCallsInTry, [&](const ReachableCallInTry& call) { return idom[call.block] == -1; });
+	postorder = std::move(tree.postorder);
+	isIrreducible = hasIrreducibleCycle();
+	ComputeIpdom();
+}
+
+void FunctionCfg::HideCodeImpliedBy(std::vector<AwaitForLoop> loops) {
+	const auto reachableBefore = postorder;
+	for (const auto& loop : loops)
+		for (const auto& [from, to] : loop.hiddenEdges) {
+			std::erase(blocks[from].succs, to);
+			std::erase(blocks[to].preds, from);
+			blocks[from].branch.reset();
+		}
+	computeDominators();
+	std::ranges::copy_if(reachableBefore, std::inserter(blocksWithoutDart, blocksWithoutDart.end()), [&](int block) { return idom[block] == -1; });
+	awaitForLoops = std::move(loops);
 }
 
 // Post-dominators are dominators on the reversed graph with one virtual sink the exits flow
