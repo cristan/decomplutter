@@ -146,7 +146,7 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 			return std::nullopt;
 		if (binary->op == BinaryOpInstr::Op::UDiv)
 			return Expression{ "unsignedDivide(" + lhs->text + ", " + rhs->text + ")", kPrimaryPrecedence };
-		if (SsaValue* mapOrSet = MapOrSetWithLengthFrom(code, il); mapOrSet != nullptr && !IsThis(mapOrSet))
+		if (SsaValue* mapOrSet = MapOrSetWithLengthFrom(code, il); mapOrSet != nullptr && !contexts.IsThis(mapOrSet))
 			if (const auto object = ObjectValue(mapOrSet, consumed))
 				return Expression{ operandText(*object, kPrimaryPrecedence) + ".length", kPrimaryPrecedence };
 		const int precedence = callPrecedence(binary->infixOperator());
@@ -481,11 +481,11 @@ std::optional<FieldAssignment> FunctionValues::FieldStore(StoreFieldInstr* store
 
 bool FunctionValues::SetsOwnField(StoreFieldInstr* store) {
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (object == nullptr || !IsThis(object))
+	if (object == nullptr || !contexts.IsThis(object))
 		return false;
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	const auto* field = ThisClass()->InstanceField(offset);
-	return field != nullptr ? !field->IsLate() : ThisClass()->HoldsDroppedField(offset);
+	const auto* field = contexts.ThisClass()->InstanceField(offset);
+	return field != nullptr ? !field->IsLate() : contexts.ThisClass()->HoldsDroppedField(offset);
 }
 
 bool FunctionValues::mayBeTypedData(SsaValue* object) {
@@ -947,7 +947,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	auto* load = code.FieldLoadOf(value);
 	if (load == nullptr)
 		return std::nullopt;
-	if (IsThis(value)) {
+	if (contexts.IsThis(value)) {
 		consumed.instructions.insert(load->Start());
 		consumed.readsThis = true;
 		return literal("this");
@@ -958,7 +958,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	const bool isLength = code.ReadsLength(*load);
-	if (object == nullptr || (!IsThis(object) && !describesUnwritableValues && isRecordParameter(object)))
+	if (object == nullptr || (!contexts.IsThis(object) && !describesUnwritableValues && isRecordParameter(object)))
 		return std::nullopt;
 	Consumed fieldConsumed;
 	std::optional<DartText> field;
@@ -974,7 +974,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	consumed.merge(fieldConsumed);
 	consumed.instructions.insert(load->Start());
-	consumed.readsThis |= IsThis(object);
+	consumed.readsThis |= contexts.IsThis(object);
 	return Expression{ std::move(*field), kPrimaryPrecedence };
 }
 
@@ -1007,8 +1007,8 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 }
 
 std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
-	const bool isOfThis = IsThis(object);
-	if (!describesUnwritableValues && (isOfThis ? offset == ThisClass()->TypeArgumentsOffset() : isKnownClosure(object)))
+	const bool isOfThis = contexts.IsThis(object);
+	if (!describesUnwritableValues && (isOfThis ? offset == contexts.ThisClass()->TypeArgumentsOffset() : isKnownClosure(object)))
 		return std::nullopt;
 	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
 	if (!objectText)
@@ -1047,7 +1047,7 @@ std::string FunctionValues::nullCheckOf(const SsaValue* value) {
 }
 
 const DartClass* FunctionValues::ClassOfThisOrCreatedObject(SsaValue* value) {
-	return IsThis(value) ? ThisClass() : code.ClassOfObjectCreatedBy(code.DefinitionOf(value));
+	return contexts.IsThis(value) ? contexts.ThisClass() : code.ClassOfObjectCreatedBy(code.DefinitionOf(value));
 }
 
 const DartClass* FunctionValues::ClassOf(SsaValue* value) {
@@ -1084,7 +1084,7 @@ const DartClass* FunctionValues::declaredClassOfReceiver(const GdtCallInstr* cal
 	SsaValue* receiver = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
 	if (receiver == nullptr)
 		return nullptr;
-	const auto* receiverClass = IsThis(receiver) ? contexts.ThisClass() : DeclaredClassOf(receiver);
+	const auto* receiverClass = contexts.IsThis(receiver) ? contexts.ThisClass() : DeclaredClassOf(receiver);
 	return receiverClass != nullptr && receiverClass->Parent() != nullptr ? receiverClass : nullptr;
 }
 
@@ -1182,25 +1182,9 @@ std::optional<Expression> FunctionValues::lateField(SsaValue* value, Consumed& c
 	return text ? std::optional(Expression{ std::move(*text), kPrimaryPrecedence }) : std::nullopt;
 }
 
-bool FunctionValues::HoldsThis(uint64_t addr, A64::Register reg) {
-	return IsThis(code.ValueReadAt(addr, reg));
-}
-
-const DartClass* FunctionValues::ThisClass() const {
-	return contexts.ThisClass();
-}
-
-bool FunctionValues::IsThis(SsaValue* value) {
-	return contexts.IsThis(value);
-}
-
-bool FunctionValues::IsContext(SsaValue* value) {
-	return contexts.IsContext(value);
-}
-
 std::string FunctionValues::OverriddenMethodComment(SsaValue* receiver, const DartFunction& method) {
-	const bool isThis = receiver != nullptr && IsThis(receiver);
-	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*ThisClass()); });
+	const bool isThis = receiver != nullptr && contexts.IsThis(receiver);
+	const bool mayBeOverridden = std::ranges::any_of(method.OverridingClasses(), [&](const DartClass* cls) { return !isThis || cls->IsSubclassOf(*contexts.ThisClass()); });
 	return mayBeOverridden ? " /* " + nameWithClass(method) + " */" : "";
 }
 

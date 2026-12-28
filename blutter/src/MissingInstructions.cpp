@@ -2,6 +2,7 @@
 #include "MissingInstructions.h"
 #include "DartFunction.h"
 #include "FilledArray.h"
+#include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
 #include "Operation.h"
@@ -143,7 +144,7 @@ bool MissingInstructions::isShown(ILInstr* il, const RegisterReads& laterReads) 
 	case ILInstr::MoveReg:
 		return isSsaReg((int)static_cast<MoveRegInstr*>(il)->srcReg) && !isSsaReg((int)static_cast<MoveRegInstr*>(il)->dstReg) && isShownByReaders(il, laterReads);
 	case ILInstr::LoadField:
-		return isSsaReg((int)static_cast<LoadFieldInstr*>(il)->dstReg) && statements.Values().IsContext(reaching.defOf.at({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg }));
+		return isSsaReg((int)static_cast<LoadFieldInstr*>(il)->dstReg) && statements.Contexts().IsContext(reaching.defOf.at({ il->Start(), (int)static_cast<LoadFieldInstr*>(il)->dstReg }));
 	case ILInstr::MoveArgument: {
 		std::set<uint64_t> callAddrs;
 		for (const auto& [callAndSlot, store] : reaching.stackArgumentAtCall)
@@ -247,7 +248,7 @@ bool MissingInstructions::isResultOfUnwrittenCall(const SsaValue* value) const {
 
 bool MissingInstructions::isWritable(SsaValue* value) {
 	Consumed ignored;
-	return statements.Values().IsContext(value) || statements.Values().ObjectValue(value, ignored).has_value();
+	return statements.Contexts().IsContext(value) || statements.Values().ObjectValue(value, ignored).has_value();
 }
 
 std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) {

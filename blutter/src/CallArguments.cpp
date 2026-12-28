@@ -2,6 +2,7 @@
 #include "CallArguments.h"
 #include "ClosureLayout.h"
 #include "DartNames.h"
+#include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "DartFunction.h"
@@ -359,7 +360,7 @@ std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr
 std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
 	std::vector<std::optional<Expression>> arguments;
 	// A context is never an argument, so the registers after it hold none either, except for doubles.
-	const auto context = std::ranges::find_if(registers, [&](A64::Register reg) { return values.IsContext(code.ArgumentIn(call, reg)); });
+	const auto context = std::ranges::find_if(registers, [&](A64::Register reg) { return contexts.IsContext(code.ArgumentIn(call, reg)); });
 	for (auto reg = registers.begin(); reg != registers.end(); ++reg)
 		if (reg < context || reg->IsDecimal())
 			arguments.push_back(registerArgument(call, *reg, consumed));

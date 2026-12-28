@@ -6,6 +6,7 @@
 #include "DartFunction.h"
 #include "DecompilationContext.h"
 #include "FunctionCode.h"
+#include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
 #include "il.h"
@@ -32,13 +33,13 @@ std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 
 }  // namespace
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionValues& values, const DecompilationContext& decompilationContext) {
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, FunctionValues& values, const DecompilationContext& decompilationContext) {
 	std::set<CalledMember> called;
 	const auto add = [&](SsaValue* receiver, const std::function<std::string(const DartClass&)>& nameOfMember) {
 		if (receiver == nullptr)
 			return;
-		const bool isThis = values.IsThis(receiver);
-		const auto* type = isThis ? values.ThisClass() : values.DeclaredClassOf(receiver);
+		const bool isThis = contexts.IsThis(receiver);
+		const auto* type = isThis ? contexts.ThisClass() : values.DeclaredClassOf(receiver);
 		const auto name = type != nullptr && isDeclaredInDartFolder(*type, decompilationContext.isObfuscated) && (type->IsAbstract() || !isThis) ? nameOfMember(*type) : "";
 		if (!name.empty())
 			called.insert({ type, name });

@@ -105,10 +105,6 @@ public:
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
-	bool HoldsThis(uint64_t addr, A64::Register reg);
-	bool IsThis(SsaValue* value);
-	bool IsContext(SsaValue* value);
-	const DartClass* ThisClass() const;
 	const DartClass* ClassOfThisOrCreatedObject(SsaValue* value);
 	// Returns the object's class or one of its supertypes, or null when none is known.
 	const DartClass* ClassOf(SsaValue* value);

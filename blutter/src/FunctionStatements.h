@@ -32,6 +32,7 @@ public:
 		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations);
 
 	const DartNames& Names() const { return names; }
+	FunctionContexts& Contexts() { return contexts; }
 	FunctionValues& Values() { return values; }
 	const FunctionValues& Values() const { return values; }
 	Consumed& ConsumedByStatements() { return consumed; }

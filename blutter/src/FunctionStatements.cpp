@@ -31,7 +31,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, const D
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues),
 	lateFinalAssignments(describesUnwritableValues ? std::vector<LateFinalAssignment>{} : lateFinalAssignmentsToWrite(code, shownAssembly)), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
 	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues, capturedVariableDeclarations),
-	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, names, order, values, arguments),
+	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, contexts, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
 		return;

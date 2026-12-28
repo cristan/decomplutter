@@ -56,7 +56,7 @@ DartText classTypeArgumentsComment(const FunctionInstructions& code, FunctionCon
 	const auto& cls = const_cast<DartFnBase*>(code.FunctionOfClosure(closureAllocation)->fn)->AsFunction()->Class();
 	Consumed objectConsumed;
 	SsaValue* object = objectWithTypeArguments(code, *read, objectConsumed);
-	const bool isOwnObject = values.IsThis(object) && values.ThisClass() == &cls;
+	const bool isOwnObject = contexts.IsThis(object) && contexts.ThisClass() == &cls;
 	if (isOwnObject || (&code.Function().Class() == &cls && areTypeArgumentsOfFactory(code, contexts, *read, object))) {
 		consumed.merge(objectConsumed);
 		return "";
@@ -79,12 +79,12 @@ DartText classTypeArgumentsComment(const FunctionInstructions& code, FunctionCon
 	return " /* of " + cls.Name() + *types + " */";
 }
 
-std::optional<Expression> tearOff(const FunctionInstructions& code, FunctionValues& values, ILInstr* allocation, const DartFunction& method, Consumed& consumed) {
+std::optional<Expression> tearOff(const FunctionInstructions& code, FunctionContexts& contexts, FunctionValues& values, ILInstr* allocation, const DartFunction& method, Consumed& consumed) {
 	const A64::Register receiverReg{ dart::AllocateClosureABI::kContextReg };
 	auto receiver = Util::IsDartIdentifier(method.Name()) ? values.ObjectAt(allocation->Start(), receiverReg, consumed) : std::nullopt;
 	if (!receiver)
 		return std::nullopt;
-	if (values.HoldsThis(allocation->Start(), receiverReg) && values.ThisClass()->HasOwnVersionOf(method))
+	if (contexts.IsThis(code.ValueReadAt(allocation->Start(), receiverReg)) && contexts.ThisClass()->HasOwnVersionOf(method))
 		receiver = literal("super");
 	consumed.instructions.insert(allocation->Start());
 	if (const auto typeArguments = readOfClassTypeArguments(code, allocation))
@@ -101,7 +101,7 @@ std::optional<Expression> CreatedClosureExpression(const FunctionInstructions& c
 	if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
 		return std::nullopt;
 	if (const auto* method = code.MethodTornOffBy(allocation))
-		return tearOff(code, values, allocation, *method, consumed);
+		return tearOff(code, contexts, values, allocation, *method, consumed);
 	const auto closure = code.ClosureCreatedBy(allocation);
 	if (!closure || !nameOfClosure.contains(*closure))
 		return std::nullopt;
