@@ -1012,6 +1012,8 @@ private:
 		case ILInstr::Return:
 			break;
 		case ILInstr::CallLeafRuntime:
+			for (const auto& move : static_cast<CallLeafRuntimeInstr*>(il)->movesBeforeCall)
+				applyInstr(move.get(), block);
 			clobber(block, addr);
 			break;
 		default: {

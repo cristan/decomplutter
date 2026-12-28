@@ -44,6 +44,8 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function reads 2 bytes at once': ('collections.dart', re.compile(r'^  (?:\w+ )?typedListReadWithTwoSizes\((?:(?!^  }|ldurh)[\s\S])*^  }', re.M)),
     'that the function accesses several bytes instead of an element': ('collections.dart', re.compile(r'^  (?:\w+ )?(?:twoBytesReadAtIndex|fourBytesReadAtTwoOffsets|fourBytesWritten)\((?:(?!^  })[\s\S])*?field_8\[', re.M)),
     'that the function reads element 70': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListParameterAtLargeOffset\((?:(?!^}|\[70\])[\s\S])*^}', re.M)),
+    'that the function copies 1024 bytes': ('collections.dart', re.compile(r'^\w+ fixedSizeCopyInLoop\((?:(?!^}|MemoryMove\(.*\n(?: +//     0x.*\n)*? +//     0x\w+: mov +x2, #0x400\b)[\s\S])*^}', re.M)),
+    'that the function adds 1 to the loop variable': ('collections.dart', re.compile(r'^\w+ fixedSizeCopyInLoop\((?:(?!^}| \+ 0x1  ; ssa r\d+=phi@)[\s\S])*^}', re.M)),
     'that the function writes 8080': ('collections.dart', re.compile(r'^\w+ byteDataWrite\((?:(?!^}|\b8080\b(?! /\*))[\s\S])*^}', re.M)),
     'that the constructor passes on both type arguments': ('type_system.dart', re.compile(r'^  factory DatedLabel\.withoutDate\((?:(?!^  }|<Y0, Y1> of <typeArguments>)[\s\S])*^  }', re.M)),
     'that the function casts to the second type argument': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bX1\b)[\s\S])*^}', re.M)),

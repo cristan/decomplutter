@@ -545,6 +545,17 @@ class Packet {
 }
 
 @neverInline
+Uint8List fixedSizeCopyInLoop(int count) {
+  final block = Uint8List(1024);
+  final copy = Uint8List(1024);
+  for (var index = 0; index < count; index++) {
+    block[index] = 255;
+    copy.setRange(0, 1024, block);
+  }
+  return copy;
+}
+
+@neverInline
 int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 
 @neverInline
@@ -659,4 +670,5 @@ void exerciseCollections() {
   use(listIndexAfterHigherIndex(listFilledIndexAssignment(unknown()), unknown()));
   use(firstElementReadInLoopFromOne(listFilledWithName(unknown(), unknown())));
   use(uint32List(unknown()));
+  use(fixedSizeCopyInLoop(unknown()));
 }

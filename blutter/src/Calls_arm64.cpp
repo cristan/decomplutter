@@ -135,9 +135,12 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& i
 
 		INSN_ASSERT(GetThreadLeafFunction(thr_offset));
 
+		std::vector<std::unique_ptr<MoveRegInstr>> movesBeforeCall;
 		while (true) {
 			auto il = processMoveRegInstr(insn);
 			if (!il) {
+				if (processLoadValueNoObjectPoolInstr(insn))
+					continue;
 				// Dart 3.11+ may emit an unscaled load from the caller frame
 				// (e.g., ldur x2, [x29, #-8]) to reload a parameter before the
 				// leaf runtime call. It is not a register move, so skip it.
@@ -157,6 +160,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& i
 				INSN_ASSERT(il->dstReg == A64::Register::R9);
 				//const auto call_target_reg = insn.ops(0).reg;
 			}
+			movesBeforeCall.push_back(std::move(il));
 		}
 		const auto call_target_reg = ARM64_REG_X9;
 
@@ -227,7 +231,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& i
 		INSN_ASSERT(insn.ops(1).mem.base == CSREG_DART_SP && insn.ops(2).imm == 8);
 		++insn;
 
-		return std::make_unique<CallLeafRuntimeInstr>(insn.Wrap(marker.Take()), thr_offset);
+		return std::make_unique<CallLeafRuntimeInstr>(insn.Wrap(marker.Take()), thr_offset, std::move(movesBeforeCall));
 	}
 
 	return nullptr;

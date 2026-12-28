@@ -203,11 +203,13 @@ public:
 
 class CallLeafRuntimeInstr : public ILInstr {
 public:
-	CallLeafRuntimeInstr(AddrRange addrRange, uint64_t thrOffset) : ILInstr(CallLeafRuntime, addrRange), thrOffset(thrOffset) {}
+	CallLeafRuntimeInstr(AddrRange addrRange, uint64_t thrOffset, std::vector<std::unique_ptr<MoveRegInstr>> movesBeforeCall = {})
+		: ILInstr(CallLeafRuntime, addrRange), thrOffset(thrOffset), movesBeforeCall(std::move(movesBeforeCall)) {}
 
 	virtual std::string ToString();
 
 	int32_t thrOffset;
+	std::vector<std::unique_ptr<MoveRegInstr>> movesBeforeCall;
 };
 
 class LoadValueInstr : public ILInstr {
