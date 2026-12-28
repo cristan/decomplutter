@@ -1,6 +1,7 @@
 import collections
 import pathlib
 import re
+import shutil
 import subprocess
 
 STATEMENT_END = re.compile(r';(?: //.*)?$')
@@ -50,7 +51,7 @@ def make_incomplete(path, line_indexes):
 
 
 def errors(package):
-    output = subprocess.run(['dart', 'analyze', '--format=machine', '.'], cwd=package, capture_output=True, text=True).stdout
+    output = subprocess.run([shutil.which('dart'), 'analyze', '--format=machine', '.'], cwd=package, capture_output=True, text=True).stdout
     by_file = collections.defaultdict(set)
     for line in output.splitlines():
         severity, _, _, path, line_number, *_ = line.split('|')

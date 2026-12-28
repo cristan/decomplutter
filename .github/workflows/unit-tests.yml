@@ -4,22 +4,41 @@ on: [push, pull_request]
 
 jobs:
   unit-tests:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, windows-2025-vs2026]
+    runs-on: ${{ matrix.system }}
     permissions:
       contents: read
       checks: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y libicu-dev ninja-build
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libicu-dev ninja-build
+      - if: runner.os == 'Windows'
+        run: pip install requests && python scripts/init_env_win.py
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          set PATH>> "%GITHUB_ENV%"
+          set INCLUDE>> "%GITHUB_ENV%"
+          set LIB>> "%GITHUB_ENV%"
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      # packages/ has the library of the Dart VM, which takes two minutes to build, and what decomplutter needs from Flutter's source.
+      # packages/ has the library of the Dart VM, which takes minutes to build, and what decomplutter needs from Flutter's source.
       - uses: actions/cache@v6
         with:
           path: packages
-          key: ${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
-      - run: regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
+          key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
+      - run: python3 regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
       - name: Show each test file as a check
         uses: actions/github-script@v9
         # Adding checks needs write access, which pull requests from forks don't get.
@@ -36,7 +55,7 @@ jobs:
               await github.rest.checks.create({
                 ...context.repo,
                 head_sha: context.sha,
-                name: require('path').basename(suite.path, '_test.dart').replaceAll('_', ' '),
+                name: `${require('path').basename(suite.path, '_test.dart').replaceAll('_', ' ')} (${process.env.RUNNER_OS})`,
                 conclusion: passedTests.length === tests.length ? 'success' : 'failure',
                 output: {
                   title: `${passedTests.length} of ${tests.length} passed`,

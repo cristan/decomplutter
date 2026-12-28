@@ -32,13 +32,13 @@ FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n
 DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 FUNCTION_WITHOUT_ZERO_NOTE = re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)
-CPU_SECONDS = 60
+MINUTES_FOR_DECOMPILED_TESTS = 3
 
 test_app, decomplutter, work = (pathlib.Path(argument).resolve() for argument in sys.argv[1:])
 
 
-def run(*command):
-    subprocess.run(command, cwd=work, check=True, stdout=sys.stderr)
+def run(command, *arguments):
+    subprocess.run([shutil.which(command), *arguments], cwd=work, check=True, stdout=sys.stderr)
 
 
 def copy_source():
@@ -70,7 +70,7 @@ def compile_app_with_tests():
 
 
 def decompile():
-    flutter = json.loads(subprocess.check_output(['flutter', '--version', '--machine']))
+    flutter = json.loads(subprocess.check_output([shutil.which('flutter'), '--version', '--machine']))
     shutil.rmtree(work / 'decompiled', ignore_errors=True)
     run(sys.executable, decomplutter / 'blutter.py', '--dart-version', f'{flutter["dartSdkVersion"]}_android_arm64',
         '--flutter-commit', flutter['frameworkRevision'], 'compiled/arm64-v8a/app.so', 'decompiled')
@@ -206,12 +206,14 @@ run('dart', 'test', 'lib/test')
 compile_app_with_tests()
 decompile()
 flaws_outside_functions = make_runnable()
-# dart test can't stop a loop that never ends.
-result = subprocess.run(['bash', '-c', f'ulimit -t {CPU_SECONDS}; exec dart test --file-reporter json:results.json lib/test'], cwd=work)
 flaws = [*flaws_outside_functions, *flaws_in_decompiled_tests(), *texts_missing_in_decompiled_code(), *variables_declared_twice(), *loop_variables_never_set(), *loop_variables_in_sync_generators(), *calls_with_context(), *unused_loads_from_closures(), *contexts_without_captured_parameter(), *captured_variables_without_name(),
          *required_parameters_not_declared_as_such(), *optional_parameters_left_out(), *undeclared_stack_parameters(), *functions_without_zero_note()]
-if result.returncode < 0:
-    flaws.append(f'dart test was stopped, probably because a test never ends: it gets {CPU_SECONDS} seconds of CPU time')
+# dart test can't stop a loop that never ends.
+try:
+    tests_failed = subprocess.run([shutil.which('dart'), 'test', '--file-reporter', 'json:results.json', 'lib/test'], cwd=work, timeout=MINUTES_FOR_DECOMPILED_TESTS * 60).returncode != 0
+except subprocess.TimeoutExpired:
+    tests_failed = True
+    flaws.append(f'dart test was stopped after {MINUTES_FOR_DECOMPILED_TESTS} minutes, probably because a test never ends')
 for flaw in flaws:
     print(flaw)
-sys.exit(result.returncode or bool(flaws))
+sys.exit(tests_failed or bool(flaws))
