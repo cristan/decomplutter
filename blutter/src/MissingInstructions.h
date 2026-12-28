@@ -74,6 +74,5 @@ private:
 	bool hasWritableResult(ILInstr* il);
 	bool isPartOfOtherStatement(ILInstr* il);
 	static bool isAllocation(ILInstr* il);
-	void addDefinitions(SsaValue* value, std::set<uint64_t>& addrs);
 	void addDefinitions(SsaValue* value, std::set<uint64_t>& addrs, std::set<const SsaValue*>& visited);
 };

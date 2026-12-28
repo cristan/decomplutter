@@ -38,8 +38,9 @@ MissingInstructions::MissingInstructions(const FunctionInstructions& code, const
 std::set<uint64_t> MissingInstructions::NextDefinitionsOf(const std::set<SsaValue*>& values) {
 	return withMoreAssemblyIfNeeded([&] {
 		std::set<uint64_t> addrs;
+		std::set<const SsaValue*> visited;
 		for (SsaValue* value : values)
-			addDefinitions(value, addrs);
+			addDefinitions(value, addrs, visited);
 		return notShownAmong(std::move(addrs));
 	});
 }
@@ -75,10 +76,11 @@ bool MissingInstructions::hasDart(const ILInstr* il) const {
 
 std::set<uint64_t> MissingInstructions::nextToShowAmong(const std::function<bool(const ILInstr*)>& predicate) {
 	std::set<uint64_t> readyAddrs, blockedAllocationAddrs, allocationAddrs, partAddrs, loadAddrs, blockingAddrs;
+	std::set<const SsaValue*> visited;
 	for (ILInstr* il : missing | std::views::values | std::views::filter(predicate)) {
 		if (const auto blocking = unwritableValuesReadBy(il); !blocking.empty()) {
 			for (SsaValue* value : blocking)
-				addDefinitions(value, blockingAddrs);
+				addDefinitions(value, blockingAddrs, visited);
 			continue;
 		}
 		(isLoadOrConversion(il) ? loadAddrs : isAllocation(il) ? (hasWritableResult(il) ? allocationAddrs : blockedAllocationAddrs) : isPartOfOtherStatement(il) ? partAddrs : readyAddrs).insert(il->Start());
@@ -298,11 +300,6 @@ bool MissingInstructions::isPartOfOtherStatement(ILInstr* il) {
 
 bool MissingInstructions::isAllocation(ILInstr* il) {
 	return il->Kind() == ILInstr::AllocateObject || (il->Kind() == ILInstr::Call && !callsOrStoresField(il));
-}
-
-void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& addrs) {
-	std::set<const SsaValue*> visited;
-	addDefinitions(value, addrs, visited);
 }
 
 void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& addrs, std::set<const SsaValue*>& visited) {
