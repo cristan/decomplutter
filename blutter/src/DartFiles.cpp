@@ -606,10 +606,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes);
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)
-			if (const auto members = abstractMembers.find(dartClass.classOfFields); members != abstractMembers.end()) {
-				dartClass.declarations.push_back(DartCode{ "// Added because code calls these members on this class, where the app has no code for them" });
+			if (const auto members = abstractMembers.find(dartClass.classOfFields); members != abstractMembers.end())
 				std::ranges::copy(members->second, std::back_inserter(dartClass.declarations));
-			}
 	for (const auto& dartFile : dartFiles)
 		for (const auto& dartClass : dartFile.classes) {
 			if (dartClass.header)
