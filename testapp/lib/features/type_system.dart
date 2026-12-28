@@ -370,6 +370,9 @@ class DatedLabel<D, T> extends Labeled<T> {
 
   @neverInline
   factory DatedLabel.withoutDate(T label) => DatedLabel(label, null);
+
+  @preferInline
+  D castToDate(Object? value) => value as D;
 }
 
 class LabeledList<E> extends Labeled<List<E>> {
@@ -404,6 +407,9 @@ Labeled<Object?> copyWithNullableTypeArgumentOfObject(Labeled<Object?> labeled) 
 
 @neverInline
 List<Object?> listWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.twoNulls();
+
+@neverInline
+Object? castToTypeArgumentOfNewObject<T>(T label, Object? value) => DatedLabel<int, T>(label, 3).castToDate(value);
 
 @neverInline
 Object? Function() closureOfInlinedMethodOfGenericClass(Labeled<Object?> labeled) => labeled.inlinedClosureReturningClassType();
@@ -563,6 +569,8 @@ void exerciseTypeSystem() {
   use(listWithTypeArgumentOfObject(unknown()));
   use(DatedLabel<int, String>.withoutDate(unknown()));
   use(DatedLabel<String, int>.withoutDate(unknown()));
+  use(castToTypeArgumentOfNewObject<int>(unknown(), unknown()));
+  use(castToTypeArgumentOfNewObject<String>(unknown(), unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

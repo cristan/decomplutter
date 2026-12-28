@@ -18,27 +18,25 @@ std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uin
 	std::set<uint64_t> functionTypeArgumentAddrs;
 	AddTypeParametersOfFunction(scope, code, code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kFunctionTypeArgumentsReg }), functionTypeArgumentAddrs);
 	if (type.ToDartSyntax(scope))
-		return CheckedType(type, scope, functionTypeArgumentAddrs, nullptr, nullptr);
+		return CheckedType(code, type, scope, functionTypeArgumentAddrs, nullptr, std::nullopt);
 	scope.namesByIndex = true;
-	if (typeArgumentsLoad == nullptr || usesTypeArgumentsOfThis || !type.ToDartSyntax(scope))
+	scope.positionsCountSuperclasses = typeArgumentsLoad == nullptr;
+	if (typeArguments == nullptr || usesTypeArgumentsOfThis || !type.ToDartSyntax(scope))
 		return std::nullopt;
-	SsaValue* typeArgumentsOwner = code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg);
-	return typeArgumentsOwner != nullptr ? std::optional(CheckedType(type, scope, functionTypeArgumentAddrs, typeArgumentsLoad, typeArgumentsOwner)) : std::nullopt;
+	const TypeArgumentsHolder holder = typeArgumentsLoad != nullptr ? TypeArgumentsHolder{ { (uint64_t)typeArgumentsLoad->Start(), typeArgumentsLoad->objReg }, true }
+		: TypeArgumentsHolder{ { checkAddr, A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg } }, false };
+	return code.ValueOf(holder.read) != nullptr ? std::optional(CheckedType(code, type, scope, functionTypeArgumentAddrs, typeArgumentsLoad, holder)) : std::nullopt;
 }
 
 std::optional<DartText> CheckedType::Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
-	const auto owner = typeArgumentsLoad != nullptr ? writeValue(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg, consumed) : std::nullopt;
-	if (typeArgumentsLoad != nullptr && !owner)
+	const auto holderText = holder ? holder->Text(code, writeValue, consumed) : std::nullopt;
+	if (holder && !holderText)
 		return std::nullopt;
 	consumed.instructions.insert(functionTypeArgumentAddrs.begin(), functionTypeArgumentAddrs.end());
 	auto scopeWithClassNames = scope;
 	scopeWithClassNames.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
 	const DartText text = type.ToDartSyntax(scopeWithClassNames).value();
-	return owner ? text + " /* of " + owner->text + " */" : text;
-}
-
-std::vector<SsaValue*> CheckedType::ReadValues() const {
-	return typeArgumentsOwner != nullptr ? std::vector{ typeArgumentsOwner } : std::vector<SsaValue*>{};
+	return holderText ? text + " /* of " + *holderText + " */" : text;
 }
 
 static std::vector<SsaValue*> valueAndReadsOf(SsaValue* value, const CheckedType& type) {
@@ -65,7 +63,7 @@ std::string TypeCheck::NameOr(const std::string& otherName) const {
 }
 
 bool TypeCheck::ChecksElementTypeOf(const SsaValue* list) const {
-	return type.TypeArgumentsOwner() == list && type.Type().ToDartSyntax(DartTypeScope{ .namesByIndex = true }) == "X0";
+	return type.ObjectWithTypeArguments() == list && type.Type().ToDartSyntax(DartTypeScope{ .namesByIndex = true }) == "X0";
 }
 
 std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
