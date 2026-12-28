@@ -7,21 +7,6 @@
 
 namespace {
 
-// The element count AllocateArray is called with: a Smi constant in r2.
-std::optional<int64_t> allocatedLength(const FunctionInstructions& code, ILInstr* alloc) {
-	SsaValue* length = code.ValueReadAt(alloc->Start(), A64::Register::R2);
-	ILInstr* load = length != nullptr ? code.DefinitionOf(length) : nullptr;
-	if (load == nullptr || load->Kind() != ILInstr::LoadValue)
-		return std::nullopt;
-	VarValue* smi = static_cast<LoadValueInstr*>(load)->GetValue().Value();
-	if (smi == nullptr || !smi->HasValue() || smi->RawTypeId() != dart::kIntegerCid)
-		return std::nullopt;
-	const int64_t raw = static_cast<VarInteger*>(smi)->val;
-	if (raw <= 0 || (raw & ((int64_t{ 1 } << dart::kSmiTagSize) - 1)) != 0)
-		return std::nullopt;
-	return raw >> dart::kSmiTagSize;
-}
-
 struct ElementStore {
 	A64::Register arrReg;
 	int64_t index;
@@ -82,8 +67,8 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, S
 	ILInstr* alloc = code.DefinitionOf(array);
 	if (alloc == nullptr || !IsCallTo(alloc, "AllocateArrayStub"))
 		return std::nullopt;
-	const auto length = allocatedLength(code, alloc);
-	if (!length)
+	const auto length = code.LengthOfListCreatedBy(alloc);
+	if (!length || !length->constant || length->constant == 0)
 		return std::nullopt;
 
 	FilledArray filled{ .instructionAddrs = { alloc->Start(), useAddr } };
@@ -103,7 +88,7 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, S
 	for (const auto& [use, usedValue] : reaching.useOf)
 		if (usedValue == array && !filled.instructionAddrs.contains(use.first) && !isHiddenFromDart(use.first))
 			return std::nullopt;
-	if ((int64_t)elementAt.size() != *length || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length - 1)
+	if ((int64_t)elementAt.size() != *length->constant || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length->constant - 1)
 		return std::nullopt;
 	for (auto& element : elementAt | std::views::values)
 		filled.elements.push_back(std::move(element));

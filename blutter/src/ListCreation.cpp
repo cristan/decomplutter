@@ -8,13 +8,6 @@
 
 namespace {
 
-struct ListLength {
-	std::optional<int64_t> constant;
-	A64::Register reg;
-	// Null for a constant.
-	SsaValue* value;
-};
-
 // The creation of a list with a fixed length, such as `Float64List(16)` or `List<Object?>.filled(8, null)`.
 class ListCreation : public Operation {
 public:
@@ -44,15 +37,6 @@ private:
 	ListLength length;
 };
 
-std::optional<ListLength> lengthPassedIn(const FunctionInstructions& code, const CallInstr* call, A64::Register reg) {
-	SsaValue* object = code.ValueReadAt(call->Start(), reg);
-	if (object == nullptr)
-		return std::nullopt;
-	if (const auto immediate = Immediate(code.LoadedConstant(object)))
-		return ListLength{ *immediate >> dart::kSmiTagSize, reg, nullptr };
-	return ListLength{ std::nullopt, reg, object };
-}
-
 bool canHoldNull(const VarValue* typeArguments) {
 	if (typeArguments == nullptr)
 		return false;
@@ -80,7 +64,7 @@ std::unique_ptr<Operation> FindListCreation(const FunctionInstructions& code, Ca
 	const auto types = privateClass->second.cls->TypesOfObjects();
 	const auto publicClass = std::ranges::find_if(types, [&](const DartClass* type) { return "_" + type->Name() == privateClass->second.cls->Name(); });
 	auto typeArguments = isTypedData ? std::nullopt : std::optional(PassedTypeArguments(code, contexts, { (uint64_t)call->Start(), A64::Register::R1 }, 0, 1));
-	const auto length = lengthPassedIn(code, call, isTypedData ? A64::Register::R4 : A64::Register::R2);
+	const auto length = code.LengthOfListCreatedBy(call);
 	if (publicClass == types.end() || !length || (typeArguments && !canHoldNull(typeArguments->ConstantSource())))
 		return nullptr;
 	SsaValue* list = code.ResultOfCallAt(call->Start());

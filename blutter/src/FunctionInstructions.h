@@ -92,6 +92,13 @@ struct RegisterRead {
 // Returns the values and, for each that depends on the path, what it can be on each path.
 std::set<SsaValue*> PossibleValuesOf(std::vector<SsaValue*> values);
 
+struct ListLength {
+	std::optional<int64_t> constant;
+	A64::Register reg;
+	// Null for a constant.
+	SsaValue* value;
+};
+
 // A function with its instructions, what can run between them, and the values and constants they read from registers and the stack.
 class FunctionInstructions {
 public:
@@ -153,6 +160,7 @@ public:
 	DartClass* ClassOfObjectCreatedBy(ILInstr* il) const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
+	std::optional<ListLength> LengthOfListCreatedBy(ILInstr* il) const;
 	// Returns false for a store in typed data, where 32 bits can be part of an unboxed int.
 	bool StoresObject(const StoreFieldInstr& store) const;
 	bool ReadsLengthOfTypedData(const SsaValue* object) const;

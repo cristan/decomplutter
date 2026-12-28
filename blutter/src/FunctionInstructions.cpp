@@ -257,6 +257,18 @@ intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) cons
 	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;
 }
 
+std::optional<ListLength> FunctionInstructions::LengthOfListCreatedBy(ILInstr* il) const {
+	const auto classId = classIdOfListCreatedBy(il);
+	const bool isTypedData = dart::IsTypedDataClassId(classId);
+	const A64::Register reg = isTypedData ? A64::Register::R4 : A64::Register::R2;
+	SsaValue* object = isTypedData || classId == dart::kArrayCid ? ValueReadAt(il->Start(), reg) : nullptr;
+	if (object == nullptr)
+		return std::nullopt;
+	if (const auto immediate = Immediate(LoadedConstant(object)))
+		return ListLength{ *immediate >> dart::kSmiTagSize, reg, nullptr };
+	return ListLength{ std::nullopt, reg, object };
+}
+
 bool FunctionInstructions::StoresObject(const StoreFieldInstr& store) const {
 	const SsaValue* object = ValueReadAt(store.Start(), store.objReg);
 	const auto offset = (int32_t)store.offset + dart::kHeapObjectTag;
