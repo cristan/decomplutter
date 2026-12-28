@@ -279,11 +279,15 @@ std::optional<ListLength> FunctionInstructions::LengthOfListCreatedBy(ILInstr* i
 bool FunctionInstructions::StoresObject(const StoreFieldInstr& store) const {
 	const SsaValue* object = ValueReadAt(store.Start(), store.objReg);
 	const auto offset = (int32_t)store.offset + dart::kHeapObjectTag;
-	if (object == nullptr || store.size != dart::kCompressedWordSize || dart::kCompressedWordSize == sizeof(int64_t) || offset % dart::kCompressedWordSize != 0 || dart::IsTypedDataClassId(ClassIdOfCreatedList(object)))
-		return false;
-	if (const auto* load = FieldLoadOf(object); load != nullptr && load->size != dart::kCompressedWordSize)
+	if (object == nullptr || store.size != dart::kCompressedWordSize || dart::kCompressedWordSize == sizeof(int64_t) || offset % dart::kCompressedWordSize != 0 || dart::IsTypedDataClassId(ClassIdOfCreatedList(object)) || IsReadFromUnboxedField(object))
 		return false;
 	return offset < dart::UntaggedTypedData::payload_offset() || !ReadsLengthOfTypedData(object);
+}
+
+bool FunctionInstructions::IsReadFromUnboxedField(const SsaValue* value) const {
+	const auto* load = FieldLoadOf(value);
+	// A stack frame, which code reads at negative offsets, holds objects as 64 bits too.
+	return load != nullptr && load->size != dart::kCompressedWordSize && (int32_t)load->offset >= 0;
 }
 
 // Code reads the length of typed data from elsewhere before it stores an element.

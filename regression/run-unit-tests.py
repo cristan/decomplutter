@@ -37,6 +37,7 @@ REGISTER_WITHOUT_ITS_VALUE = re.compile(r'^ *// (.*asm\(.*\b((?:r|d|sp)\d+): \2\
 COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d+)"\))')
 FUNCTIONS_WITH_UNCLEAR_NUMBERS = {
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
+    'that the function writes 8080': ('collections.dart', re.compile(r'^\w+ byteDataWrite\((?:(?!^}|\b8080\b(?! /\*))[\s\S])*^}', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
 }
 MINUTES_FOR_DECOMPILED_TESTS = 3

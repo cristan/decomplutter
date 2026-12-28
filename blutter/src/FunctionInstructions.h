@@ -170,6 +170,8 @@ public:
 	std::optional<ListLength> LengthOfListCreatedBy(ILInstr* il) const;
 	// Returns false for a store in typed data, where 32 bits can be part of an unboxed int.
 	bool StoresObject(const StoreFieldInstr& store) const;
+	// With compressed pointers, returns whether the value comes from a field that holds an address or a number instead of an object.
+	bool IsReadFromUnboxedField(const SsaValue* value) const;
 	bool ReadsLengthOfTypedData(const SsaValue* object) const;
 	// Returns the int that the store puts in the field or list when the code loads it as an immediate.
 	std::optional<int64_t> ConstantIntStoredBy(const StoreFieldInstr& store) const;

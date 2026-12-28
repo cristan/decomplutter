@@ -561,6 +561,8 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 }
 
 std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
+	if (code.IsReadFromUnboxedField(object))
+		return std::nullopt;
 	const bool isOfThis = contexts.IsThis(object);
 	if (!describesUnwritableValues && (isOfThis ? offset == contexts.ThisClass()->TypeArgumentsOffset() : types.IsKnownClosure(object)))
 		return std::nullopt;

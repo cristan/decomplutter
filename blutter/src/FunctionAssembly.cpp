@@ -151,10 +151,13 @@ std::string FunctionAssembly::TextOf(ILInstr* il) const
 		operands.erase(operands.find_last_of(',') != std::string::npos ? operands.find_last_of(',') : 0);
 	if (!operands.empty())
 		text += " " + operands;
-	const auto fieldOf = [](uint32_t offset) { return std::format("field_{:x}", offset + dart::kHeapObjectTag); };
+	const auto fieldOf = [&](A64::Register objReg, uint32_t offset) {
+		const auto* object = code.ValueReadAt(il->Start(), objReg);
+		return object != nullptr && code.IsReadFromUnboxedField(object) ? std::string() : std::format("field_{:x}", offset + dart::kHeapObjectTag);
+	};
 	const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown ? std::string() : "element " + idx.Name(); };
-	const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->offset)
-		: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->offset)
+	const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->objReg, static_cast<LoadFieldInstr*>(il)->offset)
+		: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->objReg, static_cast<StoreFieldInstr*>(il)->offset)
 		: il->Kind() == ILInstr::LoadArrayElement ? elementOf(static_cast<LoadArrayElementInstr*>(il)->idx, static_cast<LoadArrayElementInstr*>(il)->arrayOp)
 		: il->Kind() == ILInstr::StoreArrayElement ? elementOf(static_cast<StoreArrayElementInstr*>(il)->idx, static_cast<StoreArrayElementInstr*>(il)->arrayOp) : annotationOf(asmText);
 	return text + (annotation.empty() ? "" : "  // " + annotation) + variableOf(il);

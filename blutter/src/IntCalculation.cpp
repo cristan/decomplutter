@@ -220,8 +220,11 @@ bool HoldsUnboxedInt(const FunctionInstructions& code, SsaValue* value, bool ign
 		case ILInstr::BinaryOp:
 			// A 32-bit shift can double a Smi, to index the arguments descriptor.
 			return (MayMakeSmi(reader) && static_cast<const BinaryOpInstr*>(reader)->width == sizeof(int64_t)) || CalculatedInt(code, reader) != nullptr;
-		case ILInstr::StoreField:
-			return static_cast<const StoreFieldInstr*>(reader)->size > dart::kCompressedWordSize && read.first.second == (int)static_cast<const StoreFieldInstr*>(reader)->valReg;
+		case ILInstr::StoreField: {
+			const auto* store = static_cast<const StoreFieldInstr*>(reader);
+			const auto* object = code.ValueReadAt(store->Start(), store->objReg);
+			return (store->size > dart::kCompressedWordSize || (object != nullptr && code.IsReadFromUnboxedField(object))) && read.first.second == (int)store->valReg;
+		}
 		case ILInstr::Compare: {
 			const auto* compare = static_cast<const CompareInstr*>(reader);
 			const bool testsBool = compare->op == CompareInstr::Op::Tst && compare->rhs.kind == CompareInstr::Operand::Imm && compare->rhs.imm == dart::kBoolValueMask;

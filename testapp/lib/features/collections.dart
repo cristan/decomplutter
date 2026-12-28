@@ -467,6 +467,9 @@ int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 @neverInline
 int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 
+@neverInline
+ByteData byteDataWrite() => ByteData(400)..setUint32(5, 8080, Endian.little);
+
 @entryPoint
 void exerciseCollections() {
   use(listLiteral(unknown()));
@@ -559,4 +562,5 @@ void exerciseCollections() {
   use(storedInInt32List(unknown(), unknown()));
   use(int32ListDecrement(unknown()));
   use(byteDataRead(unknown()));
+  use(byteDataWrite());
 }
