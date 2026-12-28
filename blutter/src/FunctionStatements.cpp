@@ -30,7 +30,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, const D
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues),
 	lateFinalAssignments(describesUnwritableValues ? std::vector<LateFinalAssignment>{} : lateFinalAssignmentsToWrite(code, shownAssembly)), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
-	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues, capturedVariableDeclarations),
+	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues), stores(code, contexts, names, values, capturedVariableDeclarations),
 	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, contexts, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
@@ -311,10 +311,10 @@ void FunctionStatements::writeDirectCall(CallInstr* call) {
 }
 
 std::optional<DartText> FunctionStatements::writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed) {
-	const auto assignment = values.FieldStore(store, storeConsumed);
+	const auto assignment = stores.FieldStore(store, storeConsumed);
 	if (!assignment)
 		return std::nullopt;
-	if (values.SetsOwnField(store)) {
+	if (stores.SetsOwnField(store)) {
 		const auto& argNumbers = storeConsumed.argNumbers;
 		const bool isParameter = argNumbers.size() == 1 && assignment->value == DartText(code.Params().NameOfArg(*argNumbers.begin()));
 		ownFieldStoreAt.insert_or_assign(store->Start(), OwnFieldStore{ (int32_t)store->offset + dart::kHeapObjectTag, *assignment, isParameter ? std::optional(*argNumbers.begin()) : std::nullopt });
@@ -336,7 +336,7 @@ void FunctionStatements::writeStores() {
 			continue;
 		}
 		const bool storesInContext = fieldStore != nullptr && contexts.IsContext(object);
-		if (const auto unsetFieldComment = fieldStore != nullptr ? values.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
+		if (const auto unsetFieldComment = fieldStore != nullptr ? stores.UnsetLateFieldComment(fieldStore, storeConsumed) : std::nullopt) {
 			storeConsumed.instructions.insert(il->Start());
 			consume(il->Start(), storeConsumed);
 			if (*unsetFieldComment == DartText())
@@ -346,15 +346,15 @@ void FunctionStatements::writeStores() {
 			continue;
 		}
 		auto store = storesInContext && contexts.StoresParentOrThis(fieldStore) ? DartText()
-			: storesInContext ? values.CapturedVariableStore(fieldStore, storeConsumed)
+			: storesInContext ? stores.CapturedVariableStore(fieldStore, storeConsumed)
 			: fieldStore != nullptr && arguments.StoresOwnTypeArgumentsInClosure(fieldStore, storeConsumed) ? DartText()
 			: fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
-			: elementStore != nullptr ? values.CreatedListStore(elementStore, storeConsumed)
-			: il->Kind() == ILInstr::StoreStaticField ? values.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il), storeConsumed)
-			: values.VariablesStartingAsNull(il);
+			: elementStore != nullptr ? stores.CreatedListStore(elementStore, storeConsumed)
+			: il->Kind() == ILInstr::StoreStaticField ? stores.StaticFieldStore(static_cast<StoreStaticFieldInstr*>(il), storeConsumed)
+			: stores.VariablesStartingAsNull(il);
 		if (describesUnwritableValues && (!store || *store == DartText()))
 			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
-				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)
+				: elementStore != nullptr ? stores.ArrayStore(elementStore, storeConsumed)
 				: std::nullopt;
 		const auto lateFinalAssignment = std::ranges::find(lateFinalAssignments, il, &LateFinalAssignment::store);
 		if (!store) {
@@ -364,7 +364,7 @@ void FunctionStatements::writeStores() {
 		}
 		if (lateFinalAssignment != lateFinalAssignments.end()) {
 			storeConsumed.instructions.insert(lateFinalAssignment->checkAddrs.begin(), lateFinalAssignment->checkAddrs.end());
-			*store += values.LateFinalComment(*lateFinalAssignment);
+			*store += stores.LateFinalComment(*lateFinalAssignment);
 		}
 		consume(il->Start(), storeConsumed);
 		if (*store == DartText()) {

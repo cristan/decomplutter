@@ -9,11 +9,9 @@
 #include "DartStub.h"
 #include "DecompilationContext.h"
 #include "EvaluationOrder.h"
-#include "FieldStore.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "LateFieldRead.h"
-#include "LateFinalAssignment.h"
 #include "NullChecks.h"
 #include "TypeArguments.h"
 #include "DartClass.h"
@@ -51,15 +49,6 @@ std::string commonType(const std::vector<std::optional<std::string>>& types) {
 	return *nonNullTypes.begin() + (hasNull ? "?" : "");
 }
 
-int64_t listElementSize(intptr_t classId) {
-	return dart::IsTypedDataClassId(classId) ? dart::TypedDataBase::ElementSizeInBytes(classId) : dart::kCompressedWordSize;
-}
-
-// The bits of 0.0 are those of the int 0.
-bool storesZeroDouble(intptr_t listClassId, A64::Register valReg) {
-	return valReg == A64::Register::ZR && (listClassId == dart::kTypedDataFloat32ArrayCid || listClassId == dart::kTypedDataFloat64ArrayCid);
-}
-
 Expression lowest32BitsOf(const Expression& number) {
 	return { operandText(number, kBitwiseAndPrecedence) + " & 0xffffffff", kBitwiseAndPrecedence };
 }
@@ -77,9 +66,9 @@ bool mayBeSmi(const VarValue* value) {
 }  // namespace
 
 FunctionValues::FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
+	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues)
 	: code(code), cfg(code.Cfg()), il_insns(code.All()), reaching(code.Reaching()),
-	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), types(code, decompilationContext, contexts, operations, order), doubles(code, order, shown, types, ObjectValueWriter()), describesUnwritableValues(describesUnwritableValues), capturedVariableDeclarations(capturedVariableDeclarations), takenNames(contexts.VariableNames()) {
+	decompilationContext(decompilationContext), contexts(contexts), names(names), nameOfClosure(nameOfClosure), operations(operations), order(order), nullChecks(nullChecks), shown(shown), types(code, decompilationContext, contexts, operations, order), doubles(code, order, shown, types, ObjectValueWriter()), describesUnwritableValues(describesUnwritableValues), takenNames(contexts.VariableNames()) {
 	takenNames.merge(code.Params().KnownNames());
 	for (const auto& name : std::views::values(nameOfClosure))
 		takenNames.insert(name);
@@ -178,7 +167,7 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 	}
 	case ILInstr::LoadArrayElement: {
 		auto* load = static_cast<LoadArrayElementInstr*>(il);
-		return arrayElement(il->Start(), load->arrReg, load->idx, load->arrayOp, consumed);
+		return ArrayElement(il->Start(), load->arrReg, load->idx, load->arrayOp, consumed);
 	}
 	default:
 		return std::nullopt;
@@ -406,7 +395,7 @@ std::optional<Expression> FunctionValues::Uint32At(uint64_t addr, A64::Register 
 	return number && value != nullptr && !order.Uint32().FitsIn32Bits(value) ? lowest32BitsOf(*number) : number;
 }
 
-std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {
+std::optional<Expression> FunctionValues::ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {
 	const auto arrayText = ObjectAt(addr, array, consumed);
 	const auto* indexValue = index.kind == VarStorage::Register ? code.ValueReadAt(addr, index.reg) : nullptr;
 	const auto constantIndex = Immediate(indexValue != nullptr ? code.LoadedConstant(indexValue) : nullptr);
@@ -416,23 +405,6 @@ std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Regis
 		return std::nullopt;
 	const auto text = operandText(*arrayText, kPrimaryPrecedence);
 	return Expression{ arrayOp.arrType == ArrayOp::String && arrayOp.isLoad ? text + ".codeUnitAt(" + indexText->text + ")" : text + "[" + indexText->text + "]", kPrimaryPrecedence };
-}
-
-std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
-	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
-	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
-	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
-}
-
-std::optional<DartText> FunctionValues::CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed) {
-	const auto* list = code.ValueReadAt(store->Start(), store->arrReg);
-	const auto cid = list != nullptr ? code.ClassIdOfCreatedList(list) : dart::kIllegalCid;
-	if (cid == dart::kIllegalCid || store->arrayOp.arrType == ArrayOp::Unknown || store->arrayOp.size != listElementSize(cid))
-		return std::nullopt;
-	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
-	const auto constantInt = code.ConstantIntStoredBy(*store);
-	const auto value = storesZeroDouble(cid, store->valReg) ? std::optional<DartText>("0.0") : constantInt ? std::to_string(*constantInt) : storedValue(store->Start(), store->valReg, consumed);
-	return element && value ? std::optional(element->text + " = " + *value) : std::nullopt;
 }
 
 std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consumed& consumed) {
@@ -450,96 +422,8 @@ std::optional<Expression> FunctionValues::writableValue(SsaValue* value, Consume
 	return object;
 }
 
-std::optional<FieldAssignment> FunctionValues::FieldStore(StoreFieldInstr* store, Consumed& consumed) {
-	// A field holds a number as an object or as 64 bits, so 32 bits of it go to an element of typed data.
-	const auto* stored = code.ValueReadAt(store->Start(), store->valReg);
-	if (const auto* definition = stored != nullptr ? code.DefinitionOf(stored) : nullptr; store->size == 4 && (store->valReg.IsDecimal() || (definition != nullptr && definition->Kind() == ILInstr::LoadInt32)))
-		return std::nullopt;
-	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (object != nullptr && store->size == 4 && (int32_t)store->offset + dart::kHeapObjectTag >= dart::UntaggedTypedData::payload_offset() && (store->valReg == A64::Register::ZR || code.ConstantIntStoredBy(*store)) && mayBeTypedData(object))
-		return std::nullopt;
-	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	const auto field = object != nullptr ? fieldAccessText(object, offset, store->size, true, consumed) : std::nullopt;
-	if (!field)
-		return std::nullopt;
-	const auto cid = code.ClassIdOfCreatedList(object);
-	if (storesZeroDouble(cid, store->valReg))
-		return FieldAssignment{ *field, "0.0" };
-	if (store->valReg == A64::Register::ZR && store->size > dart::kCompressedWordSize && !dart::IsTypedDataClassId(cid))
-		return FieldAssignment{ *field, zeroInUnboxedField(types.ClassWithFieldsOf(object), offset) };
-	const auto value = storedValue(*store, consumed);
-	return value ? std::optional(FieldAssignment{ *field, *value }) : std::nullopt;
-}
-
-bool FunctionValues::SetsOwnField(StoreFieldInstr* store) {
-	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (object == nullptr || !contexts.IsThis(object))
-		return false;
-	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	const auto* field = contexts.ThisClass()->InstanceField(offset);
-	return field != nullptr ? !field->IsLate() : contexts.ThisClass()->HoldsDroppedField(offset);
-}
-
-bool FunctionValues::mayBeTypedData(SsaValue* object) {
-	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && types.ClassWithFieldsOf(object) == nullptr && code.ReadsLengthOfTypedData(object);
-}
-
-std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {
-	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (!code.MarksLateFieldAsNotSet(*store) || object == nullptr)
-		return std::nullopt;
-	if (const auto variable = contexts.VariableAt(store))
-		return capturedVariableDeclarations == CapturedVariableDeclarations::AboveClosures ? std::optional("/* " + variable->name + ": late, not set */") : std::nullopt;
-	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	if (names.IsWrittenAsLate(types.ClassWithFieldsOf(object), offset) || code.IsFieldAlwaysSetAfter(*store))
-		return DartText();
-	const auto field = fieldAccessText(object, offset, store->size, false, consumed);
-	return field ? std::optional("/* " + *field + ": late, not set */") : std::nullopt;
-}
-
-std::string FunctionValues::LateFinalComment(const LateFinalAssignment& assignment) {
-	const auto* store = assignment.store;
-	const bool needsNoComment = names.IsWrittenAsLate(types.ClassWithFieldsOf(code.ValueReadAt(store->Start(), store->objReg)), (int32_t)store->offset + dart::kHeapObjectTag);
-	return needsNoComment ? "" : " /* late final " + assignment.fieldName + " */";
-}
-
-std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {
-	const auto variable = contexts.VariableAt(store);
-	const auto value = variable ? storedValue(*store, consumed) : std::nullopt;
-	if (!value)
-		return std::nullopt;
-	if (*value == DartText(variable->name))
-		return DartText();
-	const std::string declaration = capturedVariableDeclarations == CapturedVariableDeclarations::AboveClosures || !contexts.IsDeclaration(store) ? "" : variable->isFinal ? "final " : "dynamic ";
-	return declaration + variable->name + " = " + *value;
-}
-
-std::optional<DartText> FunctionValues::VariablesStartingAsNull(ILInstr* il) const {
-	if (!allocatesContext(il))
-		return std::nullopt;
-	SsaValue* allocation = code.ResultOfCallAt(il->Start());
-	const auto variables = contexts.UndeclaredVariables(allocation);
-	DartText text;
-	if (capturedVariableDeclarations == CapturedVariableDeclarations::InBody)
-		for (const auto& variable : variables)
-			text += (text == "" ? "dynamic " : ", ") + variable;
-	else if (!variables.empty() && contexts.IsAllocatedInLoop(allocation)) {
-		for (const auto& variable : variables)
-			text += variable + " = ";
-		text += "null";
-	}
-	return text;
-}
-
 bool FunctionValues::NeedsVariable(SsaValue* closure, const DartFunction& fn) const {
 	return !isAnonymous(fn) || !order.IsUsedOnceInItsLoop(closure);
-}
-
-std::optional<DartText> FunctionValues::StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed) {
-	const auto* field = code.App().StaticFieldAt(store->fieldOffset);
-	const auto name = field != nullptr && !field->IsFinal() ? names.StaticFieldName(*field, true, consumed) : std::nullopt;
-	const auto value = storedValue(store->Start(), store->valReg, consumed);
-	return name && value ? std::optional(*name + " = " + *value) : std::nullopt;
 }
 
 std::optional<CheckedReadStatement> FunctionValues::NullCheckStatement(ILInstr* compare, Consumed& consumed) {
@@ -739,17 +623,6 @@ std::optional<Expression> FunctionValues::expressionOf(const ReturnValueRender& 
 	return expression;
 }
 
-std::optional<DartText> FunctionValues::storedValue(const StoreFieldInstr& store, Consumed& consumed) {
-	const auto constantInt = code.ConstantIntStoredBy(store);
-	return constantInt ? std::to_string(*constantInt) : storedValue(store.Start(), store.valReg, consumed);
-}
-
-// Returns the Dart of the value that the instruction at the address stores from the register.
-std::optional<DartText> FunctionValues::storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed) {
-	const auto value = ObjectAt(storeAddr, valReg, consumed);
-	return value ? std::optional(value->text) : std::nullopt;
-}
-
 bool FunctionValues::isInPromotableVariable(SsaValue* value) {
 	auto* load = code.FieldLoadOf(value);
 	const auto captured = load != nullptr ? contexts.VariableAt(load) : std::nullopt;
@@ -919,7 +792,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	Consumed fieldConsumed;
 	std::optional<DartText> field;
 	if (!isLength)
-		field = fieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, false, fieldConsumed);
+		field = FieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, false, fieldConsumed);
 	else if (const auto objectText = ObjectValue(object, fieldConsumed))
 		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
 	const auto readsChangedVariable = [&](uint64_t addr) {
@@ -962,7 +835,7 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 	return offset >= elementsOffset && size == elementSize ? std::optional((offset - elementsOffset) / elementSize) : std::nullopt;
 }
 
-std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
+std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed) {
 	const bool isOfThis = contexts.IsThis(object);
 	if (!describesUnwritableValues && (isOfThis ? offset == contexts.ThisClass()->TypeArgumentsOffset() : types.IsKnownClosure(object)))
 		return std::nullopt;

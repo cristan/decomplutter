@@ -161,6 +161,8 @@ set(SRCS
     StackParameters_arm64.cpp
     StackParams.cpp
     StackParams.h
+    StoreWriter.cpp
+    StoreWriter.h
     StringInterpolation.cpp
     TryBlocks.cpp
     TryBlocks.h

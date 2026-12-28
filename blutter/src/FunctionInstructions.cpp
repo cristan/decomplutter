@@ -44,6 +44,10 @@ intptr_t classIdOfListCreatedBy(ILInstr* il) {
 	return callee != nullptr && callee->IsStub() ? callee->AsStub()->CreatedListClassId() : dart::kIllegalCid;
 }
 
+int64_t listElementSize(intptr_t classId) {
+	return dart::IsTypedDataClassId(classId) ? dart::TypedDataBase::ElementSizeInBytes(classId) : dart::kCompressedWordSize;
+}
+
 bool callsOrStoresField(ILInstr* il) {
 	if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)
 		return false;

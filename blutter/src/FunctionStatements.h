@@ -9,6 +9,7 @@
 #include "LateFinalAssignment.h"
 #include "NullChecks.h"
 #include "Operation.h"
+#include "StoreWriter.h"
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -71,6 +72,7 @@ private:
 	const EvaluationOrder order;
 	NullChecks nullChecks;
 	FunctionValues values;
+	StoreWriter stores;
 	CallArguments arguments;
 	CallWriter calls;
 	AsmWriter asmWriter;

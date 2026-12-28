@@ -23,16 +23,9 @@ class FunctionContexts;
 struct ClassIdTest;
 struct DecompilationContext;
 struct LateFieldRead;
-struct LateFinalAssignment;
 struct Loop;
 class NullChecks;
 struct ShownAssembly;
-
-// Such as `this.member` and the value that a store sets it to.
-struct FieldAssignment {
-	DartText field;
-	DartText value;
-};
 
 struct CheckedReadStatement {
 	DartText text;
@@ -71,14 +64,12 @@ struct NamedResult {
 	std::optional<std::string> variable;
 };
 
-enum class CapturedVariableDeclarations { InBody, AboveClosures };
-
 // Writes values a function computes as Dart expressions,
 // collecting the addresses of the instructions that an expression stands for in its place.
 class FunctionValues {
 public:
 	FunctionValues(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
-		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations);
+		const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const EvaluationOrder& order, NullChecks& nullChecks, const ShownAssembly& shown, bool describesUnwritableValues);
 
 	ValueWriter ObjectValueWriter() {
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
@@ -100,6 +91,8 @@ public:
 	std::optional<SwitchedValue> ValueSwitchedOnBy(const JumpThroughTableInstr* jump, Consumed& consumed);
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
+	std::optional<Expression> ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
+	std::optional<DartText> FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
@@ -107,20 +100,6 @@ public:
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
-	std::optional<FieldAssignment> FieldStore(StoreFieldInstr* store, Consumed& consumed);
-	// Returns whether the store sets a field that the class declares, other than a late one, of `this`.
-	bool SetsOwnField(StoreFieldInstr* store);
-	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
-	std::optional<DartText> CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed);
-	// Returns a comment for a store that leaves a late field unset, empty when the field's declaration already says that it is late.
-	std::optional<DartText> UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed);
-	// Returns for example ` /* late final _token */`, or nothing when the field's declaration already says so.
-	std::string LateFinalComment(const LateFinalAssignment& assignment);
-	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed);
-	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
-	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
-	std::optional<DartText> StaticFieldStore(StoreStaticFieldInstr* store, Consumed& consumed);
-	std::optional<DartText> VariablesStartingAsNull(ILInstr* il) const;
 	std::optional<CheckedReadStatement> NullCheckStatement(ILInstr* compare, Consumed& consumed);
 	std::optional<CheckedReadStatement> LateFieldReadStatement(ILInstr* load, Consumed& consumed);
 	// Returns the read of a field whose type the code checks, or that something may change before the code uses the value, if that read can be written.
@@ -167,7 +146,6 @@ private:
 	ValueTypes types;
 	DoubleWriter doubles;
 	bool describesUnwritableValues;
-	CapturedVariableDeclarations capturedVariableDeclarations;
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
 	std::map<SsaValue*, JoinVariable> joinVariables;
@@ -189,13 +167,10 @@ private:
 	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
-	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> constantOrParameter(SsaValue* value, Consumed& consumed) const;
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;
 	std::optional<Expression> tearOffOrObject(const VarValue* constant, Consumed& consumed) const;
-	std::optional<DartText> storedValue(const StoreFieldInstr& store, Consumed& consumed);
-	std::optional<DartText> storedValue(uint64_t storeAddr, A64::Register valReg, Consumed& consumed);
 	bool isInPromotableVariable(SsaValue* value);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
 	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed);
@@ -207,9 +182,7 @@ private:
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	bool isComparedWithSentinel(const SsaValue* value) const;
-	bool mayBeTypedData(SsaValue* object);
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
-	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);

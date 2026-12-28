@@ -33,6 +33,8 @@ bool clonesContext(ILInstr* il);
 // Returns kIllegalCid when the instruction doesn't create a list.
 intptr_t classIdOfListCreatedBy(ILInstr* il);
 
+int64_t listElementSize(intptr_t classId);
+
 // Returns whether the instruction stores a field or makes a call.
 // Calls of the stubs that allocate an object, a closure, a context or a list don't count, as those can't change a field.
 bool callsOrStoresField(ILInstr* il);
