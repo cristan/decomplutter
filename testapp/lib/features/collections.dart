@@ -480,6 +480,22 @@ int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 int listElementAtLargeOffset(List<int> codes) => codes[62];
 
 @neverInline
+int? listIndexAfterHigherIndex(List<int?> ports, int port) {
+  ports[2] = port;
+  ports[1] = 53317;
+  return ports[0];
+}
+
+@neverInline
+int firstElementReadInLoopFromOne(List<String?> names) {
+  var count = 1;
+  for (var index = 1; index < names.length; index++) {
+    if (names[index] == names[0]) count++;
+  }
+  return count;
+}
+
+@neverInline
 int elementOfUint32ListParameterAtLargeOffset(Uint32List numbers) => numbers[70];
 
 @neverInline
@@ -620,4 +636,6 @@ void exerciseCollections() {
   use(packet.fourBytesReadAtTwoOffsets());
   use(listElementAtLargeOffset(longListLiteral()));
   use(typedListElementsAtLargeOffset(unknown()));
+  use(listIndexAfterHigherIndex(listFilledIndexAssignment(unknown()), unknown()));
+  use(firstElementReadInLoopFromOne(listFilledWithName(unknown(), unknown())));
 }

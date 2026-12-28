@@ -230,6 +230,7 @@ public:
 					if (check->index.constant)
 						checkedIndexes.insert(*check->index.constant);
 				}
+		findArrays();
 		for (const auto& il : code.All())
 			if (const auto element = code.IsReachable(il->Start()) ? typedDataElement(il) : std::nullopt) {
 				const auto* typedData = code.ValueReadAt(il->Start(), element->arrReg);
@@ -377,6 +378,8 @@ public:
 private:
 	const FunctionInstructions& code;
 	std::unordered_set<const SsaValue*> objectsWithLength;
+	// The addresses of the accesses that only an array can have, so not another class with a field at the same offset.
+	std::unordered_map<const SsaValue*, std::vector<uint64_t>> arrayAccessAddrs;
 	// The constant indexes that the code compares with the length, for all typed data with an index check.
 	std::unordered_map<const SsaValue*, std::set<int64_t>> checkedIndexesOfTypedData;
 	// The largest constant index that the code accesses, for each number of bytes that it accesses at once.
@@ -384,6 +387,38 @@ private:
 	// Whether the elements are doubles.
 	// Has no typed data in which the code only stores zeros, as 0 and 0.0 are the same bits.
 	std::unordered_map<const SsaValue*, bool> holdsDoubles;
+
+	void findArrays() {
+		std::unordered_map<const SsaValue*, std::vector<uint64_t>> checkAddrs;
+		for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
+			if (const auto found = IndexCheckAndListAtEndOf(block))
+				checkAddrs[found->second.object].push_back(found->first.compare->Start());
+		const auto addArrayAccess = [&](const ILInstr* il, A64::Register arrReg) { arrayAccessAddrs[code.ValueReadAt(il->Start(), arrReg)].push_back(il->Start()); };
+		// A growable list's last field is where an array has its first element.
+		const auto isAfterCheck = [&](const ILInstr* il, A64::Register objReg, uint32_t offset) {
+			const auto checks = checkAddrs.find(code.ValueReadAt(il->Start(), objReg));
+			return checks != checkAddrs.end() && offsetInObject(offset) > dart::GrowableObjectArray::data_offset()
+				&& std::ranges::any_of(checks->second, [&](uint64_t checkAddr) { return code.AlwaysRunsBefore(checkAddr, il->Start()); });
+		};
+		for (const auto& il : code.All()) {
+			if (const auto* load = code.InstructionOfKindAt<LoadArrayElementInstr>(il->Start(), ILInstr::LoadArrayElement); load != nullptr && isListElement(load->arrayOp))
+				addArrayAccess(il, load->arrReg);
+			else if (const auto* store = code.InstructionOfKindAt<StoreArrayElementInstr>(il->Start(), ILInstr::StoreArrayElement); store != nullptr && isListElement(store->arrayOp))
+				addArrayAccess(il, store->arrReg);
+			else if (const auto* fieldLoad = code.InstructionOfKindAt<LoadFieldInstr>(il->Start(), ILInstr::LoadField); fieldLoad != nullptr && isAfterCheck(il, fieldLoad->objReg, fieldLoad->offset))
+				addArrayAccess(il, fieldLoad->objReg);
+			else if (const auto* fieldStore = code.InstructionOfKindAt<StoreFieldInstr>(il->Start(), ILInstr::StoreField); fieldStore != nullptr && isAfterCheck(il, fieldStore->objReg, fieldStore->offset))
+				addArrayAccess(il, fieldStore->objReg);
+		}
+	}
+
+	// On other paths, the object can be a growable list instead.
+	bool isArrayAt(const SsaValue* object, uint64_t addr) const {
+		const auto accesses = arrayAccessAddrs.find(object);
+		return accesses != arrayAccessAddrs.end() && std::ranges::any_of(accesses->second, [&](uint64_t accessAddr) {
+			return accessAddr == addr || code.AlwaysRunsBefore(accessAddr, addr) || code.AlwaysRunsBefore(addr, accessAddr);
+		});
+	}
 
 	// Returns the block's load of a character, or null when the block does more than load and copy it or can follow another block.
 	const LoadArrayElementInstr* onlyCharacterLoadIn(int block, int blockBefore) const {
@@ -511,12 +546,12 @@ private:
 	}
 
 	// Another class can have a field at this offset,
-	// so a check or a growable list has to show that the object is an array.
+	// so a check, a growable list or another access has to show that the object is an array.
 	std::optional<ListAccess> accessAtOffset(ILInstr* il, A64::Register objReg, intptr_t offset, uint32_t size) const {
 		if (size != dart::kCompressedWordSize || offset < dart::Array::data_offset())
 			return std::nullopt;
 		const auto access = accessAt(il, objReg, { {}, nullptr, (offset - dart::Array::data_offset()) / dart::kCompressedWordSize });
-		return access && (access->list.dataLoad != nullptr || access->check) ? access : std::nullopt;
+		return access && (access->list.dataLoad != nullptr || access->check || isArrayAt(access->array, il->Start())) ? access : std::nullopt;
 	}
 
 	std::optional<ListAccess> accessAt(ILInstr* il, A64::Register arrReg, const ListIndex& index) const {

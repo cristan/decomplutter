@@ -10,6 +10,17 @@ void main() {
     expect(listElementAtLargeOffset(longListLiteral()), 511);
   });
 
+  test('writes elements without an index check as elements, not fields', () {
+    final ports = listFilledIndexAssignment(-1);
+    expect(listIndexAfterHigherIndex(ports, 8080), 443);
+    expect(ports, [443, 53317, 8080]);
+  });
+
+  test('writes names[0] as an element in a loop that starts at 1', () {
+    expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'DCIM')), 2);
+    expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'Music')), 1);
+  });
+
   test('list literal with more than 61 elements', () {
     expect(longListLiteral().sublist(61), [510, 511]);
   });
