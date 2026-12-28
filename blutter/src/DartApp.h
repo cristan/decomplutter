@@ -6,9 +6,12 @@
 #include "DartStub.h"
 #include "InlinedMembers.h"
 #include <filesystem>
+#include <memory>
 #include <map>
 #include <optional>
 #include <unordered_map>
+
+class MappedFile;
 
 class DartApp
 {
@@ -109,6 +112,7 @@ private:
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> callableFunctionsOfCode;
 	DartDispatchTable dispatchTable{ *this, classes };
 	std::unique_ptr<DartTypeDb> typeDb;
+	std::shared_ptr<MappedFile> lib_mapping;
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	// By the class of the object that they create.
 	std::unordered_map<const DartClass*, std::vector<InlinedMember>> inlinedMembersOfClass;

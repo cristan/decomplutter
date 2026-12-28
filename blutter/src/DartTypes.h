@@ -65,6 +65,10 @@ public:
 		ASSERT(kind == Type);
 		return reinterpret_cast<DartType*>(this);
 	}
+	const DartType* AsType() const {
+		ASSERT(kind == Type);
+		return reinterpret_cast<const DartType*>(this);
+	}
 	DartRecordType* AsRecordType() {
 		ASSERT(kind == RecordType);
 		return reinterpret_cast<DartRecordType*>(this);

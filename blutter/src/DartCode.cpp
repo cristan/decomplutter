@@ -1,9 +1,23 @@
 #include "pch.h"
 #include "DartCode.h"
 #include "DartClass.h"
+#include "DartLibrary.h"
 #include "DartTypes.h"
 #include <algorithm>
 #include <optional>
+
+const std::unordered_map<std::string, std::string> publicRuntimeTypeNames{
+	{ "_GrowableList", "List" }, { "_HashMap", "Map" }, { "_HashSet", "Set" },
+	{ "_StringBase", "String" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" },
+	{ "_Closure", "Function" }, { "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
+	{ "_AsyncCompleter", "Completer" }, { "_BroadcastStreamController", "StreamController" },
+	{ "_StreamController", "StreamController" }, { "_MultiStreamController", "MultiStreamController" },
+	{ "_BufferingStreamSubscription", "StreamSubscription" }, { "_RandomAccessFile", "RandomAccessFile" },
+	{ "_HttpClient", "HttpClient" }, { "_File", "File" }, { "_Directory", "Directory" },
+	{ "_WebSocketImpl", "WebSocket" }, { "_BytesBuilder", "BytesBuilder" },
+	{ "CompactLinkedCustomHashMap", "Map" }, { "_ReceivePortImpl", "ReceivePort" },
+	{ "_CopyingBytesBuilder", "BytesBuilder" }, { "BytesBuilder", "BytesBuilder" },
+};
 
 void DartCode::AddReferencesOf(const DartCode& other)
 {
@@ -17,6 +31,22 @@ void DartCode::AddReferencesOf(const DartCode& other)
 std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope)
 {
 	const auto* abstractType = typeDb.FindOrAdd(type);
+	if (abstractType->IsType()) {
+		const auto& projected = *abstractType->AsType();
+		if (const auto found = publicRuntimeTypeNames.find(projected.Class().Name()); found != publicRuntimeTypeNames.end()) {
+			const auto typeArguments = projected.Arguments().ToDartSyntax(scope);
+			if (!typeArguments)
+				return std::nullopt;
+			std::set<const DartClass*> namedClasses = projected.Arguments().NamedClasses();
+			if (const auto publicClass = std::ranges::find(projected.Class().Library().classes, found->second, &DartClass::Name);
+				publicClass != projected.Class().Library().classes.end())
+				namedClasses.insert(*publicClass);
+			std::string text = found->second + *typeArguments;
+			if (abstractType->IsNullable())
+				text += "?";
+			return DartCode{ std::move(text), std::move(namedClasses) };
+		}
+	}
 	const auto text = abstractType->ToDartSyntax(scope);
 	if (!text)
 		return std::nullopt;

@@ -38,6 +38,7 @@ public:
 	friend DartText operator+(DartText text, const DartText& other) { return std::move(text += other); }
 	bool operator==(const DartText& other) const { return pieces == other.pieces; }
 
+	bool Contains(std::string_view text) const;
 	bool HasUnknownArguments() const;
 	// Returns nothing when it uses closures or lacks arguments.
 	std::optional<std::string> String() const;

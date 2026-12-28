@@ -79,6 +79,10 @@ struct LostMethod {
 // The Dart statements of a function's body, and the classes, top-level functions and top-level variables they name.
 struct DecompiledBody {
 	std::vector<DartText> statements;
+	// A generative constructor's super call is a constructor initializer in Dart,
+	// even though the AOT instruction order appears as an ordinary call. Keep
+	// the proven call separate so the source emitter can place it before `{`.
+	std::optional<DartText> superInitializer;
 	std::set<int> argNumbers;
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;

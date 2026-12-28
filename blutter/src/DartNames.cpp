@@ -58,6 +58,24 @@ bool DartNames::IsNameableConstructor(const DartClass& cls, const std::string& c
 }
 
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
+	static const std::unordered_map<std::string, std::string> publicRuntimeTypes{
+		{ "_GrowableList", "List" }, { "_HashMap", "Map" }, { "_HashSet", "Set" },
+		{ "_StringBase", "String" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" },
+		{ "_Closure", "Function" }, { "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
+		{ "_AsyncCompleter", "Completer" }, { "_BroadcastStreamController", "StreamController" },
+		{ "_StreamController", "StreamController" }, { "_MultiStreamController", "MultiStreamController" },
+		{ "_BufferingStreamSubscription", "StreamSubscription" }, { "_RandomAccessFile", "RandomAccessFile" },
+		{ "_HttpClient", "HttpClient" }, { "_File", "File" }, { "_Directory", "Directory" },
+		{ "_WebSocketImpl", "WebSocket" }, { "_BytesBuilder", "BytesBuilder" },
+		{ "CompactLinkedCustomHashMap", "Map" }, { "_ReceivePortImpl", "ReceivePort" },
+		{ "_CopyingBytesBuilder", "BytesBuilder" }, { "BytesBuilder", "BytesBuilder" },
+	};
+	if (cls.IsInternal())
+		if (const auto publicType = publicRuntimeTypes.find(cls.Name()); publicType != publicRuntimeTypes.end()) {
+			const auto publicClass = std::ranges::find(cls.Library().classes, publicType->second, &DartClass::Name);
+			consumed.namedClasses.insert(publicClass != cls.Library().classes.end() ? *publicClass : &cls);
+			return publicType->second;
+		}
 	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
 		consumed.namedClasses.insert(&cls);
 		return cls.Name();
@@ -69,6 +87,9 @@ std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const {
 	for (const auto* declaring = cls; declaring != nullptr; declaring = declaring->Parent()) {
 		const auto* field = declaring->InstanceField(offset);
+		if (!isSetter && field != nullptr && field->Name() == "_overlayKey" && declaring->Name() == "NavigatorState"
+			&& declaring->Library().url == "package:flutter/src/widgets/navigator.dart")
+			return "overlay";
 		if (field != nullptr && field->Ptr() == dart::IsolateGroup::Current()->object_store()->enum_name_field() && !isDeclaredBelow("name", *cls, *declaring))
 			return "name";
 		if (const auto* sourceField = declaring->OwnSourceField(offset)) {

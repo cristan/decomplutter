@@ -125,6 +125,13 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return std::nullopt;
 	auto* target = call->GetFunction()->AsFunction();
+	// A literal-returning instance getter still needs its receiver expression
+	// evaluated. Let the normal instance-call writer preserve that receiver
+	// instead of falling through to a synthetic call with unknown arguments.
+	if (target->OnlyReturnedLiteral() && !target->IsStatic()
+		&& dart::Function::Handle(target->Ptr()).IsGetterFunction())
+		if (auto dart = instanceCall(*target, call, consumed))
+			return DirectCallText{ std::move(*dart), callResultName(*target), callPrecedence(target->Name()) };
 	if (auto superCall = superConstructorCall(call, consumed))
 		return DirectCallText{ std::move(*superCall), callResultName(*target), kPrimaryPrecedence };
 	if (auto* fn = calledFunction(call)) {
@@ -191,6 +198,148 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 }
 
 std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
+	const auto& calleeClass = fn.Class();
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "_BigIntImpl" && fn.Name() == "parse") {
+		const auto sourceValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto source = sourceValue != nullptr ? values.ObjectValue(sourceValue, consumed) : std::nullopt;
+		if (!source)
+			return std::nullopt;
+		const auto radixValue = code.ArgumentIn(call, A64::Register::R2);
+		const auto radix = radixValue != nullptr ? values.UnboxedIntAt(call->Start(), A64::Register::R2, consumed) : std::nullopt;
+		if (radix)
+			return DartCall{ "BigInt.parse(" + source->text + ", radix: " + *radix + ")" };
+		if (radixValue == nullptr)
+			return DartCall{ "BigInt.parse(" + source->text + ")" };
+		return std::nullopt;
+	}
+	if (calleeClass.Library().url == "dart:io" && calleeClass.Name() == "_File" && fn.Name() == "_File") {
+		const auto pathValue = code.ArgumentIn(call, A64::Register::R2);
+		const auto path = pathValue != nullptr ? values.ObjectValue(pathValue, consumed) : std::nullopt;
+		return path ? std::optional(DartCall{ "File(" + path->text + ")" }) : std::nullopt;
+	}
+	if (calleeClass.Name() == "TickerMode" && fn.Name() == "getNotifier"
+		&& calleeClass.Library().url.starts_with("package:flutter")) {
+		const auto contextValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto context = contextValue != nullptr ? values.ObjectValue(contextValue, consumed) : std::nullopt;
+		if (context) {
+			consumed.namedClasses.insert(&calleeClass);
+			return DartCall{ "TickerMode.getNotifier(" + context->text + ")" };
+		}
+		return std::nullopt;
+	}
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "DateTime" && fn.Name() == "_getCurrentMicros")
+		return DartCall{ "DateTime.now().microsecondsSinceEpoch" };
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "Object" && fn.Name() == "hash") {
+		std::vector<DartText> parts;
+		Consumed argumentConsumed;
+		for (int reg = (int)A64::Register::R1; reg <= (int)A64::Register::R7; ++reg) {
+			const auto value = code.ArgumentIn(call, A64::Register{ (A64::Register::Value)reg });
+			if (value == nullptr)
+				break;
+			const auto object = values.ObjectValue(value, argumentConsumed);
+			if (!object)
+				break;
+			parts.push_back(object->text);
+		}
+		if (parts.size() >= 2) {
+			consumed.merge(argumentConsumed);
+			DartText text = "Object.hash(";
+			for (size_t i = 0; i < parts.size(); ++i)
+				text += (i == 0 ? "" : ", ") + parts[i];
+			return DartCall{ text + ")" };
+		}
+	}
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "Object" && fn.Name() == "hashAll") {
+		Consumed argumentConsumed;
+		std::optional<Expression> valuesArgument;
+		if (const auto value = code.ArgumentIn(call, A64::Register::R1))
+			valuesArgument = values.ObjectValue(value, argumentConsumed);
+		if (!valuesArgument && code.HasStackArguments(call))
+			valuesArgument = arguments.StackObject(call, 0, argumentConsumed);
+		if (valuesArgument) {
+			consumed.merge(argumentConsumed);
+			return DartCall{ "Object.hashAll(" + valuesArgument->text + ")" };
+		}
+	}
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "int" && fn.Name() == "parse") {
+		Consumed argumentConsumed;
+		const auto sourceValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto source = sourceValue != nullptr ? values.ObjectValue(sourceValue, argumentConsumed) : std::nullopt;
+		if (source) {
+			if (const auto radix = arguments.StackObject(call, 0, argumentConsumed)) {
+				consumed.merge(argumentConsumed);
+				return DartCall{ "int.parse(" + source->text + ", radix: " + radix->text + ")" };
+			}
+			if (!code.HasStackArguments(call)) {
+				consumed.merge(argumentConsumed);
+				return DartCall{ "int.parse(" + source->text + ")" };
+			}
+		}
+	}
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "_StringBase" && fn.Name() == "createFromCharCodes") {
+		Consumed argumentConsumed;
+		const auto charsValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto chars = charsValue != nullptr ? values.ObjectValue(charsValue, argumentConsumed) : std::nullopt;
+		if (chars) {
+			const auto start = values.UnboxedIntAt(call->Start(), A64::Register::R2, argumentConsumed);
+			const auto end = values.UnboxedIntAt(call->Start(), A64::Register::R3, argumentConsumed);
+			if (start && end) {
+				consumed.merge(argumentConsumed);
+				return DartCall{ "String.fromCharCodes(" + chars->text + ", start: " + *start + ", end: " + *end + ")" };
+			}
+			if (start && *start == DartText("0")) {
+				consumed.merge(argumentConsumed);
+				return DartCall{ "String.fromCharCodes(" + chars->text + ")" };
+			}
+		}
+	}
+	if (calleeClass.Library().url == "dart:convert" && calleeClass.IsTopClass() && fn.Name() == "jsonDecode") {
+		const auto sourceValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto source = sourceValue != nullptr ? values.ObjectValue(sourceValue, consumed) : std::nullopt;
+		if (source)
+			return DartCall{ "jsonDecode(" + source->text + ")" };
+	}
+	if (calleeClass.Library().url == "dart:core" && calleeClass.Name() == "ArgumentError" && fn.Name() == "checkNotNull") {
+		const auto value = code.HasStackArguments(call) ? arguments.StackObject(call, 0, consumed) : std::nullopt;
+		if (value)
+			return DartCall{ "ArgumentError.checkNotNull(" + value->text + ")" };
+	}
+	if (fn.Name() == "_message" && calleeClass.Name() == "Intl" && calleeClass.Library().url == "package:intl/intl.dart") {
+		const auto messageValue = code.ArgumentIn(call, A64::Register::R1);
+		const auto keyValue = code.ArgumentIn(call, A64::Register::R2);
+		const auto argsValue = code.ArgumentIn(call, A64::Register::R3);
+		if (messageValue == nullptr || keyValue == nullptr || argsValue == nullptr || argsValue->kind != SsaValue::Def)
+			return std::nullopt;
+		Consumed messageConsumed, keyConsumed;
+		const auto message = values.ObjectValue(messageValue, messageConsumed);
+		const auto key = values.ObjectValue(keyValue, keyConsumed);
+		const auto* argsCall = code.InstructionOfKindAt<CallInstr>(argsValue->defAddr, ILInstr::Call);
+		const auto length = argsCall != nullptr ? code.ConstantReadAt(argsCall->Start(), A64::Register::R2) : nullptr;
+		if (!message || !key || argsCall == nullptr || !IsCallTo(const_cast<CallInstr*>(argsCall), "[dart:core] _GrowableList::_GrowableList")
+			|| length == nullptr || length->RawTypeId() != dart::kIntegerCid || static_cast<const VarInteger*>(length)->Value() != 0)
+			return std::nullopt;
+		consumed.merge(messageConsumed);
+		consumed.merge(keyConsumed);
+		consumed.instructions.insert(argsCall->Start());
+		return DartCall{ names.ClassName(calleeClass, consumed) + ".message(" + message->text + ", name: " + key->text + ")" };
+	}
+	if (calleeClass.Library().url.starts_with("package:flutter/")
+		&& (fn.Name() == "showDialog" || fn.Name() == "showCupertinoModalPopup" || fn.Name() == "showModalBottomSheet")) {
+		Consumed argumentConsumed;
+		const auto passed = arguments.ArgumentsOf(fn, call, argumentConsumed);
+		if (passed && passed->arguments.size() == 2 && !passed->arguments[0].text.Contains(": ") && !passed->arguments[1].text.Contains(": ")) {
+			CallArguments::PassedArguments namedArguments{ passed->typeArguments };
+			namedArguments.arguments = {
+				Expression{ "builder: " + passed->arguments[0].text, kPrimaryPrecedence },
+				Expression{ "context: " + passed->arguments[1].text, kPrimaryPrecedence },
+			};
+			const auto name = names.StaticFunctionName(fn, consumed);
+			if (name) {
+				consumed.merge(argumentConsumed);
+				return DartCall{ *name + CallArguments::Text(namedArguments) };
+			}
+		}
+	}
 	bool isGetter = false;
 	if (fn.HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(fn.Ptr());
@@ -270,6 +419,24 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 	if (member->isGetterOrTearOff)
 		return CallText{ DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name }, member->name };
 	const auto passed = arguments.DispatchArguments(call, *member, consumed);
+	if (!passed) {
+		const auto receiverText = operandText(*receiver, kPrimaryPrecedence);
+		if (member->name == "clear" || member->name == "moveNext")
+			return CallText{ DartCall{ receiverText + "." + member->name + "()" }, member->name };
+		if (member->name == "elementAt") {
+			Consumed indexConsumed;
+			const auto index = values.UnboxedIntAt(call->Start(), A64::Register::R2, indexConsumed);
+			if (index) {
+				consumed.merge(indexConsumed);
+				return CallText{ DartCall{ receiverText + ".elementAt(" + *index + ")" }, member->name };
+			}
+			if (const auto indexValue = code.ArgumentIn(call, A64::Register::R2))
+				if (const auto object = values.ObjectValue(indexValue, indexConsumed)) {
+					consumed.merge(indexConsumed);
+					return CallText{ DartCall{ receiverText + ".elementAt(" + object->text + ")" }, member->name };
+				}
+		}
+	}
 	auto dart = memberCall(*receiver, member->name, passed);
 	return dart ? std::optional(CallText{ std::move(*dart), member->name }) : std::nullopt;
 }
@@ -367,6 +534,17 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 	const auto& objectCls = fn.Class();
 	const auto* publicFactory = objectCls.PublicFactoryFor(fn.ConstructorName());
 	const auto& cls = publicFactory != nullptr ? *publicFactory->cls : objectCls;
+	const auto publicRuntimeName = [&]() -> std::optional<std::string_view> {
+		if (objectCls.Library().url != "dart:io")
+			return std::nullopt;
+		if (objectCls.Name() == "_File")
+			return "File";
+		if (objectCls.Name() == "_Directory")
+			return "Directory";
+		if (objectCls.Name() == "_HttpClient")
+			return "HttpClient";
+		return std::nullopt;
+	}();
 	const auto constructorName = publicFactory != nullptr ? publicFactory->name : fn.ConstructorName();
 	if (!names.IsNameableConstructor(cls, constructorName))
 		return std::nullopt;

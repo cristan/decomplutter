@@ -15,6 +15,7 @@
 #include "NullChecks.h"
 #include "TypeArguments.h"
 #include "DartClass.h"
+#include "DartEmitter.h"
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
@@ -140,6 +141,21 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 			return negated;
 		const auto lhs = binary->op == BinaryOpInstr::Op::LShr && binary->width == sizeof(uint32_t) ? Uint32At(binary->Start(), binary->lhs.reg, consumed) : operandAt(binary->lhs);
 		const auto rhs = lhs ? operandAt(binary->rhs) : std::nullopt;
+		if (!lhs)
+			return std::nullopt;
+		if (binary->op == BinaryOpInstr::Op::BitExtract) {
+			if (binary->bitWidth == 0 || binary->bitOffset > 63 || binary->bitWidth > 64 - binary->bitOffset)
+				return std::nullopt;
+			// Dart's unsigned shift has the same zero-fill semantics as UBFX.
+			// Masking is required when the extracted field is narrower than the
+			// source register.  The full-width case is only valid at offset zero.
+			DartText expression = "(" + lhs->text + " >>> " + DartText(std::to_string(binary->bitOffset)) + ")";
+			if (binary->bitWidth < 64) {
+				const uint64_t mask = (uint64_t{ 1 } << binary->bitWidth) - 1;
+				expression += " & " + DartText(std::to_string(mask));
+			}
+			return Expression{ std::move(expression), kPrimaryPrecedence };
+		}
 		if (!rhs)
 			return std::nullopt;
 		if (binary->op == BinaryOpInstr::Op::UDiv)
@@ -156,7 +172,9 @@ std::optional<Expression> FunctionValues::ComputedValue(ILInstr* il, Consumed& c
 		if (unary->op == UnaryOpInstr::Op::SignExtendInt32)
 			return order.WritableCalculatedInt(il) != nullptr ? calculationOperand(il->Start(), unary->srcReg, consumed) : std::nullopt;
 		const auto operand = calculationOperand(il->Start(), unary->srcReg, consumed);
-		return operand ? std::optional(Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence }) : std::nullopt;
+		if (!operand)
+			return std::nullopt;
+		return Expression{ (unary->op == UnaryOpInstr::Op::Neg ? "-" : "~") + operandText(*operand, kPrimaryPrecedence), kPrefixPrecedence };
 	}
 	case ILInstr::Select: {
 		auto* select = static_cast<SelectInstr*>(il);
@@ -419,6 +437,8 @@ std::optional<Expression> FunctionValues::arrayElement(uint64_t addr, A64::Regis
 }
 
 std::optional<DartText> FunctionValues::ArrayStore(StoreArrayElementInstr* store, Consumed& consumed) {
+	if (store->arrayOp.arrType == ArrayOp::String)
+		return std::nullopt;
 	const auto element = arrayElement(store->Start(), store->arrReg, store->idx, store->arrayOp, consumed);
 	const auto value = element ? storedValue(store->Start(), store->valReg, consumed) : std::nullopt;
 	return value ? std::optional(element->text + " = " + *value) : std::nullopt;
@@ -1039,7 +1059,30 @@ std::optional<DartText> FunctionValues::fieldAccessText(SsaValue* object, int32_
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
-	const auto name = names.InstanceFieldName(classWithFieldsOf(object), offset, isSetter, consumed);
+	// A typed-data object can be stored in a field before its elements are
+	// accessed. When its class is not available, the length load is still a
+	// stable typed-data fact. Preserve the element access for that case instead
+	// of inventing a field name such as field_18.
+	const auto payloadOffset = (int32_t)dart::UntaggedTypedData::payload_offset();
+	if (size != 0 && mayBeTypedData(object) && offset >= payloadOffset && (offset - payloadOffset) % size == 0)
+		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string((offset - payloadOffset) / size) + "]";
+	const auto fieldClass = classWithFieldsOf(object);
+	if (!isSetter && fieldClass != nullptr && fieldClass->Ptr() != dart::Class::null()
+		&& dart::Class::Handle(fieldClass->Ptr()).is_enum_class())
+		for (auto* declaring = fieldClass; declaring != nullptr; declaring = declaring->Parent())
+			if (const auto* field = declaring->InstanceField(offset); field != nullptr && field->Name() == "_name")
+				return operandText(*objectText, kPrimaryPrecedence) + ".name";
+	const auto name = names.InstanceFieldName(fieldClass, offset, isSetter, consumed);
+	if (!isSetter && name && fieldClass != nullptr) {
+		if (*name == "_dx" && fieldClass->Name() == "Size")
+			return operandText(*objectText, kPrimaryPrecedence) + ".width";
+		if (*name == "_dy" && fieldClass->Name() == "Size")
+			return operandText(*objectText, kPrimaryPrecedence) + ".height";
+		if (*name == "_dx" && fieldClass->Name() == "Offset")
+			return operandText(*objectText, kPrimaryPrecedence) + ".dx";
+		if (*name == "_dy" && fieldClass->Name() == "Offset")
+			return operandText(*objectText, kPrimaryPrecedence) + ".dy";
+	}
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
@@ -1080,6 +1123,36 @@ const DartClass* FunctionValues::ClassOf(SsaValue* value) {
 }
 
 const DartClass* FunctionValues::DeclaredClassOf(SsaValue* value) {
+	return declaredClassOf(value);
+}
+
+// Returns null unless the source of Flutter or the Dart SDK gives the type of the value.
+const DartClass* FunctionValues::declaredClassOf(SsaValue* value) {
+	std::set<SsaValue*> visiting;
+	return declaredClassOf(value, visiting);
+}
+
+const DartClass* FunctionValues::declaredClassOf(SsaValue* value, std::set<SsaValue*>& visiting) {
+	if (value == nullptr)
+		return nullptr;
+	value = finalReplacement(value);
+	if (!visiting.insert(value).second)
+		return nullptr;
+	struct VisitGuard {
+		std::set<SsaValue*>& visiting;
+		SsaValue* value;
+		~VisitGuard() { visiting.erase(value); }
+	} guard{ visiting, value };
+	if (value->kind == SsaValue::Phi) {
+		const DartClass* resolved = nullptr;
+		for (auto* operand : value->operands) {
+			const auto* candidate = declaredClassOf(operand, visiting);
+			if (candidate == nullptr || (resolved != nullptr && resolved != candidate))
+				return nullptr;
+			resolved = candidate;
+		}
+		return resolved;
+	}
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param) {

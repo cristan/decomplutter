@@ -234,13 +234,13 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 		else if (parts[0] == "getter")
 			cls->getterOfField[parts[1]] = { parts[2], !parts[3].empty() };
 		else if (parts[0] == "method")
-			method = &(cls->methods[parts[1]] = { !parts[3].empty(), !parts[4].empty(), parts[2], std::stoi(parts[5]), std::stoi(parts[6]) });
+			method = &(cls->methods[parts[1]] = { !parts[3].empty(), parts.size() > 7 && parts[7] == "generic", !parts[4].empty(), parts[2], std::stoi(parts[5]), std::stoi(parts[6]) });
 		else if (parts[0] == "public")
 			cls->publicMembers[parts[1]] = { parts[2], parts[3], !parts[4].empty(), std::stoi(parts[5]) };
 		else if (parts[0] == "public factory")
 			cls->publicFactories[parts[1]] = { parts[2], parts[3], parts[4] };
 		else if (parts[0] == "argument")
-			method->parameters.push_back({ parts[1], parts[2] });
+			method->parameters.push_back({ parts[1], parts[2], parts.size() > 3 && parts[3] == "named", parts.size() > 4 && parts[4] == "required" });
 		else if (parts[0] == "type")
 			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")

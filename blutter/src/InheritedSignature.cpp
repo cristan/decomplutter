@@ -124,7 +124,7 @@ std::optional<InheritedSignature> overriddenSignature(const DartFunction& method
 		});
 	};
 	InheritedSignature signature{ typeInSource(member->method->returnType) };
-	for (const auto& [name, type] : member->method->parameters)
-		signature.parameters.push_back({ name, typeInSource(type) });
+	for (const auto& parameter : member->method->parameters)
+		signature.parameters.push_back({ parameter.name, typeInSource(parameter.type) });
 	return signature;
 }

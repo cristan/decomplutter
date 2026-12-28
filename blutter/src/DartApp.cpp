@@ -20,6 +20,7 @@ DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead)
 {
 	auto libInfo = ElfHelper::MapLibAppSo(path);
 	lib_base = libInfo.lib;
+	lib_mapping = std::move(libInfo.mapping);
 
 	isolate = reinterpret_cast<dart::Isolate*>(DartLoader::Load(libInfo));
 
