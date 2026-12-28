@@ -2,6 +2,7 @@
 #include "FunctionCfg.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "LateFinalAssignment.h"
 #include "il.h"
 #include <algorithm>
 #include <ranges>
@@ -260,6 +261,9 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			addrsOfTrapsAfterThrow.insert(il->End() - dart::Instr::kInstrSize);
 		else if (il->Kind() == ILInstr::JumpThroughTable)
 			targetsOfJumpAt.emplace(il->End() - dart::Instr::kInstrSize, static_cast<JumpThroughTableInstr*>(il.get())->targets);
+	for (size_t i = 1; i < fnData.il_insns.size(); ++i)
+		if (IsTrap(fnData.il_insns[i].get()) && IsCallTo(fnData.il_insns[i - 1].get(), kThrowFieldAlreadyInitialized))
+			addrsOfTrapsAfterThrow.insert(fnData.il_insns[i]->Start());
 
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
 	std::map<uint64_t, uint64_t> jumpToSlowPathAt;

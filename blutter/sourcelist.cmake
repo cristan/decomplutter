@@ -123,6 +123,8 @@ set(SRCS
     InterfaceMembers.h
     LateFieldRead.cpp
     LateFieldRead.h
+    LateFinalAssignment.cpp
+    LateFinalAssignment.h
     ListCreation.cpp
     ListElement.cpp
     ListLiteral.cpp

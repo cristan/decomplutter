@@ -19,17 +19,25 @@ static std::string calculationName(const FunctionInstructions& code, const ILIns
 	}
 }
 
+static std::vector<LateFinalAssignment> lateFinalAssignmentsToWrite(const FunctionInstructions& code, const ShownAssembly& shownAssembly) {
+	auto assignments = FindLateFinalAssignments(code);
+	const auto isShown = [&](uint64_t addr) { return shownAssembly.addrs.contains(addr); };
+	std::erase_if(assignments, [&](const LateFinalAssignment& assignment) { return isShown(assignment.store->Start()) || std::ranges::any_of(assignment.checkAddrs, isShown); });
+	return assignments;
+}
+
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
-	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
+	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues),
+	lateFinalAssignments(describesUnwritableValues ? std::vector<LateFinalAssignment>{} : lateFinalAssignmentsToWrite(code, shownAssembly)), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
 	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues, capturedVariableDeclarations),
 	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, names, order, values, arguments),
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
 		return;
 	writeCalls();
-	consumeTrapsAfterCalls();
 	writeStores();
+	consumeTrapsAfterCalls();
 }
 
 void FunctionStatements::consume(uint64_t statementAddr, Consumed& statementConsumed) {
@@ -101,7 +109,7 @@ void FunctionStatements::writeCalls() {
 			addAssembly(il);
 			continue;
 		}
-		if (consumed.instructions.contains(il->Start()))
+		if (consumed.instructions.contains(il->Start()) || std::ranges::count(lateFinalAssignments, il, &LateFinalAssignment::errorCall) != 0)
 			continue;
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
@@ -343,8 +351,16 @@ void FunctionStatements::writeStores() {
 			store = fieldStore != nullptr ? writeFieldStore(fieldStore, storeConsumed)
 				: elementStore != nullptr ? values.ArrayStore(elementStore, storeConsumed)
 				: std::nullopt;
-		if (!store)
+		const auto lateFinalAssignment = std::ranges::find(lateFinalAssignments, il.get(), &LateFinalAssignment::store);
+		if (!store) {
+			if (lateFinalAssignment != lateFinalAssignments.end())
+				writeDirectCall(static_cast<CallInstr*>(lateFinalAssignment->errorCall));
 			continue;
+		}
+		if (lateFinalAssignment != lateFinalAssignments.end()) {
+			storeConsumed.instructions.insert(lateFinalAssignment->checkAddrs.begin(), lateFinalAssignment->checkAddrs.end());
+			*store += values.LateFinalComment(*lateFinalAssignment);
+		}
 		consume(il->Start(), storeConsumed);
 		if (*store == DartText()) {
 			consumed.instructions.insert(il->Start());
@@ -353,6 +369,11 @@ void FunctionStatements::writeStores() {
 		else
 			storeAt.emplace(il->Start(), *store);
 	}
+}
+
+ILInstr* FunctionStatements::LateFinalStoreCheckedBy(const ILInstr* il) const {
+	const auto assignment = std::ranges::find_if(lateFinalAssignments, [&](const LateFinalAssignment& assignment) { return assignment.checkAddrs.contains(il->Start()); });
+	return assignment != lateFinalAssignments.end() ? assignment->store : nullptr;
 }
 
 void FunctionStatements::DeclareResults() {

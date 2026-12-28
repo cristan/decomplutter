@@ -256,6 +256,9 @@ std::vector<SsaValue*> MissingInstructions::unwritableValuesReadBy(ILInstr* il) 
 		if (!values.empty())
 			return values;
 	}
+	if (ILInstr* store = splitsOperations ? nullptr : statements.LateFinalStoreCheckedBy(il))
+		if (const auto values = statements.Assembly().UnwritableValuesReadBy(store); !values.empty())
+			return values;
 	return statements.Assembly().UnwritableValuesReadBy(il);
 }
 

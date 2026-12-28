@@ -6,6 +6,7 @@
 #include "DartNames.h"
 #include "EvaluationOrder.h"
 #include "FunctionValues.h"
+#include "LateFinalAssignment.h"
 #include "NullChecks.h"
 #include "Operation.h"
 #include <cstdint>
@@ -49,6 +50,8 @@ public:
 	size_t TimesRead(int argNumber) const;
 	// Such as a store of `this` in a closure's context, or one that leaves a declared late field unset.
 	bool NeedsNoStatement(uint64_t addr) const { return addrsNeedingNoStatement.contains(addr); }
+	// If the instruction is part of the check of a `late final` field, returns the store that the check is for, otherwise null.
+	ILInstr* LateFinalStoreCheckedBy(const ILInstr* il) const;
 	AsmWriter& Assembly() { return asmWriter; }
 
 	// Declares a variable for every call result that consumed has.
@@ -63,6 +66,7 @@ private:
 	const DartNames& names;
 	const Operations& operations;
 	bool describesUnwritableValues;
+	const std::vector<LateFinalAssignment> lateFinalAssignments;
 	const EvaluationOrder order;
 	NullChecks nullChecks;
 	FunctionValues values;

@@ -353,6 +353,7 @@ String lateFieldWithoutInitializer(String host) {
 class Upload {
   final String file;
   late String folder;
+  late final String receiver;
 
   @neverInline
   Upload(this.file);
@@ -362,6 +363,15 @@ class Upload {
 
   @neverInline
   String path() => '$folder/$file';
+
+  @neverInline
+  void sendTo(String receiver) => this.receiver = receiver;
+
+  @neverInline
+  void sendToTwo(String first, String second) {
+    receiver = first;
+    receiver = second;
+  }
 }
 
 @neverInline
@@ -372,6 +382,15 @@ String lateFieldLeftUnsetByConstructor(String folder, String file) {
 
 @neverInline
 String lateFieldAsFallback(String? folder, Upload upload) => folder ?? upload.folder;
+
+@neverInline
+String lateFinalFieldAssignment(Upload upload, String receiver) {
+  upload.sendTo(receiver);
+  return upload.receiver;
+}
+
+@neverInline
+void lateFinalFieldAssignedTwice(Upload upload, String first, String second) => upload.sendToTwo(first, second);
 
 class Download {
   late String folder;
@@ -714,6 +733,8 @@ void exerciseClasses() {
   use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
   use(lateFieldAsFallback(unknown(), Upload(unknown())));
   use(lateFieldSetOnOnePathOfConstructor(unknown()).folder);
+  use(lateFinalFieldAssignment(Upload(unknown()), unknown()));
+  lateFinalFieldAssignedTwice(Upload(unknown()), unknown(), unknown());
   use(superConstructorCall(unknown()));
   final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
   callsOfMethodsWithEqualCode(desktop);

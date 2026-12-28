@@ -63,6 +63,12 @@ void main() {
     expect(() => lateFieldSetOnOnePathOfConstructor(neverConstant(null)).folder, throwsA(isA<Error>()));
   });
 
+  test('writes the assignment of a late final field, instead of the check that it is not set yet', () {
+    final upload = Upload('photo.jpg');
+    expect(lateFinalFieldAssignment(upload, 'Laptop'), 'Laptop');
+    expect(() => lateFinalFieldAssignment(upload, 'Phone'), throwsA(isA<Error>()));
+  });
+
   test('shows the tray icon and opens the window', () {
     final trayIcon = TrayIcon();
     final window = AppWindow();

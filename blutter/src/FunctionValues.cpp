@@ -13,6 +13,7 @@
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "LateFieldRead.h"
+#include "LateFinalAssignment.h"
 #include "NullChecks.h"
 #include "TypeArguments.h"
 #include "DartClass.h"
@@ -502,6 +503,12 @@ std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* s
 		return DartText();
 	const auto field = fieldAccessText(object, offset, store->size, false, consumed);
 	return field ? std::optional("/* " + *field + ": late, not set */") : std::nullopt;
+}
+
+std::string FunctionValues::LateFinalComment(const LateFinalAssignment& assignment) {
+	const auto* store = assignment.store;
+	const bool needsNoComment = names.IsWrittenAsLate(classWithFieldsOf(code.ValueReadAt(store->Start(), store->objReg)), (int32_t)store->offset + dart::kHeapObjectTag);
+	return needsNoComment ? "" : " /* late final " + assignment.fieldName + " */";
 }
 
 std::optional<DartText> FunctionValues::CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed) {

@@ -23,6 +23,7 @@ struct ClassIdTest;
 struct DecompilationContext;
 struct DispatchedMember;
 struct LateFieldRead;
+struct LateFinalAssignment;
 struct Loop;
 class NullChecks;
 struct ShownAssembly;
@@ -127,6 +128,8 @@ public:
 	std::optional<DartText> CreatedListStore(StoreArrayElementInstr* store, Consumed& consumed);
 	// Returns a comment for a store that leaves a late field unset, empty when the field's declaration already says that it is late.
 	std::optional<DartText> UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed);
+	// Returns for example ` /* late final _token */`, or nothing when the field's declaration already says so.
+	std::string LateFinalComment(const LateFinalAssignment& assignment);
 	std::optional<DartText> CapturedVariableStore(StoreFieldInstr* store, Consumed& consumed);
 	// Returns the Dart of a store to a static field or top-level variable, such as `AppConfig.config = newMap`, when both the field and the value can be written.
 	// Final fields are left out, because the code that initializes one also checks that it isn't set yet.
