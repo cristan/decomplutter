@@ -147,6 +147,11 @@ std::string AsmWriter::inputOfFunction(A64::Register reg, Consumed& consumed) co
 	return render.text;
 }
 
+bool AsmWriter::JoinsConvertedInt(const SsaValue* value) const {
+	std::set<const SsaValue*> visited;
+	return joinsConvertedInt(value, visited);
+}
+
 bool AsmWriter::joinsConvertedInt(const SsaValue* value, std::set<const SsaValue*>& visited) const {
 	if (value->kind != SsaValue::Phi || !visited.insert(value).second)
 		return false;
@@ -189,7 +194,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;
 	}
-	if (std::set<const SsaValue*> visited; input.value != nullptr && (joinsConvertedInt(input.value, visited) || isUnboxedParameter(input.value)))
+	if (input.value != nullptr && (JoinsConvertedInt(input.value) || isUnboxedParameter(input.value)))
 		return std::nullopt;
 	ILInstr* definition = input.value != nullptr ? code.DefinitionOf(input.value) : nullptr;
 	if (definition != nullptr && definition->Kind() == ILInstr::LoadClassId) {

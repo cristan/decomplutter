@@ -34,7 +34,7 @@ MissingInstructions::MissingInstructions(const FunctionInstructions& code, const
 }
 
 std::set<uint64_t> MissingInstructions::NextDefinitionsOf(const std::set<SsaValue*>& values) {
-	return withOperationsSplitIfNeeded([&] {
+	return withMoreAssemblyIfNeeded([&] {
 		std::set<uint64_t> addrs;
 		for (SsaValue* value : values)
 			addDefinitions(value, addrs);
@@ -43,19 +43,21 @@ std::set<uint64_t> MissingInstructions::NextDefinitionsOf(const std::set<SsaValu
 }
 
 std::set<uint64_t> MissingInstructions::NextToShow() {
-	return withOperationsSplitIfNeeded([&] {
+	return withMoreAssemblyIfNeeded([&] {
 		const auto next = nextToShowAmong([&](const ILInstr* il) { return !hasDart(il); });
 		return next.empty() ? nextToShowAmong([](const ILInstr*) { return true; }) : next;
 	});
 }
 
-std::set<uint64_t> MissingInstructions::withOperationsSplitIfNeeded(const std::function<std::set<uint64_t>()>& find) {
-	splitsOperations = false;
-	const auto addrs = find();
-	if (!addrs.empty())
-		return addrs;
-	splitsOperations = true;
-	return find();
+std::set<uint64_t> MissingInstructions::withMoreAssemblyIfNeeded(const std::function<std::set<uint64_t>()>& find) {
+	for (const bool splits : { false, true })
+		for (const bool showsConversions : { false, true }) {
+			splitsOperations = splits;
+			showsAllConversions = showsConversions;
+			if (const auto addrs = find(); !addrs.empty())
+				return addrs;
+		}
+	return {};
 }
 
 std::set<uint64_t> MissingInstructions::notShownAmong(std::set<uint64_t> addrs) const {
@@ -302,7 +304,8 @@ void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& ad
 	}
 	if (ILInstr* definition = code.DefinitionOf(value)) {
 		const auto blocking = unwritableValuesReadBy(definition);
-		if (blocking.empty())
+		// In a loop, a conversion can read the variable that waits for it.
+		if (blocking.empty() || (showsAllConversions && ConvertsInt(definition)))
 			addrs.insert(definition->Start());
 		for (SsaValue* read : blocking)
 			addDefinitions(read, addrs, visited);
@@ -311,7 +314,7 @@ void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& ad
 	for (size_t i = 0; i < value->operands.size(); ++i) {
 		SsaValue* operand = finalReplacement(value->operands[i]);
 		ILInstr* definition = code.DefinitionOf(operand);
-		if (i >= preds.size() || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
+		if (i >= preds.size() || (showsAllConversions && statements.Assembly().JoinsConvertedInt(operand)) || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
 			addDefinitions(operand, addrs, visited);
 	}
 }

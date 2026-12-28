@@ -50,9 +50,10 @@ private:
 	std::unordered_map<const SsaValue*, std::vector<uint64_t>> addrsReading;
 	std::set<std::pair<uint64_t, ILInstr*>> missing;
 	bool splitsOperations = false;
+	bool showsAllConversions = false;
 
 	// While part of an operation can't be written, its other instructions wait for that part, unless that would be forever.
-	std::set<uint64_t> withOperationsSplitIfNeeded(const std::function<std::set<uint64_t>()>& find);
+	std::set<uint64_t> withMoreAssemblyIfNeeded(const std::function<std::set<uint64_t>()>& find);
 	std::set<uint64_t> notShownAmong(std::set<uint64_t> addrs) const;
 	bool hasDart(const ILInstr* il) const;
 	std::set<uint64_t> nextToShowAmong(const std::function<bool(const ILInstr*)>& predicate);

@@ -43,6 +43,7 @@ public:
 
 	bool MixesInAssembly() const { return shown.textOf != nullptr; }
 	bool Shows(uint64_t addr) const { return shown.addrs.contains(addr); }
+	bool JoinsConvertedInt(const SsaValue* value) const;
 	std::optional<DartText> Write(ILInstr* il, Consumed& consumed);
 	std::vector<SsaValue*> UnwritableValuesReadBy(ILInstr* il);
 	std::set<ILInstr*> WritersOfUnlistedRegisters(ILInstr* il);
