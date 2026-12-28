@@ -77,8 +77,8 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_static = func.is_static();
 		auto parentPtr = func.parent_function();
 		if ((intptr_t)parentPtr != (intptr_t)dart::Function::null()) {
-			// Now, the parent function might be missing.
-			//   store parent as entry point first. it will be changed to pointer later.
+			// The parent's DartFunction may not exist yet, so this is the address of its Function object
+			// until linkParentFunctions replaces it.
 			parent = (DartFunction*)(intptr_t)parentPtr;
 		}
 	}
