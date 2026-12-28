@@ -496,8 +496,14 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 				calledFunctionsWithoutAnalysis.insert(callee->AsFunction());
 			if (const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(il.get())); callee != nullptr && !descriptor.IsNull()) {
 				const dart::ArgumentsDescriptor described(descriptor);
+				const int countInRegisters = (int)(described.Count() - described.Size());
 				auto& count = registerCountsInDescriptors[callee->AsFunction()];
-				count = std::max(count, (int)(described.Count() - described.Size()));
+				count = std::max(count, countInRegisters);
+				if (countInRegisters == 0) {
+					passed.maxInCpuRegisters = 0;
+					passed.maxInFpuRegisters = 0;
+					continue;
+				}
 			}
 			if (callee == nullptr) {
 				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
