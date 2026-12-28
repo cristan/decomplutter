@@ -10,11 +10,6 @@
 
 namespace {
 
-struct RegisterRead {
-	uint64_t addr;
-	A64::Register reg;
-};
-
 struct ListIndex {
 	std::optional<RegisterRead> read;
 	SsaValue* value;

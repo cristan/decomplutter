@@ -7,11 +7,6 @@
 
 namespace {
 
-struct RegisterRead {
-	uint64_t addr;
-	A64::Register reg;
-};
-
 // A read of a map by a key, such as `AppConfig.config["theme"]`.
 // When Dart inlines it, the code calls `_getValueOrData`, which returns the key's value, or the map's `_data` when the map doesn't have the key.
 // Then it compares the result with `_data`, which dataLoad loads, and replaces it with null when they are equal.
