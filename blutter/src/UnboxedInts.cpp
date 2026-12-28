@@ -180,32 +180,38 @@ static std::set<DartFunction*> findFunctionsReturningEvenInts(const DartApp& app
 void findWhetherReturnedIntsAreUnboxed(const DartApp& app, const DecompilationContext& context)
 {
 	const auto withEvenNumber = findFunctionsReturningEvenInts(app, context);
-	std::unordered_map<int64_t, std::vector<DartFunction*>> functionsAtOffset;
-	const auto functionsCalledBy = [&](ILInstr* il) -> std::vector<DartFunction*> {
-		if (auto* callee = calledFunction(il))
-			return withEvenNumber.contains(callee) ? std::vector{ callee } : std::vector<DartFunction*>{};
-		if (il->Kind() != ILInstr::GdtCall)
-			return {};
-		const auto offset = static_cast<GdtCallInstr*>(il)->Offset();
-		const auto [known, isNew] = functionsAtOffset.try_emplace(offset);
-		if (const auto& targets = app.DispatchTable().TargetsAt(offset); isNew && !targets.hasUnknownMethod)
-			for (const auto& methods : targets.methods | std::views::values)
+	using FunctionsByMember = std::map<DispatchedMember, std::vector<DartFunction*>>;
+	std::unordered_map<int64_t, FunctionsByMember> functionsAtOffset;
+	const auto functionsByMemberAtOffsetOf = [&](const GdtCallInstr* call) -> const FunctionsByMember& {
+		const auto [known, isNew] = functionsAtOffset.try_emplace(call->Offset());
+		if (const auto& targets = app.DispatchTable().TargetsAt(call->Offset()); isNew && !targets.hasUnknownMethod)
+			for (const auto& [member, methods] : targets.methods)
 				for (const auto method : methods)
 					if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub() && withEvenNumber.contains(fn->AsFunction()))
-						known->second.push_back(fn->AsFunction());
+						known->second[member].push_back(fn->AsFunction());
 		return known->second;
 	};
+	const auto mayCallFunctionWithEvenNumber = [&](ILInstr* il) {
+		return il->Kind() == ILInstr::GdtCall ? !functionsByMemberAtOffsetOf(static_cast<GdtCallInstr*>(il)).empty() : withEvenNumber.contains(calledFunction(il));
+	};
+	const auto functionsCalledBy = [&](ILInstr* il, const FunctionInstructions& code) {
+		if (il->Kind() != ILInstr::GdtCall)
+			return std::vector{ calledFunction(il) };
+		const auto& functionsByMember = functionsByMemberAtOffsetOf(static_cast<GdtCallInstr*>(il));
+		const auto members = context.MembersCalledBy(static_cast<GdtCallInstr*>(il), code);
+		const auto functions = members.size() == 1 ? functionsByMember.find(*members.begin()) : functionsByMember.end();
+		return functions != functionsByMember.end() ? functions->second : std::vector<DartFunction*>{};
+	};
 	for (auto* caller : app.AllFunctions()) {
-		if (caller->GetAnalyzedData() == nullptr || std::ranges::all_of(caller->GetAnalyzedData()->il_insns, [&](const auto& il) { return functionsCalledBy(il.get()).empty(); }))
+		if (caller->GetAnalyzedData() == nullptr || std::ranges::none_of(caller->GetAnalyzedData()->il_insns, [&](const auto& il) { return mayCallFunctionWithEvenNumber(il.get()); }))
 			continue;
 		const FunctionAnalysis analysis(*caller->GetAnalyzedData(), context);
 		const auto& code = analysis.code;
 		for (const auto& il : code.All()) {
-			const auto called = code.IsReachable(il->Start()) ? functionsCalledBy(il) : std::vector<DartFunction*>{};
-			if (called.empty() || (il->Kind() == ILInstr::GdtCall && context.MembersCalledBy(static_cast<GdtCallInstr*>(il), code).size() != 1))
+			if (!code.IsReachable(il->Start()) || !mayCallFunctionWithEvenNumber(il))
 				continue;
 			SsaValue* result = code.ResultOfCallAt(il->Start());
-			for (auto* fn : called) {
+			for (auto* fn : functionsCalledBy(il, code)) {
 				fn->EvidenceOfReturnedInt().hasUnboxedInt |= HoldsUnboxedInt(code, result);
 				fn->EvidenceOfReturnedInt().hasObject |= HoldsObject(code, result);
 			}

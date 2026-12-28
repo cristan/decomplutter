@@ -39,6 +39,24 @@ class Circle extends Shape {
 @neverInline
 double abstractMethodCall(Shape shape) => shape.area();
 
+class WebServer {
+  @neverInline
+  int port(int httpVersion) => httpVersion == 1 ? 80 : 443;
+}
+
+class ConfiguredServer extends WebServer {
+  final int configuredPort;
+
+  ConfiguredServer(this.configuredPort);
+
+  @override
+  @neverInline
+  int port(int httpVersion) => configuredPort;
+}
+
+@neverInline
+int portOfServer(WebServer server, int httpVersion) => server.port(httpVersion);
+
 @neverInline
 double areaOfTwoCopies(Shape shape, Shape copy) {
   use(() => copy);
@@ -483,6 +501,8 @@ List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), 
 @entryPoint
 void exerciseTypeSystem() {
   use(abstractMethodCall(unknown()));
+  use(portOfServer(WebServer(), unknown()));
+  use(portOfServer(ConfiguredServer(unknown()), unknown()));
   use(areaOfTwoCopies(unknown(), unknown()));
   use(Square(unknown()).prismVolume(unknown()));
   use(inheritedMethodCall(unknown()));
