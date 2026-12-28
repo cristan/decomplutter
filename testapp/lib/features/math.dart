@@ -242,6 +242,16 @@ int doubleToInt(double a) => a.toInt();
 int doubleRound(double a) => a.round();
 
 @neverInline
+int doubleRoundAfterCall(Object? captureFps, Object? slowMoment) {
+  var factor = 1;
+  if (captureFps is double && captureFps != 0) {
+    use(slowMoment);
+    factor = (captureFps / 30.0).round();
+  }
+  return factor;
+}
+
+@neverInline
 int doubleFloor(double a) => a.floor();
 
 @neverInline
@@ -377,6 +387,7 @@ void exerciseMath() {
   use(defaultForNegativeDouble(unknown()));
   use(doubleToInt(unknown()));
   use(doubleRound(unknown()));
+  use(doubleRoundAfterCall(unknown(), unknown()));
   use(doubleFloor(unknown()));
   use(doubleCeil(unknown()));
   use(doubleTruncate(unknown()));

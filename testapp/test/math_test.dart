@@ -166,6 +166,10 @@ void main() {
     expect([doubleRound(0.5), doubleRound(-0.5), doubleRound(-1.4), doubleRound(3000000000.5)], [1, -1, -1, 3000000001]);
   });
 
+  test('writes a calculation with a double after a call', () {
+    expect(doubleRoundAfterCall(120.0, true), 4);
+  });
+
   test('rounds down', () {
     expect([doubleFloor(0.5), doubleFloor(-0.5), doubleFloor(-3000000000.5)], [0, -1, -3000000001]);
   });

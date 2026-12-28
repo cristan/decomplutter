@@ -121,6 +121,7 @@ bool JoinedValues::canBeReadAtEndOf(int block, const std::set<uint64_t>& instruc
 		const auto kind = instruction->Kind();
 		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || IsPartOfDoubleExpression(code, instruction)
 			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+			|| (kind == ILInstr::LoadField && values.Types().UnboxesDouble(*static_cast<LoadFieldInstr*>(instruction)))
 			|| ((kind == ILInstr::LoadField || kind == ILInstr::LoadStaticField) && !order.MayChangeBefore(lastAddr, instruction));
 	});
 }
