@@ -661,8 +661,8 @@ private:
 					recordRegistersAtCall(argumentRegisters->empty() ? reaching.registerAtCall : reaching.furtherRegisterAtCall, fn->ArgumentsFromCallers().maxInCpuRegisters, block, addr);
 			}
 			else if (registerArgumentCountOfNextCall)
-				for (int i = 0; i < *registerArgumentCountOfNextCall; ++i) {
-					const int reg = (int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] };
+				for (const auto argReg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(*registerArgumentCountOfNextCall)) {
+					const int reg = (int)A64::Register{ argReg };
 					reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
 				}
 			else

@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 // The apps import material.dart, and Flutter versions before 3.47 have nothing to replace it with.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -194,6 +197,20 @@ Widget textFieldWithController() => const SearchField();
 @neverInline
 Widget rotated(double angle, Widget child) => Transform.rotate(angle: angle, child: child);
 
+@neverInline
+Shader focalGradient(
+  Offset center,
+  double radius,
+  List<Color> colors,
+  List<double>? stops,
+  TileMode tileMode,
+  Float64List? transform,
+  Offset? focal,
+  double? focalRadius,
+) => focalRadius == null
+    ? ui.Gradient.radial(center, radius, colors, stops, tileMode, transform, focal)
+    : ui.Gradient.radial(center, radius, colors, stops, tileMode, transform, focal, focalRadius);
+
 const _channel = MethodChannel('com.example.testapp/battery');
 
 @neverInline
@@ -219,5 +236,6 @@ void exerciseWidgets() {
   use(showConfirmationDialog(unknown(), unknown()));
   use(textFieldWithController());
   use(rotated(unknown(), unknown()));
+  use(focalGradient(unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(methodChannelCall(unknown()));
 }
