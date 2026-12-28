@@ -76,12 +76,19 @@ private:
 		std::vector<A64::Register> registers;
 	};
 
+	struct DispatchRegisters {
+		std::vector<A64::Register> certain;
+		std::vector<A64::Register> possible;
+	};
+
 	const FunctionInstructions& code;
 	const DecompilationContext& decompilationContext;
 	FunctionContexts& contexts;
 	const DartNames& names;
 	FunctionValues& values;
 
+	DispatchRegisters argumentRegistersOf(const GdtCallInstr* call) const;
+	bool holdsReturnedObject(const ILInstr* call, A64::Register fpuRegister) const;
 	std::vector<A64::Register> registersUpToLastWrittenFor(const ILInstr* call) const;
 	bool mayPassDouble(const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> argumentRegisters(DartFunction& fn, const ILInstr* call) const;
@@ -91,7 +98,6 @@ private:
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
 	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
-	std::vector<std::optional<Expression>> possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	// Returns the number of arguments, the receiver included, when the call passes all on the stack without an arguments descriptor, or nothing.

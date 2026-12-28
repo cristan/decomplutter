@@ -58,6 +58,8 @@ struct SsaReachingDefs {
 	std::map<uint64_t, SsaValue*> returnOf;                // value that the ReturnInstr at this address returns
 	// The value a register Dart passes arguments in holds at a call to a Dart function whose argument registers aren't known.
 	std::map<std::pair<uint64_t, int>, SsaValue*> registerAtCall;
+	// The keys of registerAtCall whose register may hold a leftover instead of an argument.
+	std::set<std::pair<uint64_t, int>> possibleLeftovers;
 	// Like registerAtCall, for a register that may hold an argument besides those in the function's known argument registers.
 	std::map<std::pair<uint64_t, int>, SsaValue*> furtherRegisterAtCall;
 	// The store that filled a stack slot for a call, as (instruction address, register), keyed by the call's address and the slot, counted in words above SP,

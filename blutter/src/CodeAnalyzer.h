@@ -141,6 +141,8 @@ struct ArgumentsInRegisters {
 	// or when both doubles and other arguments may follow the first one, whose order the registers don't show.
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;
 	std::vector<A64::Register> PossibleRegisters() const;
+	std::vector<A64::Register> CpuRegistersWithPossibleLeftovers() const;
+	std::vector<A64::Register> FpuRegisters() const;
 	// Returns how many arguments, type arguments included, come before those on the stack, or 0 when that isn't known.
 	int CountBeforeStack() const;
 	// Returns nothing when that isn't known.

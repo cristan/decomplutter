@@ -28,7 +28,7 @@ private:
 	std::map<SsaValue*, std::vector<NullCheck>> checksOf;
 	std::set<uint64_t> checkAddrs;
 
-	std::vector<uint64_t> addrsWhereDartReads(const SsaValue* value) const;
-	std::vector<uint64_t> addrsWhereDartReadsOutsideChecks(SsaValue* value) const;
+	std::vector<uint64_t> addrsWhereDartReads(const SsaValue* value, bool includesPossibleLeftovers) const;
+	std::vector<uint64_t> addrsWhereDartReadsOutsideChecks(SsaValue* value, bool includesPossibleLeftovers) const;
 	bool isReadOnlyAfterChecks(SsaValue* value) const;
 };

@@ -33,10 +33,10 @@ bool NullChecks::ConsumeCheckOfResult(SsaValue* result, uint64_t statementAddr, 
 	return true;
 }
 
-std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value) const {
+std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value, bool includesPossibleLeftovers) const {
 	const auto& reaching = code.Reaching();
 	std::vector<uint64_t> addrs;
-	for (const uint64_t use : order.UseAddrs(value)) {
+	for (const uint64_t use : order.UseAddrs(value, includesPossibleLeftovers)) {
 		ILInstr* il = code.InstructionAt(use);
 		switch (il->Kind()) {
 		case ILInstr::MoveReg:
@@ -49,7 +49,7 @@ std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value) con
 			break;
 		case ILInstr::LoadField:
 			if (const auto loaded = reaching.defOf.lower_bound({ use, 0 }); loaded != reaching.defOf.end() && loaded->first.first == use)
-				std::ranges::copy(addrsWhereDartReads(loaded->second), std::back_inserter(addrs));
+				std::ranges::copy(addrsWhereDartReads(loaded->second, includesPossibleLeftovers), std::back_inserter(addrs));
 			break;
 		default:
 			addrs.push_back(use);
@@ -59,14 +59,14 @@ std::vector<uint64_t> NullChecks::addrsWhereDartReads(const SsaValue* value) con
 	return addrs;
 }
 
-std::vector<uint64_t> NullChecks::addrsWhereDartReadsOutsideChecks(SsaValue* value) const {
-	auto addrs = addrsWhereDartReads(value);
+std::vector<uint64_t> NullChecks::addrsWhereDartReadsOutsideChecks(SsaValue* value, bool includesPossibleLeftovers) const {
+	auto addrs = addrsWhereDartReads(value, includesPossibleLeftovers);
 	std::erase_if(addrs, [&](uint64_t addr) { return std::ranges::count(checksOf.at(value), addr, &NullCheck::compareAddr) != 0; });
 	return addrs;
 }
 
 bool NullChecks::isReadOnlyAfterChecks(SsaValue* value) const {
-	return std::ranges::all_of(addrsWhereDartReadsOutsideChecks(value), [&](uint64_t addr) {
+	return std::ranges::all_of(addrsWhereDartReadsOutsideChecks(value, true), [&](uint64_t addr) {
 		return std::ranges::any_of(checksOf.at(value), [&](const NullCheck& check) { return code.AlwaysRunsBefore(check.compareAddr, addr); });
 	});
 }
@@ -77,6 +77,6 @@ bool NullChecks::IsCheckedWhereRead(SsaValue* value) const {
 		load = code.StaticFieldLoadOf(value);
 	if (!isReadOnlyAfterChecks(value) || (load != nullptr && order.MayChangeBeforeRead(value, load, std::nullopt)))
 		return false;
-	const auto addrs = addrsWhereDartReadsOutsideChecks(value);
+	const auto addrs = addrsWhereDartReadsOutsideChecks(value, false);
 	return std::ranges::all_of(checksOf.at(value), [&](const NullCheck& check) { return order.ReachesAnyBeforeFieldChange(check.compareAddr, addrs); });
 }

@@ -24,14 +24,19 @@ std::optional<Expression> withName(const std::string& name, std::optional<Expres
 	return argument;
 }
 
-std::optional<CallArguments::PassedArguments> withTypeArguments(DartText typeArguments, const std::vector<std::optional<Expression>>& arguments) {
-	CallArguments::PassedArguments passed{ std::move(typeArguments) };
+std::vector<Expression> writtenBeforeFirstUnknown(const std::vector<std::optional<Expression>>& arguments) {
+	std::vector<Expression> written;
 	for (const auto& argument : arguments) {
 		if (!argument)
-			return std::nullopt;
-		passed.arguments.push_back(*argument);
+			break;
+		written.push_back(*argument);
 	}
-	return passed;
+	return written;
+}
+
+std::optional<CallArguments::PassedArguments> withTypeArguments(DartText typeArguments, const std::vector<std::optional<Expression>>& arguments) {
+	CallArguments::PassedArguments passed{ std::move(typeArguments), writtenBeforeFirstUnknown(arguments) };
+	return passed.arguments.size() == arguments.size() ? std::optional(std::move(passed)) : std::nullopt;
 }
 
 }  // namespace
@@ -51,11 +56,10 @@ static DartText joined(const std::vector<Expression>& arguments) {
 }
 
 // Such as `/* maybe bounds */` for `view.layout(bounds)`, which can compile to the same instructions as `view.layout(bounds, bounds)`.
-static std::optional<DartText> commentWith(const std::vector<std::optional<Expression>>& possibleLeftovers) {
-	if (possibleLeftovers.empty())
-		return "";
-	const auto passed = withTypeArguments("", possibleLeftovers);
-	return passed ? std::optional("/* maybe " + joined(passed->arguments) + " */") : std::nullopt;
+static DartText commentOn(const std::vector<std::optional<Expression>>& possibleArguments, bool isOrderKnown) {
+	const auto written = writtenBeforeFirstUnknown(possibleArguments);
+	return joined({ written.empty() ? "" : "/* maybe " + joined(written) + " */",
+		written.size() < possibleArguments.size() ? DartText(UnknownPart::Arguments) : isOrderKnown ? "" : "/* order unknown */" }, " ");
 }
 
 DartText CallArguments::Text(const std::optional<PassedArguments>& passed) {
@@ -70,7 +74,6 @@ bool mayHoldDouble(const dart::AbstractType& type) {
 
 std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(GdtCallInstr* call, Consumed& consumed) {
 	const auto& fromCallers = decompilationContext.argumentsOfDispatchCall.at(call->Start());
-	const auto registers = fromCallers.KnownRegisters();
 	Consumed argumentsConsumed;
 	DartText typesText, argumentsComment;
 	std::vector<std::optional<Expression>> arguments;
@@ -82,29 +85,37 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		for (int slot = *receiverSlot - 1; slot >= 0; --slot)
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
-	else if (!described && (registers || !mayPassDouble(call)) && !code.HasStackArguments(call)) {
-		arguments = argumentsInRegisters(call, registers.value_or(registersUpToLastWrittenFor(call)) | std::views::drop(1), argumentsConsumed);
-		const auto comment = registers ? commentWith(possibleLeftovers(call, fromCallers, argumentsConsumed)) : UnknownPart::Arguments;
-		if (!comment)
-			return std::nullopt;
-		argumentsComment = *comment;
+	else if (!described && fromCallers.maxInCpuRegisters > 0 && !code.HasStackArguments(call)) {
+		const auto registers = argumentRegistersOf(call);
+		const auto certain = registers.certain | std::views::drop(1);
+		const auto doubleCount = std::ranges::count_if(certain, &A64::Register::IsDecimal) + std::ranges::count_if(registers.possible, &A64::Register::IsDecimal);
+		arguments = argumentsInRegisters(call, certain, argumentsConsumed);
+		const auto possibleArguments = argumentsInRegisters(call, registers.possible, argumentsConsumed);
+		const bool isOrderKnown = doubleCount == 0 || doubleCount == (int)(arguments.size() + possibleArguments.size());
+		argumentsComment = commentOn(possibleArguments, isOrderKnown);
 	}
 	else {
 		return std::nullopt;
 	}
-	auto passed = withTypeArguments(std::move(typesText), arguments);
-	if (passed) {
-		passed->argumentsComment = std::move(argumentsComment);
-		consumed.merge(argumentsConsumed);
-	}
-	return passed;
+	auto written = writtenBeforeFirstUnknown(arguments);
+	if (written.size() < arguments.size())
+		argumentsComment = UnknownPart::Arguments;
+	consumed.merge(argumentsConsumed);
+	return PassedArguments{ std::move(typesText), std::move(written), std::move(argumentsComment) };
 }
 
-std::vector<std::optional<Expression>> CallArguments::possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed) {
-	std::vector<A64::Register> registers;
-	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(passed.maxInCpuRegisters) | std::views::take(passed.possibleLeftoverCount))
-		registers.push_back(A64::Register{ reg });
-	return argumentsInRegisters(call, registers, consumed);
+CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCallInstr* call) const {
+	const auto& passed = decompilationContext.argumentsOfDispatchCall.at(call->Start());
+	DispatchRegisters registers;
+	auto& [certain, possible] = registers;
+	const auto add = [&](const std::vector<A64::Register>& inOrder, int certainCount) {
+		std::ranges::copy(inOrder | std::views::take(certainCount), std::back_inserter(certain));
+		std::ranges::copy(inOrder | std::views::drop(certainCount), std::back_inserter(possible));
+	};
+	add(passed.CpuRegistersWithPossibleLeftovers(), std::max(passed.MinInCpuRegisters(), (int)registersUpToLastWrittenFor(call).size()));
+	add(passed.FpuRegisters(), passed.MinInFpuRegisters());
+	std::erase_if(possible, [&](A64::Register reg) { return reg.IsDecimal() && holdsReturnedObject(call, reg); });
+	return registers;
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed) {
@@ -263,6 +274,14 @@ std::optional<CallArguments::DescribedArguments> CallArguments::argumentsInDescr
 	return described;
 }
 
+// A call's result has one SSA value for r0 and v0. When it's read from a general register, it's an object, not a double.
+bool CallArguments::holdsReturnedObject(const ILInstr* call, A64::Register fpuRegister) const {
+	const auto held = code.Reaching().furtherRegisterAtCall.find({ call->Start(), (int)fpuRegister });
+	return held != code.Reaching().furtherRegisterAtCall.end() && std::ranges::any_of(code.Reaching().useOf, [&](const auto& use) {
+		return use.second == held->second && !A64::Register{ (A64::Register::Value)use.first.second }.IsDecimal();
+	});
+}
+
 std::vector<A64::Register> CallArguments::registersUpToLastWrittenFor(const ILInstr* call) const {
 	std::vector<A64::Register> registers(std::begin(dart::DartCallingConvention::kCpuRegistersForArgs), std::end(dart::DartCallingConvention::kCpuRegistersForArgs));
 	while (!registers.empty() && !code.IsWrittenOnlyFor(call, registers.back()))
@@ -321,12 +340,11 @@ std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr
 
 std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
 	std::vector<std::optional<Expression>> arguments;
-	for (const auto reg : registers) {
-		// A context is never an argument, so the registers after it hold none either.
-		if (values.IsContext(code.ArgumentIn(call, reg)))
-			break;
-		arguments.push_back(registerArgument(call, reg, consumed));
-	}
+	// A context is never an argument, so the registers after it hold none either, except for doubles.
+	const auto context = std::ranges::find_if(registers, [&](A64::Register reg) { return values.IsContext(code.ArgumentIn(call, reg)); });
+	for (auto reg = registers.begin(); reg != registers.end(); ++reg)
+		if (reg < context || reg->IsDecimal())
+			arguments.push_back(registerArgument(call, *reg, consumed));
 	return arguments;
 }
 

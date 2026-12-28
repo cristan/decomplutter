@@ -348,6 +348,10 @@ private:
 			possibleArguments.insert({ addr, reg });
 		}
 	}
+	void addPossibleLeftovers(uint64_t callAddr) {
+		for (auto held = reaching.registerAtCall.lower_bound({ callAddr, 0 }); held != reaching.registerAtCall.end() && held->first.first == callAddr; ++held)
+			reaching.possibleLeftovers.insert(held->first);
+	}
 	// Unlike readVariable, this adds no phi, which would count as a use of the values it joins.
 	bool collectReachingValues(const Var& var, int block, std::set<int>& visited, std::set<SsaValue*>& values) {
 		const auto& valueAfterBlock = currentDef[var];
@@ -357,14 +361,18 @@ private:
 		}
 		return sealed[block] && !reachablePreds[block].empty() && std::ranges::all_of(reachablePreds[block], [&](int pred) { return !visited.insert(pred).second || collectReachingValues(var, pred, visited, values); });
 	}
-	void recordFpuRegistersAtCall(int block, uint64_t addr) {
-		for (const auto argReg : dart::DartCallingConvention::kFpuRegistersForArgs) {
-			const int reg = A64::Register::V0 + (int)argReg;
+	void recordFpuRegistersAtCall(const ArgumentsInRegisters* arguments, int block, uint64_t addr) {
+		for (int index = 0; index < (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs); ++index) {
+			const int reg = A64::Register::V0 + (int)dart::DartCallingConvention::kFpuRegistersForArgs[index];
 			std::set<int> visited{ block };
 			std::set<SsaValue*> values;
 			if (reaching.useOf.contains({ addr, reg }) || !collectReachingValues(RegVar(reg), block, visited, values) || values.size() != 1)
 				continue;
-			reaching.furtherRegisterAtCall[{ addr, reg }] = *values.begin();
+			SsaValue* value = *values.begin();
+			const bool isPossibleLeftover = arguments != nullptr && index < arguments->maxInFpuRegisters && A64::Register{ (A64::Register::Value)value->var.reg }.IsDecimal();
+			(isPossibleLeftover ? reaching.registerAtCall : reaching.furtherRegisterAtCall)[{ addr, reg }] = value;
+			if (isPossibleLeftover)
+				reaching.possibleLeftovers.insert({ addr, reg });
 			possibleArguments.insert({ addr, reg });
 		}
 	}
@@ -649,12 +657,14 @@ private:
 			if (fn->OnlyReturnedLiteral())
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 		}
-		if (il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall) {
-			const auto& arguments = argumentsOfDispatchCall.at(addr);
-			if (const auto argumentRegisters = arguments.KnownRegisters())
-				for (const auto reg : *argumentRegisters)
-					useRegister((int)reg, block, addr);
-			recordRegistersAtCall(reaching.registerAtCall, arguments.maxInCpuRegisters + arguments.possibleLeftoverCount, block, addr);
+		const auto* arguments = il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall ? &argumentsOfDispatchCall.at(addr) : nullptr;
+		if (arguments != nullptr) {
+			for (const auto reg : arguments->CpuRegistersWithPossibleLeftovers() | std::views::take(arguments->MinInCpuRegisters()))
+				useRegister((int)reg, block, addr);
+			for (const auto reg : arguments->FpuRegisters() | std::views::take(arguments->MinInFpuRegisters()))
+				useRegister((int)reg, block, addr);
+			recordRegistersAtCall(reaching.registerAtCall, arguments->maxInCpuRegisters + arguments->possibleLeftoverCount, block, addr);
+			addPossibleLeftovers(addr);
 		}
 		if (il->Kind() == ILInstr::GdtCall || il->Kind() == ILInstr::ClosureCall)
 			useRegister(0, block, addr);
@@ -662,7 +672,7 @@ private:
 			for (int i = 0; i < *registerArgumentCountOfNextCall && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 				useRegister((int)A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] }, block, addr);
 		if (il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub()))
-			recordFpuRegistersAtCall(block, addr);
+			recordFpuRegistersAtCall(arguments != nullptr && arguments->maxInCpuRegisters > 0 ? arguments : nullptr, block, addr);
 		for (const auto& [slot, store] : stackArgumentsOfNextCall)
 			reaching.stackArgumentAtCall[{ addr, slot }] = store;
 		stackArgumentsOfNextCall.clear();
@@ -1166,6 +1176,7 @@ SsaAnnotations SsaBuilder::Build() {
 	};
 	std::erase_if(reaching.registerAtCall, holdsNoArgument);
 	std::erase_if(reaching.furtherRegisterAtCall, holdsNoArgument);
+	std::erase_if(reaching.possibleLeftovers, [&](const auto& callAndRegister) { return !reaching.registerAtCall.contains(callAndRegister); });
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.

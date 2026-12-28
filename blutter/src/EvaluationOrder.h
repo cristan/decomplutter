@@ -33,7 +33,7 @@ public:
 
 	// Returns the addresses of the instructions that use the value: as an operand, as an argument of a call, or to return it.
 	// An instruction that is part of an operation uses it where the operation is written.
-	std::vector<uint64_t> UseAddrs(const SsaValue* value) const;
+	std::vector<uint64_t> UseAddrs(const SsaValue* value, bool includesPossibleLeftovers = true) const;
 
 	// Returns the last address of each block after which a value that depends on the path becomes this one or one computed from it.
 	std::vector<uint64_t> EndsOfPathsJoining(const SsaValue* value) const;

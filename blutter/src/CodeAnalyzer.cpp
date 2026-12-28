@@ -165,13 +165,28 @@ int ArgumentsInRegisters::CountBeforeStack() const
 	return areCountsKnown && fillRegisters ? maxInCpuRegisters + maxInFpuRegisters : 0;
 }
 
-std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const
+std::vector<A64::Register> ArgumentsInRegisters::CpuRegistersWithPossibleLeftovers() const
 {
 	std::vector<A64::Register> registers;
-	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters))
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(maxInCpuRegisters + possibleLeftoverCount))
 		registers.push_back(A64::Register{ reg });
+	return registers;
+}
+
+std::vector<A64::Register> ArgumentsInRegisters::FpuRegisters() const
+{
+	std::vector<A64::Register> registers;
 	for (const auto reg : dart::DartCallingConvention::kFpuRegistersForArgs | std::views::take(maxInFpuRegisters))
 		registers.push_back(A64::Register{ (A64::Register::Value)(A64::Register::V0 + (int)reg) });
+	return registers;
+}
+
+std::vector<A64::Register> ArgumentsInRegisters::PossibleRegisters() const
+{
+	auto registers = CpuRegistersWithPossibleLeftovers();
+	registers.resize(maxInCpuRegisters);
+	const auto fpuRegisters = FpuRegisters();
+	registers.insert(registers.end(), fpuRegisters.begin(), fpuRegisters.end());
 	return registers;
 }
 
