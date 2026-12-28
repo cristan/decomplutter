@@ -4,6 +4,7 @@
 #include "CodeAnalyzer.h"
 #include "FridaWriter.h"
 #include "MemoryLimit.h"
+#include "ProcessResults.h"
 #include "args.hxx"
 #include <filesystem>
 
@@ -63,6 +64,9 @@ int main(int argc, char** argv)
 		fwriter.Create((outDir / "blutter_frida.js").string().c_str());
 
 		app.ExitScope();
+#ifdef __APPLE__
+		std::cout << std::format("Executed {:.1f} billion CPU instructions\n", cpuInstructionsIncludingCopies() / 1e9);
+#endif
 	}
 	catch (args::Help&) {
 		std::cout << parser;

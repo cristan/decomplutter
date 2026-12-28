@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
 # with those of its working tree (after), for the apps below that the apps folder has.
-# It also counts the functions that missing-code.py lists.
+# It also counts the functions that missing-code.py lists, and on macOS the CPU instructions that decompiling took.
 # For the test app, it also lists the features whose status in dart/ changed, those that behave differently from their source, and which of those didn't before,
 # and runs its unit tests on the decompiled code, before and after.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
@@ -93,6 +93,8 @@ compare() {
 	git diff --no-index "$before/dart" "$after/dart" > "$comparison.dart.diff"
 	git diff --no-index --numstat "$before/dart" "$after/dart" | awk -v diffFile="$comparison.dart.diff" \
 		'{added += $1; removed += $2} END {print "dart/: +" added+0 " -" removed+0 " lines in " NR " files" (NR ? ", see " diffFile : "")}'
+	awk -F'^Executed | billion CPU instructions$' 'NF == 3 {instructions[FILENAME] = $2}
+		END {if (instructions[ARGV[1]] && instructions[ARGV[2]]) printf "billion CPU instructions: %s -> %s (%+.1f%%)\n", instructions[ARGV[1]], instructions[ARGV[2]], 100 * (instructions[ARGV[2]] / instructions[ARGV[1]] - 1)}' "$before.log" "$after.log"
 	diff <(uniq -c "$before.errors") <(uniq -c "$after.errors") > "$comparison.errors.diff"
 	echo "analyzer errors: $(wc -l < "$before.errors" | tr -d ' ') -> $(wc -l < "$after.errors" | tr -d ' ')"
 	if [ -s "$comparison.errors.diff" ]; then

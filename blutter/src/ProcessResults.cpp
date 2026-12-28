@@ -27,6 +27,25 @@ std::vector<std::string> resultsOfProcesses(size_t count, const std::function<st
 #include <system_error>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
+
+#ifdef __APPLE__
+static uint64_t instructionsOfCopies = 0;
+
+static uint64_t cpuInstructionsOf(pid_t process)
+{
+	rusage_info_v4 usage{};
+	proc_pid_rusage(process, RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t*>(&usage));
+	return usage.ri_instructions;
+}
+
+uint64_t cpuInstructionsIncludingCopies()
+{
+	return cpuInstructionsOf(getpid()) + instructionsOfCopies;
+}
+#endif
 
 [[noreturn]] static void runCopy(size_t index, const std::function<std::string(size_t index)>& resultOf, FILE* output)
 {
@@ -71,6 +90,11 @@ std::vector<std::string> resultsOfProcesses(size_t count, const std::function<st
 		while (const auto size = std::fread(buffer.data(), 1, buffer.size(), output))
 			result.append(buffer.data(), size);
 		std::fclose(output);
+#ifdef __APPLE__
+		siginfo_t ended;
+		waitid(P_PID, id, &ended, WEXITED | WNOWAIT);
+		instructionsOfCopies += cpuInstructionsOf(id);
+#endif
 		int status;
 		waitpid(id, &status, 0);
 		if (status != 0)
