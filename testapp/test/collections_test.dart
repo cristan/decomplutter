@@ -66,6 +66,11 @@ void main() {
     expect(listAddAfterClear(['Documents', 'DCIM'], 'Music'), ['Music']);
   });
 
+  test('names a permission by its number', () {
+    expect([listLiteralIndex(0), listLiteralIndex(2)], ['denied', 'restricted']);
+    expect(() => listLiteralIndex(3), throwsA(isA<RangeError>()));
+  });
+
   test('replaces one of several opacities with half of another', () {
     expect(listAssignCalculatedDouble([0.1, 0.5], 1, 0.5), [0.1, 0.25]);
     expect(() => listAssignCalculatedDouble([0.1, 0.5], 2, 0.5), throwsA(isA<RangeError>()));

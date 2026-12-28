@@ -613,12 +613,20 @@ private:
 		});
 	}
 
+	bool isCreatedWithLength(const SsaValue* list, SsaValue* length) const {
+		ILInstr* definition = code.DefinitionOf(list);
+		const auto createdLength = definition != nullptr ? code.LengthOfListCreatedBy(definition) : std::nullopt;
+		if (!createdLength)
+			return false;
+		return createdLength->constant ? createdLength->constant == Immediate(code.LoadedConstant(length)) : code.WithoutIntConversion(createdLength->value) == code.WithoutIntConversion(length);
+	}
+
 	// Returns whether the field of the list has the value at the address.
 	bool holdsAt(const List& list, intptr_t offset, SsaValue* fieldValue, uint64_t addr) const {
 		std::set<const SsaValue*> visited;
 		const std::function<bool(SsaValue*, uint64_t)> isHeldAt = [&](SsaValue* value, uint64_t readAddr) {
 			value = finalReplacement(value);
-			if (isStoredAt(list, offset, value, readAddr))
+			if (isStoredAt(list, offset, value, readAddr) || (offset == list.LengthOffset() && isCreatedWithLength(list.object, value)))
 				return true;
 			if (value->kind == SsaValue::Phi) {
 				ILInstr* firstInstruction = code.InstructionsIn(value->block).front().get();

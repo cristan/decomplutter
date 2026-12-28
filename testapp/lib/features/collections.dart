@@ -77,6 +77,9 @@ List<String> listAddAfterClear(List<String> names, String name) {
 }
 
 @neverInline
+String listLiteralIndex(int index) => ['denied', 'granted', 'restricted'][index];
+
+@neverInline
 List<double> listAssignCalculatedDouble(List<double> opacities, int index, double opacity) {
   final copy = [...opacities];
   copy[index] = opacity * 0.5;
@@ -465,6 +468,7 @@ void exerciseCollections() {
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
   use(listAddAfterClear(unknown(), unknown()));
+  use(listLiteralIndex(unknown()));
   use(listAssignCalculatedDouble(unknown(), unknown(), unknown()));
   use(listAddWhenEmpty(unknown()));
   use(listAddSecond(unknown()));
