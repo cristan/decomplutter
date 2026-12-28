@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:testapp/features/enums.dart';
 
+import 'never_constant.dart';
+
 void main() {
   test('there are coins of 1 and 10 cents', () {
     expect(Coin.byCents, {1: Coin.penny, 10: Coin.dime});
@@ -57,6 +59,11 @@ void main() {
   test('comparison with an enum value', () {
     expect(enumComparison(Flavor.production), true);
     expect(enumComparison(Flavor.development), false);
+  });
+
+  test('writes the name of a field read from one of two enum values', () {
+    expect(fieldOfEitherEnumValue(neverConstant(true)), 'production');
+    expect(fieldOfEitherEnumValue(neverConstant(false)), 'development');
   });
 
   test('method of an enum', () {

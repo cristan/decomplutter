@@ -50,6 +50,9 @@ Flavor currentFlavor() => flavorOf(isRelease);
 @neverInline
 String fieldOfReturnedEnum() => 'Flavor ${currentFlavor().index}';
 
+@neverInline
+String fieldOfEitherEnumValue(bool isRelease) => (isRelease ? Flavor.production : Flavor.development).name;
+
 enum Coin {
   penny(1, {1909, 1914}),
   dime(10, {1894, 1916});
@@ -233,6 +236,7 @@ void exerciseEnums() {
   use(currentFlavor);
   isRelease = unknown();
   use(fieldOfReturnedEnum());
+  use(fieldOfEitherEnumValue(unknown()));
   use(enhancedEnumGetter(unknown()));
   use(enhancedEnumField(unknown()));
   use(unknown<Coin>().picture);

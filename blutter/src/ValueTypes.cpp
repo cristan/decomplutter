@@ -18,6 +18,19 @@
 #include <functional>
 #include <ranges>
 
+namespace {
+
+const DartClass* closestSharedSuperclass(const std::set<const DartClass*>& classes) {
+	if (classes.empty() || classes.contains(nullptr))
+		return nullptr;
+	const auto* sharedClass = *classes.begin();
+	while (sharedClass != nullptr && !std::ranges::all_of(classes, [&](const DartClass* cls) { return cls == sharedClass || cls->IsSubclassOf(*sharedClass); }))
+		sharedClass = sharedClass->Parent();
+	return sharedClass;
+}
+
+}  // namespace
+
 ValueTypes::ValueTypes(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const Operations& operations, const EvaluationOrder& order)
 	: code(code), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()), decompilationContext(decompilationContext), contexts(contexts), operations(operations), order(order) {}
 
@@ -26,8 +39,27 @@ const DartClass* ValueTypes::ClassOfThisOrCreatedObject(SsaValue* value) {
 }
 
 const DartClass* ValueTypes::ClassOf(SsaValue* value) {
-	const auto* cls = ClassOfThisOrCreatedObject(value);
-	return cls != nullptr ? cls : DeclaredClassOf(value);
+	if (const auto* cls = ClassOfThisOrCreatedObject(value))
+		return cls;
+	const auto* constant = code.LoadedConstant(value);
+	if (constant != nullptr && constant->Instance() != dart::Instance::null())
+		return code.App().GetClass(constant->Instance().untag()->GetClassId());
+	const auto* cls = DeclaredClassOf(value);
+	return cls == nullptr && value->kind == SsaValue::Phi ? classOfJoinedValue(value) : cls;
+}
+
+const DartClass* ValueTypes::classOfJoinedValue(SsaValue* joinedValue) {
+	// A loop can read the value's next object from the value itself, such as `node = node.parent`.
+	const auto [known, isNew] = classOfJoinedValues.try_emplace(joinedValue, nullptr);
+	if (!isNew)
+		return known->second;
+	std::set<const DartClass*> classes;
+	for (SsaValue* possible : PossibleValuesOf({ joinedValue })) {
+		const auto* constant = code.LoadedConstant(possible);
+		if (possible->kind != SsaValue::Phi && (constant == nullptr || constant->RawTypeId() != dart::kNullCid))
+			classes.insert(ClassOf(possible));
+	}
+	return known->second = closestSharedSuperclass(classes);
 }
 
 const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
@@ -54,17 +86,17 @@ const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 }
 
-const DartClass* ValueTypes::declaredClassOfReceiver(const GdtCallInstr* call) {
+const DartClass* ValueTypes::classOfReceiver(const GdtCallInstr* call) {
 	const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
 	SsaValue* receiver = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
 	if (receiver == nullptr)
 		return nullptr;
-	const auto* receiverClass = contexts.IsThis(receiver) ? contexts.ThisClass() : DeclaredClassOf(receiver);
+	const auto* receiverClass = ClassOf(receiver);
 	return receiverClass != nullptr && receiverClass->Parent() != nullptr ? receiverClass : nullptr;
 }
 
 std::set<DispatchedMember> ValueTypes::MembersCalledBy(const GdtCallInstr* call) {
-	return membersCalledOn(declaredClassOfReceiver(call), call);
+	return membersCalledOn(classOfReceiver(call), call);
 }
 
 std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const {
@@ -80,7 +112,7 @@ std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiver
 }
 
 const DartClass* ValueTypes::declaredClassOfResult(const GdtCallInstr* call) {
-	const auto* receiverClass = declaredClassOfReceiver(call);
+	const auto* receiverClass = classOfReceiver(call);
 	const auto members = membersCalledOn(receiverClass, call);
 	if (members.size() != 1)
 		return nullptr;
@@ -89,12 +121,7 @@ const DartClass* ValueTypes::declaredClassOfResult(const GdtCallInstr* call) {
 	std::set<const DartClass*> classes;
 	for (const auto method : receiverClass != nullptr ? table.MethodsOnType(member, *receiverClass, call->Offset()) : table.MethodsOnUnknownType(member, call->Offset()))
 		classes.insert(code.App().ClassOfReturnType(dart::Function::Handle(method)));
-	if (classes.empty() || classes.contains(nullptr))
-		return nullptr;
-	const auto* sharedClass = *classes.begin();
-	while (sharedClass != nullptr && !std::ranges::all_of(classes, [&](const DartClass* cls) { return cls == sharedClass || cls->IsSubclassOf(*sharedClass); }))
-		sharedClass = sharedClass->Parent();
-	return sharedClass;
+	return closestSharedSuperclass(classes);
 }
 
 const DartClass* ValueTypes::classWithFieldReadBy(const LoadFieldInstr& load) {
@@ -105,7 +132,7 @@ const DartClass* ValueTypes::classWithFieldReadBy(const LoadFieldInstr& load) {
 const DartClass* ValueTypes::ClassWithFieldsOf(SsaValue* object) {
 	if (const auto* cls = ClassOfThisOrCreatedObject(object))
 		return cls;
-	const auto* cls = DeclaredClassOf(object);
+	const auto* cls = ClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
 }
 

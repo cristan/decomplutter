@@ -2,6 +2,7 @@
 #include "DartDispatchTable.h"
 #include "il.h"
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -52,9 +53,11 @@ private:
 	FunctionContexts& contexts;
 	const Operations& operations;
 	const EvaluationOrder& order;
+	std::map<SsaValue*, const DartClass*> classOfJoinedValues;
 
+	const DartClass* classOfJoinedValue(SsaValue* joinedValue);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
-	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
+	const DartClass* classOfReceiver(const GdtCallInstr* call);
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;

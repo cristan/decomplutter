@@ -157,6 +157,12 @@ String callWithInt(DeviceAddress address, int port) => address.urlOnPort(port);
 String callWithEvenInt(DeviceAddress address) => address.urlOnPort(8080);
 
 @neverInline
+String callOnEitherObject(bool isHttps, String ip, int port) {
+  final address = isHttps ? HttpsAddress(ip, 443) : HttpAddress(ip, 80);
+  return address.urlOnPort(port);
+}
+
+@neverInline
 String callAfterTypeTest(DeviceAddress address, Object details, String path) =>
     details is StackTrace ? address.urlOfPath(path) : 'no stack trace';
 
@@ -663,6 +669,9 @@ class UnparsedFrame {
 @neverInline
 String fieldsWithFixedValues(String member) => UnparsedFrame(member).toString();
 
+@neverInline
+String? fieldOfObjectOrNull(bool isUnparsed, String member) => (isUnparsed ? UnparsedFrame(member) : null)?.member;
+
 int packedOrders = 0;
 
 @neverInline
@@ -743,6 +752,7 @@ void exerciseClasses() {
       HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
   use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
+  use(callOnEitherObject(unknown(), unknown(), unknown()));
   use(callWithEvenInt);
   use(callWithEvenInt(HttpAddress(unknown(), unknown())));
   use(callWithEvenInt(HttpsAddress(unknown(), unknown())));
@@ -803,6 +813,7 @@ void exerciseClasses() {
   use(factoryOfSuperclass(unknown()));
   use(subclassOfClassWithFactory(unknown()));
   use(fieldsWithFixedValues(unknown()));
+  use(fieldOfObjectOrNull(unknown(), unknown()));
   use(fieldSetByParameterAndAgain(unknown()));
   use(fieldSetAfterClosureReadsIt(unknown()));
   use(staticMethodCall(unknown()));

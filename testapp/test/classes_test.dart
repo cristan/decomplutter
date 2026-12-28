@@ -138,6 +138,11 @@ void main() {
     expect(superParameters('Aves', neverConstant(false)).describe(), 'An animal called Aves, a naughty dog');
   });
 
+  test('writes the name of a field read from an object that can be null', () {
+    expect(fieldOfObjectOrNull(neverConstant(true), '<asynchronous suspension>'), '<asynchronous suspension>');
+    expect(fieldOfObjectOrNull(neverConstant(false), '<asynchronous suspension>'), null);
+  });
+
   test('factory constructor', () {
     expect([factoryOfSuperclass('bicycle').wheels, factoryOfSuperclass('car').wheels], [2, 4]);
   });
@@ -146,6 +151,11 @@ void main() {
     final address = HttpAddress('0.0.0.0', 53317);
     expect(callAfterTypeTest(address, StackTrace.current, 'api/localsend/v2/info'), 'http://0.0.0.0:53317/api/localsend/v2/info');
     expect(callAfterTypeTest(address, neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
+  });
+
+  test('writes the name of a method called on an object of one of two classes', () {
+    expect(callOnEitherObject(neverConstant(true), '0.0.0.0', 53317), 'https://0.0.0.0:53317');
+    expect(callOnEitherObject(neverConstant(false), '0.0.0.0', 53317), 'http://0.0.0.0:53317');
   });
 
   test('even int passed to a method with two implementations', () {
