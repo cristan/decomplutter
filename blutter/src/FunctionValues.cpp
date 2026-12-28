@@ -514,6 +514,9 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	const bool isLength = code.ReadsLength(*load);
 	if (object == nullptr || (!contexts.IsThis(object) && !describesUnwritableValues && types.IsRecordParameter(object)))
 		return std::nullopt;
+	// A closer load is more often a field of an object that also has one where typed data keeps its length.
+	if (load->isKnownSmi && (int32_t)load->offset > 255 && code.ReadsLengthOfTypedData(object))
+		return std::nullopt;
 	Consumed fieldConsumed;
 	std::optional<DartText> field;
 	if (!isLength)

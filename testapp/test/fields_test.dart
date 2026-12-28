@@ -4,8 +4,9 @@ import 'package:testapp/features/fields.dart';
 import 'package:testapp/features/type_system.dart';
 
 void main() {
-  test('assignment of a field at an offset above 255', () {
-    expect(setFieldAtLargeOffset(StatusTexts(), 'Network Authentication Required'), isA<StatusTexts>());
+  test('field at an offset above 255', () {
+    final texts = setFieldAtLargeOffset(StatusTexts(), 'Network Authentication Required');
+    expect(fieldAtLargeOffset(texts), 'Network Authentication Required');
   });
 
   test('halves the side of a square, or gives 1 when the half is zero or less', () {

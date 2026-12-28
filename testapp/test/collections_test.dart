@@ -4,6 +4,10 @@ import 'package:testapp/features/collections.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('list element at an offset above 255', () {
+    expect(listElementAtLargeOffset(longListLiteral()), 511);
+  });
+
   test('list literal with more than 61 elements', () {
     expect(longListLiteral().sublist(61), [510, 511]);
   });

@@ -477,6 +477,20 @@ double typedListOfFloatsInTopLevelVariable(double weight) {
 int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 
 @neverInline
+int listElementAtLargeOffset(List<int> codes) => codes[62];
+
+@neverInline
+int elementOfUint32ListParameterAtLargeOffset(Uint32List numbers) => numbers[70];
+
+@neverInline
+int typedListElementsAtLargeOffset(int number) {
+  final numbers = Uint32List(100);
+  numbers[70] = number;
+  numbers[71] = 8080;
+  return numbers[71] + elementOfUint32ListParameterAtLargeOffset(numbers);
+}
+
+@neverInline
 int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 
 @neverInline
@@ -576,4 +590,6 @@ void exerciseCollections() {
   use(int32ListDecrement(unknown()));
   use(byteDataRead(unknown()));
   use(byteDataWrite());
+  use(listElementAtLargeOffset(longListLiteral()));
+  use(typedListElementsAtLargeOffset(unknown()));
 }

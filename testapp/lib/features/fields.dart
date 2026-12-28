@@ -169,6 +169,9 @@ class StatusTexts {
 @neverInline
 StatusTexts setFieldAtLargeOffset(StatusTexts texts, String text) => texts..s511 = text;
 
+@neverInline
+String? fieldAtLargeOffset(StatusTexts texts) => texts.s511;
+
 class LabelledCountdown extends Countdown {
   @neverInline
   void fieldOfSuperclassAssignment(Object newLabel) {
@@ -310,6 +313,8 @@ void exerciseFields() {
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(setFieldAtLargeOffset);
   use(setFieldAtLargeOffset(StatusTexts(), unknown()));
+  use(fieldAtLargeOffset);
+  use(fieldAtLargeOffset(StatusTexts()));
   use(privateLateFieldOfOtherLibrary(Notifier()..state = unknown()));
   use(lateFieldOfNewObjectAssignedAfterCall(unknown()));
   privateStaticFieldOfOtherLibraryAssignment(unknown());
