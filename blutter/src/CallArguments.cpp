@@ -138,10 +138,17 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsWithReceiv
 	else if (!described && !code.HasStackArguments(call)) {
 		const auto known = target.OnlyReturnedLiteral() ? std::nullopt : argumentRegisters(target, call);
 		const auto registers = known.value_or(registersUpToLastWrittenFor(call));
-		const auto nextRegister = dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size()) | std::views::take(1);
+		std::vector<A64::Register> possible;
+		for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::drop(registers.size())) {
+			if (!code.MayHoldValueWrittenSinceCall(A64::Register{ reg }, call->Start(), true))
+				break;
+			possible.push_back(A64::Register{ reg });
+		}
 		arguments = argumentsInRegisters(call, registers, argumentsConsumed);
-		if (!known && (mayPassDouble(call) || std::ranges::any_of(nextRegister, [&](auto reg) { return code.MayHoldValueWrittenSinceCall(A64::Register{ reg }, call->Start(), true); })))
+		if (!known && (mayPassDouble(call) || (!target.OnlyReturnedLiteral() && !possible.empty())))
 			argumentsComment = UnknownPart::Arguments;
+		else if (!known)
+			argumentsComment = commentOn(argumentsInRegisters(call, possible, argumentsConsumed), true);
 	}
 	else {
 		return std::nullopt;

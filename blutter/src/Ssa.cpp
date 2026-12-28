@@ -654,8 +654,10 @@ private:
 				}
 			else
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
-			if (fn->OnlyReturnedLiteral())
+			if (fn->OnlyReturnedLiteral()) {
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+				addPossibleLeftovers(addr);
+			}
 		}
 		const auto* arguments = il->Kind() == ILInstr::GdtCall && !registerArgumentCountOfNextCall ? &argumentsOfDispatchCall.at(addr) : nullptr;
 		if (arguments != nullptr) {
