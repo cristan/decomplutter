@@ -164,7 +164,7 @@ struct DartClassSource {
 // and when the wrapped function has no code or shares it with another function.
 DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 {
-	if (dartFn.Ptr() == dart::Function::null())
+	if (!dartFn.HasFunctionObject())
 		return nullptr;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	auto& target = dart::Function::Handle();
@@ -242,7 +242,7 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 			const auto header = extensionHeader(*dartFn);
 			(header ? extensionSource(*header) : dartClass).functions.push_back(dartFn);
 		}
-		if (dartFn->Ptr() != dart::Function::null()) {
+		if (dartFn->HasFunctionObject()) {
 			const auto& func = dart::Function::Handle(dartFn->Ptr());
 			if (func.kind() == dart::UntaggedFunction::kFieldInitializer)
 				initializedFields.push_back(func.accessor_field());

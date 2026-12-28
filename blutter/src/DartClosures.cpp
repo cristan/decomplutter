@@ -14,7 +14,7 @@
 
 bool isNonImplicitClosure(const DartFunction& dartFn)
 {
-	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
+	return dartFn.HasFunctionObject() && dart::Function::Handle(dartFn.Ptr()).IsNonImplicitClosureFunction();
 }
 
 // Returns the function that a tear-off tears off or, when only the tear-off has code of its own, the tear-off. Null when neither has.
@@ -46,7 +46,7 @@ VarClosure constantClosure(const DartApp& app, const dart::Closure& closure)
 // Returns whether the compiler made the function to get the tear-off of an instance method through the dispatch table.
 bool isMethodExtractor(const DartFunction& dartFn)
 {
-	return dartFn.Ptr() != dart::Function::null() && dart::Function::Handle(dartFn.Ptr()).IsMethodExtractor();
+	return dartFn.HasFunctionObject() && dart::Function::Handle(dartFn.Ptr()).IsMethodExtractor();
 }
 
 // Returns the closures that dart/ writes in the file of another library than their own.

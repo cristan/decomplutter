@@ -107,7 +107,7 @@ std::optional<DartCode> writtenType(const std::string& type, const SourceMember&
 }  // namespace
 
 std::optional<InheritedSignature> overriddenSignature(const DartFunction& method, const DartApp& app, bool isObfuscated) {
-	if (method.Ptr() == dart::Function::null() || method.Name().starts_with('_'))
+	if (!method.HasFunctionObject() || method.Name().starts_with('_'))
 		return std::nullopt;
 	const auto& func = dart::Function::Handle(method.Ptr());
 	const auto kind = func.kind();

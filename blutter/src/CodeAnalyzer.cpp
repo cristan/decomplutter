@@ -12,7 +12,7 @@
 AnalyzedFnData::AnalyzedFnData(const DartApp& app, DartFunction& dartFn, AsmTexts asmTexts, std::vector<MachineInstr> machineInstrs)
 	: app(app), dartFn(dartFn), asmTexts(std::move(asmTexts)), machineInstrs(std::move(machineInstrs))
 {
-	if (dartFn.Ptr() == dart::Function::null())
+	if (!dartFn.HasFunctionObject())
 		return;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	if (!kPassesArgumentsInRegisters && dartFn.IsExtensionInstanceGetter())
@@ -323,7 +323,7 @@ std::vector<A64::Register> PossibleFurtherArgumentRegisters(DartFunction& fn)
 	if (fn.GetAnalyzedData() == nullptr)
 		return {};
 	std::vector<A64::Register> known = *ArgumentRegistersOf(fn);
-	if (fn.Ptr() == dart::Function::null()) {
+	if (!fn.HasFunctionObject()) {
 		known.clear();
 		for (const auto& param : fn.GetAnalyzedData()->params.params)
 			known.push_back(param.paramReg);

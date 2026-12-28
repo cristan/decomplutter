@@ -19,7 +19,7 @@
 namespace {
 
 int implicitArgumentCount(DartFunction& fn) {
-	return fn.Ptr() == dart::Function::null() ? (fn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0) : (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters();
+	return fn.HasFunctionObject() ? (int)dart::Function::Handle(fn.Ptr()).NumImplicitParameters() : fn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0;
 }
 
 std::optional<Expression> withName(const std::string& name, std::optional<Expression> argument) {

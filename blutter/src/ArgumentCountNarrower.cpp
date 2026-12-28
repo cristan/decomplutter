@@ -180,7 +180,7 @@ bool ArgumentCountNarrower::RemoveUnreadArguments()
 	};
 	for (const auto& order : argumentRegisterOrders()) {
 		for (auto* fn : functionsWithReadCode) {
-			const bool passesReceiver = fn->Ptr() != dart::Function::null() && !fn->IsStatic() && order.maxArguments == &ArgumentsInRegisters::maxInCpuRegisters;
+			const bool passesReceiver = fn->HasFunctionObject() && !fn->IsStatic() && order.maxArguments == &ArgumentsInRegisters::maxInCpuRegisters;
 			// Arguments come in the registers in order, so code can only pass a register on when those before it hold arguments too.
 			int count = std::max(minArguments(fn->ArgumentsFromCallers(), order), passesReceiver ? 1 : 0);
 			while (count < (int)order.registers.size() && fn->ArgumentsFromCallers().registersMaybeRead.contains((int)order.registers[count]))

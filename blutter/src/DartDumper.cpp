@@ -352,7 +352,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	context.argumentsOfDispatchCall = findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
 	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->Ptr() == dart::Function::null() && dartFn->GetAnalyzedData() != nullptr && onlyReturnsTearOffOfArgument(dartFn->GetAnalyzedData()->il_insns)) {
+		if (!dartFn->HasFunctionObject() && dartFn->GetAnalyzedData() != nullptr && onlyReturnsTearOffOfArgument(dartFn->GetAnalyzedData()->il_insns)) {
 			auto& argumentsOnStack = context.argumentCountsOfFunction[dartFn].onStack;
 			if (!argumentsOnStack)
 				argumentsOnStack = 1;

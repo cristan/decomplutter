@@ -202,7 +202,7 @@ DartCode dartTypeAlias(DartClass& dartCls, DartTypeDb& typeDb)
 // or nothing for other functions and for members whose names lost their extension, as in obfuscated apps.
 std::optional<std::string> extensionHeader(const DartFunction& dartFn)
 {
-	if (dartFn.Ptr() == dart::Function::null())
+	if (!dartFn.HasFunctionObject())
 		return std::nullopt;
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	if (!func.is_extension_member() && !IsExtensionTypeMember(func))

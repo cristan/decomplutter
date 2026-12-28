@@ -78,7 +78,7 @@ const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 		const auto methods = methodsOfCode.find(*addr);
 		if (methods == methodsOfCode.end()) {
 			auto* registered = app.FunctionStartingAt(*addr);
-			const bool hasFunction = registered != nullptr && !registered->IsStub() && registered->AsFunction()->Ptr() != dart::Function::null();
+			const bool hasFunction = registered != nullptr && !registered->IsStub() && registered->AsFunction()->HasFunctionObject();
 			targets.hasUnknownMethod |= !hasFunction && !isDispatchTableNullError(*addr);
 			continue;
 		}

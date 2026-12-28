@@ -529,7 +529,7 @@ DartFunction& DartApp::AddFunctionAt(uint64_t addr)
 	const auto& functionAtAddress = *FunctionStartingAt(addr)->AsFunction();
 	auto& dartFn = *recoveredLibrary().topClass->AddFunction(addr, functionAtAddress.Size());
 	dartFn.argumentsFromCallers = functionAtAddress.argumentsFromCallers;
-	if (functionAtAddress.Ptr() != dart::Function::null())
+	if (functionAtAddress.HasFunctionObject())
 		dartFn.namedFunction = &functionAtAddress;
 	return dartFn;
 }

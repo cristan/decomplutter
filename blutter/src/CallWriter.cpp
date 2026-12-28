@@ -54,7 +54,7 @@ std::string sharedCodeComment(const DartFunction& target, bool mayBeAnotherMetho
 }  // namespace
 
 const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFunction& fn) {
-	if (fn.Ptr() == dart::Function::null() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
+	if (!fn.HasFunctionObject() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
 		return nullptr;
 	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
 	if (receiver == nullptr)
@@ -118,7 +118,7 @@ bool CallWriter::mayRunFunctionInDartFolder(CallInstr* call) {
 	auto* target = call->GetFunction()->AsFunction();
 	const auto& callable = target->CallableFunctionsWithItsCode();
 	if (callable.empty())
-		return target->Ptr() == dart::Function::null() || (isNonImplicitClosure(*target) && target->GetAnalyzedData() != nullptr);
+		return !target->HasFunctionObject() || (isNonImplicitClosure(*target) && target->GetAnalyzedData() != nullptr);
 	return std::ranges::any_of(callable, [&](DartFunction* fn) { return fn->GetAnalyzedData() != nullptr && receiverMayRun(call, *fn); });
 }
 

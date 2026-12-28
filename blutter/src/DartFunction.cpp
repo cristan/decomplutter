@@ -174,7 +174,7 @@ void DartFunction::PrintHead(std::ostream& of) const
 	// Note: Signature is not dropped in aot when any named parameter is required. (from Function::IsRequiredAt() body)
 	// Code recovered from the instructions table has no Function object to read a signature from.
 	auto& sig = dart::FunctionType::Handle(zone);
-	if (ptr != dart::Function::null())
+	if (HasFunctionObject())
 		sig = func.signature();
 
 	if (is_closure)

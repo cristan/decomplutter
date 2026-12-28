@@ -418,7 +418,7 @@ std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, D
 
 std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers, bool isObfuscated)
 {
-	if (dartFn.Ptr() == dart::Function::null())
+	if (!dartFn.HasFunctionObject())
 		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	if (!canDeclareTypeParameters(dartFn))
 		return {};
@@ -616,7 +616,7 @@ std::optional<DartCode> fieldDeclaration(const dart::Field& field, const std::st
 std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
 {
-	if (dartFn.Ptr() == dart::Function::null())
+	if (!dartFn.HasFunctionObject())
 		return namelessFunctionDeclaration(dartFn, clues);
 	const auto& func = dart::Function::Handle(dartFn.Ptr());
 	const auto kind = func.kind();

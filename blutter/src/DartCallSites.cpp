@@ -229,7 +229,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
 			continue;
-		if (dartFn->Ptr() != dart::Function::null() && takesArgumentsOnStack(*dartFn)) {
+		if (dartFn->HasFunctionObject() && takesArgumentsOnStack(*dartFn)) {
 			lowerMaxArguments(dartFn->ArgumentsFromCallers(), &ArgumentsInRegisters::maxInCpuRegisters, 0);
 			lowerMaxArguments(dartFn->ArgumentsFromCallers(), &ArgumentsInRegisters::maxInFpuRegisters, 0);
 		}
@@ -305,7 +305,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 						break;
 					}
 			}
-			else if (kPassesArgumentsInRegisters && callee->AsFunction()->Ptr() == dart::Function::null())
+			else if (kPassesArgumentsInRegisters && !callee->AsFunction()->HasFunctionObject())
 				if (const auto* constant = code.ConstantReadAt(il->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }); constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
 					const int count = (int)static_cast<const VarTypeArgument*>(constant)->typeArgs.Length();
 					passed.typeArgumentCount = std::min(passed.typeArgumentCount.value_or(count), count);
