@@ -43,6 +43,6 @@ Do the same with one app of each other Dart version.
 The other apps are LocalSend and Aves, in the versions in their file names. The obfuscated ones were built from source with
 `flutter build apk --obfuscate --split-debug-info=<folder>`.
 
-The output goes to `.regression` in the apps folder. The checkout of the last commit in there is a git worktree of this repository.
+The decompiled Dart and the files with the differences go to `.regression` in the apps folder.
 
 The script needs Dart, `rsync`, `shasum`, and `flock` or `lockf`. It is only tested on macOS.

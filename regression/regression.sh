@@ -13,8 +13,9 @@ dart --version > /dev/null || exit 1
 checkout=$(cd "$1" && pwd)
 export appsDir=$(cd "$2" && pwd)
 export workDir=$appsDir/.regression/$(basename "$checkout")
-mkdir -p "$workDir/outputs" "$workDir/comparison" "$workDir/after-checkout" "$workDir"/analyzed/{before,after}
-[ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$workDir/lock" "$0" "$checkout" "$appsDir"
+export buildsDir=$checkout/build/regression
+mkdir -p "$workDir/outputs" "$workDir/comparison" "$buildsDir/after-checkout" "$workDir"/analyzed/{before,after}
+[ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$buildsDir/lock" "$0" "$checkout" "$appsDir"
 mainCheckout=$(dirname "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
 head=$(git -C "$checkout" rev-parse HEAD)
 
@@ -43,7 +44,7 @@ run_apps() {
 		output=$workDir/$side/$name
 		[ "$output.errors" -nt "$appsDir/$apk" ] && continue
 		rm -rf "$output" "$output.errors"
-		if ! python3 "$workDir/$side-checkout/blutter.py" "$appsDir/$apk" "$output" > "$output.log" 2>&1; then
+		if ! python3 "$buildsDir/$side-checkout/blutter.py" "$appsDir/$apk" "$output" > "$output.log" 2>&1; then
 			echo "FAIL blutter on $name, see $output.log"
 		elif [ "$workDir/before/$name.errors" -nt "$appsDir/$apk" ] && git diff --no-index --quiet -I'^[[:space:]]*//' "$workDir/before/$name/dart" "$output/dart"; then
 			cp "$workDir/before/$name.errors" "$output.errors"
@@ -62,16 +63,16 @@ run_apps() {
 }
 export -f run_apps
 
-if [ ! -d "$workDir/before-checkout" ]; then
-	git -C "$mainCheckout" worktree add --force --detach "$workDir/before-checkout" "$head" > /dev/null
-	ln -s "$mainCheckout/packages" "$workDir/before-checkout/packages"
-	ln -s "$mainCheckout/packages" "$workDir/after-checkout/packages"
+if [ ! -d "$buildsDir/before-checkout" ]; then
+	git -C "$mainCheckout" worktree add --force --detach "$buildsDir/before-checkout" "$head" > /dev/null
+	ln -s "$mainCheckout/packages" "$buildsDir/before-checkout/packages"
+	ln -s "$mainCheckout/packages" "$buildsDir/after-checkout/packages"
 fi
-git -C "$workDir/before-checkout" checkout -q --detach "$head"
-rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ "$checkout"/{blutter,scripts,*.py} "$workDir/after-checkout"
+git -C "$buildsDir/before-checkout" checkout -q --detach "$head"
+rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ "$checkout"/{blutter,scripts,*.py} "$buildsDir/after-checkout"
 
 for side in before after; do
-	hash=$(source_hash "$workDir/$side-checkout")
+	hash=$(source_hash "$buildsDir/$side-checkout")
 	mkdir -p "$workDir/outputs/$hash"
 	ln -sfn "outputs/$hash" "$workDir/$side"
 done
@@ -117,7 +118,7 @@ compare() {
 	fi
 }
 if [ -f "$appsDir/testapp/testapp.apk" ]; then
-	python3 "$workDir/after-checkout/blutter.py" --no-analysis "$appsDir/testapp/testapp.apk" "$workDir/no-analysis" > "$workDir/no-analysis.log" 2>&1 ||
+	python3 "$buildsDir/after-checkout/blutter.py" --no-analysis "$appsDir/testapp/testapp.apk" "$workDir/no-analysis" > "$workDir/no-analysis.log" 2>&1 ||
 		echo "FAIL blutter --no-analysis on testapp, see $workDir/no-analysis.log" &
 fi
 
@@ -125,7 +126,7 @@ fi
 for side in $sides; do
 	echo "== unit tests $side"
 	PATH=$appsDir/aves/source/.flutter/bin:$PATH python3 "$(dirname "$0")/run-unit-tests.py" \
-		"$checkout/testapp" "$workDir/$side-checkout" "$workDir/unit-tests-$side" 2> "$workDir/unit-tests-$side.log" ||
+		"$checkout/testapp" "$buildsDir/$side-checkout" "$workDir/unit-tests-$side" 2> "$workDir/unit-tests-$side.log" ||
 		echo "FAIL unit tests $side, see $workDir/unit-tests-$side.log and the code in $workDir/unit-tests-$side/lib"
 done > "$workDir/comparison/unit-tests.summary" &
 
