@@ -127,6 +127,8 @@ set(SRCS
     IntDivisionOrShift.cpp
     InterfaceMembers.cpp
     InterfaceMembers.h
+    JoinedValues.cpp
+    JoinedValues.h
     LateFieldRead.cpp
     LateFieldRead.h
     LateFinalAssignment.cpp

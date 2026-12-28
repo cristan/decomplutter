@@ -324,7 +324,7 @@ void MissingInstructions::addDefinitions(SsaValue* value, std::set<uint64_t>& ad
 	for (size_t i = 0; i < value->operands.size(); ++i) {
 		SsaValue* operand = finalReplacement(value->operands[i]);
 		ILInstr* definition = code.DefinitionOf(operand);
-		if (i >= preds.size() || (showsAllConversions && statements.Assembly().JoinsConvertedInt(operand)) || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().AssignmentAtEndOf(preds[i], value, operand))
+		if (i >= preds.size() || (showsAllConversions && statements.Assembly().JoinsConvertedInt(operand)) || ConvertsInt(definition) || LoadsUnboxedInt(definition) || !statements.Values().Joined().AssignmentAtEndOf(preds[i], value, operand))
 			addDefinitions(operand, addrs, visited);
 	}
 }

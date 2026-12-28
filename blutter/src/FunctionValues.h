@@ -4,6 +4,7 @@
 #include "DoubleWriter.h"
 #include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
+#include "JoinedValues.h"
 #include "Operation.h"
 #include "Ssa.h"
 #include "ValueTypes.h"
@@ -19,7 +20,6 @@
 #include <vector>
 
 class DartNames;
-class FunctionCfg;
 class FunctionContexts;
 struct DecompilationContext;
 struct LateFieldRead;
@@ -31,19 +31,6 @@ struct CheckedReadStatement {
 	DartText text;
 	SsaValue* value;
 	std::optional<std::string> suggestedName;
-};
-
-// A variable for a value that depends on the path by which the code reached its block.
-struct JoinVariable {
-	struct Assignment {
-		Expression value;
-		Consumed consumed;
-	};
-	std::string name;
-	// The type it is declared with, such as `MarkdownStyleSheet` or `dynamic`.
-	std::string type;
-	// The value has no text after a block that keeps the variable as it is.
-	std::map<int, Assignment> assignmentAfterBlock;
 };
 
 // A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
@@ -70,6 +57,7 @@ public:
 	ValueTypes& Types() { return types; }
 	const ValueTypes& Types() const { return types; }
 	ConditionWriter& Conditions() { return conditions; }
+	JoinedValues& Joined() { return joinedValues; }
 
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
 	// Returns what the instruction computes or loads, such as `arg0.field_8 & 3`.
@@ -83,8 +71,6 @@ public:
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
 	std::optional<DartText> FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
-	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
-	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
@@ -98,6 +84,7 @@ public:
 	void AddNamedResult(SsaValue* value, uint64_t statementAddr, const std::string& name, std::optional<std::string> createdType = std::nullopt);
 	void AddNamedClosure(SsaValue* closure, uint64_t statementAddr, const std::string& name);
 	bool NeedsVariable(SsaValue* closure, const DartFunction& fn) const;
+	std::optional<std::string> CreatedOrLiteralType(SsaValue* value) const;
 	// Returns the name of the variable that holds a value that a statement written as Dart computes.
 	std::optional<std::string> ResultVariable(SsaValue* value);
 	std::optional<std::string> NameOf(SsaValue* value);
@@ -109,9 +96,6 @@ public:
 	const std::string& SuggestedName(SsaValue* value) const { return namedResults.at(value).suggestedName; }
 	// Returns the name of the catch block's exception or stack trace, or nothing when no expression reads it.
 	std::optional<std::string> NameOfCaughtObject(int catchBlock, int reg) const;
-	const JoinVariable& VariableOfJoinedValue(SsaValue* value) const { return joinVariables.at(value); }
-	// Works out what each path sets the variable of a value that changes in a loop to, and returns whether that can be written.
-	bool AssignLoopVariable(SsaValue* value);
 	// Returns whether the Dart of the value reads a variable that is declared inside the loop.
 	bool ReadsVariableOf(const Loop& loop, SsaValue* value) const;
 
@@ -121,7 +105,6 @@ public:
 
 private:
 	const FunctionInstructions& code;
-	const FunctionCfg& cfg;
 	const std::vector<ILInstr*>& il_insns;
 	const SsaReachingDefs& reaching;
 	const DecompilationContext& decompilationContext;
@@ -137,8 +120,8 @@ private:
 	ConditionWriter conditions;
 	bool describesUnwritableValues;
 	std::set<std::string> takenNames;
+	JoinedValues joinedValues;
 	std::map<SsaValue*, NamedResult> namedResults;
-	std::map<SsaValue*, JoinVariable> joinVariables;
 	std::map<std::pair<int, int>, std::string> nameOfCaughtObject; // keyed by the catch block and the register
 	struct CallInPlace {
 		SsaValue* result;
@@ -159,11 +142,6 @@ private:
 	std::optional<Expression> tearOffOrObject(const VarValue* constant, Consumed& consumed) const;
 	bool isInPromotableVariable(SsaValue* value);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
-	std::optional<Expression> joinedValue(SsaValue* value, Consumed& consumed);
-	bool assignOnEachPath(SsaValue* value, JoinVariable& variable);
-	std::string suggestedNameOfJoinedValue(SsaValue* value) const;
-	std::optional<std::string> createdOrLiteralType(SsaValue* value) const;
-	bool canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const;
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;
