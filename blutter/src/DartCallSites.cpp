@@ -206,6 +206,25 @@ static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsA
 	}
 }
 
+static void intersectArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)
+{
+	std::vector<ArgumentsInRegisters*> callsWithoutDoubles;
+	std::ranges::copy_if(callsAtOffset, std::back_inserter(callsWithoutDoubles), [](const auto* call) { return call->maxInCpuRegisters != 0 && call->maxInFpuRegisters == 0; });
+	if (callsWithoutDoubles.empty())
+		return;
+	const auto maxWithLeftovers = [](const ArgumentsInRegisters* call) { return call->maxInCpuRegisters + call->possibleLeftoverCount; };
+	const int min = std::ranges::max(callsWithoutDoubles | std::views::transform(&ArgumentsInRegisters::MinInCpuRegisters));
+	const int max = std::ranges::min(callsWithoutDoubles | std::views::transform(maxWithLeftovers));
+	// Methods with different names can have the same offset, so a likely leftover in one call can be an argument in another.
+	if (min > std::ranges::min(callsWithoutDoubles | std::views::transform(&ArgumentsInRegisters::maxInCpuRegisters)))
+		return;
+	for (auto* call : callsWithoutDoubles) {
+		call->writtenCpuRegisterIndexes.insert(min - 1);
+		call->maxInCpuRegisters = std::min(call->maxInCpuRegisters, max);
+		call->possibleLeftoverCount = std::min(call->possibleLeftoverCount, max - call->maxInCpuRegisters);
+	}
+}
+
 namespace {
 
 int minArguments(const ArgumentsInRegisters& arguments, const ArgumentRegisterOrder& order)
@@ -602,6 +621,9 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	for (const auto& [passed, leftovers] : leftoversOfCall)
 		if (passed->MinInCpuRegisters() == leftovers.firstIndex && passed->maxInCpuRegisters > leftovers.firstIndex && passed->maxInFpuRegisters == 0)
 			passed->possibleLeftoverCount = std::exchange(passed->maxInCpuRegisters, leftovers.firstIndex) - leftovers.firstIndex;
+	for (const auto& [offset, calls] : callsAtOffset)
+		if (!app.DispatchTable().UnrelatedMethodsOftenShare(offset))
+			intersectArgumentCounts(calls);
 	return argumentsOfDispatchCall;
 }
 
