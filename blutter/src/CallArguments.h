@@ -96,10 +96,15 @@ private:
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<int> explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
+	void consumeArgumentsDescriptor(ILInstr* call, Consumed& consumed) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
-	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
+	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed,
+		std::span<const A64::Register> registers = {}, int registerIndexOffset = 0);
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
-	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
+	std::vector<std::optional<Expression>> possibleLeftovers(GdtCallInstr* call, const ArgumentsInRegisters& passed, Consumed& consumed);
+	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed,
+		std::span<const A64::Register> registers = {}, int registerIndexOffset = 0);
+	std::optional<std::vector<A64::Register>> declarationArgumentRegisters(DartFunction& fn) const;
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	// Returns the number of arguments, the receiver included, when the call passes all on the stack without an arguments descriptor, or nothing.
 	std::optional<int> argumentCountIfAllOnStack(DartFunction& fn, const ILInstr* call) const;

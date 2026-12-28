@@ -21,6 +21,14 @@ DartText& DartText::operator+=(const DartText& other)
 	return *this;
 }
 
+bool DartText::Contains(std::string_view text) const
+{
+	return std::ranges::any_of(pieces, [&](const Piece& piece) {
+		const auto* pieceText = std::get_if<std::string>(&piece);
+		return pieceText != nullptr && pieceText->find(text) != std::string::npos;
+	});
+}
+
 bool DartText::HasUnknownArguments() const
 {
 	return std::ranges::any_of(pieces, [](const Piece& piece) { return std::holds_alternative<UnknownPart>(piece); });

@@ -942,6 +942,7 @@ std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterato
 	}
 	BinaryOpInstr::Op op;
 	switch (insn.id()) {
+	case ARM64_INS_UBFX: op = BinaryOpInstr::Op::BitExtract; break;
 	case ARM64_INS_ADD: op = BinaryOpInstr::Op::Add; break;
 	case ARM64_INS_SUB: op = BinaryOpInstr::Op::Sub; break;
 	case ARM64_INS_MUL: op = BinaryOpInstr::Op::Mul; break;
@@ -955,10 +956,34 @@ std::unique_ptr<BinaryOpInstr> FunctionAnalyzer::processBinaryOpInstr(AsmIterato
 	case ARM64_INS_ASR: op = BinaryOpInstr::Op::AShr; break;
 	default: return nullptr;
 	}
-	if (insn.op_count() != 3 || insn.ops(0).type != ARM64_OP_REG)
+	if (insn.ops(0).type != ARM64_OP_REG)
 		return nullptr;
 	const auto dstReg = A64::Register{ insn.ops(0).reg };
 	if (!dstReg.IsSet() || dstReg.IsDecimal())
+		return nullptr;
+	if (op == BinaryOpInstr::Op::BitExtract) {
+		// UBFX has the exact form `ubfx dst, src, #lsb, #width`.  It is
+		// unsigned and zero-filling, so retain both immediates instead of
+		// lowering it to a guessed shift/AND pair.
+		if (insn.op_count() != 4 || insn.ops(1).type != ARM64_OP_REG
+			|| insn.ops(2).type != ARM64_OP_IMM || insn.ops(3).type != ARM64_OP_IMM)
+			return nullptr;
+		const auto srcReg = A64::Register{ insn.ops(1).reg };
+		if (!srcReg.IsSet() || srcReg.IsDecimal() || insn.ops(2).imm < 0 || insn.ops(2).imm > 63
+			|| insn.ops(3).imm <= 0 || insn.ops(3).imm > 64 - insn.ops(2).imm)
+			return nullptr;
+		const auto ins0_addr = insn.address();
+		const auto bitOffset = static_cast<uint8_t>(insn.ops(2).imm);
+		const auto bitWidth = static_cast<uint8_t>(insn.ops(3).imm);
+		const auto resultWidth = (uint8_t)GetCsRegSize(insn.ops(0).reg);
+		++insn;
+		auto result = std::make_unique<BinaryOpInstr>(insn.Wrap(ins0_addr), op, resultWidth, dstReg,
+			CompareInstr::Operand::FromReg(srcReg), CompareInstr::Operand::FromImm(0));
+		result->bitOffset = bitOffset;
+		result->bitWidth = bitWidth;
+		return result;
+	}
+	if (insn.op_count() != 3)
 		return nullptr;
 
 	const auto& lop = insn.ops(1);
@@ -1010,6 +1035,8 @@ std::unique_ptr<UnaryOpInstr> FunctionAnalyzer::processUnaryOpInstr(AsmIterator&
 	const auto dstReg = A64::Register{ insn.ops(0).reg };
 	const auto srcReg = A64::Register{ sop.reg };
 	if (!dstReg.IsSet() || !srcReg.IsSet() || dstReg.IsDecimal() || srcReg.IsDecimal())
+		return nullptr;
+	if (op == UnaryOpInstr::Op::SignExtendInt32 && GetCsRegSize(insn.ops(0).reg) != sizeof(int64_t))
 		return nullptr;
 
 	const auto width = (uint8_t)GetCsRegSize(insn.ops(0).reg);

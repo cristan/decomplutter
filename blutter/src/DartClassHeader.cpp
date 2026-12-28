@@ -172,8 +172,20 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 		header.namedClasses.insert(type.namedClasses.begin(), type.namedClasses.end());
 	};
 	const auto hierarchy = classHierarchy(dartCls, typeDb);
-	for (const auto& superclass : hierarchy.superclasses)
-		append(&superclass != &hierarchy.superclasses.front() ? ", " : isMixin ? " on " : " extends ", superclass);
+	const bool isConcreteEmptyFfiStruct = !isMixin && dartCls.Fields().empty() && !cls.is_abstract()
+		&& dartCls.Parent() != nullptr && dartCls.Parent()->Library().url == "dart:ffi"
+		&& (dartCls.Parent()->Name() == "Struct" || dartCls.Parent()->Name().ends_with("Struct"));
+	const auto opaque = isConcreteEmptyFfiStruct
+		? std::ranges::find(dartCls.Library().classes, std::string("Opaque"), &DartClass::Name)
+		: dartCls.Library().classes.end();
+	if (isConcreteEmptyFfiStruct) {
+		append(" extends ", opaque != dartCls.Library().classes.end() ? DartCode{ "Opaque", { *opaque } } : DartCode{ "Opaque" });
+		for (const auto& interface : hierarchy.interfaces)
+			append(&interface == &hierarchy.interfaces.front() ? " implements " : ", ", interface);
+	}
+	else
+		for (const auto& superclass : hierarchy.superclasses)
+			append(&superclass != &hierarchy.superclasses.front() ? ", " : isMixin ? " on " : " extends ", superclass);
 	for (const auto& mixin : hierarchy.mixins)
 		append(&mixin == &hierarchy.mixins.front() ? " with " : ", ", mixin);
 	for (const auto& interface : hierarchy.interfaces)

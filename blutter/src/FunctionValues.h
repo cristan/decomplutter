@@ -231,6 +231,8 @@ private:
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
+	const DartClass* declaredClassOf(SsaValue* value);
+	const DartClass* declaredClassOf(SsaValue* value, std::set<SsaValue*>& visiting);
 	const DartClass* classWithFieldsOf(SsaValue* object);
 	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;

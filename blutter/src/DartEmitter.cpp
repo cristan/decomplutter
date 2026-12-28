@@ -93,6 +93,18 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 	const auto& names = functionStatements.Names();
 	auto& values = functionStatements.Values();
 	auto& consumed = functionStatements.ConsumedByStatements();
+	// An arguments descriptor is VM call metadata, not a Dart constant.  It is
+	// loaded into R4 immediately before a call and may be left unconsumed when
+	// the call itself is rejected (for example because its private target is
+	// outside the generated library).  Mark only arrays that pass the strict
+	// descriptor shape check as consumed.  Other object-pool arrays remain
+	// visible to the unwritten-code audit.
+	for (const auto& il : il_insns)
+		if (il->Kind() == ILInstr::LoadValue) {
+			const auto load = il->GetRegisterLoad();
+			if (load.reg == A64::Register::R4 && ArgumentsDescriptorIn(load.value) != dart::Array::null())
+				consumed.instructions.insert(il->Start());
+		}
 	for (int block = 0; block < (int)cfg.Blocks().size(); ++block)
 		if (cfg.Idom()[block] == -1 && !cfg.IsSlowPath(block)) {
 			stats.outcomes.push_back(EmitterOutcome::RejectUnreachableCode);
@@ -162,6 +174,18 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 		unwrittenKinds.insert("unknown arguments of a call");
 	if (!isWritten)
 		return std::nullopt;
+	if (code.Function().IsGenerativeConstructor()) {
+		for (auto statement = statements.begin(); statement != statements.end(); ++statement) {
+			if (statement->kind != DartStatement::Simple || statement->text.UsesClosures() || statement->text.HasUnknownArguments())
+				continue;
+			const auto text = statement->text.WithClosures({});
+			if (text.starts_with("super(") || text.starts_with("super.")) {
+				body.superInitializer = statement->text;
+				statements.erase(statement);
+				break;
+			}
+		}
+	}
 	if (code.Function().IsGenerativeConstructor() && unwrittenKinds.empty())
 		body.fieldsOfConstructor = TakeFieldParameters(statements, code, functionStatements);
 	body.statements = DartTexts(statements);

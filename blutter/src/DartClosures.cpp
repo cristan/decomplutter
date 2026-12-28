@@ -110,7 +110,7 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 // A closure of another library than surroundingLibrary, the library of the code it is written inside,
 // starts with a comment with the URL of its library, such as `// from library package:localsend_app/util/send_ignore.dart`.
 // A function expression has its comments after its first line, and no newline at its end.
-DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary, bool isFunctionExpression)
+DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary, std::unordered_map<const DartFunction*, const DartFunction*>* parents, std::unordered_map<const DartFunction*, std::string>* declarations, bool isFunctionExpression)
 {
 	const auto& library = source.dartFn->Class().Library();
 	auto result = source.references;
@@ -119,7 +119,11 @@ DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary&
 	for (const auto& closure : source.closures) {
 		const CreatedClosure createdClosure{ closure.dartFn, closure.creationNumber };
 		const bool isWrittenWhereUsed = (isAnonymous(*closure.dartFn) || source.capturingClosures.contains(createdClosure)) && source.body.UseCount(createdClosure) == 1;
-		const auto closureSource = sourceWithClosures(closure, library, isWrittenWhereUsed);
+		const auto closureSource = sourceWithClosures(closure, library, parents, declarations, isWrittenWhereUsed);
+  if (isWrittenWhereUsed && parents && declarations && closure.completeInlineBody) {
+   parents->insert_or_assign(closure.dartFn, source.dartFn);
+   declarations->insert_or_assign(closure.dartFn, closure.declaration);
+  }
 		if (isWrittenWhereUsed)
 			dartOfClosure[createdClosure] = closureSource.text;
 		else

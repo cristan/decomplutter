@@ -909,7 +909,7 @@ public:
 // left unmatched because dropping the shift would read a different value than the machine does.
 class BinaryOpInstr : public ILInstr {
 public:
-	enum class Op { Add, Sub, Mul, SDiv, UDiv, And, Or, Xor, Shl, LShr, AShr };
+	enum class Op { Add, Sub, Mul, SDiv, UDiv, And, Or, Xor, Shl, LShr, AShr, BitExtract };
 
 	BinaryOpInstr(AddrRange addrRange, Op op, uint8_t width, A64::Register dstReg, CompareInstr::Operand lhs, CompareInstr::Operand rhs)
 		: ILInstr(BinaryOp, addrRange), op(op), width(width), dstReg(dstReg), lhs(lhs), rhs(rhs) {}
@@ -921,6 +921,8 @@ public:
 	virtual std::string ToString() {
 		if (op == Op::UDiv)
 			return std::format("{} = unsignedDivide({}, {})", dstReg.Name(), lhs.Name(), rhs.Name());
+		if (op == Op::BitExtract)
+			return std::format("{} = bitExtract({}, #{}, #{})", dstReg.Name(), lhs.Name(), bitOffset, bitWidth);
 		return std::format("{} = {} {} {}", dstReg.Name(), lhs.Name(), infixOperator(), rhs.Name());
 	}
 
@@ -944,6 +946,7 @@ public:
 		// Dart has no unsigned-division operator, so ToString renders UDiv as a call. Any other
 		// op without an infix form belongs there too, not here.
 		case Op::UDiv: break;
+		case Op::BitExtract: break;
 		}
 		return "";
 	}
@@ -953,6 +956,11 @@ public:
 	A64::Register dstReg;
 	CompareInstr::Operand lhs;
 	CompareInstr::Operand rhs;
+	// For ARM64 UBFX, preserve the two immediate fields separately.  Encoding the
+	// operation as an ordinary AND/shift would lose the source width and could
+	// change the result for signed Dart integers.
+	uint8_t bitOffset = 0;
+	uint8_t bitWidth = 0;
 };
 
 // A unary integer ALU op (neg/mvn/sxtw) left over after the guard matchers above. Writes only its

@@ -268,6 +268,16 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		result.declaration = declarationOf(*dartFn, clues);
 		clues.omitsReturnType = true;
 		result.declarationWithoutReturnType = declarationOf(*dartFn, clues);
+		// Tiny AOT getters and helpers can consist only of a literal move and
+		// `ret`. They are exact, side-effect-free bodies even when the general
+		// CFG emitter has no structured result for them.
+		if (!result.decompiledBody)
+			if (const auto literal = dartFn->OnlyReturnedLiteral()) {
+				DecompiledBody body;
+				body.statements.push_back(DartText{ "return " + *literal + ";" });
+				result.decompiledBody = std::move(body);
+				result.stats.outcomes.push_back(EmitterOutcome::Literal);
+			}
 		if (result.declaration && isFinished)
 			return result;
 		if (isFinished)

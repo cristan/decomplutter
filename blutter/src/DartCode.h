@@ -27,6 +27,7 @@ struct DartCode {
 
 // A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
+	bool completeInlineBody = false;
 	DartFunction* dartFn;
 	int creationNumber;
 	// Starts with a newline, such as `\n// 0x40 bytes at 0x1234\n`.

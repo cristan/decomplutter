@@ -10,7 +10,7 @@
 MEMBERS_OF(CalledMember, type, name)
 MEMBERS_OF(CreatedClosure, closure, creationNumber)
 MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary)
-MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
+MEMBERS_OF(DecompiledBody, statements, superInitializer, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)
 MEMBERS_OF(FieldsConstructorCall, cls, passedFields)

@@ -49,6 +49,34 @@ static std::string casePattern(const std::string& text)
 	return pattern;
 }
 
+static std::string jsonQuote(std::string_view text)
+{
+	std::string result = "\"";
+	for (const unsigned char ch : text) {
+		switch (ch) {
+		case '\\': result += "\\\\"; break;
+		case '"': result += "\\\""; break;
+		case '\n': result += "\\n"; break;
+		case '\r': result += "\\r"; break;
+		case '\t': result += "\\t"; break;
+		default: result += (ch < 0x20 ? '?' : (char)ch); break;
+		}
+	}
+	return result + '"';
+}
+
+static std::string sourceOriginOf(const DartLibrary& library)
+{
+	if (!library.isInternal)
+		return "application_source";
+	if (library.url.starts_with("package:flutter/") || library.url.starts_with("package:flutter_localizations/")
+		|| library.url == "dart:ui" || library.url.starts_with("dart:ui/"))
+		return "flutter_sdk";
+	if (library.url.starts_with("dart:"))
+		return "dart_sdk";
+	return "internal_sdk";
+}
+
 namespace {
 
 // Returns for example `// Same code as Clipboard.getData(String format) of package:flutter/src/services/clipboard.dart`, or nothing when the source isn't known.
@@ -58,8 +86,8 @@ std::string sourceComment(const DartFunction* namedFunction)
 	if (method == nullptr)
 		return "";
 	std::string parameters;
-	for (const auto& [name, type] : method->parameters)
-		parameters += (parameters.empty() ? "" : ", ") + type + (type.empty() ? "" : " ") + name;
+	for (const auto& parameter : method->parameters)
+		parameters += (parameters.empty() ? "" : ", ") + parameter.type + (parameter.type.empty() ? "" : " ") + parameter.name;
 	return std::format("// Same code as {}({}) of {}\n", nameWithClass(*namedFunction), parameters, namedFunction->Class().DeclaringClass().Library().url);
 }
 
@@ -102,13 +130,23 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
 	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
 	const auto marker = dartFn.AsyncMarker();
+	std::string initializerText;
+	if (decompiledBody && decompiledBody->superInitializer) {
+		initializerText = decompiledBody->superInitializer->WithClosures({});
+		while (!initializerText.empty() && std::isspace((unsigned char)initializerText.back()))
+			initializerText.pop_back();
+		if (!initializerText.empty() && initializerText.back() == ';')
+			initializerText.pop_back();
+	}
+	const auto initializer = initializerText.empty() ? "" : std::format(" : {}", initializerText);
 	DartFunctionSource source{
+		.completeInlineBody = decompiledBody && !statements.HasUnknownArguments() && code.stats.unwrittenKinds.empty() && code.addrsOfFunctionsToAdd.empty(),
 		.dartFn = code.dartFn,
 		.creationNumber = code.creationNumber,
 		.comments = std::format("\n{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), dartFn.PayloadSize(), dartFn.Address()),
 		.declaration = signature.text,
 		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
-		.opening = (marker.empty() ? "" : " " + marker) + opening,
+		.opening = (marker.empty() ? "" : " " + marker) + initializer + opening,
 		.declarationsAboveClosures = Util::IndentedByTwo(code.declarationsAboveClosures),
 		.body = body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"),
 		.references = { .namedClasses = signature.namedClasses },
@@ -376,6 +414,23 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 			add(sourceOf(dartFn, dartFn->Class().Library()));
 		for (auto* dartFn : dartClass.functionsWithoutDart)
 			add(commentsAndClosuresOf(dartFn));
+		// The AOT keeps intl's private implementation entry but tree-shakes the
+		// public factory used by generated localization code. Re-expose the
+		// documented API with the same three arguments that CallWriter projects
+		// at _message, instead of leaving every Intl.message call unresolved.
+		if (dartClass.header && (!dartClass.functions.empty() || !dartClass.functionsWithoutDart.empty())) {
+			const auto* representative = !dartClass.functions.empty() ? dartClass.functions.front() : dartClass.functionsWithoutDart.front();
+			const auto& dartCls = representative->Class();
+			const bool isIntl = dartCls.Name() == "Intl" && dartCls.Library().url == "package:intl/intl.dart";
+			const auto hasName = [&](std::string_view name) {
+				return std::ranges::any_of(dartClass.functions, [&](const auto* fn) { return fn->Name() == name; })
+					|| std::ranges::any_of(dartClass.functionsWithoutDart, [&](const auto* fn) { return fn->Name() == name; });
+			};
+			const bool hasPrivateMessage = hasName("_message");
+			const bool hasPublicMessage = hasName("message");
+			if (isIntl && hasPrivateMessage && !hasPublicMessage)
+				code.text += "  static dynamic message(dynamic arg0, {dynamic name, dynamic args}) => _message(arg0, name, args ?? const []);\n";
+		}
 		if (dartClass.header)
 			code.text += "}\n";
 	}
@@ -521,6 +576,19 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
 	rewriteCallersOfLostMethods(functions, codeOfFunction, context, declarationOf);
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
+	// A closure is normally generated recursively with its parent.  When the
+	// parent has no writable class/library source, that recursion never runs and
+	// the closure is silently reduced to a comment.  Analyze orphan closures on
+	// their own so a later strict filter can retain a proven body without
+	// inventing a parent declaration.
+	std::vector<DartFunction*> orphanClosures;
+	for (auto* dartFn : app.AllFunctions())
+		if (isNonImplicitClosure(*dartFn) && dartFn->GetAnalyzedData() != nullptr && !codeOfFunction.contains(dartFn))
+			orphanClosures.push_back(dartFn);
+	if (!orphanClosures.empty()) {
+		auto orphanCode = codeWrittenByProcesses(orphanClosures, context, declarationOf);
+		codeOfFunction.merge(std::move(orphanCode));
+	}
 #else
 	const std::function<FunctionCode(DartFunction*, std::vector<DartFunction*>)> codeWithoutAnalysis = [&](DartFunction* dartFn, std::vector<DartFunction*> enclosing) {
 		FunctionCode code{ .dartFn = dartFn, .declaration = declarationOf(*dartFn, {}) };
@@ -542,6 +610,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	};
 	std::unordered_map<const DartFunction*, const FunctionCode*> firstCopyOfFunction;
 	std::vector<const FunctionCode*> firstCopies;
+	std::unordered_map<const DartFunction*, const DartFunction*> inlineClosureParentOf;
+	std::unordered_map<const DartFunction*, std::string> inlineClosureDeclarationOf;
 	const std::function<void(const FunctionCode&)> addSource = [&](const FunctionCode& code) {
 		if (firstCopyOfFunction.emplace(code.dartFn, &code).second)
 			firstCopies.push_back(&code);
@@ -596,6 +666,64 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			dartFiles.push_back({ out_file, dartLib, std::move(dartClasses) });
 		}
 	}
+	// Keep every analyzed retained function visible even when its original
+	// library/class has no usable source identity.  These functions cannot be
+	// safely rebound to an invented class.  A narrowly proven subset of static
+	// functions can still be emitted as top-level Dart in recovered.dart.  The
+	// rest stays as assembly/comment evidence instead of being guessed.
+	std::unordered_set<const DartFunction*> recoveredSourceFunctions;
+	{
+		std::vector<DartCode> recoveredDeclarations;
+		auto& recovered = app.recoveredLibrary();
+		const auto syntheticDeclaration = [&](DartFunction& dartFn) -> std::optional<DartCode> {
+			const bool isClosure = isNonImplicitClosure(dartFn);
+			if ((!dartFn.IsStatic() && !isClosure) || (!isClosure && dartFn.Kind() != DartFunction::NORMAL) || dartFn.Size() <= 0)
+				return std::nullopt;
+			const auto selector = app.DispatchTable().SelectorOffset(dartFn);
+			const auto selectorParams = selector && parametersOfSelector.contains({ *selector, dartFn.Name() })
+				? parametersOfSelector.at({ *selector, dartFn.Name() }) : ParametersInRegisters{};
+			const auto localName = isClosure ? closureName(dartFn, numberedNameOfClosure) : "";
+			auto declaration = dartSignature(dartFn, false, {}, selectorParams, localName, overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
+			if (!declaration)
+				return std::nullopt;
+			if (declaration->text.starts_with("static "))
+				declaration->text.erase(0, 7);
+			return declaration;
+		};
+		for (auto* dartFn : app.AllFunctions()) {
+			if (dartSources.contains(dartFn))
+				continue;
+			const auto code = codeOfFunction.find(dartFn);
+			if (code != codeOfFunction.end()) {
+				const auto& functionCode = code->second;
+				const auto& body = functionCode.decompiledBody;
+				const bool hasUnknownArguments = body && std::ranges::any_of(body->statements, [](const DartText& statement) { return statement.HasUnknownArguments(); });
+				const bool sameClassDependency = body && std::ranges::any_of(body->namedFunctions,
+					[&](const DartFunction* dependency) { return dependency != dartFn && &dependency->Class() == &dartFn->Class(); });
+				const bool safeBody = body && functionCode.stats.unwrittenKinds.empty() && functionCode.addrsOfFunctionsToAdd.empty()
+					&& !hasUnknownArguments && body->fieldAccessors.empty() && body->capturingClosures.empty()
+					&& functionCode.closures.empty() && body->namedTopLevelVariables.empty() && !sameClassDependency;
+				if (safeBody && (dartFn->IsStatic() || isNonImplicitClosure(*dartFn))) {
+					if (auto declaration = syntheticDeclaration(*dartFn)) {
+						FunctionCode synthetic = functionCode;
+						synthetic.declaration = std::move(*declaration);
+						recoveredDeclarations.push_back(sourceWithClosures(dartFunctionSource(synthetic, body), recovered,
+							&inlineClosureParentOf, &inlineClosureDeclarationOf));
+						recoveredSourceFunctions.insert(dartFn);
+						continue;
+					}
+				}
+				recoveredDeclarations.push_back(DartCode{ commentedFunction(*dartFn, functionCode.asmComments) });
+			}
+			else
+				recoveredDeclarations.push_back(DartCode{ std::format("\n// retained function at {:#x} has no emitted Dart body{}\n", dartFn->Address(),
+					dartFn->GetAnalyzedData() != nullptr ? "" : " (analysis not available)") });
+		}
+		if (!recoveredDeclarations.empty()) {
+			dartFiles.push_back({ recovered.FilePath(dartDir.string()), &recovered,
+				{ DartClassSource{ .declarations = std::move(recoveredDeclarations), .classOfFields = recovered.topClass } } });
+		}
+	}
 
 	addFieldDeclarations(dartFiles, classes, codeOfFunction, dartSources);
 	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes);
@@ -627,7 +755,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (auto& dartClass : dartFile.classes)
 			std::erase_if(dartClass.functionsWithoutDart, [&](DartFunction* dartFn) { return writtenFunctions.contains(wrappedFunction(*dartFn)); });
 
-	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) { return sourceWithClosures(dartSources.at(dartFn), surroundingLibrary); };
+	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) {
+		return sourceWithClosures(dartSources.at(dartFn), surroundingLibrary, &inlineClosureParentOf, &inlineClosureDeclarationOf);
+	};
 	const auto commentsAndClosuresOf = [&](DartFunction* dartFn) {
 		const auto& code = *firstCopyOfFunction.at(dartFn);
 		DartCode comments{ commentedFunction(*dartFn, code.asmComments) };
@@ -668,6 +798,154 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
+
+	// Keep a stable retained-function denominator beside the generated Dart tree.
+	// SDK/internal functions are recorded as dependency candidates and remain
+	// unresolved until an explicit matching SDK provenance file is supplied.
+	{
+		// Build the address/function identity index once.  The same identity is
+		// used by the per-function facts and by call edges below, so consumers do
+		// not have to guess from a display name or a file path.  A function can be
+		// present at more than one taken address.  In that case the first stable
+		// occurrence is the canonical target and the duplicate still remains in
+		// the retained-function denominator.
+		const auto allFunctions = app.AllFunctions();
+		std::unordered_map<const DartFunction*, std::string> functionId;
+		std::unordered_map<std::string, size_t> idCounts;
+		std::vector<std::string> functionIds;
+		functionIds.reserve(allFunctions.size());
+		for (const auto* function : allFunctions) {
+			if (function == nullptr) {
+				functionIds.emplace_back();
+				continue;
+			}
+			const auto size = (uint64_t)std::max<int64_t>(0, function->Size());
+			const auto idBase = std::format("fn:{:#x}:{:#x}:{}:{}:{}", function->Address(), size, function->Class().Library().url,
+				function->Class().Id(), function->Name());
+			const auto ordinal = ++idCounts[idBase];
+			const auto id = ordinal == 1 ? idBase : std::format("{}#{}", idBase, ordinal);
+			functionIds.push_back(id);
+			functionId.try_emplace(function, id);
+		}
+		const auto idOf = [&](const DartFunction* function) -> std::optional<std::string> {
+			if (function == nullptr)
+				return std::nullopt;
+			if (const auto found = functionId.find(function); found != functionId.end())
+				return found->second;
+			return std::nullopt;
+		};
+		std::ostringstream facts;
+		facts << "{\n  \"format\": \"decomplutter-function-facts-v1\",\n";
+		facts << "  \"retained_function_count\": " << allFunctions.size() << ",\n  \"functions\": [\n";
+		for (size_t index = 0; index < allFunctions.size(); ++index) {
+			const auto* dartFn = allFunctions[index];
+			if (dartFn == nullptr)
+				continue;
+			const auto& library = dartFn->Class().Library();
+			const auto size = (uint64_t)std::max<int64_t>(0, dartFn->Size());
+			const auto& id = functionIds[index];
+			const auto codeIt = codeOfFunction.find(const_cast<DartFunction*>(dartFn));
+			const bool inlined = inlineClosureParentOf.contains(dartFn);
+			const bool emitted = (codeIt != codeOfFunction.end() && codeIt->second.declaration.has_value()) || inlined;
+			const bool decompiled = codeIt != codeOfFunction.end() && codeIt->second.decompiledBody.has_value();
+			const bool hasAssembly = codeIt != codeOfFunction.end() && !codeIt->second.asmComments.empty();
+			const bool hasUnknownArguments = codeIt != codeOfFunction.end() && decompiled
+				&& std::ranges::any_of(codeIt->second.decompiledBody->statements, &DartText::HasUnknownArguments);
+			const bool structuredBody = inlined || (decompiled && !hasUnknownArguments && codeIt != codeOfFunction.end()
+				&& codeIt->second.stats.unwrittenKinds.empty() && codeIt->second.addrsOfFunctionsToAdd.empty());
+			const auto stringArray = [](const auto& values) {
+				std::string text = "[";
+				for (const auto& value : values)
+					text += (text.size() == 1 ? "" : ", ") + jsonQuote(value);
+				return text + "]";
+			};
+			const auto addressArray = [&] {
+				std::string text = "[";
+				if (codeIt != codeOfFunction.end())
+					for (const auto address : codeIt->second.addrsOfFunctionsToAdd)
+						text += (text.size() == 1 ? "" : ", ") + std::to_string(address);
+				return text + "]";
+			}();
+			const auto callDependencies = [&] {
+				std::vector<std::string> edges;
+				if (codeIt != codeOfFunction.end() && codeIt->second.decompiledBody) {
+					for (const auto* target : codeIt->second.decompiledBody->namedFunctions)
+						if (const auto targetId = idOf(target))
+							edges.push_back(std::format("{{\"target\":{},\"status\":\"internal\",\"kind\":\"named\",\"evidence\":\"DartEmitter.namedFunctions\"}}", jsonQuote(*targetId)));
+						else
+							edges.push_back("{\"target\":\"unknown-function\",\"status\":\"unresolved_gap\",\"kind\":\"named\",\"evidence\":\"DartEmitter.namedFunctions\"}");
+				}
+				if (codeIt != codeOfFunction.end())
+					for (const auto address : codeIt->second.addrsOfFunctionsToAdd) {
+						auto* target = app.FunctionStartingAt(address);
+						if (target != nullptr && target->AsFunction() != nullptr)
+							if (const auto targetId = idOf(target->AsFunction()))
+								edges.push_back(std::format("{{\"target\":{},\"status\":\"internal\",\"kind\":\"address\",\"address\":{},\"evidence\":\"FunctionCode.addrsOfFunctionsToAdd\"}}", jsonQuote(*targetId), address));
+							else
+								edges.push_back(std::format("{{\"target\":{},\"status\":\"unresolved_gap\",\"kind\":\"address\",\"address\":{},\"evidence\":\"FunctionCode.addrsOfFunctionsToAdd\"}}", jsonQuote(std::format("addr:{:#x}", address)), address));
+						else
+							edges.push_back(std::format("{{\"target\":{},\"status\":\"unresolved_gap\",\"kind\":\"address\",\"address\":{},\"evidence\":\"FunctionCode.addrsOfFunctionsToAdd\"}}", jsonQuote(std::format("addr:{:#x}", address)), address));
+					}
+				std::sort(edges.begin(), edges.end());
+				std::string text = "[";
+				for (const auto& edge : edges)
+					text += (text.size() == 1 ? "" : ", ") + edge;
+				return text + "]";
+			}();
+			const auto effectFacts = [&] {
+				std::string text = "{\"structured_body\":" + std::string(structuredBody ? "true" : "false")
+					+ ",\"calls_init_async\":" + std::string(codeIt != codeOfFunction.end() && codeIt->second.dartFn->GetAnalyzedData() && std::ranges::any_of(codeIt->second.dartFn->GetAnalyzedData()->il_insns, [](const auto& il) { return il->Kind() == ILInstr::InitAsync; }) ? "true" : "false")
+					+ ",\"unwritten_kinds\":" + (codeIt != codeOfFunction.end() ? stringArray(codeIt->second.stats.unwrittenKinds) : "[]")
+					+ ",\"named_function_count\":" + std::to_string(codeIt != codeOfFunction.end() && codeIt->second.decompiledBody ? codeIt->second.decompiledBody->namedFunctions.size() : 0)
+					+ ",\"unknown_address_count\":" + std::to_string(codeIt != codeOfFunction.end() ? codeIt->second.addrsOfFunctionsToAdd.size() : 0)
+					+ "}";
+				return text;
+			}();
+			std::string dartFile;
+			if (const auto file = fileOfLibrary.find(&library); file != fileOfLibrary.end()) {
+				const auto relative = file->second.lexically_relative(dartDir);
+				dartFile = (relative.empty() || relative.native().starts_with("..")) ? file->second.filename().generic_string() : relative.generic_string();
+			}
+			if (recoveredSourceFunctions.contains(dartFn))
+				dartFile = "recovered.dart";
+			if (inlined)
+				if (const auto parent = inlineClosureParentOf.find(dartFn); parent != inlineClosureParentOf.end())
+					if (const auto file = fileOfLibrary.find(&parent->second->Class().Library()); file != fileOfLibrary.end())
+						dartFile = file->second.lexically_relative(dartDir).generic_string();
+			const auto status = library.isInternal ? "internal_library" : dartFn->Size() == 0 ? "no_code" : decompiled ? "source_emitted" : emitted ? "source_emitted_body_unresolved" : hasAssembly ? "assembly_only" : "unresolved";
+			const auto signatureStatus = dartFn->Size() == 0 ? "no_code" : inlined ? "known" : codeIt != codeOfFunction.end() && codeIt->second.declaration ? "known" : "unknown";
+			const auto bodyStatus = dartFn->Size() == 0 ? "no_code" : inlined ? "inline_decompiled" : decompiled ? "decompiled" : hasAssembly ? "assembly_only" : "unknown";
+			facts << (index == 0 ? "    {\n" : ",\n    {\n")
+				<< "      \"id\": " << jsonQuote(id) << ",\n"
+				<< "      \"address_range\": {\"start\": " << dartFn->Address() << ", \"end\": " << dartFn->AddressEnd() << "},\n"
+				<< "      \"library_url\": " << jsonQuote(library.url) << ",\n"
+				<< "      \"class_id\": " << dartFn->Class().Id() << ",\n"
+				<< "      \"class_name\": " << jsonQuote(dartFn->Class().Name()) << ",\n"
+				<< "      \"name\": " << jsonQuote(dartFn->Name()) << ",\n"
+				<< "      \"kind\": \"unknown\",\n"
+				<< "      \"source_origin\": " << jsonQuote(sourceOriginOf(library)) << ",\n"
+				<< "      \"analyzed\": " << (const_cast<DartFunction*>(dartFn)->GetAnalyzedData() != nullptr ? "true" : "false") << ",\n"
+				<< "      \"emitted_source\": " << (emitted ? "true" : "false") << ",\n"
+				<< "      \"dart_file\": " << jsonQuote(dartFile) << ",\n"
+				<< "      \"signature_status\": " << jsonQuote(signatureStatus) << ",\n"
+				<< "      \"signature_text\": " << jsonQuote(inlined ? inlineClosureDeclarationOf.at(dartFn) : codeIt != codeOfFunction.end() && codeIt->second.declaration ? codeIt->second.declaration->text : "") << ",\n"
+				<< "      \"body_status\": " << jsonQuote(bodyStatus) << ",\n"
+				<< "      \"source_embedded\": " << (inlined ? "true" : "false") << ",\n"
+				<< "      \"structured_body\": " << (structuredBody ? "true" : "false") << ",\n"
+				<< "      \"unwritten_kinds\": " << (codeIt != codeOfFunction.end() ? stringArray(codeIt->second.stats.unwrittenKinds) : "[]") << ",\n"
+				<< "      \"unnamed_call_addresses\": " << addressArray << ",\n"
+				<< "      \"call_status\": \"inventoried\",\n"
+				<< "      \"effect_status\": \"inventoried\",\n"
+				<< "      \"call_dependencies\": " << callDependencies << ",\n"
+				<< "      \"effect_facts\": " << effectFacts << ",\n"
+				<< "      \"status\": " << jsonQuote(status) << ",\n"
+				<< "      \"raw_analysis\": null,\n"
+				<< "      \"evidence\": [" << jsonQuote(std::format("DartFiles.cpp:functions[{}]", index)) << "]\n"
+				<< "    }";
+		}
+		facts << "\n  ]\n}\n";
+		std::ofstream(dartDir.parent_path() / "aot_function_facts.json") << facts.str();
+	}
 
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;
