@@ -1129,6 +1129,22 @@ std::optional<IndexComparison> FunctionInstructions::IndexComparisonAtEndOf(int 
 	return throwingCall != errorInstructions.end() ? std::optional(IndexComparison{ compare, branch, throwingCall->get() }) : std::nullopt;
 }
 
+std::optional<WritableCheck> FunctionInstructions::WritableCheckAtEndOf(int block) const {
+	const auto* branch = InstructionOfKindAt<ConditionalBranchInstr>(InstructionsIn(block).back()->Start(), ILInstr::ConditionalBranch);
+	const auto errorInstructions = branch != nullptr ? InstructionsIn(BlockOf(branch->trueTarget)) : std::span<const std::unique_ptr<ILInstr>>{};
+	if (errorInstructions.empty() || errorInstructions.back()->Kind() != ILInstr::ThrowRuntimeError || static_cast<const ThrowRuntimeErrorInstr*>(errorInstructions.back().get())->runtimeEntry != "WriteError")
+		return std::nullopt;
+	const auto* test = branch->form == ConditionalBranchInstr::Form::Flags ? CompareReadBy(branch) : nullptr;
+	const auto* tagsLoad = test != nullptr ? LastWriteOfRegister(test->lhs.reg, test->Start()) : LastWriteOfRegister(branch->reg, branch->Start());
+	std::set<uint64_t> addrs{ tagsLoad->addr, branch->Start() };
+	if (test != nullptr)
+		addrs.insert(test->Start());
+	for (const auto& il : errorInstructions)
+		addrs.insert(il->Start());
+	const auto [pushAddr, objectReg] = reaching.stackArgumentAtCall.at({ errorInstructions.back()->Start(), 1 });
+	return WritableCheck{ ValueReadAt(pushAddr, A64::Register::Value(objectReg)), addrs };
+}
+
 void FunctionInstructions::findLengthLoadsInIndexChecks() {
 	for (int block = 0; block < (int)blocks.size(); ++block) {
 		const auto comparison = IndexComparisonAtEndOf(block);

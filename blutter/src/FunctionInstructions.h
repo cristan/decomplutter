@@ -53,6 +53,12 @@ struct IndexComparison {
 	ILInstr* throwingCall;
 };
 
+// A check that typed data isn't unmodifiable, which code does before it writes an element.
+struct WritableCheck {
+	SsaValue* object;
+	std::set<uint64_t> instructionAddrs;
+};
+
 // Whether an object's class id is in a range, such as the ids of int's classes for `x is int`.
 struct ClassIdTest {
 	const LoadClassIdInstr* load;
@@ -281,6 +287,7 @@ public:
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
 	std::optional<IndexComparison> IndexComparisonAtEndOf(int block) const;
+	std::optional<WritableCheck> WritableCheckAtEndOf(int block) const;
 	SwitchedInt IntSwitchedOnBy(const JumpThroughTableInstr* jump) const;
 	// Returns the range that the int must be in for the block to continue to `next`, if the block ends in such a check.
 	std::optional<RangeCheck> RangeCheckAtEndOf(int block, int next, SsaValue* number) const;

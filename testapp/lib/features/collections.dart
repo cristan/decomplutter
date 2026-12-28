@@ -477,6 +477,12 @@ double typedListOfFloatsInTopLevelVariable(double weight) {
 int typedListRead(Uint8List bytes) => bytes[0] + bytes[bytes.length - 1];
 
 @neverInline
+void typedListParameterIndexAssignment(Uint8List bytes, int index, int byte) => bytes[index] = byte;
+
+@neverInline
+int typedListParameterOrAssignment(Int16List samples, int index, int bits) => samples[index] |= bits;
+
+@neverInline
 int listElementAtLargeOffset(List<int> codes) => codes[62];
 
 @neverInline
@@ -654,6 +660,8 @@ void exerciseCollections() {
   use(typedListInTopLevelVariable(unknown()));
   use(typedListOfFloatsInTopLevelVariable(unknown()));
   use(typedListRead(unknown()));
+  typedListParameterIndexAssignment(unknown(), unknown(), unknown());
+  use(typedListParameterOrAssignment(unknown(), unknown(), unknown()));
   use(uint16ListXorAssignment(unknown()));
   use(storedInInt32List(unknown(), unknown()));
   use(int32ListDecrement(unknown()));

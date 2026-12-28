@@ -921,6 +921,7 @@ void exerciseClasses() {
   use(gettersWithEqualCode(GermanTranslations()));
   use(gettersWithEqualCode(DutchTranslations()));
   use(gettersWithEqualCode(FrenchTranslations()));
+  use(gettersWithEqualCode);
   use(overridesWithEqualCode(SelectedFiles(unknown())));
   use(overridesWithEqualCode(ReceivedFiles(unknown())));
   use(copyWith(unknown(), unknown()));

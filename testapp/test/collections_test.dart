@@ -20,6 +20,21 @@ void main() {
     expect(typedListRead(typedListIndexAssignment(137)), 208);
   });
 
+  test('write to typed data with the check that it is not unmodifiable', () {
+    final bytes = typedListIndexAssignment(137);
+    typedListParameterIndexAssignment(bytes, 3, 13);
+    expect(bytes, [137, 80, 78, 13]);
+    expect(() => typedListParameterIndexAssignment(bytes.asUnmodifiableView(), 3, 71), throwsA(isA<UnsupportedError>()));
+    expect(bytes, [137, 80, 78, 13]);
+  });
+
+  test('read and write of typed data with elements of 2 bytes', () {
+    final samples = Int16List.fromList([2, -8]);
+    expect(typedListParameterOrAssignment(samples, 1, 4), -4);
+    expect(typedListParameterOrAssignment(samples, 0, 4096), 4098);
+    expect(samples, [4098, -4]);
+  });
+
   test('writes names[0] as an element in a loop that starts at 1', () {
     expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'DCIM')), 2);
     expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'Music')), 1);

@@ -357,6 +357,23 @@ public:
 		return std::pair(*check, List{ object, { load->Start(), load->objReg } });
 	}
 
+	// Returns nothing when something with an effect runs between the check and the store.
+	std::optional<WritableCheck> WritableCheckBefore(const ILInstr* store, const SsaValue* typedData) const {
+		uint64_t end = store->Start();
+		std::set<int> visited;
+		for (int block = code.BlockOf(end); visited.insert(block).second; end = code.Cfg().BlockEnd(block)) {
+			const auto pred = onlyPredWithoutEffectSince(block, end);
+			if (!pred)
+				return std::nullopt;
+			block = *pred;
+			if (const auto check = code.WritableCheckAtEndOf(block))
+				return check->object == typedData ? check : std::nullopt;
+			if (code.Cfg().Blocks()[block].succs.size() != 1 && !indexCheckAtEndOf(block))
+				return std::nullopt;
+		}
+		return std::nullopt;
+	}
+
 	std::string ZeroIn(const SsaValue* typedData) const { return holdsDoubles.at(typedData) ? "0.0" : "0"; }
 
 	// Returns whether the instruction loads the length of a list or the array of a growable one.
@@ -641,18 +658,24 @@ private:
 		return index.constant || index.value != nullptr ? std::optional(ListAccess{ il, code.ValueReadAt(il->Start(), element->arrReg), list, index, checkBefore(il, list, index) }) : std::nullopt;
 	}
 
+	// Returns nothing when the block can follow several others or does something with an effect before the end address.
+	std::optional<int> onlyPredWithoutEffectSince(int block, uint64_t end) const {
+		const auto hasEffect = [&](const auto& il) { return (callsOrStoresField(il.get()) && !fillsBoxedDouble(il.get())) || il->Kind() == ILInstr::StoreArrayElement; };
+		const auto preds = code.Cfg().ReachablePreds(block);
+		return preds.size() == 1 && std::ranges::none_of(code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, end), hasEffect) ? std::optional(preds.front()) : std::nullopt;
+	}
+
 	// Returns the check that `list[index]` does itself,
 	// or nothing when there is none or something with an effect runs after it.
 	std::optional<IndexCheck> checkBefore(const ILInstr* access, const List& list, const ListIndex& index) const {
 		const bool isWrite = access->Kind() == ILInstr::StoreArrayElement || access->Kind() == ILInstr::StoreField;
-		const auto preventsMerging = [&](const auto& il) { return (callsOrStoresField(il.get()) && !fillsBoxedDouble(il.get())) || il->Kind() == ILInstr::StoreArrayElement; };
 		uint64_t end = access->Start();
 		std::set<int> visited;
 		for (int block = code.BlockOf(end); visited.insert(block).second; ) {
-			const auto preds = code.Cfg().ReachablePreds(block);
-			if (preds.size() != 1 || std::ranges::any_of(code.InstructionsBetween(code.Cfg().Blocks()[block].startAddr, end), preventsMerging))
+			const auto pred = onlyPredWithoutEffectSince(block, end);
+			if (!pred)
 				return std::nullopt;
-			block = preds.front();
+			block = *pred;
 			end = code.Cfg().BlockEnd(block);
 			if (const auto check = indexCheckAtEndOf(block); check && check->index == index && check->length != nullptr && holdsAt(list, list.LengthOffset(), check->length, check->compare->Start()))
 				return check;
@@ -820,6 +843,8 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		if (const auto valReg = storedRegister(access.il)) {
 			const auto stored = access.list.kind == List::Kind::TypedData ? elementStoredInTypedData(code, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, accessAddr, *valReg);
 			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, accessAddr);
+			if (const auto writableCheck = accesses.WritableCheckBefore(access.il, access.list.object))
+				operation.instructionAddrs.insert(writableCheck->instructionAddrs.begin(), writableCheck->instructionAddrs.end());
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, access.list, access.index, stored); };
 		}
 		else {
