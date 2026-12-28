@@ -35,7 +35,10 @@ public:
 	bool IsRecordParameter(SsaValue* value) const;
 	bool IsKnownInt(SsaValue* value) const;
 	bool IsIntOnSomePath(SsaValue* value) const;
-	bool IsKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto = {}) const;
+	bool IsKnownBool(SsaValue* value) const {
+		std::set<SsaValue*> visited;
+		return isKnownBool(value, visited);
+	}
 	std::string StaticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
 	bool MayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
@@ -57,6 +60,7 @@ private:
 	const EvaluationOrder& order;
 	std::map<SsaValue*, const DartClass*> classOfJoinedValues;
 
+	bool isKnownBool(SsaValue* value, std::set<SsaValue*>& visited) const;
 	const DartClass* classOfJoinedValue(SsaValue* joinedValue);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classOfReceiver(const GdtCallInstr* call);

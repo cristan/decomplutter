@@ -168,8 +168,8 @@ bool ValueTypes::IsIntOnSomePath(SsaValue* value) const {
 	return std::ranges::any_of(PossibleValuesOf({ value }), [&](SsaValue* possible) { return !MayBeBool(code, possible) || IsKnownInt(possible); });
 }
 
-bool ValueTypes::IsKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) const {
-	if (IsKnownInt(value) || !joinedInto.insert(value).second)
+bool ValueTypes::isKnownBool(SsaValue* value, std::set<SsaValue*>& visited) const {
+	if (!visited.insert(value).second || IsKnownInt(value))
 		return false;
 	const ILInstr* definition = code.DefinitionOf(value);
 	if (definition != nullptr && definition->Kind() == ILInstr::InstanceOf)
@@ -196,7 +196,7 @@ bool ValueTypes::IsKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto) co
 		return false;
 	if (returnsBool(signature) && std::ranges::count(std::views::values(reaching.returnOf), value) != 0)
 		return true;
-	if (std::ranges::any_of(value->users, [&](SsaValue* user) { return user->kind == SsaValue::Phi && user->replacedBy == nullptr && IsKnownBool(user, joinedInto); }))
+	if (std::ranges::any_of(value->users, [&](SsaValue* user) { return user->kind == SsaValue::Phi && user->replacedBy == nullptr && isKnownBool(user, visited); }))
 		return true;
 	return std::ranges::any_of(order.UseAddrs(value), [&](uint64_t addr) {
 		ILInstr* reader = code.InstructionAt(addr);
