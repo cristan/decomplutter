@@ -95,7 +95,57 @@ static std::map<const SsaValue*, IntEvidence*> recordEvidenceOfParameters(const 
 	return evidenceOfParameter;
 }
 
-static void addEvidenceOfPassedArguments(const std::map<IntEvidence*, std::set<IntEvidence*>>& evidenceWherePassedOn)
+IntEvidence* UnboxedIntArguments::evidenceOfDispatchedArgument(int64_t offset, const std::optional<DispatchedMember>& calledMember, int reg)
+{
+	const auto [evidence, isNew] = context.evidenceOfDispatchedArgument.try_emplace({ offset, calledMember, reg });
+	if (isNew)
+		for (const auto& [member, methods] : app.DispatchTable().MembersAt(offset))
+			if (!calledMember || member == *calledMember)
+				for (const auto method : methods)
+					if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub())
+						evidenceWherePassedOn[&evidence->second].insert(&fn->AsFunction()->ArgumentsFromCallers().intEvidence[reg]);
+	return &evidence->second;
+}
+
+IntEvidence* UnboxedIntArguments::evidenceOfPassedArgument(const FunctionInstructions& code, ILInstr* call, int reg)
+{
+	if (auto* callee = calledFunction(call))
+		return &callee->ArgumentsFromCallers().intEvidence[reg];
+	if (call->Kind() != ILInstr::GdtCall)
+		return nullptr;
+	const auto* dispatchCall = static_cast<GdtCallInstr*>(call);
+	const auto offset = dispatchCall->Offset();
+	if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
+		return evidenceOfDispatchedArgument(offset, std::nullopt, reg);
+	for (const auto& member : app.DispatchTable().MembersAt(offset) | std::views::keys)
+		evidenceOfDispatchedArgument(offset, member, reg);
+	const auto members = context.MembersCalledBy(dispatchCall, code);
+	return members.size() == 1 ? evidenceOfDispatchedArgument(offset, *members.begin(), reg) : nullptr;
+}
+
+void UnboxedIntArguments::AddFunction(const FunctionInstructions& code)
+{
+	const auto evidenceOfParameter = recordEvidenceOfParameters(code);
+	const auto evidenceFromConstant = [&](const SsaValue* value) {
+		const auto* constant = code.LoadedConstant(value);
+		const auto number = Immediate(constant);
+		return IntEvidence{ number.value_or(0) % 2 != 0, constant != nullptr && !number };
+	};
+	for (const auto& [read, value] : code.Reaching().useOf) {
+		auto* evidence = evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second);
+		if (evidence == nullptr)
+			continue;
+		*evidence |= evidenceFromConstant(value);
+		*evidence |= { IsSetAsUnboxedInt(code, value), IsSetAsObject(code, value) };
+		if (const auto parameter = evidenceOfParameter.find(value); parameter != evidenceOfParameter.end())
+			evidenceWherePassedOn[parameter->second].insert(evidence);
+	}
+	for (const auto& [read, value] : code.Reaching().registerAtCall)
+		if (auto* evidence = !code.Reaching().possibleLeftovers.contains(read) ? evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second) : nullptr)
+			*evidence |= evidenceFromConstant(value);
+}
+
+void UnboxedIntArguments::AddEvidenceWherePassedOn()
 {
 	for (bool changed = true; changed; ) {
 		changed = false;
@@ -106,60 +156,6 @@ static void addEvidenceOfPassedArguments(const std::map<IntEvidence*, std::set<I
 			changed |= *evidence != previousEvidence;
 		}
 	}
-}
-
-void findWhetherArgumentsAreUnboxedInts(const DartApp& app, DecompilationContext& context)
-{
-	std::map<IntEvidence*, std::set<IntEvidence*>> evidenceWherePassedOn;
-	const auto evidenceOfDispatchedArgument = [&](int64_t offset, const std::optional<DispatchedMember>& calledMember, int reg) {
-		const auto [evidence, isNew] = context.evidenceOfDispatchedArgument.try_emplace({ offset, calledMember, reg });
-		if (isNew)
-			for (const auto& [member, methods] : app.DispatchTable().MembersAt(offset))
-				if (!calledMember || member == *calledMember)
-					for (const auto method : methods)
-						if (auto* fn = app.FunctionOf(dart::Function::Handle(method)); fn != nullptr && !fn->IsStub())
-							evidenceWherePassedOn[&evidence->second].insert(&fn->AsFunction()->ArgumentsFromCallers().intEvidence[reg]);
-		return &evidence->second;
-	};
-	const auto evidenceOfPassedArgument = [&](const FunctionInstructions& code, ILInstr* call, int reg) -> IntEvidence* {
-		if (auto* callee = calledFunction(call))
-			return &callee->ArgumentsFromCallers().intEvidence[reg];
-		if (call->Kind() != ILInstr::GdtCall)
-			return nullptr;
-		const auto* dispatchCall = static_cast<GdtCallInstr*>(call);
-		const auto offset = dispatchCall->Offset();
-		if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
-			return evidenceOfDispatchedArgument(offset, std::nullopt, reg);
-		for (const auto& member : app.DispatchTable().MembersAt(offset) | std::views::keys)
-			evidenceOfDispatchedArgument(offset, member, reg);
-		const auto members = context.MembersCalledBy(dispatchCall, code);
-		return members.size() == 1 ? evidenceOfDispatchedArgument(offset, *members.begin(), reg) : nullptr;
-	};
-	for (auto* dartFn : app.AllFunctions()) {
-		if (dartFn->GetAnalyzedData() == nullptr)
-			continue;
-		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context);
-		const auto& code = analysis.code;
-		const auto evidenceOfParameter = recordEvidenceOfParameters(code);
-		const auto evidenceFromConstant = [&](const SsaValue* value) {
-			const auto* constant = code.LoadedConstant(value);
-			const auto number = Immediate(constant);
-			return IntEvidence{ number.value_or(0) % 2 != 0, constant != nullptr && !number };
-		};
-		for (const auto& [read, value] : code.Reaching().useOf) {
-			auto* evidence = evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second);
-			if (evidence == nullptr)
-				continue;
-			*evidence |= evidenceFromConstant(value);
-			*evidence |= { IsSetAsUnboxedInt(code, value), IsSetAsObject(code, value) };
-			if (const auto parameter = evidenceOfParameter.find(value); parameter != evidenceOfParameter.end())
-				evidenceWherePassedOn[parameter->second].insert(evidence);
-		}
-		for (const auto& [read, value] : code.Reaching().registerAtCall)
-			if (auto* evidence = !code.Reaching().possibleLeftovers.contains(read) ? evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second) : nullptr)
-				*evidence |= evidenceFromConstant(value);
-	}
-	addEvidenceOfPassedArguments(evidenceWherePassedOn);
 }
 
 // Records how functions return ints, and returns those that return an int shifted left by 1, or an even constant other than 0.

@@ -13,6 +13,7 @@
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
 #include "FieldTypes.h"
+#include "FunctionAnalysis.h"
 #include "FunctionCode.h"
 #include "ParameterNames.h"
 #include "UnboxedInts.h"
@@ -476,10 +477,20 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(app, context);
-	findWhetherArgumentsAreUnboxedInts(app, context);
-	findWhatFieldsHold(app, context);
+	UnboxedIntArguments unboxedIntArguments(app, context);
+	FieldTypes fieldTypes(app);
+	BoxedDoubles boxedDoubles(app);
+	for (auto* dartFn : app.AllFunctions())
+		if (auto* analyzed = dartFn->GetAnalyzedData()) {
+			const FunctionAnalysis analysis(*analyzed, context);
+			unboxedIntArguments.AddFunction(analysis.code);
+			fieldTypes.AddFunction(*dartFn, analysis.code);
+			boxedDoubles.AddFunction(*dartFn, analysis.code);
+		}
+	unboxedIntArguments.AddEvidenceWherePassedOn();
+	fieldTypes.RecordTypesOfCallResults();
+	boxedDoubles.RecordParametersAndResults();
 	findWhetherReturnedIntsAreUnboxed(app, context);
-	findBoxedDoubles(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);
 #endif
