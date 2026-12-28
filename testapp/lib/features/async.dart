@@ -40,6 +40,16 @@ Future<int> awaitInTryCatch(Future<int> number) async {
 }
 
 @neverInline
+Future<int> awaitInTryAfterCall(int value) async {
+  final number = fetchNumber(value);
+  try {
+    return await number;
+  } catch (error) {
+    return -1;
+  }
+}
+
+@neverInline
 Future<List<int>> futureWait(int a, int b) => Future.wait([fetchNumber(a), fetchNumber(b)]);
 
 @neverInline
@@ -224,6 +234,7 @@ void exerciseAsync() {
   use(asyncWithoutResult(unknown(), unknown()));
   use(returnFutureWithoutAwait(unknown()));
   use(awaitInTryCatch(unknown()));
+  use(awaitInTryAfterCall(unknown()));
   use(futureWait(unknown(), unknown()));
   use(futureThen(unknown()));
   use(futureValue(unknown()));

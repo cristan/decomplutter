@@ -267,6 +267,7 @@ SsaValue* FunctionValues::CallResultOnlyAwaited(const ILInstr* await) const {
 	const auto result = namedResults.find(value);
 	if (result == namedResults.end() || order.UseAddrs(value).size() != 1 || std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0
 		|| code.BlockOf(result->second.statementAddr) != code.BlockOf(await->Start())
+		|| code.CatchBlockAfterErrorIn(code.InstructionAt(result->second.statementAddr)) != code.CatchBlockAfterErrorIn(await)
 		|| code.AnyInstructionBetween(result->second.statementAddr, await->Start(), callsOrStoresField))
 		return nullptr;
 	return value;

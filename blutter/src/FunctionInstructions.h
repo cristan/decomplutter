@@ -138,6 +138,7 @@ public:
 	ILInstr* InstructionContaining(uint64_t addr) const;
 	// Returns whether the instruction can throw, other than because the app is out of memory or stack space.
 	bool MayThrow(ILInstr* il) const;
+	std::optional<int> CatchBlockAfterErrorIn(const ILInstr* il) const;
 
 	template <typename T>
 	T* InstructionOfKindAt(uint64_t addr, ILInstr::ILKind kind) const {

@@ -413,10 +413,13 @@ bool FunctionInstructions::ComparesWithSentinel(const CompareInstr& compare) con
 	return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
 }
 
+std::optional<int> FunctionInstructions::CatchBlockAfterErrorIn(const ILInstr* il) const {
+	const auto caught = std::ranges::find_if(cfg.ReachableCallsInTry(), [&](const ReachableCallInTry& call) { return il->Range().Has(call.addr); });
+	return caught != cfg.ReachableCallsInTry().end() ? std::optional(caught->catchBlock) : std::nullopt;
+}
+
 bool FunctionInstructions::IsFieldAlwaysSetAfter(const StoreFieldInstr& store) const {
-	const auto mayJumpToCatchBlock = [&](ILInstr* il) {
-		return std::ranges::any_of(cfg.ReachableCallsInTry(), [&](const ReachableCallInTry& call) { return il->Range().Has(call.addr); });
-	};
+	const auto mayJumpToCatchBlock = [&](ILInstr* il) { return CatchBlockAfterErrorIn(il).has_value(); };
 	return std::ranges::any_of(InstructionsBetween(store.End(), il_insns.back()->End()), [&](const auto& il) {
 		const auto* laterStore = InstructionOfKindAt<StoreFieldInstr>(il->Start(), ILInstr::StoreField);
 		return laterStore != nullptr && laterStore->offset == store.offset && ValueReadAt(laterStore->Start(), laterStore->objReg) == ValueReadAt(store.Start(), store.objReg)

@@ -21,6 +21,10 @@ void main() {
     expect(await awaitInTryCatch(Future.error(const FormatException())), -1);
   });
 
+  test('writes a call before the try that awaits its result', () async {
+    expect(await awaitInTryAfterCall(443), 886);
+  });
+
   test('Future.then', () async {
     expect(await futureThen(443), 887);
   });
