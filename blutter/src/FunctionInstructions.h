@@ -215,6 +215,9 @@ public:
 	bool WritesRegister(ILInstr* il, A64::Register reg) const;
 	bool AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const;
 	bool AlwaysRunTogether(int earlierBlock, int laterBlock) const;
+	bool MarksLateFieldAsNotSet(const StoreFieldInstr& store) const;
+	// Returns false when no single store sets the field on every path.
+	bool IsFieldAlwaysSetAfter(const StoreFieldInstr& store) const;
 
 	// Returns whether an instruction for which the predicate holds can run after the one at `from` last ran and before the one at `to` does.
 	bool AnyInstructionBetween(uint64_t from, uint64_t to, const std::function<bool(ILInstr*)>& predicate) const;

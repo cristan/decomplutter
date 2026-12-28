@@ -491,15 +491,13 @@ bool FunctionValues::mayBeTypedData(SsaValue* object) {
 }
 
 std::optional<DartText> FunctionValues::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {
-	const auto* value = code.ValueReadAt(store->Start(), store->valReg);
-	const auto* constant = value != nullptr ? LoadedConstant(value) : nullptr;
 	SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
-	if (constant == nullptr || constant->RawTypeId() != dart::kSentinelCid || object == nullptr)
+	if (!code.MarksLateFieldAsNotSet(*store) || object == nullptr)
 		return std::nullopt;
 	if (const auto variable = contexts.VariableAt(store))
 		return capturedVariableDeclarations == CapturedVariableDeclarations::AboveClosures ? std::optional("/* " + variable->name + ": late, not set */") : std::nullopt;
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	if (names.IsWrittenAsLate(classWithFieldsOf(object), offset))
+	if (names.IsWrittenAsLate(classWithFieldsOf(object), offset) || code.IsFieldAlwaysSetAfter(*store))
 		return DartText();
 	const auto field = fieldAccessText(object, offset, store->size, false, consumed);
 	return field ? std::optional("/* " + *field + ": late, not set */") : std::nullopt;

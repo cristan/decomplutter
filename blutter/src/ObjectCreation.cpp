@@ -125,8 +125,9 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 	std::string unsetFieldNames;
 	for (const auto& [offset, store] : initialized.storeOfField) {
 		// The sentinel marks a late field that the constructor leaves unset, which the source doesn't pass.
-		if (const auto* constant = code.ConstantReadAt(store->Start(), store->valReg); constant != nullptr && constant->RawTypeId() == dart::kSentinelCid) {
-			unsetFieldNames += (unsetFieldNames.empty() ? "" : ", ") + constructor->second.cls->FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
+		if (code.MarksLateFieldAsNotSet(*store)) {
+			if (!code.IsFieldAlwaysSetAfter(*store))
+				unsetFieldNames += (unsetFieldNames.empty() ? "" : ", ") + constructor->second.cls->FieldParameterName(offset).value_or(std::format("field_{:x}", offset));
 			continue;
 		}
 		storeOfField[offset] = { store->Start(), store->valReg, code.ValueReadAt(store->Start(), store->valReg), code.ConstantIntStoredBy(*store) };

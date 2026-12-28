@@ -388,6 +388,23 @@ bool FunctionInstructions::AlwaysRunTogether(int earlierBlock, int laterBlock) c
 	return block == laterBlock && cfg.Dominates(earlierBlock, laterBlock) && loops.InnermostAround(earlierBlock) == loops.InnermostAround(laterBlock);
 }
 
+bool FunctionInstructions::MarksLateFieldAsNotSet(const StoreFieldInstr& store) const {
+	const auto* value = ValueReadAt(store.Start(), store.valReg);
+	const auto* constant = value != nullptr ? LoadedConstant(value) : nullptr;
+	return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
+}
+
+bool FunctionInstructions::IsFieldAlwaysSetAfter(const StoreFieldInstr& store) const {
+	const auto mayJumpToCatchBlock = [&](ILInstr* il) {
+		return std::ranges::any_of(cfg.ReachableCallsInTry(), [&](const ReachableCallInTry& call) { return il->Range().Has(call.addr); });
+	};
+	return std::ranges::any_of(InstructionsBetween(store.End(), il_insns.back()->End()), [&](const auto& il) {
+		const auto* laterStore = InstructionOfKindAt<StoreFieldInstr>(il->Start(), ILInstr::StoreField);
+		return laterStore != nullptr && laterStore->offset == store.offset && ValueReadAt(laterStore->Start(), laterStore->objReg) == ValueReadAt(store.Start(), store.objReg)
+			&& !MarksLateFieldAsNotSet(*laterStore) && AlwaysRunTogether(BlockOf(store.Start()), BlockOf(laterStore->Start())) && !AnyInstructionBetween(store.Start(), laterStore->Start(), mayJumpToCatchBlock);
+	});
+}
+
 InitializedObject FunctionInstructions::ObjectAllocatedBy(const CallInstr* allocation, const std::function<bool(uint64_t)>& isInOperation) const {
 	InitializedObject initialized{ ResultOfCallAt(allocation->Start()), {}, { allocation->Start() } };
 	std::set<std::pair<uint64_t, int>> storeTargets;

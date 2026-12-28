@@ -58,6 +58,11 @@ void main() {
     expect(lateFieldAsFallback(null, upload), 'Download');
   });
 
+  test('a download only has a folder when it is given one', () {
+    expect(lateFieldSetOnOnePathOfConstructor(neverConstant('Download')).folder, 'Download');
+    expect(() => lateFieldSetOnOnePathOfConstructor(neverConstant(null)).folder, throwsA(isA<Error>()));
+  });
+
   test('shows the tray icon and opens the window', () {
     final trayIcon = TrayIcon();
     final window = AppWindow();
