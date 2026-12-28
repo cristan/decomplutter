@@ -98,6 +98,8 @@ abstract class DeviceAddress {
   String urlOnPort(int otherPort);
 
   String urlOfPath(String path);
+
+  String downloadUrl(String sessionId, String fileId, String app, String version, String action, String pin);
 }
 
 class HttpAddress extends DeviceAddress {
@@ -115,6 +117,11 @@ class HttpAddress extends DeviceAddress {
   @override
   @neverInline
   String urlOfPath(String path) => 'http://$ip:$port/$path';
+
+  @override
+  @neverInline
+  String downloadUrl(String sessionId, String fileId, String app, String version, String action, String pin) =>
+      'http://$ip:$port/api/$app/$version/$action?sessionId=$sessionId&fileId=$fileId&pin=$pin';
 }
 
 class HttpsAddress extends DeviceAddress {
@@ -132,6 +139,11 @@ class HttpsAddress extends DeviceAddress {
   @override
   @neverInline
   String urlOfPath(String path) => 'https://$ip:$port/$path';
+
+  @override
+  @neverInline
+  String downloadUrl(String sessionId, String fileId, String app, String version, String action, String pin) =>
+      'https://$ip:$port/$fileId?pin=$pin';
 }
 
 @neverInline
@@ -147,6 +159,11 @@ String callWithEvenInt(DeviceAddress address) => address.urlOnPort(8080);
 @neverInline
 String callAfterTypeTest(DeviceAddress address, Object details, String path) =>
     details is StackTrace ? address.urlOfPath(path) : 'no stack trace';
+
+@neverInline
+String callPassingOnArgumentOnStack(
+        DeviceAddress address, String sessionId, String fileId, String app, String version, String action, String pin) =>
+    address.downloadUrl(sessionId, fileId, app, version, action, pin);
 
 class Peer {
   final HttpAddress address;
@@ -720,6 +737,10 @@ void exerciseClasses() {
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callAfterTypeTest(HttpAddress(unknown(), unknown()), unknown(), unknown()));
   use(callAfterTypeTest(HttpsAddress(unknown(), unknown()), unknown(), unknown()));
+  use(callPassingOnArgumentOnStack(
+      HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
+  use(callPassingOnArgumentOnStack(
+      HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
   use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
   use(callWithEvenInt);

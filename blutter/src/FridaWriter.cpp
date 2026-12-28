@@ -11,7 +11,7 @@
 #endif
 
 #ifndef NO_CODE_ANALYSIS
-// Returns such as `{registers:[["this","x1"],["arg0","x2","int"]],implicitName:"this",names:{},isDescribed:false,stackCount:0}`.
+// Returns such as `{registers:[["this","x1"],["arg0","x2","int"]],implicitName:"this",names:{},isDescribed:false,firstOnStack:2,stackCount:0}`.
 static std::string argumentPlaces(DartFunction& fn)
 {
 	const auto& params = fn.GetAnalyzedData()->params;
@@ -30,9 +30,10 @@ static std::string argumentPlaces(DartFunction& fn)
 	std::string names;
 	for (const auto& [number, name] : params.replacementNameOfArg)
 		names += std::format("{}:\"{}\",", number, name);
-	return std::format("{{registers:[{}],implicitName:{},names:{{{}}},isDescribed:{},stackCount:{}}}",
+	const int stackCount = registers.empty() ? params.stackParamCount : stackParameterCountFromReads(fn.GetAnalyzedData()->il_insns);
+	return std::format("{{registers:[{}],implicitName:{},names:{{{}}},isDescribed:{},firstOnStack:{},stackCount:{}}}",
 		registers, params.implicitParamName ? Util::Quote(*params.implicitParamName) : "null", names, ReadsArgumentsDescriptor(fn),
-		registers.empty() ? params.stackParamCount : stackParameterCountFromReads(fn.GetAnalyzedData()->il_insns));
+		params.firstStackParamIndex + params.stackParamCount - stackCount, stackCount);
 }
 #endif
 

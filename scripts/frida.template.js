@@ -409,11 +409,10 @@ function getArguments(context, address, maxDepth) {
             add(name, value, () => kind === 'object' ? value.toInt32() >> 1 : getIntOrSmi(value, kind === 'int'));
     }
     const { names, count, stackCount } = places.isDescribed ? getDescribedArguments(context)
-        : { names: [], count: places.stackCount, stackCount: places.stackCount };
+        : { names: [], count: places.firstOnStack + places.stackCount, stackCount: places.stackCount };
     for (let i = count - stackCount; i < count; i++) {
         const number = places.implicitName === null ? i : i - 1;
-        const isAfterRegisters = !places.isDescribed && places.registers.length !== 0;
-        const name = names[i] ?? (isAfterRegisters ? `stackArg${i}` : number < 0 ? places.implicitName : places.names[number] ?? `arg${number}`);
+        const name = names[i] ?? (number < 0 ? places.implicitName : places.names[number] ?? `arg${number}`);
         const slot = context[StackReg].add(8 * (count - 1 - i));
         const value = slot.readPointer();
         add(name, value, () => names[i] !== undefined ? value.toInt32() >> 1 : isProbablyDouble(slot) ? slot.readDouble() : getIntOrSmi(value, false));

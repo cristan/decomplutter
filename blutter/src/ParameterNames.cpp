@@ -34,9 +34,13 @@ static void setPositionsFromStackSlots(FnParams& params, int paramCount)
 void nameParametersFromLast(DartFunction& dartFn, const DecompilationContext& context)
 {
 	const auto onStack = stackParams(&dartFn, context);
-	const int paramCount = onStack.mayMissFirst ? (int)onStack.offsetOfParam.size() : 0;
-	for (int fromLast = 0; fromLast < paramCount; ++fromLast)
-		dartFn.GetAnalyzedData()->params.replacementNameOfArg.try_emplace(paramCount - 1 - fromLast, fromLast == 0 ? "lastArg" : std::format("lastArgMinus{}", fromLast));
+	if (!onStack.mayMissFirst)
+		return;
+	auto& params = dartFn.GetAnalyzedData()->params;
+	for (const int index : onStack.offsetOfParam | std::views::keys) {
+		const int fromLast = onStack.offsetOfParam.rbegin()->first - index;
+		params.replacementNameOfArg.try_emplace(*params.ArgNumber(index), fromLast == 0 ? "lastArg" : std::format("lastArgMinus{}", fromLast));
+	}
 }
 
 // A function checks its own parameters before it calls or stores anything, except for storing the ones that closures capture.
@@ -220,9 +224,12 @@ static std::optional<OwnTypeArguments> typeArgumentsOfOuterFunction(const DartFu
 void addParametersFromCallers(DartFunction& dartFn, const DecompilationContext& context)
 {
 	auto* data = dartFn.GetAnalyzedData();
-	data->params.stackParamCount = (int)stackParams(&dartFn, context).offsetOfParam.size();
-	if (data->params.stackParamCount != 0)
-		setPositionsFromStackSlots(data->params, dartFn.ArgumentsFromCallers().CountBeforeStack() + data->params.stackParamCount);
+	const auto offsetOfParam = stackParams(&dartFn, context).offsetOfParam;
+	data->params.stackParamCount = (int)offsetOfParam.size();
+	if (!offsetOfParam.empty()) {
+		data->params.firstStackParamIndex = offsetOfParam.begin()->first;
+		setPositionsFromStackSlots(data->params, offsetOfParam.rbegin()->first + 1);
+	}
 	if (data->typeArgumentReg.IsSet() && !mayHaveTypeArgumentsOfOuterFunction(dartFn))
 		if (const auto counts = context.argumentCountsOfFunction.find(&dartFn); counts != context.argumentCountsOfFunction.end())
 			data->params.typeArguments = OwnTypeArguments{ data->typeArgumentReg, data->typeArgumentLocalOffset, typeParameterNames(dartFn, counts->second, context.isObfuscated) };
