@@ -66,6 +66,11 @@ void main() {
     expect(listAddAfterClear(['Documents', 'DCIM'], 'Music'), ['Music']);
   });
 
+  test('replaces one of several opacities with half of another', () {
+    expect(listAssignCalculatedDouble([0.1, 0.5], 1, 0.5), [0.1, 0.25]);
+    expect(() => listAssignCalculatedDouble([0.1, 0.5], 2, 0.5), throwsA(isA<RangeError>()));
+  });
+
   test('adds two folders only when there is no other folder', () {
     expect(listAddWhenEmpty([]), ['Music', 'DCIM']);
     expect(listAddWhenEmpty(['Documents']), ['Documents']);

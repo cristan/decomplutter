@@ -143,8 +143,8 @@ private:
 
 class ListElementWrite : public Operation {
 public:
-	ListElementWrite(const std::set<uint64_t>& instructionAddrs, uint64_t statementAddr, const List& list, const ListIndex& index, FilledArray::Element stored)
-		: Operation(instructionAddrs, statementAddr, nullptr, {}), list(list), index(index), stored(std::move(stored)) {}
+	ListElementWrite(const std::set<uint64_t>& instructionAddrs, const List& list, const ListIndex& index, FilledArray::Element stored)
+		: Operation(instructionAddrs, stored.storeAddr, nullptr, {}), list(list), index(index), stored(std::move(stored)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		const auto element = listElementText(list, index, writeValue, consumed);
@@ -334,7 +334,7 @@ public:
 			if (other == *lengthStore || other == dataLoad)
 				return true;
 			if (other->Kind() == ILInstr::StoreField)
-				return code.StoreInBoxedDouble(code.ValueReadAt(other->Start(), static_cast<StoreFieldInstr*>(other)->objReg)) == other;
+				return fillsBoxedDouble(other);
 			auto* load = code.InstructionOfKindAt<LoadFieldInstr>(other->Start(), ILInstr::LoadField);
 			const bool mayReadList = load != nullptr && (code.ValueReadAt(load->Start(), load->objReg) == array || other->Start() < (*lengthStore)->Start());
 			return !mayReadList && other->Kind() != ILInstr::LoadArrayElement && other->Kind() != ILInstr::StoreArrayElement && !callsOrStoresField(other);
@@ -376,6 +376,10 @@ private:
 				return nullptr;
 		}
 		return code.Cfg().Blocks()[block].preds == std::vector{ blockBefore } ? load : nullptr;
+	}
+
+	bool fillsBoxedDouble(const ILInstr* il) const {
+		return il->Kind() == ILInstr::StoreField && code.StoreInBoxedDouble(code.ValueReadAt(il->Start(), static_cast<const StoreFieldInstr*>(il)->objReg)) == il;
 	}
 
 	LoadFieldInstr* lengthLoadOf(SsaValue* length, intptr_t lengthOffset) const {
@@ -562,10 +566,7 @@ private:
 	// or nothing when there is none or something with an effect runs after it.
 	std::optional<IndexCheck> checkBefore(const ILInstr* access, const List& list, const ListIndex& index) const {
 		const bool isWrite = access->Kind() == ILInstr::StoreArrayElement || access->Kind() == ILInstr::StoreField;
-		// A write is written where its check is, so no element or field may be read in between.
-		const auto preventsMerging = [&](const auto& il) {
-			return callsOrStoresField(il.get()) || il->Kind() == ILInstr::StoreArrayElement || (isWrite && (il->Kind() == ILInstr::LoadArrayElement || (il->Kind() == ILInstr::LoadField && il.get() != list.dataLoad)));
-		};
+		const auto preventsMerging = [&](const auto& il) { return (callsOrStoresField(il.get()) && !fillsBoxedDouble(il.get())) || il->Kind() == ILInstr::StoreArrayElement; };
 		uint64_t end = access->Start();
 		std::set<int> visited;
 		for (int block = code.BlockOf(end); visited.insert(block).second; ) {
@@ -576,7 +577,7 @@ private:
 			end = code.Cfg().BlockEnd(block);
 			if (const auto check = indexCheckAtEndOf(block); check && check->index == index && check->length != nullptr && holdsAt(list, list.LengthOffset(), check->length, check->compare->Start()))
 				return check;
-			if (isWrite)
+			if (isWrite && code.Cfg().Blocks()[block].succs.size() != 1)
 				return std::nullopt;
 		}
 		return std::nullopt;
@@ -739,8 +740,8 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		const uint64_t statementAddr = startWithCheck(operation, access.check, accessAddr);
 		if (const auto valReg = storedRegister(access.il)) {
 			const auto stored = access.list.kind == List::Kind::TypedData ? elementStoredInTypedData(code, access.list.object, access.il, *valReg, accesses.ZeroIn(access.list.object)) : StoredElement(code, accessAddr, *valReg);
-			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, statementAddr);
-			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, statementAddr, access.list, access.index, stored); };
+			operation.instructionAddrs = addrsWithCheckOfStoredValue(operation.instructionAddrs, access.list.object, stored, accessAddr);
+			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementWrite>(addrs, access.list, access.index, stored); };
 		}
 		else {
 			const auto loaded = code.Reaching().defOf.lower_bound({ accessAddr, 0 });

@@ -77,6 +77,13 @@ List<String> listAddAfterClear(List<String> names, String name) {
 }
 
 @neverInline
+List<double> listAssignCalculatedDouble(List<double> opacities, int index, double opacity) {
+  final copy = [...opacities];
+  copy[index] = opacity * 0.5;
+  return copy;
+}
+
+@neverInline
 List<String> listAddWhenEmpty(List<String> names) {
   final copy = [...names];
   if (copy.isEmpty) {
@@ -458,6 +465,7 @@ void exerciseCollections() {
   use(listAdd(unknown(), unknown()));
   use(listAddConstant(unknown()));
   use(listAddAfterClear(unknown(), unknown()));
+  use(listAssignCalculatedDouble(unknown(), unknown(), unknown()));
   use(listAddWhenEmpty(unknown()));
   use(listAddSecond(unknown()));
   use(listAddTwoWhenNotEmpty(unknown(), unknown()));
