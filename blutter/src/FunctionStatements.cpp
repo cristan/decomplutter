@@ -275,6 +275,12 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
+		if (const auto creationAddr = objectCreationMaking(call)) {
+			callAt.at(*creationAddr).text += calls.MovedArgumentsComment(call);
+			callConsumed.instructions.insert(call->Start());
+			consume(*creationAddr, callConsumed);
+			continue;
+		}
 		Consumed mapConsumed;
 		auto map = MapLiteral(code, call, contexts, values.ObjectValueWriter(), names.WriterOfClassNames(), mapConsumed);
 		if (!map && describesUnwritableValues) {
@@ -299,6 +305,14 @@ void FunctionStatements::consumeTrapsAfterCalls() {
 	for (size_t i = 1; i < il_insns.size(); ++i)
 		if (IsTrap(il_insns[i]) && callAt.contains(il_insns[i - 1]->Start()) && !asmWriter.Shows(il_insns[i - 1]->Start()))
 			consumed.instructions.insert(il_insns[i]->Start());
+}
+
+std::optional<uint64_t> FunctionStatements::objectCreationMaking(CallInstr* call) {
+	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub() || !calls.IsImplicitSuperConstructorCall(call))
+		return std::nullopt;
+	const auto* creation = operations.Containing(code.FirstArgument(call)->defAddr);
+	return creation != nullptr && callAt.contains(creation->StatementAddr()) && !code.AnyInstructionBetween(creation->StatementAddr(), call->Start(), callsOrStoresField)
+		? std::optional(creation->StatementAddr()) : std::nullopt;
 }
 
 void FunctionStatements::writeDirectCall(CallInstr* call) {

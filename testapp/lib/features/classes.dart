@@ -450,6 +450,31 @@ class ImageUpload extends Upload {
 @neverInline
 ImageUpload superConstructorCall(String name) => ImageUpload(name);
 
+class Mapper {
+  final List<String> subtypes = [];
+
+  @neverInline
+  Mapper();
+}
+
+class NamedMapper extends Mapper {
+  final String id;
+
+  NamedMapper(this.id);
+}
+
+@neverInline
+NamedMapper implicitSuperConstructorCall(String id) => NamedMapper(id);
+
+@neverInline
+NamedMapper? implicitSuperConstructorCallInTry(String id) {
+  try {
+    return NamedMapper(id);
+  } on StateError {
+    return null;
+  }
+}
+
 class TrayIcon {
   bool isShown = false;
 
@@ -783,6 +808,9 @@ void exerciseClasses() {
   use(lateFinalFieldAssignment(Upload(unknown()), unknown()));
   lateFinalFieldAssignedTwice(Upload(unknown()), unknown(), unknown());
   use(superConstructorCall(unknown()));
+  use(implicitSuperConstructorCall(unknown()).subtypes);
+  use(implicitSuperConstructorCall(unknown()).id);
+  use(implicitSuperConstructorCallInTry(unknown())?.id);
   final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
   callsOfMethodsWithEqualCode(desktop);
   use(desktop.trayIcon.isShown);

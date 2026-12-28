@@ -91,6 +91,8 @@ private:
 	void writeCalls();
 	void writeStores();
 	void consumeTrapsAfterCalls();
+	// Returns the address of the statement that creates an object, such as `HomePageController()`, when it already makes this call to the constructor of a superclass.
+	std::optional<uint64_t> objectCreationMaking(CallInstr* call);
 	void writeDirectCall(CallInstr* call);
 	std::optional<DartText> writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed);
 	void consume(uint64_t statementAddr, Consumed& statementConsumed);

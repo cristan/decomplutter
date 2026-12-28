@@ -36,6 +36,10 @@ public:
 
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
+	// Returns whether the call is to a constructor that Dart also runs without `super(…)` in the source: an unnamed one of a superclass, without arguments.
+	bool IsImplicitSuperConstructorCall(CallInstr* call);
+	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
+	std::string MovedArgumentsComment(CallInstr* call);
 
 	struct CallText {
 		DartCall call;
@@ -57,8 +61,6 @@ private:
 	FunctionValues& values;
 	CallArguments& arguments;
 
-	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
-	std::string movedArgumentsComment(CallInstr* call);
 	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
 	// Returns a class that the receiver has or can have and that can't run the function, or null when none is known.
 	const DartClass* receiverClassWithoutMethod(CallInstr* call, DartFunction& fn);

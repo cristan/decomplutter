@@ -48,6 +48,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the constructor passes on both type arguments': ('type_system.dart', re.compile(r'^  factory DatedLabel\.withoutDate\((?:(?!^  }|<Y0, Y1> of <typeArguments>)[\s\S])*^  }', re.M)),
     'that the function casts to the second type argument': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bX1\b)[\s\S])*^}', re.M)),
     'that the future completes with the argument': ('async.dart', re.compile(r'^\w+(?:<\w+>)? futureValue\((?:(?!^}|\._asyncComplete\(arg0\))[\s\S])*^}', re.M)),
+    'which function holds the label of the search field': ('widgets.dart', re.compile(r'^\S+ openFileSearch\((?:(?!^}|FileSearch\(\) /\* constant arguments may be in fn_)[\s\S])*^}', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
 }
 MINUTES_FOR_DECOMPILED_TESTS = 3

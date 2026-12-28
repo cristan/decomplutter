@@ -267,6 +267,11 @@ DartClass* FunctionInstructions::ClassOfObjectCreatedBy(ILInstr* il) const {
 	return il != nullptr && allocatesObject(il) ? App().GetClass(static_cast<CallInstr*>(il)->GetFunction()->ReturnType()) : nullptr;
 }
 
+DartClass* FunctionInstructions::ClassOfObjectConstructedBy(CallInstr* call) const {
+	const SsaValue* object = FirstArgument(call);
+	return object != nullptr ? ClassOfObjectCreatedBy(DefinitionOf(object)) : nullptr;
+}
+
 intptr_t FunctionInstructions::ClassIdOfCreatedList(const SsaValue* object) const {
 	ILInstr* definition = DefinitionOf(object);
 	return definition != nullptr ? classIdOfListCreatedBy(definition) : dart::kIllegalCid;

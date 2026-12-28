@@ -153,6 +153,13 @@ void main() {
     expect(address.callAfterTypeTest(neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
   });
 
+  test('leaves out a super constructor call that creating the object implies', () {
+    final mapper = implicitSuperConstructorCall('FileInfo');
+    expect(mapper.id, 'FileInfo');
+    expect(mapper.subtypes.length, 0);
+    expect(implicitSuperConstructorCallInTry('FileInfo')?.id, 'FileInfo');
+  });
+
   test('writes the name of a method called on an object of one of two classes', () {
     expect(callOnEitherObject(neverConstant(true), '0.0.0.0', 53317), 'https://0.0.0.0:53317');
     expect(callOnEitherObject(neverConstant(false), '0.0.0.0', 53317), 'http://0.0.0.0:53317');

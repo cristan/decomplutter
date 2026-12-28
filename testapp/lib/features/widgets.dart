@@ -211,6 +211,28 @@ Shader focalGradient(
     ? ui.Gradient.radial(center, radius, colors, stops, tileMode, transform, focal)
     : ui.Gradient.radial(center, radius, colors, stops, tileMode, transform, focal, focalRadius);
 
+class FileSearch extends SearchDelegate<String> {
+  FileSearch() : super(searchFieldLabel: 'Search files', keyboardType: TextInputType.url);
+
+  @override
+  Widget buildLeading(BuildContext context) => const CloseButton();
+
+  @override
+  List<Widget> buildActions(BuildContext context) => const [];
+
+  @override
+  Widget buildResults(BuildContext context) => Text(query);
+
+  @override
+  Widget buildSuggestions(BuildContext context) => Text(query);
+}
+
+@neverInline
+Future<String?> openFileSearch(BuildContext context) => showSearch<String>(context: context, delegate: FileSearch());
+
+@neverInline
+Future<String?> openFileSearchWithQuery(BuildContext context, String query) => showSearch<String>(context: context, delegate: FileSearch(), query: query);
+
 const _channel = MethodChannel('com.example.testapp/battery');
 
 @neverInline
@@ -237,5 +259,7 @@ void exerciseWidgets() {
   use(textFieldWithController());
   use(rotated(unknown(), unknown()));
   use(focalGradient(unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
+  use(openFileSearch(unknown()));
+  use(openFileSearchWithQuery(unknown(), unknown()));
   use(methodChannelCall(unknown()));
 }

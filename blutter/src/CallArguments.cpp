@@ -514,7 +514,10 @@ bool CallArguments::LacksUsedArguments(DartFunction& fn, CallInstr* call) const 
 		}) - implicitArgumentCount(fn);
 	// An optional argument that several calls lack is nearly always one that none of them passes in the source.
 	// A call with an arguments descriptor but no type arguments shows that the function still takes its optional arguments itself.
-	const bool mayLackOptionalArgument = call->GetFunction()->AsFunction()->DirectCallCount() == 1 && (!described || described->typeArgumentCount != 0);
+	// The calls of a superclass's constructor can all come from one `super(…)`.
+	const auto* createdClass = code.ClassOfObjectConstructedBy(call);
+	const bool isSuperConstructorCall = createdClass != nullptr && fn.IsGenerativeConstructor() && createdClass != &fn.Class();
+	const bool mayLackOptionalArgument = (call->GetFunction()->AsFunction()->DirectCallCount() == 1 || isSuperConstructorCall) && (!described || described->typeArgumentCount != 0);
 	return count && (*count < source->usedRequiredParameterCount || (mayLackOptionalArgument && *count < source->usedParameterCount));
 }
 

@@ -174,6 +174,8 @@ public:
 	std::set<SsaValue*> ReturnedValues() const;
 	// Returns null when the instruction creates no object, or one of a class that the VM predefines. The instruction can be null.
 	DartClass* ClassOfObjectCreatedBy(ILInstr* il) const;
+	// Returns null when the first argument of the call isn't an object that the function creates.
+	DartClass* ClassOfObjectConstructedBy(CallInstr* call) const;
 	// Returns kIllegalCid when the object isn't a list that the function creates.
 	intptr_t ClassIdOfCreatedList(const SsaValue* object) const;
 	std::optional<ListLength> LengthOfListCreatedBy(ILInstr* il) const;
