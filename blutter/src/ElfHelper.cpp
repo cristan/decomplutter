@@ -30,51 +30,51 @@ constexpr uint8_t kElfMagic[4] = {0x7f, 'E', 'L', 'F'};
 
 void require_range(size_t size, uint64_t offset, uint64_t length, const char* label) {
 	if (offset > size || length > static_cast<uint64_t>(size) - offset)
-		throw std::invalid_argument(std::string("ELF: ") + label + " 超出文件范围");
+		throw std::invalid_argument(std::string("ELF: ") + label + " out of file range");
 }
 
 std::shared_ptr<MappedFile> map_file(const char* path) {
 	if (path == nullptr || *path == '\0')
-		throw std::invalid_argument("输入文件路径为空");
+		throw std::invalid_argument("input path is empty");
 
 #if defined(_WIN32) || defined(WIN32)
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 		FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (file == INVALID_HANDLE_VALUE)
-		throw std::runtime_error(std::string("无法打开输入文件：") + path);
+		throw std::runtime_error(std::string("cannot open input file: ") + path);
 
 	LARGE_INTEGER length{};
 	if (!GetFileSizeEx(file, &length) || length.QuadPart <= 0 ||
 		static_cast<unsigned long long>(length.QuadPart) > std::numeric_limits<size_t>::max()) {
 		CloseHandle(file);
-		throw std::runtime_error("输入文件大小无效");
+		throw std::runtime_error("input file size is invalid");
 	}
 
 	HANDLE map = CreateFileMappingA(file, nullptr, PAGE_WRITECOPY, 0, 0, nullptr);
 	CloseHandle(file);
 	if (map == nullptr)
-		throw std::runtime_error("创建只读输入映射失败");
+		throw std::runtime_error("failed to create a read-only input mapping");
 	void* address = MapViewOfFile(map, FILE_MAP_COPY, 0, 0, 0);
 	CloseHandle(map);
 	if (address == nullptr)
-		throw std::runtime_error("映射输入文件失败");
+		throw std::runtime_error("failed to map input file");
 	return std::make_shared<MappedFile>(static_cast<const uint8_t*>(address),
 		static_cast<size_t>(length.QuadPart), address);
 #else
 	const int fd = open(path, O_RDONLY);
 	if (fd < 0)
-		throw std::runtime_error(std::string("无法打开输入文件：") + path);
+		throw std::runtime_error(std::string("cannot open input file: ") + path);
 	struct stat status{};
 	if (fstat(fd, &status) != 0 || status.st_size <= 0 ||
 		static_cast<uintmax_t>(status.st_size) > std::numeric_limits<size_t>::max()) {
 		close(fd);
-		throw std::runtime_error("输入文件大小无效");
+		throw std::runtime_error("input file size is invalid");
 	}
 	const size_t size = static_cast<size_t>(status.st_size);
 	void* address = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
 	close(fd);
 	if (address == MAP_FAILED)
-		throw std::runtime_error("映射输入文件失败");
+		throw std::runtime_error("failed to map input file");
 	return std::make_shared<MappedFile>(static_cast<const uint8_t*>(address), size, address);
 #endif
 }
@@ -97,12 +97,12 @@ uint64_t elf_symbol_file_offset(const uint8_t* elf, size_t size, const ElfHeader
 			if (delta > program.file_size || symbol_size > program.file_size - delta)
 				continue;
 			if (program.file_offset > std::numeric_limits<uint64_t>::max() - delta)
-				throw std::invalid_argument("ELF: symbol file offset 溢出");
+				throw std::invalid_argument("ELF: symbol file offset overflows");
 			const uint64_t file_offset = program.file_offset + delta;
 			require_range(size, file_offset, std::max<uint64_t>(symbol_size, 1), "symbol");
 			return file_offset;
 		}
-		throw std::invalid_argument("ELF: snapshot symbol 未映射到文件支持的 PT_LOAD 段");
+		throw std::invalid_argument("ELF: snapshot symbol is not mapped to a file-backed PT_LOAD segment");
 	}
 
 	// Some older AOT containers store p_vaddr == p_offset and omit a program
@@ -114,10 +114,10 @@ uint64_t elf_symbol_file_offset(const uint8_t* elf, size_t size, const ElfHeader
 const uint8_t* macho_snapshot_pointer(const macho::Image& image, std::string_view name) {
 	const auto symbol = image.FindSymbol(name);
 	if (!symbol)
-		throw std::invalid_argument("Mach-O: 缺少 Dart snapshot symbol " + std::string(name));
+		throw std::invalid_argument("Mach-O: missing Dart snapshot symbol " + std::string(name));
 	const auto file_offset = image.FileOffsetForVMAddress(symbol->value);
 	if (!file_offset)
-		throw std::invalid_argument("Mach-O: snapshot symbol 不在文件支持的 segment 中：" + std::string(name));
+		throw std::invalid_argument("Mach-O: snapshot symbol is not in a file-backed segment:" + std::string(name));
 	return image.bytes() + *file_offset;
 }
 
@@ -138,21 +138,21 @@ MappedFile::~MappedFile() {
 LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf, size_t size)
 {
 	if (!has_elf_magic(elf, size))
-		throw std::invalid_argument("ELF: 输入头魔数不正确或不完整");
+		throw std::invalid_argument("ELF: input magic is invalid or incomplete");
 	require_range(size, 0, sizeof(ElfHeader), "ELF header");
 	const auto* header = reinterpret_cast<const ElfHeader*>(elf);
 	if (header->ident[4] != 2)
-		throw std::invalid_argument("ELF: 仅支持 64 位输入");
+		throw std::invalid_argument("ELF: only 64-bit inputs are supported");
 	if (header->ident[5] != 1)
-		throw std::invalid_argument("ELF: 仅支持 little-endian 输入");
+		throw std::invalid_argument("ELF: only little-endian inputs are supported");
 	if (header->machine != 183)
-		throw std::invalid_argument("ELF: 仅支持 AArch64 snapshot 输入");
+		throw std::invalid_argument("ELF: only AArch64 snapshot inputs are supported");
 	if (header->num_program_headers != 0 && header->program_table_entry_size != sizeof(ProgramHeader))
-		throw std::invalid_argument("ELF: program header entry size 不匹配");
+		throw std::invalid_argument("ELF: program header entry size does not match");
 	if (header->section_table_entry_size != sizeof(SectionHeader))
-		throw std::invalid_argument("ELF: section header entry size 不匹配");
+		throw std::invalid_argument("ELF: section header entry size does not match");
 	if (header->num_section_headers == 0)
-		throw std::invalid_argument("ELF: 缺少 section table");
+		throw std::invalid_argument("ELF: section table is missing");
 	const uint64_t section_table_size = static_cast<uint64_t>(header->num_section_headers) * sizeof(SectionHeader);
 	require_range(size, header->section_table_offset, section_table_size, "section table");
 	const auto* sections = reinterpret_cast<const SectionHeader*>(elf + header->section_table_offset);
@@ -165,19 +165,19 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf, size_t size)
 		if (section.entry_size != sizeof(Symbol) || section.file_size % sizeof(Symbol) != 0)
 			throw std::invalid_argument("ELF: invalid DYNSYM entry size");
 		if (section.link >= header->num_section_headers)
-			throw std::invalid_argument("ELF: DYNSYM string table index 超出 section table");
+			throw std::invalid_argument("ELF: DYNSYM string table index exceeds the section table");
 		const auto& strings = sections[section.link];
 		if (strings.type != SectionHeaderType::SHT_STRTAB)
-			throw std::invalid_argument("ELF: DYNSYM link 未指向 string table");
+			throw std::invalid_argument("ELF: DYNSYM link does not point to a string table");
 		require_range(size, section.file_offset, section.file_size, "DYNSYM");
 		require_range(size, strings.file_offset, strings.file_size, "DYNSYM string table");
 		if (dynamic_symbols != nullptr)
-			throw std::invalid_argument("ELF: 多个 DYNSYM section，无法确定 snapshot table");
+			throw std::invalid_argument("ELF: multiple DYNSYM sections make the snapshot table ambiguous");
 		dynamic_symbols = &section;
 		dynamic_strings = &strings;
 	}
 	if (dynamic_symbols == nullptr || dynamic_strings == nullptr)
-		throw std::invalid_argument("ELF: 缺少动态符号表或其 string table");
+		throw std::invalid_argument("ELF: dynamic symbol table or its string table is missing");
 
 	const auto* symbols = reinterpret_cast<const Symbol*>(elf + dynamic_symbols->file_offset);
 	const auto* strings = reinterpret_cast<const char*>(elf + dynamic_strings->file_offset);
@@ -196,12 +196,12 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf, size_t size)
 		const auto& symbol = symbols[index];
 		if (symbol.info == 0) continue;
 		if (symbol.name >= strings_size)
-			throw std::invalid_argument("ELF: symbol name offset 超出 string table");
+			throw std::invalid_argument("ELF: symbol name offset exceeds the string table");
 		const char* name = strings + symbol.name;
 		const size_t remaining = strings_size - symbol.name;
 		const void* terminator = std::memchr(name, '\0', remaining);
 		if (terminator == nullptr)
-			throw std::invalid_argument("ELF: symbol name 未以 NUL 结束");
+			throw std::invalid_argument("ELF: symbol name is not NUL terminated");
 		const uint64_t symbol_size = symbol.size;
 		const uint64_t file_offset = elf_symbol_file_offset(elf, size, *header, symbol.value, symbol_size);
 		const uint8_t* address = elf + file_offset;
@@ -219,11 +219,11 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf, size_t size)
 
 #ifdef BLUTTER_DART_SINGLE_SNAPSHOT
 	if (result.isolate_snapshot_data == nullptr || result.isolate_snapshot_instructions == nullptr)
-		throw std::invalid_argument("ELF: 缺少 Dart single-snapshot data/text symbol");
+		throw std::invalid_argument("ELF: Dart single-snapshot data/text symbol is missing");
 #else
 	if (result.vm_snapshot_data == nullptr || result.vm_snapshot_instructions == nullptr ||
 		result.isolate_snapshot_data == nullptr || result.isolate_snapshot_instructions == nullptr)
-		throw std::invalid_argument("ELF: 缺少 Dart VM/isolate snapshot symbol");
+		throw std::invalid_argument("ELF: Dart VM/isolate snapshot symbol is missing");
 #endif
 	return result;
 }
@@ -320,6 +320,6 @@ LibAppInfo ElfHelper::MapLibAppSo(const char* path)
 		throw;
 	}
 #else
-	throw std::invalid_argument("Mach-O: 当前 Dart VM 分析器未按 iOS/macOS arm64 target 构建");
+	throw std::invalid_argument("Mach-O: the current Dart VM analyzer was not built for the iOS/macOS arm64 target");
 #endif
 }
