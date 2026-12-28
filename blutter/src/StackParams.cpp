@@ -45,6 +45,9 @@ StackParams stackParams(DartFunction* dartFn, const DecompilationContext& contex
 			count = firstOnStack + stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns);
 			result.mayMissFirst = true;
 		}
+		else if (dartFn->Kind() == DartFunction::GETTER) {
+			count = std::min(1, stackParameterCountFromReads(dartFn->GetAnalyzedData()->il_insns));
+		}
 	}
 	for (int i = firstOnStack; i < count; i++)
 		result.offsetOfParam[i] = (count + 1 - i) * (int)sizeof(void*);
