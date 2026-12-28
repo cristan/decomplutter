@@ -55,7 +55,7 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 
 	// the generated code can be checked from Assembler::MonomorphicCheckedEntryAOT()
 	// Code.EntryPoint() in obfuscated app might be pointed at start of snapshot (wrong)
-	const auto ep = func.entry_point() - lib_base;
+	ep_addr = func.entry_point() - lib_base;
 	const auto& code = dart::Code::Handle(zone, func.CurrentCode());
 	codePtr = code.ptr();
 	payload_addr = code.PayloadStart();
@@ -71,10 +71,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		size = 0;
 	}
 #endif
-	ep_addr = code.EntryPoint() - lib_base;
-	if (ep != ep_addr) {
-		ep_addr = ep;
-	}
 
 	// closure parent (what function use this closure)
 	if (is_closure) {
