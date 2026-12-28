@@ -51,6 +51,13 @@ struct SourceClass {
 		// Null when the app doesn't have the class, or has it with other type parameters.
 		const DartClass* cls = nullptr;
 	};
+	// A public constant that holds an object of the class, such as `FontWeight.w400`.
+	struct PublicConstant {
+		std::string className;
+		std::string name;
+		// Null when the app doesn't have the class that declares the constant.
+		const DartClass* cls = nullptr;
+	};
 	struct MethodParameter {
 		std::string name;
 		std::string type;
@@ -91,6 +98,8 @@ struct SourceClass {
 	std::map<std::string, PublicMember> publicMembers;
 	// By the name of the private constructor.
 	std::map<std::string, PublicFactory> publicFactories;
+	// By the text of the object, such as `FontWeight(3, 400)`.
+	std::map<std::string, PublicConstant> publicConstants;
 	// The library of each name in the types above, which is empty for one that isn't a class of Flutter or the Dart SDK.
 	std::map<std::string, std::string> libraryOfType;
 	std::vector<Constructor> constructors;

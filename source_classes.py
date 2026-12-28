@@ -570,6 +570,19 @@ def public_factories(library: Library) -> dict[str, list[tuple[str, str, str, st
     return factories
 
 
+def public_constants(source: DartSource, library: Library) -> dict[str, dict[str, tuple[str, str]]]:
+    """Returns the first public constant and its declaring class for each object of a class that is private or has a private constructor."""
+    constants = collections.defaultdict(dict)
+    for declaration in library.declarations.values():
+        for name in declaration.constants if not declaration.name.startswith('_') else ():
+            value = source.constant_of(library, declaration, name)
+            if name.startswith('_') or not isinstance(value, Instance) or value.declaration.library is not library:
+                continue
+            if value.declaration.name.startswith('_') or any(constructor.startswith('_') for constructor in value.declaration.constructors):
+                constants[value.declaration.name].setdefault(text_of(value), (declaration.name, name))
+    return constants
+
+
 def part_lines(source: DartSource, value, depth: int = 0, field_name: str = '') -> list[tuple] | None:
     """Returns the lines for what the code of a value does, or nothing when that isn't known."""
     if isinstance(value, Argument):
@@ -659,6 +672,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
         lines += inlined_member_lines(source, library)
         public_members_of_class = public_members(library)
         public_factories_of_class = public_factories(library)
+        public_constants_of_class = public_constants(source, library)
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
@@ -673,6 +687,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             lines += function_lines(declaration.functions)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
+            lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', False, False, constructor.parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \

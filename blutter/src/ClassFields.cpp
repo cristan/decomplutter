@@ -170,6 +170,18 @@ std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t 
 
 namespace {
 
+// Returns the public constant that holds the object, or null when there is none or when a public const constructor creates the same object.
+const SourceClass::PublicConstant* publicConstantFor(const dart::Instance& obj, const DartClass& dartCls, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+{
+	if (dartCls.Source() == nullptr || dartCls.Source()->publicConstants.empty() || dartCls.NumTypeParameters() != 0)
+		return nullptr;
+	const auto constant = dartCls.Source()->publicConstants.find(sourceConstantText(obj, fieldsConstructorOfClassId));
+	if (constant == dartCls.Source()->publicConstants.end() || constant->second.cls == nullptr)
+		return nullptr;
+	const auto sourceCall = dartCls.Name().starts_with('_') ? std::nullopt : sourceConstructorCall(dartCls, fieldValuesOf(obj, dartCls, fieldsConstructorOfClassId), true);
+	return sourceCall && sourceCall->isExact ? nullptr : &constant->second;
+}
+
 // Returns a constructor call for a constant object.
 // A const FieldsConstructor of an app class only takes own fields known only from constants.
 std::optional<std::string> constantObjectCreation(const dart::Instance& obj, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,
@@ -244,6 +256,8 @@ std::optional<std::string> constantText(const dart::Object& value, const DartApp
 	}
 	if (dartCls->Name() == "Symbol" && dartCls->Library().url == "dart:_internal")
 		return symbolLiteral(dart::Instance::Cast(value), app.heap_base());
+	if (const auto* constant = publicConstantFor(dart::Instance::Cast(value), *dartCls, fieldsConstructorOfClassId))
+		return writers.className(*constant->cls, consumed) + "." + constant->name;
 	return constantObjectCreation(dart::Instance::Cast(value), app, fieldsConstructorOfClassId, writers, consumed);
 }
 
@@ -381,7 +395,8 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 		return std::nullopt;
 	const auto text = constantText(dart::Instance::Handle(object), app, fieldsConstructorOfClassId, writers, consumed);
 	const bool isEnumValue = instance != nullptr && !instance->enumValueName.empty();
-	return text ? std::optional(Expression{ (isEnumValue || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
+	const bool isPublicConstant = instance != nullptr && publicConstantFor(dart::Instance::Handle(object), *instance->cls, fieldsConstructorOfClassId) != nullptr;
+	return text ? std::optional(Expression{ (isEnumValue || isPublicConstant || text->starts_with('#') ? "" : "const ") + *text, kPrimaryPrecedence, isEnumValue }) : std::nullopt;
 }
 
 std::vector<DartFunction*> generativeConstructors(DartClass& dartCls)

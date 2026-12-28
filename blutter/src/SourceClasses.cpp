@@ -240,6 +240,8 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 			cls->publicMembers[parts[1]] = { parts[2], parts[3], !parts[4].empty(), std::stoi(parts[5]) };
 		else if (parts[0] == "public factory")
 			cls->publicFactories[parts[1]] = { parts[2], parts[3], parts[4] };
+		else if (parts[0] == "public constant")
+			cls->publicConstants[parts[1]] = { parts[2], parts[3] };
 		else if (parts[0] == "argument")
 			method->parameters.push_back({ parts[1], parts[2] });
 		else if (parts[0] == "type")

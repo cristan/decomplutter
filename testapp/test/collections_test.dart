@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:test/test.dart';
 import 'package:testapp/features/collections.dart';
 
@@ -258,5 +260,10 @@ void main() {
 
   test('map literal inside a map literal', () {
     expect(nestedMap('dark', null), {'old': {'theme': 'dark'}, 'new': null});
+  });
+
+  test('public constant of a class with a private constructor', () {
+    expect(constantOfClassWithPrivateConstructor(neverConstant(true)), Endian.little);
+    expect(constantOfClassWithPrivateConstructor(neverConstant(false)), Endian.big);
   });
 }

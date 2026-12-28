@@ -496,6 +496,9 @@ int byteDataRead(ByteData data) => data.getUint32(0, Endian.little);
 @neverInline
 ByteData byteDataWrite() => ByteData(400)..setUint32(5, 8080, Endian.little);
 
+@neverInline
+Endian constantOfClassWithPrivateConstructor(bool isLittleEndian) => isLittleEndian ? Endian.little : Endian.big;
+
 @entryPoint
 void exerciseCollections() {
   use(listLiteral(unknown()));
@@ -590,6 +593,7 @@ void exerciseCollections() {
   use(int32ListDecrement(unknown()));
   use(byteDataRead(unknown()));
   use(byteDataWrite());
+  use(constantOfClassWithPrivateConstructor(unknown()));
   use(listElementAtLargeOffset(longListLiteral()));
   use(typedListElementsAtLargeOffset(unknown()));
 }

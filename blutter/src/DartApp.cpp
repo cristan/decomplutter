@@ -393,6 +393,8 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 		}
 		for (auto& member : std::views::values(sourceClass.publicMembers))
 			member.cls = FindClass(libraryAndName.first, member.className);
+		for (auto& constant : std::views::values(sourceClass.publicConstants))
+			constant.cls = FindClass(libraryAndName.first, constant.className);
 		const auto* cls = FindClass(libraryAndName.first, libraryAndName.second);
 		for (auto& factory : std::views::values(sourceClass.publicFactories))
 			if (const auto* publicCls = FindClass(libraryAndName.first, factory.className); cls != nullptr && publicCls != nullptr && publicCls->NumTypeParameters() == cls->NumTypeParameters())
