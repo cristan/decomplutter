@@ -124,10 +124,10 @@ public:
 	// The offset of each field in the source, or nothing when the compiler dropped it or its offset isn't certain.
 	const std::vector<std::optional<int32_t>>& OffsetsOfSourceFields() const { return offsetsOfSourceFields; }
 	// Whether the field at the offset isn't matched with one in the source, but may be the given one.
-	bool MayBeUnfoundSourceField(int32_t offset, const SourceClass::Field& field) const;
-	const SourceClass::Field* OwnSourceField(int32_t offset) const;
+	bool MayBeUnfoundSourceField(int32_t offset, const SourceClass::Variable& field) const;
+	const SourceClass::Variable* OwnSourceField(int32_t offset) const;
 	// Includes the fields of superclasses.
-	const SourceClass::Field* SourceField(int32_t offset) const;
+	const SourceClass::Variable* SourceField(int32_t offset) const;
 	const DartClass* DeclaredClassOfField(int32_t offset) const;
 	const SourceClass::Method* SourceMethod(const std::string& name) const;
 	// Such as `_ThemeData&Object&Diagnosticable`, whose constructors only call those of its superclass.
@@ -164,7 +164,7 @@ private:
 	}
 	int32_t firstOwnFieldOffset() const;
 	bool startsUnboxedField(int32_t offset) const;
-	bool mayBeSourceField(int32_t offset, const SourceClass::Field& field) const;
+	bool mayBeSourceField(int32_t offset, const SourceClass::Variable& field) const;
 	const dart::ClassPtr ptr;
 	DartType* declarationType;
 	std::string name;

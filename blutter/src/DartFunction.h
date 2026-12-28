@@ -24,6 +24,15 @@ struct DartFunctionSignature
 	int numOptionalParam{ 0 };
 };
 
+// Where a call passes an argument.
+struct ArgumentPlace {
+	bool isOnStack;
+	// The register, or the number of arguments that come before it on the stack.
+	int number;
+
+	auto operator<=>(const ArgumentPlace&) const = default;
+};
+
 class DartFunction : public DartFnBase
 {
 public:
@@ -104,6 +113,9 @@ public:
 	// Returns null when the return type is unknown, or when functions with this code disagree or may do so.
 	const DartClass* DeclaredClassOfResult() const;
 	bool MakesDirectCallOrCreatesObject() const { return makesDirectCallOrCreatesObject; }
+	void AddTypePassedIn(const ArgumentPlace& place, const DartClass& type) { typesPassedIn[place].insert(&type); }
+	// Returns the types of the values that calls are seen to pass there. They can pass values of other types too.
+	std::set<const DartClass*> TypesPassedIn(const ArgumentPlace& place) const;
 	int DirectCallCount() const { return directCallCount; }
 	// The function that this `fn_0x...` is a copy of, if the app has its name.
 	const DartFunction* NamedFunction() const { return namedFunction; }
@@ -149,6 +161,7 @@ private:
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
 	std::set<const DartClass*> classesWithLostMethod;
 	const DartClass* classOfReturnType = nullptr;
+	std::map<ArgumentPlace, std::set<const DartClass*>> typesPassedIn;
 	int directCallCount = 0;
 	bool makesDirectCallOrCreatesObject = false;
 	const DartFunction* namedFunction = nullptr;

@@ -26,6 +26,10 @@ String callWithNamedParameters(String name, String city, bool detailed) =>
     detailed ? namedParameters(name: name, age: 40, city: city) : namedParameters(name: name);
 
 @neverInline
+String namedArgumentsThatEveryCallPasses(String text) =>
+    text.splitMapJoin(RegExp(r'\d+'), onNonMatch: (between) => between.toUpperCase(), onMatch: (number) => '<${number[0]}>');
+
+@neverInline
 String positionalDefaults(String name, [int count = 2, Object? extra = 5]) => '$name, $count, $extra';
 
 @neverInline
@@ -334,6 +338,7 @@ void exerciseFunctions() {
   use(nestedCall(unknown()));
   use(callWithOptionalPositional(unknown(), unknown()));
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
+  use(namedArgumentsThatEveryCallPasses(unknown()));
   use(positionalDefaults(unknown()));
   use(tearOffWithPositionalDefaults());
   use(errorWithAdvice(unknown(), unknown()));

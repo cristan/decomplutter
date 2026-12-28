@@ -71,7 +71,7 @@ const DartFunction* ownMethod(const DartClass& cls, const std::string& name) {
 bool hasField(const DartClass& cls, const std::string& name) {
 	const bool isSetter = name.ends_with('=');
 	const auto fieldName = isSetter ? name.substr(0, name.size() - 1) : name;
-	return (cls.Source() != nullptr && std::ranges::find(cls.Source()->fields, fieldName, &SourceClass::Field::name) != cls.Source()->fields.end())
+	return (cls.Source() != nullptr && std::ranges::find(cls.Source()->fields, fieldName, &SourceClass::Variable::name) != cls.Source()->fields.end())
 		|| std::ranges::any_of(cls.Fields(), [&](const DartField* field) { return !field->IsStatic() && field->Name() == fieldName && !(isSetter && field->IsFinal()); });
 }
 

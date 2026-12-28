@@ -59,8 +59,8 @@ std::string sourceComment(const DartFunction* namedFunction)
 	if (method == nullptr)
 		return "";
 	std::string parameters;
-	for (const auto& [name, type] : method->parameters)
-		parameters += (parameters.empty() ? "" : ", ") + type + (type.empty() ? "" : " ") + name;
+	for (const auto& parameter : method->parameters)
+		parameters += (parameters.empty() ? "" : ", ") + parameter.type + (parameter.type.empty() ? "" : " ") + parameter.name;
 	return std::format("// Same code as {}({}) of {}\n", nameWithClass(*namedFunction), parameters, namedFunction->Class().DeclaringClass().Library().url);
 }
 
@@ -478,17 +478,17 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
 	numberAndNameParameters(app, context);
 	UnboxedIntArguments unboxedIntArguments(app, context);
-	FieldTypes fieldTypes(app);
+	FieldAndArgumentTypes fieldAndArgumentTypes(app);
 	BoxedDoubles boxedDoubles(app);
 	for (auto* dartFn : app.AllFunctions())
 		if (auto* analyzed = dartFn->GetAnalyzedData()) {
 			const FunctionAnalysis analysis(*analyzed, context);
 			unboxedIntArguments.AddFunction(analysis.code);
-			fieldTypes.AddFunction(*dartFn, analysis.code);
+			fieldAndArgumentTypes.AddFunction(*dartFn, analysis.code);
 			boxedDoubles.AddFunction(*dartFn, analysis.code);
 		}
 	unboxedIntArguments.AddEvidenceWherePassedOn();
-	fieldTypes.RecordTypesOfCallResults();
+	fieldAndArgumentTypes.RecordTypesOfCallResults();
 	boxedDoubles.RecordParametersAndResults();
 	findWhetherReturnedIntsAreUnboxed(app, context);
 	for (auto* dartFn : app.AllFunctions())

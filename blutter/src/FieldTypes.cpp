@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FieldTypes.h"
+#include "ArgumentNames.h"
 #include "DartApp.h"
 #include "DartLiterals.h"
 #include "FunctionInstructions.h"
@@ -33,8 +34,7 @@ static std::optional<UnboxedFieldAccess> unboxedFieldAccess(ILInstr* il)
 	}
 }
 
-// Returns kIllegalCid when the class isn't known. All strings get the class of one-byte strings, and all integers that of Mint.
-static intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value)
+intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value)
 {
 	if (const auto* constant = code.LoadedConstant(value))
 		switch (constant->RawTypeId()) {
@@ -52,11 +52,17 @@ static intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* valu
 	return isClosure ? dart::kClosureCid : code.ClassIdOfCreatedList(value);
 }
 
-void FieldTypes::AddFunction(DartFunction& dartFn, const FunctionInstructions& code)
+static bool mayPassArgumentWithoutItsName(ILInstr* il)
+{
+	const auto* callee = calledFunction(il);
+	return callee != nullptr && sourceOfFunctionWithNamedParameters(*callee) != nullptr;
+}
+
+void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInstructions& code)
 {
 	const auto& il_insns = dartFn.GetAnalyzedData()->il_insns;
-	const auto mayShowFieldType = [](const auto& il) { return il->Kind() == ILInstr::StoreField || allocatesObject(il.get()) || unboxedFieldAccess(il.get()); };
-	if (std::ranges::none_of(il_insns, mayShowFieldType))
+	const auto mayShowType = [](const auto& il) { return il->Kind() == ILInstr::StoreField || allocatesObject(il.get()) || unboxedFieldAccess(il.get()) || mayPassArgumentWithoutItsName(il.get()); };
+	if (std::ranges::none_of(il_insns, mayShowType))
 		return;
 	const auto classOf = [&](SsaValue* value) -> DartClass* {
 		if (value == nullptr || value->kind != SsaValue::Param)
@@ -67,8 +73,33 @@ void FieldTypes::AddFunction(DartFunction& dartFn, const FunctionInstructions& c
 	for (const auto* returned : code.ReturnedValues())
 		if (const auto* created = isSuspendable ? nullptr : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
 			createdClassesReturnedBy[&dartFn].insert(created);
+	const auto typeOf = [&](SsaValue* value) -> const DartClass* {
+		if (const auto* known = app.GetClass(classIdOf(code, value)))
+			return known;
+		if (const auto* cls = classOf(value))
+			return cls;
+		if (value->kind == SsaValue::Param) {
+			const auto number = code.Params().ArgNumber(value->paramIndex);
+			const auto declared = number ? code.Params().classOfArg.find(*number) : code.Params().classOfArg.end();
+			return declared != code.Params().classOfArg.end() ? declared->second : nullptr;
+		}
+		const auto* callee = calledFunction(code.DefinitionOf(value));
+		return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
+	};
 	for (const auto& il : il_insns) {
-		if (const auto access = unboxedFieldAccess(il.get())) {
+		if (mayPassArgumentWithoutItsName(il.get())) {
+			const auto addType = [&](const ArgumentPlace& place, SsaValue* passed) {
+				if (const auto* type = passed != nullptr ? typeOf(passed) : nullptr)
+					calledFunction(il.get())->AddTypePassedIn(place, *type);
+			};
+			for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs)
+				addType({ false, (int)reg }, code.ArgumentIn(il.get(), A64::Register{ reg }));
+			const int firstSlot = code.SlotOfFirstStackArgument(il.get()).value_or(-1);
+			for (int slot = firstSlot; slot >= 0; --slot)
+				if (const auto read = code.ReadOfStackArgument(il.get(), slot))
+					addType({ true, firstSlot - slot }, code.ValueReadAt(read->addr, read->reg));
+		}
+		else if (const auto access = unboxedFieldAccess(il.get())) {
 			auto* cls = classOf(code.ValueReadAt(il->Start(), access->objReg));
 			if (cls != nullptr && access->offset < cls->Size() && cls->UnboxedFieldsBitmap().Get(access->offset / dart::kCompressedWordSize))
 				cls->AddUnboxedFieldAccess(access->offset, access->type);
@@ -93,7 +124,7 @@ void FieldTypes::AddFunction(DartFunction& dartFn, const FunctionInstructions& c
 	}
 }
 
-void FieldTypes::RecordTypesOfCallResults()
+void FieldAndArgumentTypes::RecordTypesOfCallResults()
 {
 	for (const auto& [callee, fields] : fieldsHoldingResultOf) {
 		auto types = createdClassesReturnedBy[callee];

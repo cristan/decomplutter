@@ -217,7 +217,7 @@ void DartClass::SetSourceClass(const SourceClass& sourceCls)
 	offsetsOfSourceFields.assign(sourceCls.fields.size(), std::nullopt);
 }
 
-bool DartClass::mayBeSourceField(int32_t offset, const SourceClass::Field& field) const
+bool DartClass::mayBeSourceField(int32_t offset, const SourceClass::Variable& field) const
 {
 	const auto* known = InstanceField(offset);
 	if (known != nullptr && known->Ptr() != nullptr)
@@ -226,15 +226,8 @@ bool DartClass::mayBeSourceField(int32_t offset, const SourceClass::Field& field
 		static const std::set<std::string> typesOfNumbers{ "double", "int", "num", "Comparable", "Object" };
 		return !field.holdsFunction && !field.isOfMissingClass && (field.cls == nullptr || typesOfNumbers.contains(field.cls->Name()));
 	}
-	const auto mayBeObjectOf = [&](const DartClass* valueClass) {
-		if (valueClass->Id() == dart::kNullCid)
-			return !field.alwaysHoldsObject;
-		if (field.holdsFunction)
-			return valueClass->Id() == dart::kClosureCid;
-		const auto types = valueClass->TypesOfObjects();
-		return !field.isOfMissingClass && (field.cls == nullptr || std::ranges::find(types, field.cls) != types.end());
-	};
-	const auto mayHoldValueOfType = [&](const DartClass* type) { return type->concreteSubtypes.empty() || std::ranges::any_of(type->concreteSubtypes, mayBeObjectOf); };
+	const auto mayBeObjectOf = [&](const DartClass* valueClass) { return field.MayHoldObjectOf(*valueClass); };
+	const auto mayHoldValueOfType = [&](const DartClass* type) { return field.MayHoldValueOf(*type); };
 	const auto values = classesOfFieldValues.find(offset);
 	return (values == classesOfFieldValues.end() || std::ranges::all_of(values->second, mayBeObjectOf)) && std::ranges::all_of(TypesStoredInField(offset), mayHoldValueOfType);
 }
@@ -264,23 +257,23 @@ void DartClass::FindSourceFields()
 	}
 }
 
-bool DartClass::MayBeUnfoundSourceField(int32_t offset, const SourceClass::Field& field) const
+bool DartClass::MayBeUnfoundSourceField(int32_t offset, const SourceClass::Variable& field) const
 {
 	return offset >= firstOwnFieldOffset() && offset < size && std::ranges::find(offsetsOfSourceFields, offset) == offsetsOfSourceFields.end() && mayBeSourceField(offset, field);
 }
 
-const SourceClass::Field* DartClass::OwnSourceField(int32_t offset) const
+const SourceClass::Variable* DartClass::OwnSourceField(int32_t offset) const
 {
 	if (sourceClass == nullptr)
 		return nullptr;
 	if (const auto found = std::ranges::find(offsetsOfSourceFields, offset); found != offsetsOfSourceFields.end())
 		return &sourceClass->fields[found - offsetsOfSourceFields.begin()];
 	const auto* known = InstanceField(offset);
-	const auto named = known != nullptr ? std::ranges::find(sourceClass->fields, known->Name(), &SourceClass::Field::name) : sourceClass->fields.end();
+	const auto named = known != nullptr ? std::ranges::find(sourceClass->fields, known->Name(), &SourceClass::Variable::name) : sourceClass->fields.end();
 	return named != sourceClass->fields.end() ? &*named : nullptr;
 }
 
-const SourceClass::Field* DartClass::SourceField(int32_t offset) const
+const SourceClass::Variable* DartClass::SourceField(int32_t offset) const
 {
 	for (const DartClass* cls = this; cls != nullptr; cls = cls->superCls)
 		if (const auto* field = cls->OwnSourceField(offset))

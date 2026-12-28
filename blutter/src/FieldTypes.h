@@ -8,10 +8,14 @@ class DartApp;
 class DartClass;
 class DartFunction;
 class FunctionInstructions;
+struct SsaValue;
 
-class FieldTypes {
+// Returns kIllegalCid when the class isn't known. All strings get the class of one-byte strings, and all integers that of Mint.
+intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value);
+
+class FieldAndArgumentTypes {
 public:
-	explicit FieldTypes(const DartApp& app) : app(app) {}
+	explicit FieldAndArgumentTypes(const DartApp& app) : app(app) {}
 
 	void AddFunction(DartFunction& dartFn, const FunctionInstructions& code);
 	void RecordTypesOfCallResults();

@@ -1,6 +1,8 @@
 set(SRCS 
     ArgumentCountNarrower.cpp
     ArgumentCountNarrower.h
+    ArgumentNames.cpp
+    ArgumentNames.h
     AsmWriter.cpp
     AsmWriter.h
     AwaitForLoop.cpp

@@ -15,10 +15,11 @@ struct VarValue;
 
 // A class that Flutter or the Dart SDK declares. Equal constants have equal texts, such as `BorderStyle.solid`, and unknown ones an empty text.
 struct SourceClass {
-	struct Field {
+	// A field or parameter.
+	struct Variable {
 		std::string name;
 		std::string type;
-		// Whether every constructor sets it to something other than null.
+		// Whether it never holds null.
 		bool alwaysHoldsObject;
 		// Whether its type is a function type, such as `VoidCallback?`.
 		bool holdsFunction;
@@ -26,6 +27,10 @@ struct SourceClass {
 		const DartClass* cls = nullptr;
 		// Whether its type is a class that the app doesn't have. Always false in obfuscated apps, whose class names don't show it.
 		bool isOfMissingClass = false;
+
+		bool MayHoldObjectOf(const DartClass& valueClass) const;
+		// A value of the type can be an object of a subtype.
+		bool MayHoldValueOf(const DartClass& type) const;
 	};
 	// A getter that only returns a field, such as State's `widget` for its field `_widget`.
 	struct Getter {
@@ -58,9 +63,10 @@ struct SourceClass {
 		// Null when the app doesn't have the class that declares the constant.
 		const DartClass* cls = nullptr;
 	};
-	struct MethodParameter {
-		std::string name;
-		std::string type;
+	struct MethodParameter : Variable {
+		bool isNamed;
+		std::string libraryOfClass;
+		std::string className;
 	};
 	struct Method {
 		bool isStatic;
@@ -90,7 +96,7 @@ struct SourceClass {
 		// or `bits value 24 255 255` for `(value >> 24 & 255) / 255` with the parameter `value`.
 		std::vector<std::string> fieldValues;
 	};
-	std::vector<Field> fields;
+	std::vector<Variable> fields;
 	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
 	std::map<std::string, Getter> getterOfField;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.

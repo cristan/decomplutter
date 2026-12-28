@@ -274,12 +274,12 @@ class DartSource:
     def fields(self, declaration: Declaration) -> list[tuple[Declaration, Field]]:
         return [(layer, declared) for layer in self.layers(declaration) or [] for declared in layer.fields]
 
-    def always_holds_object(self, declaration: Declaration, declared: Field) -> bool:
+    def is_never_null(self, library: Library, type_name: str) -> bool:
         # Typedefs and type parameters can stand for nullable types.
-        return not declared.is_late and self.class_named(declaration.library, declared.type) is not None and not declared.type.endswith('?')
+        return self.class_named(library, type_name) is not None and not type_name.endswith('?')
 
-    def holds_function(self, declaration: Declaration, declared: Field) -> bool:
-        return is_function_type(declared.type) or self.resolve_type(declaration.library, declared.type) is True
+    def is_type_of_functions(self, library: Library, type_name: str) -> bool:
+        return is_function_type(type_name) or self.resolve_type(library, type_name) is True
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
@@ -298,15 +298,19 @@ class DartSource:
             candidates = [candidate for candidate in above[1].parameters if not candidate.is_named][index:]
         return (*above, candidates[0]) if candidates else None
 
-    def type_of_parameter(self, declaration: Declaration, constructor: Constructor, parameter: Parameter) -> str:
+    def library_and_type_of_parameter(self, declaration: Declaration, constructor: Constructor, parameter: Parameter) -> tuple[Library, str]:
+        """Returns the library in which the type's names have their meaning, and the type, which is empty for an untyped parameter."""
         if parameter.type:
-            return parameter.type
+            return declaration.library, parameter.type
         if parameter.target == 'this':
-            return next((declared.type for declared in declaration.fields if declared.name == parameter.name), '')
+            return declaration.library, next((declared.type for declared in declaration.fields if declared.name == parameter.name), '')
         if parameter.target == 'super':
             passed_on = self.parameter_passed_on(declaration, constructor, parameter)
-            return self.type_of_parameter(*passed_on) if passed_on else ''
-        return ''
+            return self.library_and_type_of_parameter(*passed_on) if passed_on else (declaration.library, '')
+        return declaration.library, ''
+
+    def type_of_parameter(self, declaration: Declaration, constructor: Constructor, parameter: Parameter) -> str:
+        return self.library_and_type_of_parameter(declaration, constructor, parameter)[1]
 
     def default_of(self, declaration: Declaration, constructor: Constructor, parameter: Parameter):
         declared_type = self.type_of_parameter(declaration, constructor, parameter)
@@ -513,17 +517,23 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
-def method_lines(name: str, returned_type: str, modifier: str, has_fixed_parameters: bool, parameters: list[Parameter], used_names: set[str]) -> list[tuple]:
-    used = [parameter for parameter in parameters if parameter.name in used_names]
-    return [('method', name, returned_type, modifier, 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))] \
-        + [('argument', parameter.name, parameter.type) for parameter in parameters]
+def method_lines(source: DartSource, name: str, returned_type: str, modifier: str, has_fixed_parameters: bool, parameters: list[tuple[Parameter, Library, str]], used_names: set[str]) -> list[tuple]:
+    used = [parameter for parameter, _, _ in parameters if parameter.name in used_names]
+    lines = [('method', name, returned_type, modifier, 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))]
+    for parameter, library, declared_type in parameters:
+        is_function = source.is_type_of_functions(library, declared_type)
+        cls = source.class_named(library, declared_type) if not is_function else None
+        lines.append(('argument', parameter.name.removeprefix('_') if parameter.is_named else parameter.name, declared_type, 'object' if source.is_never_null(library, declared_type) else '',
+                      'function' if is_function else '', 'named' if parameter.is_named else '', cls.library.uri if cls else '', cls.name if cls else ''))
+    return lines
 
 
-def function_lines(functions: list[Function]) -> list[tuple]:
+def function_lines(source: DartSource, library: Library, functions: list[Function]) -> list[tuple]:
     lines = []
     for function in functions:
         has_fixed_parameters = not function.is_generic and all(parameter.is_required and not parameter.is_named for parameter in function.parameters)
-        lines += method_lines(function.name + ('=' if function.accessor == 'set' else ''), function.type, 'static' if function.is_static else 'abstract' if function.is_abstract else '', has_fixed_parameters, function.parameters, function.used_names)
+        parameters = [(parameter, library, parameter.type) for parameter in function.parameters]
+        lines += method_lines(source, function.name + ('=' if function.accessor == 'set' else ''), function.type, 'static' if function.is_static else 'abstract' if function.is_abstract else '', has_fixed_parameters, parameters, function.used_names)
     return lines
 
 
@@ -668,7 +678,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     for library in source.all_libraries():
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
-        lines += [('class', library.uri, ''), *function_lines(library.functions)]
+        lines += [('class', library.uri, ''), *function_lines(source, library, library.functions)]
         lines += inlined_member_lines(source, library)
         public_members_of_class = public_members(library)
         public_factories_of_class = public_factories(library)
@@ -680,16 +690,17 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             # RenderObject declares `parent` before `semanticsParent`, which returns the same field.
             getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
             for declared in declaration.fields:
-                lines.append(('field', declared.name, declared.type, 'object' if source.always_holds_object(declaration, declared) else '',
-                              'function' if source.holds_function(declaration, declared) else ''))
+                lines.append(('field', declared.name, declared.type, 'object' if not declared.is_late and source.is_never_null(library, declared.type) else '',
+                              'function' if source.is_type_of_functions(library, declared.type) else ''))
             for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
-            lines += function_lines(declaration.functions)
+            lines += function_lines(source, library, declaration.functions)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
-                lines += method_lines(declaration.name + ('.' + constructor.name if constructor.name else ''), '', '', False, constructor.parameters, constructor.used_names)
+                parameters = [(parameter, *source.library_and_type_of_parameter(declaration, constructor, parameter)) for parameter in constructor.parameters]
+                lines += method_lines(source, declaration.name + ('.' + constructor.name if constructor.name else ''), '', '', False, parameters, constructor.used_names)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
                 + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):

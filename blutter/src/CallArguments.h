@@ -100,6 +100,10 @@ private:
 	std::vector<std::optional<Expression>> describedArguments(ILInstr* call, const DescribedArguments& described, int firstIndex, Consumed& consumed);
 	std::vector<std::optional<Expression>> argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed);
 	std::optional<Expression> describedArgument(ILInstr* call, const DescribedArguments& described, int index, Consumed& consumed);
+	// Returns the class of the value or one of its supertypes, or null when none is known.
+	const DartClass* classOfArgument(SsaValue* value) const;
+	// Returns a name for each register and then each slot, which is empty for an argument that is positional in the source.
+	std::vector<std::string> sourceNamesOf(ILInstr* call, std::span<const A64::Register> registers, std::span<const int> stackSlots) const;
 	SsaValue* valueInStackSlot(const ILInstr* call, int slot) const;
 	// Returns the number of arguments, the receiver included, when the call passes all on the stack without an arguments descriptor, or nothing.
 	std::optional<int> argumentCountIfAllOnStack(DartFunction& fn, const ILInstr* call) const;

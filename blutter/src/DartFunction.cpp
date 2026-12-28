@@ -250,6 +250,12 @@ const DartClass* DartFunction::DeclaredClassOfResult() const
 	return std::ranges::all_of(callableFunctionsWithItsCode, returnsSameClass) ? classOfReturnType : nullptr;
 }
 
+std::set<const DartClass*> DartFunction::TypesPassedIn(const ArgumentPlace& place) const
+{
+	const auto types = typesPassedIn.find(place);
+	return types != typesPassedIn.end() ? types->second : std::set<const DartClass*>{};
+}
+
 bool DartFunction::IsKnownToReturnNothing() const
 {
 	const auto returnsNothing = [](const DartFunction* fn) {

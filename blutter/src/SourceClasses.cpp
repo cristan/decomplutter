@@ -214,6 +214,18 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 
 }  // namespace
 
+bool SourceClass::Variable::MayHoldObjectOf(const DartClass& valueClass) const {
+	if (valueClass.Id() == dart::kNullCid)
+		return !alwaysHoldsObject;
+	if (holdsFunction)
+		return valueClass.Id() == dart::kClosureCid;
+	return !isOfMissingClass && (cls == nullptr || valueClass.IsSubtypeOf(*cls));
+}
+
+bool SourceClass::Variable::MayHoldValueOf(const DartClass& type) const {
+	return type.ConcreteSubtypes().empty() || std::ranges::any_of(type.ConcreteSubtypes(), [&](const DartClass* subtype) { return MayHoldObjectOf(*subtype); });
+}
+
 bool isDoubleInSource(const std::string& type) {
 	return type == "double" || type == "double?";
 }
@@ -243,7 +255,7 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 		else if (parts[0] == "public constant")
 			cls->publicConstants[parts[1]] = { parts[2], parts[3] };
 		else if (parts[0] == "argument")
-			method->parameters.push_back({ parts[1], parts[2] });
+			method->parameters.push_back({ { parts[1], parts[2], !parts[3].empty(), !parts[4].empty() }, !parts[5].empty(), parts[6], parts[7] });
 		else if (parts[0] == "type")
 			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")

@@ -262,7 +262,7 @@ bool DartDispatchTable::hasMemberInSource(const DartClass& type, const std::stri
 	if (!hasSourceNames(type))
 		return false;
 	const auto* method = type.SourceMethod(memberName);
-	return (method != nullptr && !method->isStatic) || std::ranges::find(type.Source()->fields, memberName, &SourceClass::Field::name) != type.Source()->fields.end();
+	return (method != nullptr && !method->isStatic) || std::ranges::find(type.Source()->fields, memberName, &SourceClass::Variable::name) != type.Source()->fields.end();
 }
 
 std::set<const DartClass*> DartDispatchTable::typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const

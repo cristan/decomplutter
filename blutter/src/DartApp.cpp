@@ -375,6 +375,10 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 				interface->isImplementedByOthers = true;
 	}
 	const bool isObfuscated = IsObfuscated();
+	const auto setClass = [&](SourceClass::Variable& variable, const std::string& library, const std::string& name) {
+		variable.cls = FindClass(library, name);
+		variable.isOfMissingClass = !name.empty() && !isObfuscated && classesNamed(library, name).empty();
+	};
 	for (auto& [libraryAndName, sourceClass] : sourceClasses) {
 		const auto nameAndLibrary = [&](const std::string& type) {
 			const auto library = sourceClass.libraryOfType.find(type.substr(0, type.find_first_of("<?")));
@@ -383,12 +387,13 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 		};
 		for (auto& field : sourceClass.fields) {
 			const auto [name, library] = nameAndLibrary(field.type);
-			field.cls = FindClass(library, name);
-			field.isOfMissingClass = !name.empty() && !isObfuscated && classesNamed(library, name).empty();
+			setClass(field, library, name);
 		}
 		for (auto& method : std::views::values(sourceClass.methods)) {
 			const auto [name, library] = nameAndLibrary(method.returnType);
 			method.returnedClass = FindClass(library, name);
+			for (auto& parameter : method.parameters)
+				setClass(parameter, parameter.libraryOfClass, parameter.className);
 		}
 		for (auto& member : std::views::values(sourceClass.publicMembers))
 			member.cls = FindClass(libraryAndName.first, member.className);

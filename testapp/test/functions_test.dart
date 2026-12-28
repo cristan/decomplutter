@@ -26,6 +26,10 @@ void main() {
     expect(callWithNamedParameters('LocalSend', 'Utrecht', false), 'LocalSend, 30, null');
   });
 
+  test('named arguments that the compiler made positional', () {
+    expect(namedArgumentsThatEveryCallPasses('LocalSend-1.18.1'), 'LOCALSEND-<1>.<18>.<1>');
+  });
+
   test('asks for a path, with the fingerprint only when registered', () {
     expect(callWithNamedParameterPassedOn('/api/localsend/v2/info', 'A1B2C3', true),
         'GET /api/localsend/v2/info?fingerprint=A1B2C3');

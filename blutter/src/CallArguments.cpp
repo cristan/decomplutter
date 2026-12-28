@@ -1,12 +1,15 @@
 #include "pch.h"
 #include "CallArguments.h"
+#include "ArgumentNames.h"
 #include "ClosureLayout.h"
 #include "DartNames.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
+#include "DartApp.h"
 #include "DartFunction.h"
 #include "DecompilationContext.h"
+#include "FieldTypes.h"
 #include "StackParams.h"
 #include "TypeArguments.h"
 #include "UnboxedInts.h"
@@ -526,33 +529,84 @@ bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const IL
 	return registers && std::ranges::any_of(*registers, [&](A64::Register reg) { return !fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg) && !code.IsWrittenOnlyFor(call, reg); });
 }
 
+const DartClass* CallArguments::classOfArgument(SsaValue* value) const {
+	if (const auto* known = code.App().GetClass(classIdOf(code, value)))
+		return known;
+	return values.Types().IsKnownInt(value) ? code.App().GetClass(dart::kMintCid) : values.Types().ClassOf(value);
+}
+
+std::vector<std::string> CallArguments::sourceNamesOf(ILInstr* call, std::span<const A64::Register> registers, std::span<const int> stackSlots) const {
+	const auto* called = calledFunction(call);
+	const auto* method = called != nullptr ? sourceOfFunctionWithNamedParameters(*called) : nullptr;
+	if (method == nullptr)
+		return {};
+	std::vector<std::set<const DartClass*>> types;
+	const auto addArgument = [&](std::set<const DartClass*> knownTypes, SsaValue* value) {
+		if (const auto* cls = value != nullptr ? classOfArgument(value) : nullptr)
+			knownTypes.insert(cls);
+		types.push_back(std::move(knownTypes));
+	};
+	for (const auto reg : registers) {
+		if (reg.IsDecimal())
+			types.push_back({ code.App().GetClass(dart::kDoubleCid) });
+		else
+			addArgument(called->TypesPassedIn({ false, (int)reg }), code.ArgumentIn(call, reg));
+	}
+	for (const int slot : stackSlots)
+		addArgument(called->TypesPassedIn({ true, *code.SlotOfFirstStackArgument(call) - slot }), valueInStackSlot(call, slot));
+	return namesOfPositionalArguments(*method, types).value_or(std::vector<std::string>{});
+}
+
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {
 	if (fn.ArgumentsFromCallers().hasArgumentInUnknownRegister)
 		return std::nullopt;
 	Consumed argumentsConsumed;
 	DartText typesText;
 	std::vector<std::optional<Expression>> arguments;
+	std::vector<A64::Register> unnamedInRegisters;
+	std::vector<int> unnamedInSlots;
+	const auto addSlots = [&](int count) {
+		for (int slot = count - 1; slot >= 0; --slot)
+			unnamedInSlots.push_back(slot);
+	};
 	const int implicitCount = implicitArgumentCount(fn);
 	if (const auto count = argumentCountIfAllOnStack(fn, call)) {
-		for (int slot = *count - implicitCount - 1; slot >= 0; --slot)
+		addSlots(*count - implicitCount);
+		for (const int slot : unnamedInSlots)
 			arguments.push_back(StackObject(call, slot, argumentsConsumed));
 	}
 	else if (const auto described = writableDescribedArguments(fn, call)) {
 		typesText = typeArgumentPart(call, *described, argumentsConsumed);
 		arguments = describedArguments(call, *described, implicitCount, argumentsConsumed);
+		for (int i = implicitCount; i < described->count && described->names[i].empty(); ++i) {
+			if (i < described->count - described->stackCount)
+				unnamedInRegisters.push_back(described->registers[i]);
+			else
+				unnamedInSlots.push_back(described->count - 1 - i);
+		}
 	}
 	else if (const auto registers = explicitArgumentRegisters(fn, call)) {
+		unnamedInRegisters = *registers;
 		arguments = argumentsInRegisters(call, *registers, argumentsConsumed);
 	}
 	else if (const auto slot = code.SlotOfFirstStackArgument(call); slot && fn.ArgumentsFromCallers().CountBeforeStack() != 0 && !mayPassDouble(call)) {
-		arguments = argumentsInRegisters(call, fn.ArgumentsFromCallers().PossibleRegisters() | std::views::drop(implicitCount), argumentsConsumed);
+		const auto registersBeforeStack = fn.ArgumentsFromCallers().PossibleRegisters();
+		unnamedInRegisters.assign(registersBeforeStack.begin() + implicitCount, registersBeforeStack.end());
+		arguments = argumentsInRegisters(call, unnamedInRegisters, argumentsConsumed);
+		addSlots(*slot + 1);
 		std::ranges::move(stackArguments(call, *slot + 1, argumentsConsumed), std::back_inserter(arguments));
 	}
 	else if (const auto stackCount = explicitStackArgumentCount(fn, call)) {
+		addSlots(*stackCount);
 		arguments = stackArguments(call, *stackCount, argumentsConsumed);
 	}
 	else {
 		return std::nullopt;
+	}
+	if (std::ranges::all_of(arguments, [](const auto& argument) { return argument.has_value(); }) && arguments.size() >= unnamedInRegisters.size() + unnamedInSlots.size()) {
+		const auto sourceNames = sourceNamesOf(call, unnamedInRegisters, unnamedInSlots);
+		for (size_t i = 0; i < sourceNames.size(); ++i)
+			arguments[i] = withName(sourceNames[i], std::move(arguments[i]));
 	}
 	if (const auto typeArgumentCount = fn.ArgumentsFromCallers().typeArgumentCount)
 		typesText = typeArgumentsInFirstRegister(call, *typeArgumentCount, argumentsConsumed);
