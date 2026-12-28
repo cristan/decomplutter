@@ -172,17 +172,12 @@ private:
 	std::string typeVectorName; // <type parameters>
 	std::string parentTypeVectorName; // <type parameters> of parent class for this class
 	ClassType type;
-	//uint32_t parent_id;
-	// num_type_arguments is declaration_args length
-	// it is args in <>. the number is from number of this class and the parent
-	//DartTypeArguments* declaration_args;
+	// The number of type arguments, including those of the parent class.
 	uint32_t num_type_arguments;
-	// num_type_params is this length (number of this class arguments)
+	// The number of type parameters of this class itself.
 	uint32_t num_type_parameters;
-	//DartTypeParametersItem* type_params;
 	std::vector<DartClass*> interfaces;
 	DartClass* mixin;
-	//uint32_t parent_size; // offset to start of this class fields
 	int32_t type_argument_offset;
 	int32_t size;
 	bool is_const_constructor;

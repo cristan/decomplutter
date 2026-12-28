@@ -19,14 +19,11 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	// might need internal name for complete getter and setter name
 	name = func.UserVisibleNameCString();
 
-	//is_closure = name == "<anonymous closure>";
-	is_closure = func.IsClosureFunction(); //func.IsNonImplicitClosureFunction();
-	//ASSERT(is_closure == (name == "<anonymous closure>"));
+	is_closure = func.IsClosureFunction();
 	// Note: https://github.com/dart-lang/sdk/commit/dcdfcc2b8decc8bf47881f2e93ee5503ea98b7cf#diff-fba8499e9b9e86f518a0ad80eeda6a4309ac5a82c5e9e0b0bf962505e1ecddba
 	//   IsFfiTrampoline() is changed to IsFfiCallbackTrampoline()
 	is_ffi = func.kind() == dart::UntaggedFunction::kFfiTrampoline;
 	if (!is_ffi) {
-		//is_static = func.IsStaticFunction();
 		is_static = func.is_static();
 		is_const = func.is_const();
 		is_abstract = func.is_abstract();
@@ -44,7 +41,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		case dart::UntaggedFunction::kGetterFunction:
 		case dart::UntaggedFunction::kImplicitGetter:
 		case dart::UntaggedFunction::kImplicitStaticGetter:
-		//case dart::UntaggedFunction::kRecordFieldGetter:
 			kind = GETTER;
 			break;
 		default:
@@ -55,11 +51,6 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 		is_static = false;
 		is_const = false;
 		is_abstract = false;
-		//auto fnType = func.FfiCSignature();
-		//if (!fnType.IsRawNull()) {
-		//	auto& sig = dart::FunctionType::Handle(zone, fnType);
-		//	std::cout << "FFI: " << name << ", sig: " << sig.ToCString() << "\n";
-		//}
 	}
 
 	// the generated code can be checked from Assembler::MonomorphicCheckedEntryAOT()
@@ -83,27 +74,16 @@ DartFunction::DartFunction(DartClass& cls, const dart::FunctionPtr ptr) : DartFn
 	ep_addr = code.EntryPoint() - lib_base;
 	if (ep != ep_addr) {
 		ep_addr = ep;
-		//std::cout << std::format("Fn: {}, payload: {:#x}, ep_addr: {:#x}, ep: {:#x}\n", name.c_str(), payload_addr, ep_addr, ep);
 	}
-
-	//if (ep_addr != payload_addr) {
-	//	std::cout << std::format("Fn: {}, payload: {:#x}, morphic: {:#x}, ep: {:#x}\n", name.c_str(), payload_addr, morphic_addr, ep_addr);
-	//}
 
 	// closure parent (what function use this closure)
 	if (is_closure) {
 		is_static = func.is_static();
 		auto parentPtr = func.parent_function();
 		if ((intptr_t)parentPtr != (intptr_t)dart::Function::null()) {
-			//auto outmost_parent = func.GetOutermostFunction();
-			//auto& parentFn = dart::Function::Handle(zone, parentPtr);
 			// Now, the parent function might be missing.
 			//   store parent as entry point first. it will be changed to pointer later.
-			//parent = (DartFunction*)(parentFn.entry_point() - lib_base);
 			parent = (DartFunction*)(intptr_t)parentPtr;
-		}
-		else {
-			//std::cout << std::format("[?] closure {} ({:#x}) has null parent\n", name, ep_addr);
 		}
 	}
 }
@@ -192,7 +172,6 @@ std::optional<std::string> DartFunction::OnlyReturnedLiteral() const
 
 void DartFunction::PrintHead(std::ostream& of) const
 {
-	//of << std::format("    {} /* addr: {:#x}, size: {:#x} */\n", func.ToCString(), ep, code_size);
 	auto zone = dart::Thread::Current()->zone();
 	auto& func = dart::Function::Handle(zone, ptr);
 

@@ -20,7 +20,6 @@ struct DartFunctionSignature
 	int NumOptionalParam() const { return numOptionalParam; }
 	std::vector<FnParam>& Params() { return params; }
 
-	//typeParams;
 	std::vector<FnParam> params;
 	int numOptionalParam{ 0 };
 };
@@ -52,8 +51,6 @@ public:
 	bool HasFunctionObject() const { return ptr != dart::Function::null(); }
 	// The app has no Code object for some functions without a `try`: then it is null, or the SDK's UnknownDartCode.
 	dart::CodePtr Code() const { return codePtr; }
-	//uint64_t Address() { return ep_addr; }
-	//uint32_t Size() { return code_size; }
 	FunctionKind Kind() const { return kind; }
 
 	uint64_t PayloadAddress() const { return payload_addr; }
@@ -134,7 +131,6 @@ private:
 
 	uint64_t payload_addr; // the start of whole function data (most of them are same as entry point)
 	uint64_t morphic_addr; // Monomorphic entry point (used for check class id before normal entry point)
-	//uint32_t code_size; // code size
 
 	DartFunctionSignature signature;
 	std::unique_ptr<AnalyzedFnData> analyzedData;

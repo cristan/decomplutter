@@ -26,15 +26,9 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 	// we need only exact size to know the offset of subclass members
 	size = (int32_t)cls.host_next_field_offset();
 	type_argument_offset = (int32_t)cls.host_type_arguments_field_offset();
-	//const auto& supCls = Class::Handle(zone, cls.SuperClass()); // parent class
 
 	// sizeof(UntaggedObject) == sizeof(uword);  // 32 or 64 bits depended on architecture
 	// UntaggedObject.HeapSize() includes sizeof(UntaggedObject)
-
-	if (id == dart::kGrowableObjectArrayCid) {
-		//auto dartField = new DartField(*this, dart::Field::RawCast(fieldPtr));
-		//fields.push_back(dartField);
-	}
 
 	if (cls.is_abstract())
 		type = ABSTRACT;
@@ -48,7 +42,6 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 	}
 
 	if (!dart::ClassTable::IsTopLevelCid(id)) {
-		//auto& supCls = dart::Class::Handle(zone, cls.SuperClass());
 		auto supClsPtr = cls.SuperClass();
 		
 		auto superCid = supClsPtr.untag()->id();
@@ -69,9 +62,6 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 		// the last usage class has no mixin
 		// Note: the name of this class is prefixed with "_<child class name>&<extends>&<mixin>"
 		is_transformed_mixin = cls.is_transformed_mixin_application();
-
-		// In AOT, all class is finalized
-		//cls.is_finalized()
 
 		num_type_parameters = (uint32_t)cls.NumTypeParameters();
 		num_type_arguments = (uint32_t)cls.NumTypeArguments();
