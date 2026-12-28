@@ -236,6 +236,15 @@ std::vector<std::pair<intptr_t, std::string>> DartDumper::DumpStructHeaderFile(s
 	return comments;
 }
 
+static bool mayUseThreadOrObjectPool(uint32_t encoding)
+{
+	constexpr std::array firstBitsOfRegisters{ 0, 5, 10, 16 };
+	return std::ranges::any_of(firstBitsOfRegisters, [&](int firstBit) {
+		const auto reg = (encoding >> firstBit) & 0x1f;
+		return reg == dart::THR || reg == dart::PP;
+	});
+}
+
 void DartDumper::applyStruct4Ida(std::ostream& of)
 {
 	Disassembler disasmer;
@@ -254,10 +263,14 @@ void DartDumper::applyStruct4Ida(std::ostream& of)
 				if (dartFn->PayloadSize() == 0 || dartFn->MergedWith() != nullptr)
 					continue;
 
-				auto insns = disasmer.Disasm((uint8_t*)dartFn->PayloadAddress() + app.base(), dartFn->PayloadSize(), dartFn->Address());
-
-				for (uint32_t i = 0; i < insns.Count(); i++) {
-					auto insn = insns.At(i);
+				const std::span encodings((const uint32_t*)(dartFn->PayloadAddress() + app.base()), dartFn->PayloadSize() / sizeof(uint32_t));
+				for (size_t i = 0; i < encodings.size(); i++) {
+					if (!mayUseThreadOrObjectPool(encodings[i]))
+						continue;
+					auto insns = disasmer.Disasm((const uint8_t*)&encodings[i], sizeof(uint32_t), dartFn->Address() + i * sizeof(uint32_t));
+					if (insns.Count() == 0)
+						continue;
+					auto insn = insns.At(0);
 					const auto op_count = insn.op_count();
 
 					for (uint8_t j = 0; j < op_count; j++) {
