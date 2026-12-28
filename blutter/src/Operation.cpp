@@ -77,11 +77,7 @@ std::vector<FieldsConstructorCall> Operations::FieldsConstructorCalls() const {
 
 Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts) {
 	Operations operations;
-	const auto isReachable = [&](const auto& il) {
-		const int block = code.BlockOf(il->Start());
-		return block >= 0 && code.Cfg().Idom()[block] != -1;
-	};
-	auto reachable = code.All() | std::views::filter(isReachable);
+	auto reachable = code.All() | std::views::filter([&](const auto& il) { return code.IsReachable(il->Start()); });
 	std::set<uint64_t> constructedAllocations;
 	for (const auto& loop : code.Cfg().AwaitForLoops())
 		operations.Add(FindStreamOf(loop, code, contexts));

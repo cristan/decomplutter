@@ -240,7 +240,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
-			if (!isDartCall || cfg.IsIrreducible() || cfg.Idom()[code.BlockOf(il->Start())] == -1)
+			if (!isDartCall || cfg.IsIrreducible() || !code.IsReachable(il->Start()))
 				continue;
 			auto& passed = callee != nullptr ? callee->AsFunction()->ArgumentsFromCallers() : argumentsOfDispatchCall[il->Start()];
 			if (callee != nullptr && callee->AsFunction()->GetAnalyzedData() == nullptr)

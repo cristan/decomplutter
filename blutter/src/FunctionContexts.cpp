@@ -408,7 +408,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 	for (const auto& variable : std::views::values(captures.variables))
 		takenNames.insert(variable.name);
 	for (const auto& il : code.All()) {
-		if (!allocatesContext(il) || code.Cfg().Idom()[code.BlockOf(il->Start())] == -1)
+		if (!allocatesContext(il) || !code.IsReachable(il->Start()))
 			continue;
 		SsaValue* allocation = code.ResultOfCallAt(il->Start());
 		auto storesOfVariable = storesOfAllocation[allocation];
