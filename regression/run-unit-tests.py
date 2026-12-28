@@ -34,6 +34,7 @@ FUNCTION_WITH_ONLY_REQUIRED_PARAMETERS = re.compile(r'^\w[^\n()=]* (\w+)(?:<[^\n
 DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBriefly\((?!.*(?:second|unknown)).*\{$', re.M)
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 REGISTER_WITHOUT_ITS_VALUE = re.compile(r'^ *// (.*asm\(.*\b((?:r|d|sp)\d+): \2\b.*)', re.M)
+COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d+)"\))')
 FUNCTION_WITHOUT_ZERO_NOTE = re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)
 MINUTES_FOR_DECOMPILED_TESTS = 3
 
@@ -211,7 +212,8 @@ def undeclared_stack_parameters():
 
 def registers_without_their_values():
     for path in sorted((work / 'decompiled/dart').rglob('*.dart')):
-        for line, register in REGISTER_WITHOUT_ITS_VALUE.findall(path.read_text()):
+        code = path.read_text()
+        for line, register in REGISTER_WITHOUT_ITS_VALUE.findall(code) + COPIED_REGISTER_WITHOUT_ITS_VALUE.findall(code):
             yield f'{path.name} does not say what {register} holds: {line}'
 
 

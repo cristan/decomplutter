@@ -82,6 +82,8 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 	for (const auto& [read, value] : valuesAt(reaching.useOf))
 		if (!holdsNoValue(read.second, value))
 			add(A64::Register::Value(read.second), il->Start(), value);
+	if (const auto copied = reaching.copiedValueAt.find(il->Start()); il->Kind() == ILInstr::MoveReg && copied != reaching.copiedValueAt.end())
+		add(static_cast<MoveRegInstr*>(il)->srcReg, il->Start(), copied->second);
 	if (il->Kind() == ILInstr::LoadFrameSlot)
 		inputs.push_back({ "slot", static_cast<LoadFrameSlotInstr*>(il)->dstReg, il->Start(), reaching.copiedValueAt.at(il->Start()) });
 	for (const auto& [read, value] : valuesAt(reaching.registerAtCall))
