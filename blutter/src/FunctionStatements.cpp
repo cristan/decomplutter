@@ -5,6 +5,7 @@
 #include "FunctionCfg.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
+#include "TypeArguments.h"
 #include "il.h"
 #include <sstream>
 #include <utility>
@@ -200,6 +201,13 @@ void FunctionStatements::writeCalls() {
 					consume(il->Start(), callConsumed);
 					values.AddNamedClosure(closure, call->Start(), nameOfClosure.at(createdClosure));
 				}
+			}
+			continue;
+		}
+		if (IsInitAsyncCall(call)) {
+			if (const auto future = FutureCreatedByInitAsyncCall(code, contexts, call)) {
+				consumed.instructions.insert(future->instructionAddrs.begin(), future->instructionAddrs.end());
+				addrsNeedingNoStatement.insert(future->instructionAddrs.begin(), future->instructionAddrs.end());
 			}
 			continue;
 		}

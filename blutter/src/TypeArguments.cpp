@@ -304,6 +304,16 @@ const VarValue* PassedTypeArguments::ConstantSource() const {
 	return instantiated ? &instantiated->constant : constant;
 }
 
+std::optional<CreatedFuture> FutureCreatedByInitAsyncCall(const FunctionInstructions& code, FunctionContexts& contexts, const ILInstr* call) {
+	Consumed consumed{ .instructions = { (uint64_t)call->Start() } };
+	const auto writeOwnName = [](const DartClass& cls, Consumed& named) { named.namedClasses.insert(&cls); return cls.Name(); };
+	const auto typeArgument = PassedTypeArguments(code, contexts, { (uint64_t)call->Start(), A64::Register::R0 }, 0, 1).Names(writeOwnName, consumed);
+	if (!typeArgument)
+		return std::nullopt;
+	const auto future = writeOwnName(*code.App().GetClass(code.App().DartFutureCid()), consumed);
+	return CreatedFuture{ { future + *typeArgument, consumed.namedClasses }, consumed.instructions };
+}
+
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
 	const RegisterRead read{ addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
 	return cls.NumTypeParameters() != 0 ? std::optional(PassedTypeArguments(code, contexts, read, cls.FirstTypeParameterIndex(), cls.NumTypeParameters())) : std::nullopt;

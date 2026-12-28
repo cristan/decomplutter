@@ -7,6 +7,7 @@
 #include "FunctionInstructions.h"
 #include "IntCalculation.h"
 #include "DartLiterals.h"
+#include "TypeArguments.h"
 #include "il.h"
 #include "Util.h"
 #include "DartTypes.h"
@@ -296,7 +297,7 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 
 // Returns the type of the values a function returns, nullable when one of them is null,
 // or for an async function, the Future type that its InitAsync sets up.
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
 {
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : code.All()) {
@@ -304,6 +305,10 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, con
 			const auto& future = static_cast<InitAsyncInstr*>(il.get())->ReturnType();
 			const auto text = future.ToDartSyntax(DartTypeScope{});
 			return text ? std::optional(DartCode{ *text, future.NamedClasses() }) : std::nullopt;
+		}
+		if (IsInitAsyncCall(il.get())) {
+			const auto future = FutureCreatedByInitAsyncCall(code, contexts, il.get());
+			return future ? std::optional(future->type) : std::nullopt;
 		}
 		if (il->Kind() == ILInstr::Call)
 			callAddrs.insert(il->Start());

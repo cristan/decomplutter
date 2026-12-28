@@ -7,6 +7,15 @@ import 'package:testapp/features/type_system.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('a box with a whole number gives that number, or a list with it, after a delay', () async {
+    final box = Box<int>(443);
+    const delay = Duration(milliseconds: 10);
+    expect(box.valueAfter(delay), isA<Future<int>>());
+    expect(box.listAfter(delay), isA<Future<List<int>>>());
+    expect(await box.valueAfter(delay), 443);
+    expect(await box.listAfter(delay), [443]);
+  });
+
   test('tells an error of a web request from other errors', () {
     expect(isHttpError(const HttpException('404')), true);
     expect(isHttpError(const FormatException('404')), false);

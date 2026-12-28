@@ -176,7 +176,7 @@ std::vector<DartStatement> BodyEmitter::Statements() {
 	std::vector<DartStatement> statements;
 	writeFrom(0, statements);
 	const auto writtenAddrs = InstructionAddrsOf(statements);
-	if (cfg.HasCatchBlock() && std::ranges::any_of(code.All(), [&](const auto& il) { return cfg.Idom()[code.BlockOf(il->Start())] != -1 && code.MayThrow(il.get()) && !writtenAddrs.contains(il->Start()); }))
+	if (cfg.HasCatchBlock() && std::ranges::any_of(code.All(), [&](const auto& il) { return cfg.Idom()[code.BlockOf(il->Start())] != -1 && code.MayThrow(il.get()) && !writtenAddrs.contains(il->Start()) && !functionStatements.NeedsNoStatement(il->Start()); }))
 		allTriesWritten = false;
 	return WithChoicesAsValues(WithDeclarationsBeforeTry(std::move(statements)));
 }

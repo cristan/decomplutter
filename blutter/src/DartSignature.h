@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+class FunctionContexts;
 class FunctionInstructions;
 struct FnParams;
 struct MachineInstr;
@@ -47,7 +48,7 @@ struct ParametersInRegisters {
 	bool mayHaveMore = true;
 };
 
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb);
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb);
 bool isNamedAfterItsClass(const DartFunction& dartFn);
 std::string nameWithClass(const DartFunction& fn);
 std::vector<DartCode> defaultValueSuffixesOf(const FnParams& params, const std::function<bool(const DartClass&)>& isNameable,

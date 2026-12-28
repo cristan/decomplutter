@@ -1,4 +1,5 @@
 #pragma once
+#include "DartCode.h"
 #include "DartExpression.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
@@ -40,6 +41,12 @@ private:
 	SsaValue* value;
 	const VarValue* constant;
 };
+
+struct CreatedFuture {
+	DartCode type;
+	std::set<uint64_t> instructionAddrs;
+};
+std::optional<CreatedFuture> FutureCreatedByInitAsyncCall(const FunctionInstructions& code, FunctionContexts& contexts, const ILInstr* call);
 
 // Returns nothing when the object's class isn't generic.
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls);

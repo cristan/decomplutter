@@ -463,6 +463,10 @@ inline bool IsAwait(ILInstr* il) {
 	return IsCallTo(il, "AwaitStub") || IsCallTo(il, "AwaitWithTypeCheckStub");
 }
 
+inline bool IsInitAsyncCall(ILInstr* il) {
+	return IsCallTo(il, "InitAsyncStub");
+}
+
 inline bool IsConditionalBranch(const ILInstr* il) {
 	return il->Kind() == ILInstr::ConditionalBranch || il->Kind() == ILInstr::BranchIfSmi;
 }

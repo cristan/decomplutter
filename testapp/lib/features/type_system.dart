@@ -277,6 +277,18 @@ class Box<T> {
 
   @neverInline
   Box<R> map<R>(R Function(T value) transform) => Box(transform(value));
+
+  @neverInline
+  Future<T> valueAfter(Duration delay) async {
+    await Future<void>.delayed(delay);
+    return value;
+  }
+
+  @neverInline
+  Future<List<T>> listAfter(Duration delay) async {
+    await Future<void>.delayed(delay);
+    return [value];
+  }
 }
 
 @neverInline
@@ -496,6 +508,8 @@ void exerciseTypeSystem() {
   use(finalClass(unknown()));
   use(baseClassOverride());
   use(genericClass(unknown()));
+  use(unknown<Box<int>>().valueAfter(unknown()));
+  use(unknown<Box<int>>().listAfter(unknown()));
   use(withoutLabel());
   use(readOfGenericField(unknown()));
   use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));

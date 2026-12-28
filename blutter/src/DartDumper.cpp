@@ -264,7 +264,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		};
 		if (!analysis.cfg.IsIrreducible() && !isFinished)
 			writeMixedBody();
-		clues.inferredType = inferredReturnType(code, machineInstrs, *app.TypeDb());
+		clues.inferredType = inferredReturnType(code, contexts, machineInstrs, *app.TypeDb());
 		result.declaration = declarationOf(*dartFn, clues);
 		clues.omitsReturnType = true;
 		result.declarationWithoutReturnType = declarationOf(*dartFn, clues);
