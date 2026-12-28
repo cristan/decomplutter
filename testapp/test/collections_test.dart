@@ -16,6 +16,10 @@ void main() {
     expect(ports, [443, 53317, 8080]);
   });
 
+  test('reads of typed data with an unknown class', () {
+    expect(typedListRead(typedListIndexAssignment(137)), 208);
+  });
+
   test('writes names[0] as an element in a loop that starts at 1', () {
     expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'DCIM')), 2);
     expect(firstElementReadInLoopFromOne(listFilledWithName('DCIM', 'Music')), 1);

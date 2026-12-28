@@ -693,8 +693,84 @@ std::unique_ptr<StoreArrayElementInstr> FunctionAnalyzer::processStoreConstantIn
 	return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), A64::TMP_REG, arrReg, idx, arrayOp, std::move(constantLoad), A64::Register{ addressReg });
 }
 
+// Returns whether the register holds what the code read from PointerBase::data_, which typed data and `Pointer` have.
+bool FunctionAnalyzer::isDataPointer(AsmIterator& insn, uint64_t accessAddr, A64::Register reg)
+{
+	for (AsmIterator it(insn, accessAddr); it.address() > asm_insns.FirstPtr()->address && !branchTargets().contains(it.address());) {
+		--it;
+		const auto& instr = fnInfo->MachineInstrAt(it.address());
+		if (instr.writes[reg])
+			return it.id() == ARM64_INS_LDUR && GetCsRegSize(it.ops(0).reg) == dart::kWordSize && it.ops(1).mem.disp == dart::PointerBase::data_offset() - dart::kHeapObjectTag;
+		if (instr.branchTarget != 0 || it.id() == ARM64_INS_BLR)
+			return false;
+	}
+	return false;
+}
+
+static ArrayOp getDataPointerOp(AsmIterator& insn)
+{
+	const auto reg = insn.ops(0).reg;
+	switch (insn.id()) {
+	case ARM64_INS_LDRSH: return ArrayOp(2, true, ArrayOp::TypedSigned);
+	case ARM64_INS_LDRSW: return ArrayOp(4, true, ArrayOp::TypedSigned);
+	case ARM64_INS_LDR: {
+		const auto size = GetCsRegSize(reg);
+		return ArrayOp(size, true, A64::Register{ reg }.IsDecimal() ? ArrayOp::TypedUnknown : size == 4 ? ArrayOp::TypedUnsigned : ArrayOp::TypedSigned);
+	}
+	case ARM64_INS_STRH: return ArrayOp(2, false, ArrayOp::TypedUnknown);
+	case ARM64_INS_STR: return ArrayOp(GetCsRegSize(reg), false, ArrayOp::TypedUnknown);
+	}
+	return getArrayOp(insn, 0);
+}
+
+// When the compiler doesn't know which class of typed data an object has, the code first loads the address of its elements.
+// 0x106d174: ldur  x0, [x3, #7]
+// 0x106d178: add  x16, x0, x2, lsl #1
+// 0x106d17c: ldrsh  x5, [x16]
+//  ===
+// 0x1083e48: ldur  x0, [x2, #7]
+// 0x1083e4c: strb  w5, [x0, x7]
+std::unique_ptr<ILInstr> FunctionAnalyzer::processElementAtDataPointer(AsmIterator& insn)
+{
+	InsnMarker marker(insn);
+	const auto elementAt = [&](A64::Register dataReg, VarStorage idx, ArrayOp arrayOp, A64::Register addressReg) -> std::unique_ptr<ILInstr> {
+		if (!isDataPointer(insn, marker.Insn()->address, dataReg))
+			return nullptr;
+		arrayOp.isAtDataPointer = true;
+		const auto valReg = A64::Register{ insn.ops(0).reg };
+		++insn;
+		if (arrayOp.isLoad)
+			return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, dataReg, idx, arrayOp);
+		return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, dataReg, idx, arrayOp, nullptr, addressReg);
+	};
+	if (insn.id() == ARM64_INS_ADD) {
+		const auto addressReg = insn.ops(0).reg;
+		const auto dataReg = A64::Register{ insn.ops(1).reg };
+		const auto index = insn.ops(2);
+		if (index.type != ARM64_OP_REG || (index.shift.type != ARM64_SFT_INVALID && index.shift.type != ARM64_SFT_LSL))
+			return nullptr;
+		++insn;
+		auto arrayOp = getDataPointerOp(insn);
+		const auto mem = insn.ops(1).mem;
+		if (!arrayOp.IsArrayOp() || (arrayOp.isLoad && addressReg != CSREG_DART_TMP) || mem.base != addressReg || mem.index != ARM64_REG_INVALID || mem.disp != 0)
+			return nullptr;
+		arrayOp.hasSmiIndex = index.ext == ARM64_EXT_SXTW && index.shift.value + 1 == arrayOp.SizeLog2();
+		return arrayOp.hasSmiIndex || index.shift.value == arrayOp.SizeLog2() ? elementAt(dataReg, VarStorage(A64::Register{ index.reg }), arrayOp, A64::Register{ addressReg }) : nullptr;
+	}
+	const auto arrayOp = getDataPointerOp(insn);
+	const auto address = insn.ops(1);
+	if (!arrayOp.IsArrayOp() || address.type != ARM64_OP_MEM || insn.writeback())
+		return nullptr;
+	const auto dataReg = A64::Register{ address.mem.base };
+	if (address.mem.index != ARM64_REG_INVALID)
+		return arrayOp.size == 1 && address.ext == ARM64_EXT_INVALID ? elementAt(dataReg, VarStorage(A64::Register{ address.mem.index }), arrayOp, {}) : nullptr;
+	return address.mem.disp >= 0 && address.mem.disp % arrayOp.size == 0 ? elementAt(dataReg, VarStorage::NewSmallImm(address.mem.disp / arrayOp.size), arrayOp, {}) : nullptr;
+}
+
 std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 {
+	if (auto element = processElementAtDataPointer(insn))
+		return element;
 	InsnMarker marker(insn);
 
 	// handles load/store array element by calculating offset first (index as register)
@@ -964,15 +1040,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 				// says which of the two this is.
 				const int32_t stringPayload = (int32_t)(dart::OneByteString::data_offset() - dart::kHeapObjectTag);
 
-				// TypedDataBase::data_ points at the payload itself, so a register
-				// loaded from that field is already at element zero.
-				bool objRegIsPayload = false;
-				if (!fnInfo->il_insns.empty() && fnInfo->LastIL()->Kind() == ILInstr::LoadField) {
-					const auto il_lf = reinterpret_cast<LoadFieldInstr*>(fnInfo->LastIL());
-					objRegIsPayload = il_lf->dstReg == objReg
-						&& il_lf->offset == (uint32_t)(dart::PointerBase::data_offset() - dart::kHeapObjectTag);
-				}
-
 				auto op = arrayOp;
 				int32_t payload_offset;
 				// What the code itself proved about this object outranks anything
@@ -1005,9 +1072,6 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 						return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 					}
 					payload_offset = arrayPayload;
-				}
-				else if (objRegIsPayload) {
-					payload_offset = 0;
 				}
 				else if (offset >= typedPayload) {
 					payload_offset = typedPayload;

@@ -615,6 +615,8 @@ struct ArrayOp {
 	ArrayType arrType;
 	bool hasSmiIndex = false;
 	bool hasUnscaledIndex = false;
+	// Whether the array's register holds the address of element 0 instead of the object.
+	bool isAtDataPointer = false;
 
 	ArrayOp() : size(0), isLoad(false), arrType(Unknown) {}
 	ArrayOp(uint8_t size, bool isLoad, ArrayType arrType) : size(size), isLoad(isLoad), arrType(arrType) {}

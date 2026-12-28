@@ -205,6 +205,8 @@ std::optional<Expression> FunctionValues::Uint32At(uint64_t addr, A64::Register 
 }
 
 std::optional<Expression> FunctionValues::ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed) {
+	if (arrayOp.isAtDataPointer)
+		return std::nullopt;
 	const auto arrayText = ObjectAt(addr, array, consumed);
 	const auto* indexValue = index.kind == VarStorage::Register ? code.ValueReadAt(addr, index.reg) : nullptr;
 	const auto constantIndex = Immediate(indexValue != nullptr ? code.LoadedConstant(indexValue) : nullptr);

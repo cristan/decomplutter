@@ -155,7 +155,7 @@ std::string FunctionAssembly::TextOf(ILInstr* il) const
 		const auto* object = code.ValueReadAt(il->Start(), objReg);
 		return object != nullptr && code.IsReadFromUnboxedField(object) ? std::string() : std::format("field_{:x}", offset + dart::kHeapObjectTag);
 	};
-	const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown ? std::string() : "element " + idx.Name(); };
+	const auto elementOf = [](VarStorage idx, const ArrayOp& arrayOp) { return arrayOp.isAtDataPointer || (idx.kind == VarStorage::SmallImm && arrayOp.arrType == ArrayOp::Unknown) ? std::string() : "element " + idx.Name(); };
 	const auto annotation = il->Kind() == ILInstr::LoadField ? fieldOf(static_cast<LoadFieldInstr*>(il)->objReg, static_cast<LoadFieldInstr*>(il)->offset)
 		: il->Kind() == ILInstr::StoreField ? fieldOf(static_cast<StoreFieldInstr*>(il)->objReg, static_cast<StoreFieldInstr*>(il)->offset)
 		: il->Kind() == ILInstr::LoadArrayElement ? elementOf(static_cast<LoadArrayElementInstr*>(il)->idx, static_cast<LoadArrayElementInstr*>(il)->arrayOp)
