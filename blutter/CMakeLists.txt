@@ -55,6 +55,7 @@ if (MSVC)
 endif()
 
 target_precompile_headers(${BINNAME} PRIVATE "${SRCDIR}/pch.h")
+set_target_properties(${BINNAME} PROPERTIES UNITY_BUILD ON)
 
 if (MSVC)
 	# for dynamic function (exception) table
