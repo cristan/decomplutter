@@ -197,6 +197,15 @@ int add32(int x, int y) => (x + y) & 0xffffffff;
 int rotateLeft32By7(int value) => ((value << 7) | ((value & 0xffffffff) >> 25)) & 0xffffffff;
 
 @neverInline
+int fnv1aHashIn32Bits(int value, int bitCount) {
+  var hash = 0xcbf29ce484222325;
+  for (var shift = 0; shift < bitCount; shift += 8) {
+    hash = (hash ^ (value >> shift & 0xff)) * 0x100000001b3;
+  }
+  return (hash >>> 32 ^ hash) & 0xffffffff;
+}
+
+@neverInline
 int combineHashes(int hash, int value) {
   hash = 0x1fffffff & (hash + value);
   hash = 0x1fffffff & (hash + ((0x0007ffff & hash) << 10));
@@ -349,6 +358,7 @@ void exerciseMath() {
   use(reverseBits24(unknown()));
   use(add32(unknown(), unknown()));
   use(rotateLeft32By7(unknown()));
+  use(fnv1aHashIn32Bits(unknown(), unknown()));
   use(combineHashes(unknown(), unknown()));
   use(intToDouble(unknown()));
   use(castToDouble(unknown()));

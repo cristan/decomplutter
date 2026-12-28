@@ -633,7 +633,6 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 // which leaves out those it passes in registers.
 std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCountsFromCallers()
 {
-	const auto& pool = app.GetObjectPool();
 	struct Counts {
 		std::set<int> onStack;
 		int typeArguments = 0;
@@ -658,11 +657,8 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 				if (!r4Descriptor.IsNull())
 					counts.typeArguments = std::max(counts.typeArguments, (int)dart::ArgumentsDescriptor(r4Descriptor).TypeArgsLen());
 			}
-			else if (il->Kind() == ILInstr::LoadValue && il->GetRegisterLoad().reg == A64::Register::R4) {
-				const auto storage = static_cast<LoadValueInstr*>(il.get())->GetValue().Storage();
-				const auto& object = dart::Object::Handle(storage.kind == VarStorage::Pool ? pool.ObjectAt(dart::ObjectPool::IndexFromOffset(storage.offset)) : dart::Object::null());
-				r4Descriptor = object.IsArray() && IsArgumentsDescriptor(dart::Array::Cast(object)) ? dart::Array::Cast(object).ptr() : dart::Array::null();
-			}
+			else if (il->Kind() == ILInstr::LoadValue && il->GetRegisterLoad().reg == A64::Register::R4)
+				r4Descriptor = ArgumentsDescriptorIn(static_cast<LoadValueInstr*>(il.get())->GetValue().Value());
 			else if (il->Kind() == ILInstr::MoveArgument) {
 				auto* store = static_cast<MoveArgumentInstr*>(il.get());
 				slotsStored = std::max(slotsStored, store->firstSlot + (int)store->srcRegs.size());

@@ -199,6 +199,11 @@ void main() {
     expect([rotateLeft32By7(0xefcdab89)], [0xe6d5c4f7]);
   });
 
+  test('calculates the same checksum for a text as other programs do', () {
+    // The letters of `foobar`, with the first in the lowest byte.
+    expect(fnv1aHashIn32Bits(0x7261626f6f66, 48), 0x72ad2699);
+  });
+
   test('combines hashes into one of at most 29 bits', () {
     expect([combineHashes(0, 53317), combineHashes(55370708, 443), combineHashes(-1, 0)], [55370708, 381201673, 528483344]);
   });
