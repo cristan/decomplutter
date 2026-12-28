@@ -18,15 +18,17 @@
 #include <span>
 #include <optional>
 
-// Returns whether the caller reads r1 after the call that ends at callEnd, before writing r1 or reaching a call or branch.
-static bool readsR1AfterCall(const std::vector<MachineInstr>& machineInstrs, uint64_t callEnd)
+// Returns whether the caller reads the register after the call that ends at callEnd, before writing it or reaching a call or branch.
+// With passesConditionalBranches, goes on as if those aren't taken.
+static bool readsAfterCall(A64::Register reg, const std::vector<MachineInstr>& machineInstrs, uint64_t callEnd, bool passesConditionalBranches)
 {
-	static const std::set<unsigned int> callsAndBranches{ ARM64_INS_B, ARM64_INS_BL, ARM64_INS_BLR, ARM64_INS_BR, ARM64_INS_RET,
-		ARM64_INS_CBZ, ARM64_INS_CBNZ, ARM64_INS_TBZ, ARM64_INS_TBNZ };
+	static const std::set<unsigned int> conditionalBranches{ ARM64_INS_CBZ, ARM64_INS_CBNZ, ARM64_INS_TBZ, ARM64_INS_TBNZ };
+	static const std::set<unsigned int> callsAndOtherBranches{ ARM64_INS_B, ARM64_INS_BL, ARM64_INS_BLR, ARM64_INS_BR, ARM64_INS_RET };
 	for (auto instr = std::ranges::lower_bound(machineInstrs, callEnd, {}, &MachineInstr::addr); instr != machineInstrs.end(); ++instr) {
-		if (instr->reads[A64::Register::R1])
+		if (instr->reads[reg])
 			return true;
-		if (instr->writes[A64::Register::R1] || callsAndBranches.contains(instr->id))
+		const bool isConditional = conditionalBranches.contains(instr->id) || (instr->id == ARM64_INS_B && instr->cc != ARM64_CC_INVALID);
+		if (instr->writes[reg] || (isConditional ? !passesConditionalBranches : callsAndOtherBranches.contains(instr->id)))
 			return false;
 	}
 	return false;
@@ -81,7 +83,7 @@ UnboxedRecordReturns DartDumper::unboxedRecordReturns()
 			auto* il = il_insns[i].get();
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
 			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
-			if (!isDartCall || !readsR1AfterCall(data->machineInstrs, il->End()))
+			if (!isDartCall || !readsAfterCall(A64::Register::R1, data->machineInstrs, il->End(), false))
 				continue;
 			auto& fieldNames = callee != nullptr ? records.ofFunction[callee] : records.ofSelector[static_cast<GdtCallInstr*>(il)->Offset()];
 			if (const auto namedFields = namedFieldsOfRecord(il_insns.subspan(i + 1)))
@@ -91,6 +93,33 @@ UnboxedRecordReturns DartDumper::unboxedRecordReturns()
 		}
 	}
 	return records;
+}
+
+// A caller that uses the result reads it from the register that the function returns it in.
+void DartDumper::findResultRegisters()
+{
+	std::unordered_map<const DartFunction*, std::set<int>> readAfterCallsOfFunction;
+	std::unordered_map<int64_t, std::set<int>> readAfterCallsOfSelector;
+	for (auto* caller : app.AllFunctions()) {
+		const auto* data = caller->GetAnalyzedData();
+		if (data == nullptr)
+			continue;
+		for (const auto& il : data->il_insns) {
+			const auto* callee = calledFunction(il.get());
+			if (callee == nullptr && il->Kind() != ILInstr::GdtCall)
+				continue;
+			auto& registersRead = callee != nullptr ? readAfterCallsOfFunction[callee] : readAfterCallsOfSelector[static_cast<GdtCallInstr*>(il.get())->Offset()];
+			for (const auto reg : { A64::Register::R0, A64::Register::V0 })
+				if (readsAfterCall(reg, data->machineInstrs, il->End(), true))
+					registersRead.insert(reg);
+		}
+	}
+	for (auto* dartFn : app.AllFunctions()) {
+		const auto selector = app.DispatchTable().SelectorOffset(*dartFn);
+		const auto& registersRead = !readAfterCallsOfFunction[dartFn].empty() || !selector ? readAfterCallsOfFunction[dartFn] : readAfterCallsOfSelector[*selector];
+		if (registersRead.size() == 1)
+			dartFn->SetResultRegister(A64::Register::Value(*registersRead.begin()));
+	}
 }
 
 // See Function::MaxNumberOfParametersInRegisters of the Dart SDK.

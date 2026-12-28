@@ -88,6 +88,9 @@ public:
 	IntEvidence& EvidenceOfReturnedInt() { return evidenceOfReturnedInt; }
 	bool MayReturnBoxedDouble() const { return mayReturnBoxedDouble; }
 	void SetMayReturnBoxedDouble() { mayReturnBoxedDouble = true; }
+	// Returns r0, or d0 for an unboxed double, or nothing when callers read neither or both.
+	std::optional<A64::Register> ResultRegister() const { return resultRegister; }
+	void SetResultRegister(A64::Register reg) { resultRegister = reg; }
 	// The compiler merges functions with equal code.
 	// Returns those that the app still knows and that a direct call can be meant for.
 	const std::vector<DartFunction*>& CallableFunctionsWithItsCode() const { return callableFunctionsWithItsCode; }
@@ -137,6 +140,7 @@ private:
 	std::shared_ptr<ArgumentsInRegisters> argumentsFromCallers = std::make_shared<ArgumentsInRegisters>();
 	IntEvidence evidenceOfReturnedInt;
 	bool mayReturnBoxedDouble = false;
+	std::optional<A64::Register> resultRegister;
 	std::vector<DartFunction*> callableFunctionsWithItsCode;
 	std::set<const DartClass*> classesWithLostMethod;
 	const DartClass* classOfReturnType = nullptr;

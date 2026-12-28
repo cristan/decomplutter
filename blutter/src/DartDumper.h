@@ -41,6 +41,7 @@ public:
 private:
 	std::string getPoolObjectDescription(intptr_t offset);
 	UnboxedRecordReturns unboxedRecordReturns();
+	void findResultRegisters();
 	std::unordered_map<uint64_t, ArgumentsInRegisters> findRegisterParametersFromCalls();
 	static void addRegisterParameters(DartFunction& dartFn);
 	static void findTypeArgumentsParameter(DartFunction& dartFn);

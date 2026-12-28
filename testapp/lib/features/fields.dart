@@ -225,6 +225,32 @@ void assignZeroToFieldOfUnknownType(FileTransfer transfer) => transfer.progress 
 @neverInline
 double addToProgress(FileTransfer transfer, double part) => transfer.progress += part;
 
+class FileDownload {
+  FileDownload(this.progress);
+
+  double progress;
+  ReceivedFile? file;
+
+  @neverInline
+  double doubleReturnedAfterNewObjectAssignment(String name, double part) {
+    final progressBefore = progress;
+    file = ReceivedFile(name, null, 'Pixel', null);
+    progress = progressBefore + part;
+    return progressBefore;
+  }
+
+  @neverInline
+  double doubleForwardedByOnlyCaller(String name, double part) {
+    final progressBefore = progress;
+    file = ReceivedFile(name, null, 'Pixel', null);
+    progress = progressBefore - part;
+    return progressBefore;
+  }
+
+  @neverInline
+  double callReturningDouble(String name, double part) => doubleForwardedByOnlyCaller(name, part);
+}
+
 class Installation {
   Installation(this.app, this.step, this.file);
 
@@ -310,6 +336,11 @@ void exerciseFields() {
   assignZeroToFieldOfUnknownType(transfer);
   use(addToProgress(transfer, unknown()));
   use(topLevelFinalsReadInARow());
+  final download = FileDownload(unknown());
+  use(download.doubleReturnedAfterNewObjectAssignment(unknown(), unknown()));
+  use(download.callReturningDouble(unknown(), unknown()));
+  use(download.progress);
+  use(download.file);
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
   use(setFieldAtLargeOffset);
   use(setFieldAtLargeOffset(StatusTexts(), unknown()));

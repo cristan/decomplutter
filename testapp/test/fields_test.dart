@@ -16,6 +16,13 @@ void main() {
     expect(doubleReturnedAfterObjectRead(Box(Square(double.nan))).isNaN, true);
   });
 
+  test('returns the double instead of the new object that is only assigned to a field', () {
+    final download = FileDownload(0.25);
+    expect(download.doubleReturnedAfterNewObjectAssignment('LocalSend.apk', 0.5), 0.25);
+    expect(download.file!.name, 'LocalSend.apk');
+    expect(download.progress, 0.75);
+  });
+
   test('keeps the number of attempts and the delay it is created with', () {
     expect(intsPassedToConstructor(), [3, 250]);
   });

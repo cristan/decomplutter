@@ -349,6 +349,7 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			context.anchorsByAddress.emplace(entryAddr, std::move(anchors));
 	}
 	context.unboxedRecordReturns = unboxedRecordReturns();
+	findResultRegisters();
 	context.argumentsOfDispatchCall = findRegisterParametersFromCalls();
 	context.argumentCountsOfFunction = argumentCountsFromCallers();
 	for (auto* dartFn : app.AllFunctions())

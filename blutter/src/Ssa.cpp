@@ -475,10 +475,16 @@ private:
 	ILInstr* instructionAt(uint64_t addr) const {
 		return std::ranges::lower_bound(il_insns, addr, {}, [](const auto& il) { return il->Start(); })->get();
 	}
-	// Null, a new object and a loaded value that is only compared are set to be returned. So is a merged value that includes one and is only compared.
+	// Null, a new object that only gets its fields set, or a loaded value that is only compared.
 	bool mustBeReturned(SsaValue* value, std::set<SsaValue*>& visited) {
 		value = resolve(value);
 		const auto isRead = [&](const auto& use) { return resolve(use.second) == value; };
+		const auto fillsObject = [&](const auto& use) {
+			const auto* il = instructionAt(use.first.first);
+			return (il->Kind() == ILInstr::StoreField && use.first.second == (int)static_cast<const StoreFieldInstr*>(il)->objReg)
+				|| (il->Kind() == ILInstr::WriteBarrier && use.first.second == (int)static_cast<const WriteBarrierInstr*>(il)->objReg);
+		};
+		const auto isOnlyFilled = [&] { return std::ranges::all_of(reaching.useOf | std::views::filter(isRead), fillsObject) && std::ranges::none_of(reaching.registerAtCall, isRead); };
 		const auto isOnlyCompared = [&] { return std::ranges::all_of(reaching.useOf | std::views::filter(isRead), [&](const auto& use) { return instructionAt(use.first.first)->Kind() == ILInstr::Compare; }); };
 		if (value->kind == SsaValue::Phi)
 			return visited.insert(value).second && isOnlyCompared() && std::ranges::any_of(value->operands, [&](SsaValue* operand) { return mustBeReturned(operand, visited); });
@@ -488,9 +494,9 @@ private:
 		switch (definition->Kind()) {
 		case ILInstr::AllocateObject:
 		case ILInstr::BoxInt64:
-			return true;
+			return isOnlyFilled();
 		case ILInstr::Call:
-			return allocatesObject(definition);
+			return allocatesObject(definition) && isOnlyFilled();
 		case ILInstr::LoadValue:
 			return definition->GetRegisterLoad().value->RawTypeId() == dart::kNullCid;
 		case ILInstr::LoadField:
@@ -507,6 +513,8 @@ private:
 	enum class ReturnKind { Double, InR0, InBothRegisters, Unclear };
 	ReturnKind kindOfReturn(const FunctionInstructions& code, int block, uint64_t returnAddr) {
 		using enum ReturnKind;
+		if (const auto resultRegister = analyzed.dartFn.ResultRegister())
+			return *resultRegister == A64::Register{ A64::Register::V0 } ? Double : InR0;
 		std::set<int> visitedBlocks, visitedBlocksOfNumber;
 		const bool setsObject = isSetForReturn(A64::Register::R0, block, returnAddr, visitedBlocks);
 		const bool setsDouble = isSetForReturn(A64::Register::V0, block, returnAddr, visitedBlocksOfNumber);
@@ -514,7 +522,8 @@ private:
 			return setsObject ? InR0 : Double;
 		SsaValue* object = resolve(readVariable(RegVar(0), block));
 		SsaValue* number = resolve(readVariable(RegVar(A64::Register::V0), block));
-		if (isSameValue(object, number))
+		const auto* storeInBox = code.StoreInBoxedDouble(object);
+		if (isSameValue(object, number) || (storeInBox != nullptr && isSameValue(resolve(code.ValueReadAt(storeInBox->Start(), storeInBox->valReg)), number)))
 			return InBothRegisters;
 		std::set<SsaValue*> visited, visitedNumbers;
 		const bool isObjectLeftover = mayBeLeftover(object, false, visited);
