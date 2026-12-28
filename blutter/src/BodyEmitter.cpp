@@ -123,7 +123,7 @@ std::set<int> BodyEmitter::writeConditions() {
 
 void BodyEmitter::writeSwitchedValue(int block, const JumpThroughTableInstr* jump) {
 	Consumed switchConsumed;
-	auto switched = values.ValueSwitchedOnBy(jump, switchConsumed);
+	auto switched = values.Conditions().ValueSwitchedOnBy(jump, switchConsumed);
 	if (!switched) {
 		blocksWithUnwrittenCondition.insert(block);
 		return;
@@ -644,11 +644,11 @@ std::optional<Condition> BodyEmitter::dartConditionWhereTaken(int block, Consume
 			const auto value = values.UnboxedIntAt(branch->Start(), branch->reg, conditionConsumed);
 			return value ? std::optional(comparison(*value, branch->form == Form::Tbz ? ">=" : "<", "0")) : std::nullopt;
 		}
-		const auto isBitSet = values.BitTest(branch->Start(), branch->reg, int64_t{ 1 } << branch->bit, conditionConsumed);
+		const auto isBitSet = values.Conditions().BitTest(branch->Start(), branch->reg, int64_t{ 1 } << branch->bit, conditionConsumed);
 		return isBitSet && branch->form == Form::Tbz ? std::optional(isBitSet->Negated()) : isBitSet;
 	}
 	case Form::Flags:
-		return values.ConditionReadBy(branch, branch->cc, conditionConsumed);
+		return values.Conditions().ConditionReadBy(branch, branch->cc, conditionConsumed);
 	}
 	return std::nullopt;
 }

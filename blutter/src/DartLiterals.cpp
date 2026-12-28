@@ -52,6 +52,10 @@ std::string renderDartDouble(double val) {
 	return hasExponent || text.find('.') != std::string::npos ? text : text + ".0";
 }
 
+std::string bitMaskText(int64_t mask) {
+	return mask > -10 && mask < 10 ? std::to_string(mask) : std::format("{:#x}", mask);
+}
+
 std::string encodeDartString(const std::string& bytes) {
 	std::string out = "\"";
 	for (unsigned char ch : bytes) {

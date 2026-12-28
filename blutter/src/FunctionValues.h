@@ -1,4 +1,5 @@
 #pragma once
+#include "ConditionWriter.h"
 #include "DartLiterals.h"
 #include "DoubleWriter.h"
 #include "EvaluationOrder.h"
@@ -20,7 +21,6 @@
 class DartNames;
 class FunctionCfg;
 class FunctionContexts;
-struct ClassIdTest;
 struct DecompilationContext;
 struct LateFieldRead;
 struct Loop;
@@ -46,14 +46,6 @@ struct JoinVariable {
 	std::map<int, Assignment> assignmentAfterBlock;
 };
 
-// The value and the constants of a `switch`, as Dart.
-struct SwitchedValue {
-	Expression value;
-	// The constant for each entry of the table that it jumps through, such as `AppLocale.ar`.
-	std::vector<std::string> constants;
-	bool coversWholeEnum;
-};
-
 // A value that a statement written as Dart computes, such as the result of a call, which can be read from a variable.
 struct NamedResult {
 	std::string suggestedName;
@@ -77,6 +69,7 @@ public:
 
 	ValueTypes& Types() { return types; }
 	const ValueTypes& Types() const { return types; }
+	ConditionWriter& Conditions() { return conditions; }
 
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
 	// Returns what the instruction computes or loads, such as `arg0.field_8 & 3`.
@@ -87,13 +80,9 @@ public:
 	int WriteWithCallInPlace(SsaValue* result, const Expression& call, const std::function<void()>& write);
 	// Returns the Dart of the unboxed int the register holds at the address.
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
-	std::optional<Condition> ConditionReadBy(const ILInstr* il, arm64_cc cc, Consumed& consumed);
-	std::optional<SwitchedValue> ValueSwitchedOnBy(const JumpThroughTableInstr* jump, Consumed& consumed);
-	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
 	std::optional<DartText> FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
-	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
@@ -145,6 +134,7 @@ private:
 	const ShownAssembly& shown;
 	ValueTypes types;
 	DoubleWriter doubles;
+	ConditionWriter conditions;
 	bool describesUnwritableValues;
 	std::set<std::string> takenNames;
 	std::map<SsaValue*, NamedResult> namedResults;
@@ -159,10 +149,6 @@ private:
 
 	std::optional<Expression> writableValue(SsaValue* value, Consumed& consumed);
 	Expression describedValue(SsaValue* value, Consumed& consumed);
-	std::optional<SwitchedValue> enumSwitchedOnBy(const JumpThroughTableInstr* jump, const SwitchedInt& number, Consumed& consumed);
-	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
-	std::optional<Condition> hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const;
-	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);

@@ -19,6 +19,8 @@ set(SRCS
     CodeAnalyzer.cpp
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp
+    ConditionWriter.cpp
+    ConditionWriter.h
     Constants_arm64.cpp
     ConstructorFields.cpp
     ConstructorFields.h
