@@ -3,6 +3,7 @@
 #include "DartDumper.h"
 #include "CodeAnalyzer.h"
 #include "FridaWriter.h"
+#include "MemoryLimit.h"
 #include "args.hxx"
 #include <filesystem>
 
@@ -17,6 +18,7 @@ int main(int argc, char** argv)
 
 	try {
 		parser.ParseCLI(argc, argv);
+		startLimitingMemory();
 
 		auto& libappPath = args::get(infile);
 
