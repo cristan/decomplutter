@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "ParameterNames.h"
 #include "CallArguments.h"
+#include "ClosureLayout.h"
 #include "DartApp.h"
 #include "DartSignature.h"
 #include "FunctionAnalysis.h"

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "FunctionContexts.h"
+#include "ClosureLayout.h"
 #include "CodeAnalyzer.h"
 #include "DartExpression.h"
 #include "DartFunction.h"
@@ -11,14 +12,6 @@
 
 namespace {
 
-#ifdef BLUTTER_DART_SINGLE_SNAPSHOT
-// A closure can hold up to three type argument vectors before its context.
-constexpr int32_t ClosureContextOffset = AOT_Closure_elements_start_offset;
-constexpr int32_t LastClosureContextOffset = ClosureContextOffset + 3 * AOT_Closure_element_size;
-#else
-constexpr int32_t ClosureContextOffset = AOT_Closure_context_offset;
-constexpr int32_t LastClosureContextOffset = ClosureContextOffset;
-#endif
 constexpr int32_t ContextParentOffset = AOT_Context_parent_offset;
 
 FieldPath variablePath(int parents, int32_t offset) {
@@ -40,15 +33,6 @@ std::optional<FieldPath> pathFromAncestor(const FieldPath& path, int parents) {
 
 int32_t fieldOffset(uint32_t untaggedOffset) {
 	return (int32_t)untaggedOffset + dart::kHeapObjectTag;
-}
-
-int32_t contextOffset(const dart::Function& closure) {
-#ifdef BLUTTER_DART_SINGLE_SNAPSHOT
-	return (int32_t)dart::Closure::element_offset(dart::UntaggedClosure::ContextIndex(dart::Closure::HasDelayedTypeArgumentsField(closure),
-		dart::Closure::HasInstantiatorTypeArgumentsField(closure), dart::Closure::HasFunctionTypeArgumentsField(closure)));
-#else
-	return AOT_Closure_context_offset;
-#endif
 }
 
 }  // namespace
@@ -73,8 +57,8 @@ FunctionContexts::FunctionContexts(const FunctionInstructions& code, const Captu
 			// A closure without captures gets null, and a method's tear-off gets the method's receiver.
 			if (!MayBeContext(passedContext))
 				continue;
-			const auto* function = code.ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg });
-			const auto closureWrites = function != nullptr ? writesOfClosure(static_cast<const VarFunctionObject*>(function)->fn) : ContextWrites{ .createsUnknownClosure = true };
+			const auto* function = code.FunctionOfClosure(il.get());
+			const auto closureWrites = function != nullptr ? writesOfClosure(function->fn) : ContextWrites{ .createsUnknownClosure = true };
 			writes.createsUnknownClosure = writes.createsUnknownClosure || closureWrites.createsUnknownClosure;
 			writes.offsetsInUnknownContexts.insert(closureWrites.offsetsInUnknownContexts.begin(), closureWrites.offsetsInUnknownContexts.end());
 			const auto context = contextOf(passedContext);
@@ -210,7 +194,7 @@ bool FunctionContexts::isInClosureContextField(SsaValue* value) const {
 			: analyzed.closureContextReg.IsSet() && value->var.reg == (int)analyzed.closureContextReg;
 	auto* load = code.FieldLoadOf(value);
 	return load != nullptr && isParam("closure", code.ValueReadAt(load->Start(), load->objReg))
-		&& fieldOffset(load->offset) == contextOffset(dart::Function::Handle(analyzed.dartFn.Ptr()));
+		&& fieldOffset(load->offset) == ContextOffset(dart::Function::Handle(analyzed.dartFn.Ptr()));
 }
 
 bool FunctionContexts::isParam(const std::string& name, SsaValue* value) const {
@@ -237,7 +221,7 @@ bool FunctionContexts::MayBeContext(SsaValue* value) const {
 			return allocatesContext(def) || clonesContext(def);
 		auto* load = static_cast<LoadFieldInstr*>(def);
 		const int32_t offset = fieldOffset(load->offset);
-		return (offset >= ClosureContextOffset && offset <= LastClosureContextOffset) || (offset == ContextParentOffset && mayBe(code.ValueReadAt(load->Start(), load->objReg)));
+		return MayBeContextOffset(offset) || (offset == ContextParentOffset && mayBe(code.ValueReadAt(load->Start(), load->objReg)));
 	};
 	return mayBe(value);
 }

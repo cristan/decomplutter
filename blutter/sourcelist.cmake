@@ -12,6 +12,8 @@ set(SRCS
     Calls_arm64.cpp
     ClassFields.cpp
     ClassFields.h
+    ClosureLayout.cpp
+    ClosureLayout.h
     CodeAnalyzer.cpp
     CodeAnalyzer.h
     CodeAnalyzer_arm64.cpp

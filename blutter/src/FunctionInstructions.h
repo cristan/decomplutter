@@ -169,6 +169,8 @@ public:
 	std::optional<int64_t> ConstantIntStoredBy(const StoreArrayElementInstr& store) const;
 	// The class is kIllegalCid when it isn't known.
 	std::optional<int64_t> ConstantIntStoredInTypedData(uint64_t storeAddr, A64::Register valReg, uint32_t size, intptr_t classId) const;
+	// Returns null when the instruction creates no closure or when the closure isn't known.
+	const VarFunctionObject* FunctionOfClosure(ILInstr* il) const;
 	// Returns `tornOffCode` of the closure that the instruction creates, or null.
 	const DartFunction* MethodTornOffBy(ILInstr* il) const;
 	bool CapturesContext(ILInstr* closureAllocation) const;

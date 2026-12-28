@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "CallArguments.h"
+#include "ClosureLayout.h"
 #include "DartNames.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
@@ -444,10 +445,10 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 bool CallArguments::StoresOwnTypeArgumentsInClosure(const StoreFieldInstr* store, Consumed& consumed) const {
 	const auto* object = code.ValueReadAt(store->Start(), store->objReg);
 	auto* allocation = object != nullptr ? code.DefinitionOf(object) : nullptr;
-	const auto* closure = allocation != nullptr && allocatesClosure(allocation) ? code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
+	const auto* closure = allocation != nullptr ? code.FunctionOfClosure(allocation) : nullptr;
 	if (closure == nullptr)
 		return false;
-	auto* fn = const_cast<DartFnBase*>(static_cast<const VarFunctionObject*>(closure)->fn)->AsFunction();
+	auto* fn = const_cast<DartFnBase*>(closure->fn)->AsFunction();
 	return (int32_t)store->offset + dart::kHeapObjectTag == OuterTypeArgumentsOffset(dart::Function::Handle(fn->Ptr()))
 		&& HoldsOwnTypeArguments(code, code.ValueReadAt(store->Start(), store->valReg), consumed.instructions);
 }

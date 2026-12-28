@@ -315,9 +315,13 @@ std::optional<int64_t> FunctionInstructions::constantIntStoredAt(uint64_t storeA
 	return immediate && size == dart::kCompressedWordSize ? *immediate >> dart::kSmiTagSize : immediate;
 }
 
+const VarFunctionObject* FunctionInstructions::FunctionOfClosure(ILInstr* il) const {
+	return allocatesClosure(il) ? static_cast<const VarFunctionObject*>(ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg })) : nullptr;
+}
+
 const DartFunction* FunctionInstructions::MethodTornOffBy(ILInstr* il) const {
-	const auto* function = allocatesClosure(il) ? ConstantReadAt(il->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
-	return function != nullptr ? static_cast<const VarFunctionObject*>(function)->tornOffCode : nullptr;
+	const auto* function = FunctionOfClosure(il);
+	return function != nullptr ? function->tornOffCode : nullptr;
 }
 
 bool FunctionInstructions::CapturesContext(ILInstr* closureAllocation) const {
@@ -327,8 +331,8 @@ bool FunctionInstructions::CapturesContext(ILInstr* closureAllocation) const {
 
 std::optional<CreatedClosure> FunctionInstructions::ClosureCreatedBy(ILInstr* il) const {
 	const auto createdBy = [&](ILInstr* allocation) {
-		const auto* function = allocatesClosure(allocation) ? ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateClosureABI::kFunctionReg }) : nullptr;
-		return function != nullptr ? static_cast<const VarFunctionObject*>(function)->fn : nullptr;
+		const auto* function = FunctionOfClosure(allocation);
+		return function != nullptr ? function->fn : nullptr;
 	};
 	const auto* closure = createdBy(il);
 	if (closure == nullptr)
