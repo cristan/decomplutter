@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class DartApp;
@@ -56,7 +57,7 @@ private:
 	};
 
 	std::vector<DartFunction*> functions;
-	std::set<DartFunction*> functionsWithReadCode;
+	std::unordered_set<DartFunction*> functionsWithReadCode;
 	std::map<int64_t, DispatchedCode> dispatchedCodeAtOffset;
 	std::vector<Use> uses;
 
