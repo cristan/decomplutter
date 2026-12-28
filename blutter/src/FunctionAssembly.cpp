@@ -6,8 +6,8 @@
 #include "FunctionCfg.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
-#include "FunctionValues.h"
 #include "Ssa.h"
+#include "ValueTypes.h"
 #include "VarValue.h"
 #include "il.h"
 #include <sstream>
@@ -108,7 +108,7 @@ std::string FunctionAssembly::methodNamesOf(ILInstr* il) const
 {
 	if (il->Kind() != ILInstr::GdtCall)
 		return {};
-	const auto members = values.MembersCalledBy(static_cast<GdtCallInstr*>(il));
+	const auto members = types.MembersCalledBy(static_cast<GdtCallInstr*>(il));
 	std::string text;
 	for (const auto& member : members)
 		text += std::format("{}`{}{}`", !text.empty() ? ", " : members.size() > 1 ? "  // calls one of " : "  // calls ", member.isGetterOrTearOff ? "get " : "", member.name);

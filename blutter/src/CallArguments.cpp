@@ -420,7 +420,7 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::opt
 
 std::optional<Expression> CallArguments::registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed) {
 	SsaValue* value = code.ArgumentIn(call, reg);
-	const auto membersCalledBy = [&](const GdtCallInstr* dispatchCall) { return values.MembersCalledBy(dispatchCall); };
+	const auto membersCalledBy = [&](const GdtCallInstr* dispatchCall) { return values.Types().MembersCalledBy(dispatchCall); };
 	return value != nullptr ? argumentValue(value, EvidenceOfArgument(call, (int)reg, membersCalledBy, decompilationContext).IsUnboxed(), consumed) : std::nullopt;
 }
 

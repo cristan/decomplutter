@@ -8,7 +8,7 @@
 #include "FunctionCode.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
-#include "FunctionValues.h"
+#include "ValueTypes.h"
 #include "il.h"
 #include <algorithm>
 #include <functional>
@@ -33,13 +33,13 @@ std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 
 }  // namespace
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, FunctionValues& values, const DecompilationContext& decompilationContext) {
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, ValueTypes& types, const DecompilationContext& decompilationContext) {
 	std::set<CalledMember> called;
 	const auto add = [&](SsaValue* receiver, const std::function<std::string(const DartClass&)>& nameOfMember) {
 		if (receiver == nullptr)
 			return;
 		const bool isThis = contexts.IsThis(receiver);
-		const auto* type = isThis ? contexts.ThisClass() : values.DeclaredClassOf(receiver);
+		const auto* type = isThis ? contexts.ThisClass() : types.DeclaredClassOf(receiver);
 		const auto name = type != nullptr && isDeclaredInDartFolder(*type, decompilationContext.isObfuscated) && (type->IsAbstract() || !isThis) ? nameOfMember(*type) : "";
 		if (!name.empty())
 			called.insert({ type, name });
@@ -53,7 +53,7 @@ std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, Fu
 			const auto* call = static_cast<GdtCallInstr*>(il);
 			if (const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0))
 				add(code.ValueReadAt(load->Start(), load->objReg), [&](const DartClass&) {
-					const auto members = values.MembersCalledBy(call);
+					const auto members = types.MembersCalledBy(call);
 					return members.size() == 1 ? members.begin()->name : "";
 				});
 		}

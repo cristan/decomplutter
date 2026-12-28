@@ -59,7 +59,7 @@ void BodyEmitter::computeReturns() {
 			consumed.merge(objectConsumed);
 			continue;
 		}
-		if (const auto number = values.ReturnedInt(returnValue->second)) {
+		if (const auto number = values.Types().ReturnedInt(returnValue->second)) {
 			computedReturnOfBlock.emplace(block, ComputedReturn{ literal(std::to_string(*number)), EmitterOutcome::Literal, { returnValue->second->defAddr }, {} });
 			consumed.instructions.insert(returnValue->second->defAddr);
 			continue;

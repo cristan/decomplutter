@@ -2,9 +2,9 @@
 #include "DartLiterals.h"
 #include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
-#include "SourceClasses.h"
 #include "Operation.h"
 #include "Ssa.h"
+#include "ValueTypes.h"
 #include "il.h"
 #include <cstdint>
 #include <functional>
@@ -21,7 +21,6 @@ class FunctionCfg;
 class FunctionContexts;
 struct ClassIdTest;
 struct DecompilationContext;
-struct DispatchedMember;
 struct LateFieldRead;
 struct LateFinalAssignment;
 struct Loop;
@@ -84,6 +83,9 @@ public:
 		return [this](uint64_t addr, A64::Register reg, Consumed& consumed) { return ObjectAt(addr, reg, consumed); };
 	}
 
+	ValueTypes& Types() { return types; }
+	const ValueTypes& Types() const { return types; }
+
 	std::optional<Expression> ObjectValue(SsaValue* value, Consumed& consumed);
 	// Returns what the instruction computes or loads, such as `arg0.field_8 & 3`.
 	std::optional<Expression> ComputedValue(ILInstr* il, Consumed& consumed);
@@ -98,25 +100,13 @@ public:
 	std::optional<Condition> BoolAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Condition> BitTest(uint64_t addr, A64::Register reg, int64_t mask, Consumed& consumed);
-	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
-	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;
-	// Returns the int that a path sets a joined value to, or null when that isn't known.
-	std::optional<int64_t> AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const;
 	// Returns what the path through the block sets the variable of a joined value to, or nothing when that can't be written there.
 	std::optional<JoinVariable::Assignment> AssignmentAtEndOf(int block, SsaValue* joinedValue, SsaValue* assigned);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
-	const DartClass* ClassOfThisOrCreatedObject(SsaValue* value);
-	// Returns the object's class or one of its supertypes, or null when none is known.
-	const DartClass* ClassOf(SsaValue* value);
-	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
-	const DartClass* DeclaredClassOf(SsaValue* value);
-	// Leaves out the members that the receiver's class rules out.
-	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
 	std::optional<FieldAssignment> FieldStore(StoreFieldInstr* store, Consumed& consumed);
-	bool HasSignature() const { return !signature.IsNull(); }
 	// Returns whether the store sets a field that the class declares, other than a late one, of `this`.
 	bool SetsOwnField(StoreFieldInstr* store);
 	std::optional<DartText> ArrayStore(StoreArrayElementInstr* store, Consumed& consumed);
@@ -165,8 +155,6 @@ private:
 	const FunctionCfg& cfg;
 	const std::vector<ILInstr*>& il_insns;
 	const SsaReachingDefs& reaching;
-	const dart::FunctionType& signature;
-	std::set<SsaValue*> returnedValues;
 	const DecompilationContext& decompilationContext;
 	FunctionContexts& contexts;
 	const DartNames& names;
@@ -175,6 +163,7 @@ private:
 	const EvaluationOrder& order;
 	NullChecks& nullChecks;
 	const ShownAssembly& shown;
+	ValueTypes types;
 	bool describesUnwritableValues;
 	CapturedVariableDeclarations capturedVariableDeclarations;
 	std::set<std::string> takenNames;
@@ -193,15 +182,10 @@ private:
 	std::optional<SwitchedValue> enumSwitchedOnBy(const JumpThroughTableInstr* jump, const SwitchedInt& number, Consumed& consumed);
 	std::optional<Condition> typeTest(const ClassIdTest& test, Consumed& consumed);
 	std::optional<Condition> hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const;
-	bool mayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
 	std::optional<Condition> conditionOfSameObject(CompareInstr* compare, Consumed& consumed);
 	std::optional<Expression> selectedValue(SelectInstr* select, Consumed& consumed);
 	std::optional<Expression> selectedSmi(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> negatedBool(BinaryOpInstr* binary, Consumed& consumed);
-	bool isKnownInt(SsaValue* value) const;
-	bool isIntOnSomePath(SsaValue* value) const;
-	bool isKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto = {}) const;
-	std::string staticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
 	std::optional<Expression> calculationOperand(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> arrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
 	std::optional<Expression> valueBeforeNullCheck(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
@@ -226,21 +210,11 @@ private:
 	std::optional<DartText> fieldAccessText(SsaValue* object, int32_t offset, uint32_t size, bool isSetter, Consumed& consumed);
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
-	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
-	const DartClass* classWithFieldsOf(SsaValue* object);
-	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
-	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
-	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
-	bool isKnownClosure(SsaValue* value) const;
-	bool isRecordParameter(SsaValue* value) const;
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
-	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);
 	std::optional<Expression> doubleExpression(SsaValue* value, Consumed& consumed);
 	bool isPartOfDoubleExpression(ILInstr* il) const;
-	bool unboxesDouble(const LoadFieldInstr& load);
-	bool isDoubleInSomeCall(SsaValue* object);
 	std::optional<Expression> numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed);
 	std::optional<Expression> mathCall(const CallMathFunctionInstr& call, Consumed& consumed);

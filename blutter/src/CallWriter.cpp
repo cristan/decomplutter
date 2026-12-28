@@ -59,9 +59,9 @@ const DartClass* CallWriter::receiverClassWithoutMethod(CallInstr* call, DartFun
 	SsaValue* receiver = code.ArgumentIn(call, A64::Register::R1);
 	if (receiver == nullptr)
 		return nullptr;
-	if (const auto* cls = values.ClassOfThisOrCreatedObject(receiver))
+	if (const auto* cls = values.Types().ClassOfThisOrCreatedObject(receiver))
 		return cls->MayRun(fn) ? nullptr : cls;
-	if (const auto* declared = values.DeclaredClassOf(receiver))
+	if (const auto* declared = values.Types().DeclaredClassOf(receiver))
 		return declared->ValuesOfTypeMayRun(fn) ? nullptr : declared;
 	const auto field = droppedFieldOfThis(receiver);
 	if (!field || readsClassOf(*field))
@@ -78,12 +78,12 @@ bool CallWriter::mayRunFunctionWithLostName(CallInstr* call, DartFunction& fn) {
 	if (classes.empty() || fn.IsStatic() || !arguments.PassesReceiverInRegister(fn, call))
 		return false;
 	SsaValue* receiver = code.FirstArgument(call);
-	const auto* cls = receiver != nullptr ? values.ClassOf(receiver) : nullptr;
+	const auto* cls = receiver != nullptr ? values.Types().ClassOf(receiver) : nullptr;
 	return cls == nullptr || (!cls->HasOrInherits(fn) && std::ranges::any_of(classes, [&](const DartClass* other) { return other->IsSubtypeOf(*cls) || cls->IsSubtypeOf(*other); }));
 }
 
 const DartClass* CallWriter::receiverClassWithLostMethod(CallInstr* call, DartFunction& fn) {
-	const auto* cls = receiverClassWithoutMethod(call, fn) != nullptr ? values.ClassOfThisOrCreatedObject(code.ArgumentIn(call, A64::Register::R1)) : nullptr;
+	const auto* cls = receiverClassWithoutMethod(call, fn) != nullptr ? values.Types().ClassOfThisOrCreatedObject(code.ArgumentIn(call, A64::Register::R1)) : nullptr;
 	const auto mayBeCalled = [&](const DartFunction* sharingFn) { return sharingFn->IsStatic() || mayHaveMethod(*cls, *sharingFn); };
 	return cls == nullptr || std::ranges::any_of(call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode(), mayBeCalled) ? nullptr : cls;
 }
@@ -301,7 +301,7 @@ std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const
 }
 
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {
-	const auto members = values.MembersCalledBy(call);
+	const auto members = values.Types().MembersCalledBy(call);
 	if (members.empty())
 		return DispatchedMember{ std::format("method_{}{:x}", call->Offset() < 0 ? "minus_" : "", std::abs(call->Offset())) };
 	return members.size() == 1 ? std::optional(*members.begin()) : std::nullopt;

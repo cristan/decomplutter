@@ -36,7 +36,7 @@ bool dependsOnOrder(const DartStatement& statement, const FunctionInstructions& 
 std::vector<FieldParameter> takeFieldParameters(std::vector<DartStatement>& statements, const FunctionStatements& functionStatements, const FnParams& params) {
 	std::vector<FieldParameter> parameters;
 	// The type that a signature gives a parameter can be wider than the field's.
-	if (functionStatements.Values().HasSignature())
+	if (functionStatements.Values().Types().HasSignature())
 		return parameters;
 	std::set<int32_t> assignedOffsets;
 	const auto end = statements.begin() + countBeforeUseOfThis(statements, functionStatements);

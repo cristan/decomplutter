@@ -223,7 +223,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.decompiledBody = EmitFunctionDart(code, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
 			result.lostMethods = statements.ConsumedByStatements().lostMethods;
-			result.calledMembers = MembersCalledOnTypes(code, contexts, statements.Values(), context);
+			result.calledMembers = MembersCalledOnTypes(code, contexts, statements.Values().Types(), context);
 		}
 		if (!result.decompiledBody && declarationOf(*dartFn, clues))
 			result.declarationsAboveClosures = contexts.DeclarationsOfNewVariables();
@@ -238,9 +238,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		}
 		for (const auto& il : code.All())
 			if (il->Kind() == ILInstr::GdtCall)
-				if (const auto* call = static_cast<const GdtCallInstr*>(il); statements.Values().MembersCalledBy(call).size() != 1)
+				if (const auto* call = static_cast<const GdtCallInstr*>(il); statements.Values().Types().MembersCalledBy(call).size() != 1)
 					result.offsetsOfUnknownMethods.insert(call->Offset());
-		const FunctionAssembly assembly(code, statements.Values(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
+		const FunctionAssembly assembly(code, statements.Values().Types(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, &DartText::HasUnknownArguments);
 		const auto writeMixedBody = [&] {
 			const auto statementsShowing = [&](const Operations& writtenOperations, const ShownAssembly& shownAssembly) { return functionStatements(writtenOperations, shownAssembly, false); };

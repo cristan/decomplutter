@@ -1,0 +1,62 @@
+#pragma once
+#include "DartDispatchTable.h"
+#include "il.h"
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+
+class DartClass;
+class EvaluationOrder;
+class FunctionContexts;
+class FunctionInstructions;
+class Operations;
+struct DecompilationContext;
+struct SsaReachingDefs;
+struct SsaValue;
+
+// Works out what a function's values are: the class of an object, and whether a value is an int, a bool or a double.
+class ValueTypes {
+public:
+	ValueTypes(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const Operations& operations, const EvaluationOrder& order);
+
+	const DartClass* ClassOfThisOrCreatedObject(SsaValue* value);
+	// Returns the object's class or one of its supertypes, or null when none is known.
+	const DartClass* ClassOf(SsaValue* value);
+	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
+	const DartClass* DeclaredClassOf(SsaValue* value);
+	const DartClass* ClassWithFieldsOf(SsaValue* object);
+	// Leaves out the members that the receiver's class rules out.
+	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
+
+	bool HasSignature() const { return !signature.IsNull(); }
+	bool IsKnownClosure(SsaValue* value) const;
+	bool IsRecordParameter(SsaValue* value) const;
+	bool IsKnownInt(SsaValue* value) const;
+	bool IsIntOnSomePath(SsaValue* value) const;
+	bool IsKnownBool(SsaValue* value, std::set<SsaValue*> joinedInto = {}) const;
+	std::string StaticTypeOfInt(SsaValue* value, std::set<SsaValue*> joinedInts) const;
+	bool MayBeUnboxedInt(const CompareInstr* compare, const CompareInstr::Operand& operand) const;
+	// Returns null when the value isn't a constant int, or when it isn't known whether that is a Smi.
+	std::optional<int64_t> ReturnedInt(const SsaValue* value) const;
+	// Returns the int that a path sets a joined value to, or null when that isn't known.
+	std::optional<int64_t> AssignedInt(SsaValue* joinedValue, const SsaValue* assigned) const;
+	bool UnboxesDouble(const LoadFieldInstr& load);
+
+private:
+	const FunctionInstructions& code;
+	const SsaReachingDefs& reaching;
+	const dart::FunctionType& signature;
+	std::set<SsaValue*> returnedValues;
+	const DecompilationContext& decompilationContext;
+	FunctionContexts& contexts;
+	const Operations& operations;
+	const EvaluationOrder& order;
+
+	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
+	const DartClass* declaredClassOfReceiver(const GdtCallInstr* call);
+	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
+	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
+	const dart::AbstractType& declaredParameterType(int argNumber) const;
+	bool isDoubleInSomeCall(SsaValue* object);
+};

@@ -11,7 +11,7 @@ class DartClass;
 class DartFunction;
 class FunctionContexts;
 class FunctionInstructions;
-class FunctionValues;
+class ValueTypes;
 struct DecompilationContext;
 struct FunctionCode;
 
@@ -23,7 +23,7 @@ struct CalledMember {
 	auto operator<=>(const CalledMember&) const = default;
 };
 
-std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, FunctionValues& values, const DecompilationContext& decompilationContext);
+std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, ValueTypes& types, const DecompilationContext& decompilationContext);
 
 // Returns declarations, such as `redux<TypeArg0, TypeArg1>(dynamic arg0);`, of members that code calls on a type while dart/ has them only in classes below it.
 std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes);
