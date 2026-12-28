@@ -131,7 +131,7 @@ void main() {
     expect(extensionGetterOnInt(44620095), '44620.1 KB');
   });
 
-  test('reads a saved setting, or gives the default when it was not saved', () {
+  test('adds a missing method to an interface', () {
     expect(interfaceMethodWithOneImplementation(neverConstant('theme'))(SavedPreferences({'theme': 'dark'})), 'dark');
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');
   });
