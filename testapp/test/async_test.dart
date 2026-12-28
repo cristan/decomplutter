@@ -52,7 +52,7 @@ void main() {
   });
 
   test('leaving an await for from a loop inside it', () async {
-    expect(await breakFromAwaitForInInnerLoop(Stream.fromFutures([futureWait(443, 53317), futureWait(443, 0), futureWait(443, 443)])), 108406);
+    expect(await breakFromAwaitForInInnerLoop(Stream.fromIterable([443, 53317, 80]), 1000), 53513249);
   });
 
   test('a call after an await for with a break', () async {

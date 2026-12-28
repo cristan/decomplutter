@@ -112,13 +112,13 @@ Future<void> returnWithoutValueFromAwaitFor(Stream<int> numbers, List<int> recei
 }
 
 @neverInline
-Future<int> breakFromAwaitForInInnerLoop(Stream<List<int>> chunks) async {
+Future<int> breakFromAwaitForInInnerLoop(Stream<int> numbers, int limit) async {
   var total = 0;
   loop:
-  await for (final chunk in chunks) {
-    for (var index = 0; index < chunk.length; index++) {
-      if (chunk[index] == 0) break loop;
-      total += chunk[index];
+  await for (final number in numbers) {
+    for (var index = 0; index < number; index++) {
+      if (index == limit) break loop;
+      total += number;
     }
   }
   return total;
@@ -235,7 +235,7 @@ void exerciseAsync() {
   use(continueInAwaitFor(unknown()));
   use(returnFromAwaitFor(unknown(), unknown()));
   use(returnWithoutValueFromAwaitFor(unknown(), unknown()));
-  use(breakFromAwaitForInInnerLoop(unknown()));
+  use(breakFromAwaitForInInnerLoop(unknown(), unknown()));
   use(callAfterBreakFromAwaitFor(unknown(), unknown()));
   use(awaitForOverDoubles(unknown(), unknown()));
   use(awaitForWithCapturedEvent(unknown(), unknown()));

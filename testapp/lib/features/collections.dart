@@ -616,6 +616,7 @@ void exerciseCollections() {
   use(footnoteNumber(unknown()));
   use(mapPutIfAbsent(unknown(), unknown()));
   use(mapRemove(unknown(), unknown()));
+  use(mapRemove);
   use(mapForEach(unknown()));
   use(listExpand(unknown()));
   use(listTakeSkip(unknown()));
