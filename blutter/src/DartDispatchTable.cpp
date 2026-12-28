@@ -93,13 +93,13 @@ const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 	return targets;
 }
 
-std::map<uint32_t, uint64_t> DartDispatchTable::CodeOfClassesAt(int64_t offset) const
+std::vector<std::pair<uint32_t, uint64_t>> DartDispatchTable::CodeOfClassesAt(int64_t offset) const
 {
-	std::map<uint32_t, uint64_t> addrOfClass;
+	std::vector<std::pair<uint32_t, uint64_t>> addrOfClass;
 	for (const auto* receiverClass : classes) {
 		const auto addr = receiverClass != nullptr ? dispatchEntryAddress(offset, receiverClass->Id()) : std::nullopt;
 		if (addr && !receiverClass->IsAbstract() && !isDispatchTableNullError(*addr))
-			addrOfClass.emplace(receiverClass->Id(), *addr);
+			addrOfClass.emplace_back(receiverClass->Id(), *addr);
 	}
 	return addrOfClass;
 }

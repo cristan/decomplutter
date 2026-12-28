@@ -57,9 +57,9 @@ public:
 	// Returns the methods at the offset of the dispatch table:
 	// for each concrete class, the method that its entry runs when the class inherits it and the method's selector fits the offset.
 	const DispatchTargets& TargetsAt(int64_t offset) const;
-	// Returns the address of the code that a call with the offset runs, by the class id of its receiver.
+	// Returns the class ids of the receivers that a call with the offset can have, each with the address of the code that it runs.
 	// Abstract classes and entries that only throw a null error are skipped.
-	std::map<uint32_t, uint64_t> CodeOfClassesAt(int64_t offset) const;
+	std::vector<std::pair<uint32_t, uint64_t>> CodeOfClassesAt(int64_t offset) const;
 	// Such as `get PointerEvent.timeStamp of package:flutter/src/gestures/events.dart`, with ` or ` between methods that share the code.
 	std::string NamesOfCodeAt(uint64_t addr) const;
 	// Returns the code that concrete classes run at this dispatch table offset, null for unknown code.
