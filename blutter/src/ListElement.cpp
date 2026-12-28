@@ -135,6 +135,7 @@ public:
 	}
 
 	std::vector<SsaValue*> ReadValues() const override { return listAndIndexValues(list, index); }
+	uint64_t AssemblyCommentAddr() const override { return StatementAddr(); }
 
 private:
 	List list;
@@ -340,6 +341,15 @@ public:
 			return !mayReadList && other->Kind() != ILInstr::LoadArrayElement && other->Kind() != ILInstr::StoreArrayElement && !callsOrStoresField(other);
 		};
 		return std::ranges::all_of(growth->instructionsAfter, isIndependent) ? std::optional(add) : std::nullopt;
+	}
+
+	std::optional<std::pair<IndexCheck, List>> IndexCheckAndListAtEndOf(int block) const {
+		const auto check = indexCheckAtEndOf(block);
+		const auto* load = check && check->length != nullptr ? lengthLoadOf(check->length, dart::Array::length_offset()) : nullptr;
+		SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+		if (object == nullptr || code.AnyInstructionBetween(load->Start(), check->compare->Start(), [&](ILInstr* il) { return mayStoreField(code, il, object, dart::Array::length_offset()); }))
+			return std::nullopt;
+		return std::pair(*check, List{ object, { load->Start(), load->objReg } });
 	}
 
 	std::string ZeroIn(const SsaValue* typedData) const { return holdsDoubles.at(typedData) ? "0.0" : "0"; }
@@ -771,6 +781,17 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, read->character, read->string, read->index); };
 			foundOperations.push_back(std::move(operation));
 		}
+	// The compiler leaves out the load of an element that nothing uses, but not its check.
+	for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block) {
+		const auto found = code.Cfg().Idom()[block] != -1 ? accesses.IndexCheckAndListAtEndOf(block) : std::nullopt;
+		if (!found || usedChecks.contains(found->first.compare))
+			continue;
+		const auto& [check, list] = *found;
+		FoundOperation operation{ {}, {}, {} };
+		const uint64_t checkAddr = startWithCheck(operation, check, check.compare->Start());
+		operation.create = [checkAddr, list, index = check.index](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, checkAddr, nullptr, list, index); };
+		foundOperations.push_back(std::move(operation));
+	}
 	if (foundOperations.empty())
 		return;
 

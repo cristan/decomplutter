@@ -76,6 +76,11 @@ void main() {
     expect(() => listAssignCalculatedDouble([0.1, 0.5], 2, 0.5), throwsA(isA<RangeError>()));
   });
 
+  test('leaves out the last folder of a path, which an empty path does not have', () {
+    expect(listRemoveLast(['Documents', 'DCIM']), ['Documents']);
+    expect(() => listRemoveLast([]), throwsA(isA<RangeError>()));
+  });
+
   test('adds two folders only when there is no other folder', () {
     expect(listAddWhenEmpty([]), ['Music', 'DCIM']);
     expect(listAddWhenEmpty(['Documents']), ['Documents']);

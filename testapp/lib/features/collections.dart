@@ -87,6 +87,13 @@ List<double> listAssignCalculatedDouble(List<double> opacities, int index, doubl
 }
 
 @neverInline
+List<String> listRemoveLast(List<String> folders) {
+  final path = [...folders];
+  path.removeLast();
+  return path;
+}
+
+@neverInline
 List<String> listAddWhenEmpty(List<String> names) {
   final copy = [...names];
   if (copy.isEmpty) {
@@ -470,6 +477,7 @@ void exerciseCollections() {
   use(listAddAfterClear(unknown(), unknown()));
   use(listLiteralIndex(unknown()));
   use(listAssignCalculatedDouble(unknown(), unknown(), unknown()));
+  use(listRemoveLast(unknown()));
   use(listAddWhenEmpty(unknown()));
   use(listAddSecond(unknown()));
   use(listAddTwoWhenNotEmpty(unknown(), unknown()));
