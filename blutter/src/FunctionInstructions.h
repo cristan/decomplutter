@@ -216,6 +216,7 @@ public:
 	bool AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const;
 	bool AlwaysRunTogether(int earlierBlock, int laterBlock) const;
 	bool MarksLateFieldAsNotSet(const StoreFieldInstr& store) const;
+	bool ComparesWithSentinel(const CompareInstr& compare) const;
 	// Returns false when no single store sets the field on every path.
 	bool IsFieldAlwaysSetAfter(const StoreFieldInstr& store) const;
 

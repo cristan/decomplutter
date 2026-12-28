@@ -83,6 +83,8 @@ private:
 
 	void writeCalls();
 	void writeStores();
+	void consumeTrapsAfterCalls();
+	void writeDirectCall(CallInstr* call);
 	std::optional<DartText> writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed);
 	void consume(uint64_t statementAddr, Consumed& statementConsumed);
 	void addAssembly(ILInstr* il);

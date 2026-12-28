@@ -28,6 +28,7 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, const D
 	if (code.Cfg().IsIrreducible())
 		return;
 	writeCalls();
+	consumeTrapsAfterCalls();
 	writeStores();
 }
 
@@ -276,16 +277,24 @@ void FunctionStatements::writeCalls() {
 			addStatementWithResult(il->Start(), DartCall{ *map }, code.ResultOfCallAt(call->Start()), newObjectName("Map"));
 			continue;
 		}
-		if (auto direct = calls.DirectCall(call, callConsumed)) {
-			if (asmWriter.MixesInAssembly())
-				direct->call.text += direct->overriddenMethodComment;
-			addCall(il->Start(), std::move(direct->call), callConsumed, direct->resultName, direct->precedence);
-		}
+		writeDirectCall(call);
 	}
+}
+
+void FunctionStatements::consumeTrapsAfterCalls() {
 	const auto& il_insns = code.All();
 	for (size_t i = 1; i < il_insns.size(); ++i)
 		if (IsTrap(il_insns[i].get()) && callAt.contains(il_insns[i - 1]->Start()) && !asmWriter.Shows(il_insns[i - 1]->Start()))
 			consumed.instructions.insert(il_insns[i]->Start());
+}
+
+void FunctionStatements::writeDirectCall(CallInstr* call) {
+	Consumed callConsumed;
+	if (auto direct = calls.DirectCall(call, callConsumed)) {
+		if (asmWriter.MixesInAssembly())
+			direct->call.text += direct->overriddenMethodComment;
+		addCall(call->Start(), std::move(direct->call), callConsumed, direct->resultName, direct->precedence);
+	}
 }
 
 std::optional<DartText> FunctionStatements::writeFieldStore(StoreFieldInstr* store, Consumed& storeConsumed) {

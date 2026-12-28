@@ -989,8 +989,7 @@ std::optional<Expression> FunctionValues::staticFieldRead(SsaValue* value, LoadS
 bool FunctionValues::isComparedWithSentinel(const SsaValue* value) const {
 	return std::ranges::any_of(order.ReadAddrs(value), [&](uint64_t addr) {
 		const auto* compare = code.InstructionOfKindAt<CompareInstr>(addr, ILInstr::Compare);
-		const auto* constant = compare != nullptr && compare->rhs.kind == CompareInstr::Operand::Reg ? code.ConstantReadAt(addr, compare->rhs.reg) : nullptr;
-		return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
+		return compare != nullptr && code.ComparesWithSentinel(*compare);
 	});
 }
 

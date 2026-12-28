@@ -394,6 +394,11 @@ bool FunctionInstructions::MarksLateFieldAsNotSet(const StoreFieldInstr& store) 
 	return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
 }
 
+bool FunctionInstructions::ComparesWithSentinel(const CompareInstr& compare) const {
+	const auto* constant = compare.rhs.kind == CompareInstr::Operand::Reg ? ConstantReadAt(compare.Start(), compare.rhs.reg) : nullptr;
+	return constant != nullptr && constant->RawTypeId() == dart::kSentinelCid;
+}
+
 bool FunctionInstructions::IsFieldAlwaysSetAfter(const StoreFieldInstr& store) const {
 	const auto mayJumpToCatchBlock = [&](ILInstr* il) {
 		return std::ranges::any_of(cfg.ReachableCallsInTry(), [&](const ReachableCallInTry& call) { return il->Range().Has(call.addr); });
