@@ -1,6 +1,7 @@
 #pragma once
 #include "ConstructorFields.h"
 #include "DartText.h"
+#include "DeferredImport.h"
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -83,6 +84,7 @@ struct DecompiledBody {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	std::set<DeferredImport> deferredImports;
 	bool usesMathLibrary = false;
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;

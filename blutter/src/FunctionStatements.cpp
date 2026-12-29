@@ -29,13 +29,14 @@ static std::vector<LateFinalAssignment> lateFinalAssignmentsToWrite(const Functi
 FunctionStatements::FunctionStatements(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names,
 	const std::map<CreatedClosure, std::string>& nameOfClosure, const Operations& operations, const ShownAssembly& shownAssembly, bool describesUnwritableValues, CapturedVariableDeclarations capturedVariableDeclarations)
 	: code(code), nameOfClosure(nameOfClosure), contexts(contexts), names(names), operations(operations), describesUnwritableValues(describesUnwritableValues),
-	lateFinalAssignments(describesUnwritableValues ? std::vector<LateFinalAssignment>{} : lateFinalAssignmentsToWrite(code, shownAssembly)), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
+	lateFinalAssignments(describesUnwritableValues ? std::vector<LateFinalAssignment>{} : lateFinalAssignmentsToWrite(code, shownAssembly)), deferredLibraryChecks(FindDeferredLibraryChecks(code)), order(code, operations, contexts, shownAssembly, !describesUnwritableValues && shownAssembly.addrs.empty()), nullChecks(code, order),
 	values(code, decompilationContext, contexts, names, nameOfClosure, operations, order, nullChecks, shownAssembly, describesUnwritableValues), stores(code, contexts, names, values, capturedVariableDeclarations),
-	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, contexts, names, order, values, arguments),
+	arguments(code, decompilationContext, contexts, names, values), calls(code, decompilationContext, contexts, names, order, values, arguments, deferredLibraryChecks),
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
 		return;
 	writeCalls();
+	writeDeferredLibraryChecks();
 	writeStores();
 	consumeTrapsAfterCalls();
 }
@@ -109,11 +110,15 @@ void FunctionStatements::writeCalls() {
 			addAssembly(il);
 			continue;
 		}
-		if (consumed.instructions.contains(il->Start()) || std::ranges::count(lateFinalAssignments, il, &LateFinalAssignment::errorCall) != 0)
+		if (consumed.instructions.contains(il->Start()) || std::ranges::count(lateFinalAssignments, il, &LateFinalAssignment::errorCall) != 0 || std::ranges::count(deferredLibraryChecks, il, &DeferredLibraryCheck::call) != 0)
 			continue;
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
-			if (auto written = operation->Write(values.ObjectValueWriter(), names.WriterOfClassNames(), operationConsumed)) {
+			const auto operationNames = calls.NamesUsedAt(operation->InstructionAddrs());
+			if (auto written = operation->Write(values.ObjectValueWriter(), operationNames.WriterOfClassNames(), operationConsumed)) {
+				// Dart doesn't allow a type from a deferred import in a declaration.
+				if (operationNames.UsesDeferredImport())
+					written->createdType.reset();
 				if (asmWriter.MixesInAssembly())
 					written->text += operation->OmissionComment();
 				if (operation->Result() == nullptr) {
@@ -297,6 +302,21 @@ void FunctionStatements::writeCalls() {
 			continue;
 		}
 		writeDirectCall(call);
+	}
+}
+
+void FunctionStatements::writeDeferredLibraryChecks() {
+	for (const auto& check : deferredLibraryChecks) {
+		if (asmWriter.Shows(check.call->Start()))
+			continue;
+		if (!consumed.instructions.contains(check.call->Start())) {
+			writeDirectCall(check.call);
+			continue;
+		}
+		Consumed prefixConsumed;
+		arguments.StackObject(check.call, 0, prefixConsumed);
+		consumed.merge(prefixConsumed);
+		addrsNeedingNoStatement.insert(check.call->Start());
 	}
 }
 

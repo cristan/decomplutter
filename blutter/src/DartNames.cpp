@@ -7,8 +7,10 @@
 #include "DartFunction.h"
 #include "DartLibrary.h"
 #include "DartSignature.h"
+#include "DeferredLibraryCheck.h"
 #include "Util.h"
 #include "VarValue.h"
+#include "il.h"
 #include <algorithm>
 #include <format>
 
@@ -57,7 +59,23 @@ bool IsNameableConstructor(const DartClass& cls, const std::string& constructorN
 	return Util::IsDartIdentifier(cls.Name()) && (constructorName.empty() || Util::IsDartIdentifier(constructorName));
 }
 
+DartNames DartNames::After(const DeferredLibraryCheck* checkBefore) const {
+	auto names = *this;
+	names.check = checkBefore;
+	return names;
+}
+
+std::string DartNames::prefixOf(const std::string& name, const DartLibrary& library, Consumed& consumed) const {
+	if (check == nullptr || check->import.library != &library || name.starts_with('_'))
+		return "";
+	consumed.deferredImports.insert(check->import);
+	consumed.instructions.insert(check->call->Start());
+	return check->import.prefix + ".";
+}
+
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
+	if (const auto prefix = prefixOf(cls.Name(), cls.Library(), consumed); !prefix.empty())
+		return prefix + cls.Name();
 	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
 		consumed.namedClasses.insert(&cls);
 		return cls.Name();
@@ -128,6 +146,8 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 	if (!Util::IsDartIdentifier(fn.Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 		return std::nullopt;
 	if (cls.IsTopClass()) {
+		if (const auto prefix = prefixOf(fn.Name(), cls.Library(), consumed); !prefix.empty())
+			return prefix + fn.Name();
 		consumed.namedFunctions.insert(&fn);
 		return fn.Name();
 	}

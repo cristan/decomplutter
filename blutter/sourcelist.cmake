@@ -84,6 +84,9 @@ set(SRCS
     DartTypes.cpp
     DartTypes.h
     DecompilationContext.h
+    DeferredImport.h
+    DeferredLibraryCheck.cpp
+    DeferredLibraryCheck.h
     Disassembler.cpp
     Disassembler.h
     Disassembler_arm64.cpp

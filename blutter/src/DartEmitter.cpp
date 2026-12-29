@@ -133,6 +133,7 @@ std::optional<DecompiledBody> EmitFunctionDart(const FunctionInstructions& code,
 
 	DecompiledBody body;
 	body.namedFunctions = consumed.namedFunctions;
+	body.deferredImports = consumed.deferredImports;
 	body.usesMathLibrary = consumed.usesMathLibrary;
 	body.fieldAccessors = consumed.fieldAccessors;
 	body.fieldValueClasses = consumed.fieldValueClasses;

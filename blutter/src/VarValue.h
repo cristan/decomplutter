@@ -1,6 +1,7 @@
 #pragma once
 #include "DartClass.h"
 #include "DartStub.h"
+#include "DeferredImport.h"
 #include "Util.h"
 #include "Disassembler.h"
 #include <optional>
@@ -163,6 +164,13 @@ struct VarExpression : public VarValue {
 	virtual std::string ToString() const { return txt; }
 
 	std::string txt;
+};
+
+struct VarDeferredImport : public VarValue {
+	explicit VarDeferredImport(DeferredImport import) : VarValue(dart::kLibraryPrefixCid, true), import(std::move(import)) {}
+	virtual std::string ToString() const { return import.prefix; }
+
+	DeferredImport import;
 };
 
 struct VarArray : public VarValue {

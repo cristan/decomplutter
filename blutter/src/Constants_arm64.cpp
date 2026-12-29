@@ -192,8 +192,10 @@ static VarValue* getPoolObject(DartApp& app, intptr_t offset, arm64_reg dstReg)
 		case dart::kFloat32x4Cid:
 		case dart::kFloat64x2Cid:
 			return new VarExpression(std::format("{}", obj.ToCString())); 
-		case dart::kLibraryPrefixCid:
-			return new VarExpression(obj.ToCString());
+		case dart::kLibraryPrefixCid: {
+			const auto& prefix = dart::LibraryPrefix::Cast(obj);
+			return new VarDeferredImport({ Util::Utf8(dart::String::Handle(prefix.name())), &app.LibraryOf(prefix.GetLibrary(0)) });
+		}
 		case dart::kInstanceCid:
 			return new VarInstance(app.GetClass(dart::kInstanceCid), {}, "const Object()", dart::Instance::Cast(obj).ptr());
 		}

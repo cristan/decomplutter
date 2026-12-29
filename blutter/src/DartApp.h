@@ -45,6 +45,7 @@ public:
 
 	bool IsObfuscated() const;
 	DartClass* GetClass(intptr_t cid) const;
+	const DartLibrary& LibraryOf(dart::LibraryPtr library) const { return **std::ranges::find(libs, library, &DartLibrary::ptr); }
 	DartFnBase* GetFunction(uint64_t addr);
 	DartFnBase* FunctionStartingAt(uint64_t addr) const;
 	DartFnBase* FunctionOf(const dart::Function& func) const;

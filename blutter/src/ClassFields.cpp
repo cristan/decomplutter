@@ -389,6 +389,11 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 		// Dart reads the `<` of `List<int> as T` as a comparison.
 		return type ? std::optional(Expression{ *type, type->ends_with('>') ? kAssignmentPrecedence : kPrefixPrecedence }) : std::nullopt;
 	}
+	if (constant.RawTypeId() == dart::kLibraryPrefixCid) {
+		const auto& import = static_cast<const VarDeferredImport&>(constant).import;
+		consumed.deferredImports.insert(import);
+		return literal(import.prefix);
+	}
 	const auto* instance = constant.RawTypeId() == dart::kInstanceCid ? &static_cast<const VarInstance&>(constant) : nullptr;
 	const auto object = constant.Instance();
 	if (object == dart::Instance::null())

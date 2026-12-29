@@ -121,7 +121,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 		.nameOfClosure = code.NameOfClosure(),
 	};
 	if (decompiledBody) {
-		source.references.AddReferencesOf({ "", decompiledBody->namedClasses, decompiledBody->namedFunctions, decompiledBody->namedTopLevelVariables, decompiledBody->usesMathLibrary });
+		source.references.AddReferencesOf({ "", decompiledBody->namedClasses, decompiledBody->namedFunctions, decompiledBody->namedTopLevelVariables, decompiledBody->deferredImports, decompiledBody->usesMathLibrary });
 		source.references.AddReferencesOf({ .namedClasses = decompiledBody->aliasedClasses });
 		source.capturingClosures = decompiledBody->capturingClosures;
 		if (isFieldInitializer && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
@@ -670,9 +670,16 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
+		std::string deferredImports;
+		for (const auto& [prefix, importedLibrary] : code.deferredImports) {
+			const auto uri = uriOfDeferredImport(path, *importedLibrary, fileOfLibrary);
+			deferredImports += std::format("import '{}' deferred as {};\n", uri, prefix);
+			if (importedLibrary->isInternal)
+				importedUris.insert(uri);
+		}
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream(path) << (offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n")
-			<< (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
+			<< (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << deferredImports << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
 		offsetsInDispatchTableText.merge(offsetsInFile);
 	}
 	if (!offsetsInDispatchTableText.empty()) {

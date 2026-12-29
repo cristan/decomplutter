@@ -10,6 +10,7 @@ void DartCode::AddReferencesOf(const DartCode& other)
 	namedClasses.insert(other.namedClasses.begin(), other.namedClasses.end());
 	namedFunctions.insert(other.namedFunctions.begin(), other.namedFunctions.end());
 	namedTopLevelVariables.insert(other.namedTopLevelVariables.begin(), other.namedTopLevelVariables.end());
+	deferredImports.insert(other.deferredImports.begin(), other.deferredImports.end());
 	usesMathLibrary |= other.usesMathLibrary;
 }
 

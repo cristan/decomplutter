@@ -9,8 +9,9 @@
 #define MEMBERS_OF(Struct, ...) static auto membersOf(Struct& value) { auto& [__VA_ARGS__] = value; return std::tie(__VA_ARGS__); }
 MEMBERS_OF(CalledMember, type, name)
 MEMBERS_OF(CreatedClosure, closure, creationNumber)
-MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary)
-MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
+MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, usesMathLibrary)
+MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor)
+MEMBERS_OF(DeferredImport, prefix, library)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)
 MEMBERS_OF(FieldsConstructorCall, cls, passedFields)
@@ -32,7 +33,7 @@ std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
 // The pointers are to objects that have a MadeInFirstProcess.
 template <typename Value>
 constexpr bool hasSameBytesInEachProcess = std::is_arithmetic_v<Value> || std::is_enum_v<Value>
-	|| std::is_same_v<Value, const DartClass*> || std::is_same_v<Value, const DartField*> || std::is_same_v<Value, const DartFnBase*> || std::is_same_v<Value, DartFunction*>;
+	|| std::is_same_v<Value, const DartClass*> || std::is_same_v<Value, const DartField*> || std::is_same_v<Value, const DartFnBase*> || std::is_same_v<Value, const DartLibrary*> || std::is_same_v<Value, DartFunction*>;
 
 void FunctionCodeBytes::Add(FunctionCode code) {
 	readOrWrite(code);

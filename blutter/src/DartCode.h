@@ -1,5 +1,6 @@
 #pragma once
 #include "DartText.h"
+#include "DeferredImport.h"
 #include <map>
 #include <optional>
 #include <set>
@@ -20,6 +21,7 @@ struct DartCode {
 	std::set<const DartClass*> namedClasses;
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
+	std::set<DeferredImport> deferredImports;
 	bool usesMathLibrary = false;
 
 	void AddReferencesOf(const DartCode& other);

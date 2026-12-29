@@ -92,6 +92,12 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	return namesOfImport;
 }
 
+std::string uriOfDeferredImport(const std::filesystem::path& path, const DartLibrary& importedLibrary, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary)
+{
+	const auto file = fileOfLibrary.find(&importedLibrary);
+	return importedLibrary.isInternal || file == fileOfLibrary.end() ? uriToImport(importedLibrary.url) : file->second.lexically_relative(path.parent_path()).generic_string();
+}
+
 // Returns the import directives of the names to import from each URI.
 std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport)
 {

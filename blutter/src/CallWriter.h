@@ -1,8 +1,10 @@
 #pragma once
 #include "CallArguments.h"
 #include "DartExpression.h"
+#include "DeferredLibraryCheck.h"
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -20,8 +22,8 @@ struct DispatchedMember;
 
 class CallWriter {
 public:
-	CallWriter(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments)
-		: code(code), decompilationContext(decompilationContext), contexts(contexts), names(names), order(order), values(values), arguments(arguments) {}
+	CallWriter(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const DartNames& names, const EvaluationOrder& order, FunctionValues& values, CallArguments& arguments, const std::vector<DeferredLibraryCheck>& deferredLibraryChecks)
+		: code(code), decompilationContext(decompilationContext), contexts(contexts), names(names), order(order), values(values), arguments(arguments), deferredLibraryChecks(deferredLibraryChecks) {}
 
 	struct DirectCallText {
 		DartCall call;
@@ -30,6 +32,8 @@ public:
 		std::string overriddenMethodComment;
 	};
 
+	// Returns how the code at the addresses names what it calls or creates.
+	DartNames NamesUsedAt(const std::set<uint64_t>& addrs) const;
 	std::optional<DirectCallText> DirectCall(CallInstr* call, Consumed& consumed);
 	// Returns the called function when it may hold constant arguments that the compiler moved out of the call, or null.
 	DartFunction* FunctionThatMayHoldArguments(CallInstr* call);
@@ -60,6 +64,7 @@ private:
 	const EvaluationOrder& order;
 	FunctionValues& values;
 	CallArguments& arguments;
+	const std::vector<DeferredLibraryCheck>& deferredLibraryChecks;
 
 	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
 	// Returns a class that the receiver has or can have and that can't run the function, or null when none is known.
@@ -86,7 +91,7 @@ private:
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
 	std::optional<DartCall> toListCall(SsaValue* iterable, bool growable, Consumed& consumed);
-	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const DartText& typeArguments, Consumed& consumed);
+	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const DartNames& classNames, const DartText& typeArguments, Consumed& consumed);
 	std::optional<int32_t> droppedFieldOfThis(const SsaValue* value);
 	// After a check of a field's class, a function can call methods that only some of the field's values have.
 	bool readsClassOf(int32_t droppedField);

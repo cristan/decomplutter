@@ -122,6 +122,11 @@ bool CallWriter::mayRunFunctionInDartFolder(CallInstr* call) {
 	return std::ranges::any_of(callable, [&](DartFunction* fn) { return fn->GetAnalyzedData() != nullptr && receiverMayRun(call, *fn); });
 }
 
+DartNames CallWriter::NamesUsedAt(const std::set<uint64_t>& addrs) const {
+	const auto check = std::ranges::find_if(deferredLibraryChecks, [&](const DeferredLibraryCheck& deferred) { return deferred.useAddr && addrs.contains(*deferred.useAddr); });
+	return names.After(check != deferredLibraryChecks.end() ? &*check : nullptr);
+}
+
 std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call, Consumed& consumed) {
 	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub())
 		return std::nullopt;
@@ -209,6 +214,10 @@ bool CallWriter::IsImplicitSuperConstructorCall(CallInstr* call) {
 }
 
 std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
+	if (DeferredImportPassedTo(code, call) != nullptr && IsCallTo(call, "[dart:core] ::_loadLibrary"))
+		if (const auto prefix = arguments.StackObject(call, 0, consumed))
+			return DartCall{ prefix->text + ".loadLibrary()" };
+	const auto calleeNames = NamesUsedAt({ call->Start() });
 	bool isGetter = false;
 	if (fn.HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(fn.Ptr());
@@ -218,7 +227,7 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 					return DartCall{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()" };
 			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
 			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
-			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
+			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, calleeNames, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
 		}
 		isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
@@ -235,7 +244,7 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 			return DartCall{ member->isGetter ? DartText(memberName) : memberName + CallArguments::Text(passed) };
 		}
 	}
-	const auto name = names.StaticFunctionName(fn, consumed);
+	const auto name = calleeNames.StaticFunctionName(fn, consumed);
 	if (!name)
 		return std::nullopt;
 	return DartCall{ isGetter ? DartText(*name) : *name + arguments.ArgumentPart(fn, call, consumed) };
@@ -243,7 +252,7 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 
 std::optional<DartCall> CallWriter::GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
 	auto& constructor = *call->GetFunction()->AsFunction();
-	auto dart = constructorCall(constructor, call, arguments.TypeArgumentsOfConstructedObject(object, constructor.Class(), consumed), consumed);
+	auto dart = constructorCall(constructor, call, NamesUsedAt({ object->defAddr }), arguments.TypeArgumentsOfConstructedObject(object, constructor.Class(), consumed), consumed);
 	if (dart)
 		dart->text += MovedArgumentsComment(call);
 	return dart;
@@ -376,7 +385,7 @@ std::optional<DartCall> CallWriter::toListCall(SsaValue* iterable, bool growable
 
 // Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.
 // A private constructor of the SDK is written as the public factory that only calls it, such as `RegExp(...)` for `_RegExp(...)`.
-std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr* call, const DartText& typeArguments, Consumed& consumed) {
+std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr* call, const DartNames& classNames, const DartText& typeArguments, Consumed& consumed) {
 	const auto& objectCls = fn.Class();
 	const auto* publicFactory = objectCls.PublicFactoryFor(fn.ConstructorName());
 	const auto& cls = publicFactory != nullptr ? *publicFactory->cls : objectCls;
@@ -391,9 +400,9 @@ std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr*
 			passed = CallArguments::PassedArguments{ .argumentsComment = UnknownPart::Arguments };
 		passed->arguments.push_back(literal(publicFactory->addedArgument));
 	}
-	const auto className = names.ClassName(cls, consumed);
+	const auto className = classNames.ClassName(cls, consumed);
 	const auto type = className + typeArguments;
-	return DartCall{ .text = type + (constructorName.empty() ? "" : "." + constructorName) + CallArguments::Text(passed), .namedClass = &cls, .createdType = type.String() };
+	return DartCall{ .text = type + (constructorName.empty() ? "" : "." + constructorName) + CallArguments::Text(passed), .namedClass = &cls, .createdType = classNames.UsesDeferredImport() ? std::nullopt : std::optional(type.String()) };
 }
 
 std::optional<int32_t> CallWriter::droppedFieldOfThis(const SsaValue* value) {

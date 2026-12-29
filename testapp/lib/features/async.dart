@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import 'classes.dart' deferred as classes;
 import 'support.dart';
 
 @neverInline
@@ -225,6 +226,12 @@ Iterable<int> syncGeneratorDelegating(int count) sync* {
   yield* syncGenerator(count);
 }
 
+@neverInline
+Future<String> deferredImport() async {
+  await classes.loadLibrary();
+  return classes.gettersWithEqualCode(classes.DutchTranslations());
+}
+
 @entryPoint
 void exerciseAsync() {
   use(awaitCall(unknown()));
@@ -261,4 +268,5 @@ void exerciseAsync() {
   use(futureCatchError(unknown()));
   use(futureWhenComplete(unknown(), unknown()));
   use(syncGeneratorDelegating(unknown()));
+  use(deferredImport());
 }

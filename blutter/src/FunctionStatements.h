@@ -4,6 +4,7 @@
 #include "CallWriter.h"
 #include "DartExpression.h"
 #include "DartNames.h"
+#include "DeferredLibraryCheck.h"
 #include "EvaluationOrder.h"
 #include "FunctionValues.h"
 #include "LateFinalAssignment.h"
@@ -69,6 +70,7 @@ private:
 	const Operations& operations;
 	bool describesUnwritableValues;
 	const std::vector<LateFinalAssignment> lateFinalAssignments;
+	const std::vector<DeferredLibraryCheck> deferredLibraryChecks;
 	const EvaluationOrder order;
 	NullChecks nullChecks;
 	FunctionValues values;
@@ -89,6 +91,7 @@ private:
 	std::set<uint64_t> statementsOnlyForVariables;
 
 	void writeCalls();
+	void writeDeferredLibraryChecks();
 	void writeStores();
 	void consumeTrapsAfterCalls();
 	// Returns the address of the statement that creates an object, such as `HomePageController()`, when it already makes this call to the constructor of a superclass.

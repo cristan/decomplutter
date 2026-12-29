@@ -10,6 +10,7 @@ class DartClass;
 class DartField;
 class DartFunction;
 class DartLibrary;
+struct DeferredLibraryCheck;
 struct FnParams;
 struct VarValue;
 
@@ -24,6 +25,10 @@ public:
 	// where the private names of its own library don't work.
 	DartNames(const FnParams& params, const DartLibrary* libraryOfPrivateNames, bool isObfuscated)
 		: params(params), libraryOfPrivateNames(libraryOfPrivateNames), isObfuscated(isObfuscated) {}
+
+	// Returns the names for the code that the check is for, such as `l_ar.TranslationsAr`.
+	DartNames After(const DeferredLibraryCheck* check) const;
+	bool UsesDeferredImport() const { return check != nullptr; }
 
 	// Classes of the SDK and Flutter that dart/ doesn't declare can be named too, even when dart/ can't import them.
 	bool IsNameable(const DartClass& cls) const;
@@ -56,9 +61,12 @@ public:
 	std::optional<Expression> TearOff(const VarValue* constant, Consumed& consumed) const;
 
 private:
+	// Returns such as `l_ar.`, or an empty string when the code doesn't get the name from a deferred import.
+	std::string prefixOf(const std::string& name, const DartLibrary& library, Consumed& consumed) const;
 	std::optional<std::string> tornOffName(DartFunction& tornOff, const std::string& typeArguments, Consumed& consumed) const;
 
 	const FnParams& params;
 	const DartLibrary* libraryOfPrivateNames;
 	bool isObfuscated;
+	const DeferredLibraryCheck* check = nullptr;
 };

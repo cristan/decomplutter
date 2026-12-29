@@ -2,6 +2,7 @@
 #include "DartEmitter.h"
 #include "DartText.h"
 #include "DartTypes.h"
+#include "DeferredImport.h"
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -109,6 +110,7 @@ struct Consumed {
 	std::set<DartFunction*> namedFunctions;
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::set<LostMethod> lostMethods;
+	std::set<DeferredImport> deferredImports;
 	bool usesMathLibrary = false;
 	bool readsThis = false;
 	bool readsNamedParameterOrCapturedVariable = false;
@@ -135,6 +137,7 @@ struct Consumed {
 		namedFunctions.merge(other.namedFunctions);
 		addrsOfFunctionsToAdd.merge(other.addrsOfFunctionsToAdd);
 		lostMethods.merge(other.lostMethods);
+		deferredImports.merge(other.deferredImports);
 		usesMathLibrary |= other.usesMathLibrary;
 		readsThis |= other.readsThis;
 		readsNamedParameterOrCapturedVariable |= other.readsNamedParameterOrCapturedVariable;

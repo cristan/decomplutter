@@ -82,4 +82,8 @@ void main() {
     final failing = returnFromAwaitFor(Stream.fromFutures([fetchNumber(443)]), 1024);
     expect(await awaitForInTryCatch(Stream.fromFutures([fetchNumber(443), failing])), -1);
   });
+
+  test('deferred import', () async {
+    expect(await deferredImport(), 'Online, Naam, Apparaatnaam');
+  });
 }
