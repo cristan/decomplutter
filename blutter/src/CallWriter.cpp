@@ -37,6 +37,10 @@ bool mayHaveMethod(const DartClass& cls, const DartFunction& method) {
 	return cls.ValuesOfTypeMayRun(method) || std::ranges::any_of(cls.TypesOfObjects(), [&](const DartClass* type) { return mayDeclare(*type, method); });
 }
 
+std::string movedArgumentsComment(const DartFunction& calledFunction) {
+	return " /* constant arguments may be in " + calledFunction.NameFromAddress() + " */";
+}
+
 std::string sharedCodeComment(const DartFunction& target, bool mayBeAnotherMethod = false, const DartClass* classWithoutMethod = nullptr) {
 	if (const auto literal = target.OnlyReturnedLiteral())
 		return "/* ignores its arguments and returns " + *literal + " */";
@@ -167,7 +171,7 @@ DartFunction* CallWriter::FunctionThatMayHoldArguments(CallInstr* call) {
 
 std::string CallWriter::MovedArgumentsComment(CallInstr* call) {
 	const auto* fn = FunctionThatMayHoldArguments(call);
-	return fn != nullptr ? " /* constant arguments may be in " + fn->NameFromAddress() + " */" : "";
+	return fn != nullptr ? movedArgumentsComment(*fn) : "";
 }
 
 // Such as `super.fromReference(arg0)`.
@@ -296,7 +300,13 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 		return CallText{ DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name }, member->name };
 	const auto passed = arguments.DispatchArguments(call, *member, consumed);
 	auto dart = memberCall(*receiver, member->name, passed);
-	return dart ? std::optional(CallText{ std::move(*dart), member->name }) : std::nullopt;
+	if (!dart)
+		return std::nullopt;
+	if (const auto* fn = passed ? arguments.FunctionUsingMoreArguments(call, *member) : nullptr) {
+		consumed.addrsOfFunctionsToAdd.insert(fn->Address());
+		dart->text += movedArgumentsComment(*fn);
+	}
+	return CallText{ std::move(*dart), member->name };
 }
 
 std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const {

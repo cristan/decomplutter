@@ -526,6 +526,24 @@ bool CallArguments::LacksUsedArguments(DartFunction& fn, CallInstr* call) const 
 	return count && (*count < source->usedRequiredParameterCount || (mayLackOptionalArgument && *count < source->usedParameterCount));
 }
 
+DartFunction* CallArguments::FunctionUsingMoreArguments(GdtCallInstr* call, const DispatchedMember& member) const {
+	const auto& methods = code.App().DispatchTable().TargetsAt(call->Offset()).methods;
+	const auto called = methods.find(member);
+	// With an arguments descriptor, the function sets the arguments that the call lacks to their defaults.
+	if (called == methods.end() || argumentsInDescriptor(call))
+		return nullptr;
+	const auto registers = argumentRegistersOf(call, member);
+	const int count = code.SlotOfReceiver(call).value_or((int)(registers.certain.size() + registers.possible.size()) - 1);
+	for (const auto methodPtr : called->second) {
+		const auto& method = dart::Function::Handle(methodPtr);
+		const auto* source = code.App().GetClass(method.Owner().untag()->id())->SourceMethod(member.name);
+		auto* fn = source != nullptr && count < source->usedParameterCount ? code.App().FunctionOf(method) : nullptr;
+		if (fn != nullptr && !fn->IsStub() && fn->AsFunction()->GetAnalyzedData() == nullptr)
+			return fn->AsFunction();
+	}
+	return nullptr;
+}
+
 bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const {
 	const auto registers = fn.GetAnalyzedData() != nullptr ? explicitArgumentRegisters(fn, call) : std::nullopt;
 	return registers && std::ranges::any_of(*registers, [&](A64::Register reg) { return !fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg) && !code.IsWrittenOnlyFor(call, reg); });

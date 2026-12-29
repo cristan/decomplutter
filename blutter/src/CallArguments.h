@@ -47,6 +47,8 @@ public:
 	DartText ArgumentPart(DartFunction& fn, ILInstr* call, Consumed& consumed) { return Text(ArgumentsOf(fn, call, consumed)); }
 	// When all calls pass the same constant, the compiler can move it into the function.
 	bool LacksUsedArguments(DartFunction& fn, CallInstr* call) const;
+	// Returns a called function that isn't in dart/ yet and uses more arguments than the call passes, or null.
+	DartFunction* FunctionUsingMoreArguments(GdtCallInstr* call, const DispatchedMember& member) const;
 	bool MayPassLeftoverForIgnoredArgument(DartFunction& fn, const ILInstr* call) const;
 	std::optional<PassedArguments> ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed);
 	std::optional<PassedArguments> ArgumentsWithReceiver(DartFunction& target, CallInstr* call, Consumed& consumed);
