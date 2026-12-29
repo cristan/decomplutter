@@ -17,6 +17,9 @@ DartField::DartField(const DartClass& cls_, dart::FieldPtr ptr_) : cls(cls_), ty
 	is_late = field.is_late();
 	is_final = field.is_final();
 	is_const = field.is_const();
+#ifndef NO_SHARED_FIELD_TABLE
+	is_shared = field.is_shared();
+#endif
 	//field.is_covariant();
 
 	typePtr = field.type();

@@ -6,6 +6,9 @@
 
 class DartClass;
 
+// Set in the place of a static field in the table of shared fields, which counts from 0 like the other table.
+constexpr uint32_t kSharedFieldTable = 0x80000000;
+
 class DartField
 {
 public:
@@ -25,6 +28,7 @@ public:
 	dart::FieldPtr Ptr() const { return ptr; }
 	const std::string& Name() const { return name; }
 	uint32_t Offset() const { return offset; }
+	uint32_t TablePlace() const { return is_shared ? offset | kSharedFieldTable : offset; }
 	bool IsStatic() const { return is_static; }
 	bool IsLate() const { return is_late; }
 	bool IsFinal() const { return is_final; }
@@ -59,6 +63,7 @@ private:
 	bool is_late;
 	bool is_final;
 	bool is_const;
+	bool is_shared = false;
 	//bool is_covariant;
 	MadeInFirstProcess madeInFirstProcess;
 };

@@ -356,7 +356,7 @@ void DartApp::loadFieldsFromHeap()
 		if (dartField == nullptr)
 			dartField = addField(field);
 		if (dartField->IsStatic())
-			staticFields.emplace(dartField->Offset(), dartField);
+			staticFields.emplace(dartField->TablePlace(), dartField);
 	}
 }
 
@@ -679,8 +679,8 @@ void DartApp::loadFromObjectPool()
 				const auto existingField = std::ranges::find(dartCls->Fields(), field.ptr(), &DartField::Ptr);
 				auto dartField = existingField != dartCls->Fields().end() ? *existingField : addField(field);
 				if (dartField->IsStatic()) {
-					ASSERT(!staticFields.contains(dartField->Offset()));
-					staticFields[dartField->Offset()] = dartField;
+					ASSERT(!staticFields.contains(dartField->TablePlace()));
+					staticFields[dartField->TablePlace()] = dartField;
 				}
 			}
 			walkObject(obj);

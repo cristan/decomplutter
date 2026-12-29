@@ -60,7 +60,7 @@ std::optional<LateFieldRead> lateFieldReadWithoutPhi(const FunctionInstructions&
 
 bool RunsLateFieldInitializer(ILInstr* il) {
 	return IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
-		|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub");
+		|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub") || IsCallTo(il, "InitSharedLateStaticFieldStub");
 }
 
 std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code, SsaValue* value) {

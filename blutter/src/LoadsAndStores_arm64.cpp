@@ -234,6 +234,30 @@ std::unique_ptr<LoadInt32Instr> FunctionAnalyzer::processLoadInt32FromBoxOrSmiIn
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadFieldTableInstr(AsmIterator& insn)
 {
+#ifndef NO_SHARED_FIELD_TABLE
+	if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && insn.ops(1).mem.disp == AOT_Thread_shared_field_table_values_offset) {
+		// ldr  x0, [x26, #0x80]  (Thread::shared_field_table_values)
+		// add  x17, x0, #0x60    ; none for the first field, two for a large offset
+		// ldar x0, [x17]
+		auto address_reg = insn.ops(0).reg;
+		uint32_t load_offset = 0;
+		InsnMarker marker(insn);
+		++insn;
+
+		while (insn.id() == ARM64_INS_ADD && insn.ops(0).reg == CSREG_DART_TMP2 && insn.ops(1).reg == address_reg && insn.ops(2).type == ARM64_OP_IMM) {
+			load_offset += insn.ops(2).imm << (insn.ops(2).shift.type == ARM64_SFT_LSL ? insn.ops(2).shift.value : 0);
+			address_reg = insn.ops(0).reg;
+			++insn;
+		}
+
+		if (insn.id() != ARM64_INS_LDAR || insn.ops(1).mem.base != address_reg)
+			return nullptr;
+		const auto dstReg = A64::Register{ insn.ops(0).reg };
+		++insn;
+		return std::make_unique<LoadStaticFieldInstr>(insn.Wrap(marker.Take()), dstReg, (load_offset >> 1) | kSharedFieldTable);
+	}
+#endif
+
 	if (insn.id() == ARM64_INS_LDR && insn.ops(1).mem.base == CSREG_DART_THR && insn.ops(1).mem.disp == AOT_Thread_field_table_values_offset) {
 		// LoadStaticFieldInstr::EmitNativeCode()
 		// 0x21cb80: ldr  x0, [x26, #0x68]  (Thread::field_table_values)

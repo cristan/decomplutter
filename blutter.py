@@ -106,6 +106,11 @@ def find_compat_macro(dart_version: str, no_analysis: bool):
         if mm.find(b'IsUnknownDartCode') != -1 and mm.find(b'if (IsUnknownDartCode(code)) return kUwordMax;') == -1:
             macros.append('-DUNKNOWN_DART_CODE_HAS_PAYLOAD=1')
     
+    with open(os.path.join(vm_path, 'thread.h'), 'rb') as f:
+        mm = mmap.mmap(f.fileno(), 0, access = mmap.ACCESS_READ)
+        if mm.find(b'shared_field_table_values_offset()') == -1:
+            macros.append('-DNO_SHARED_FIELD_TABLE=1')
+
     if no_analysis:
         macros.append('-DNO_CODE_ANALYSIS=1')
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "DartField.h"
 #include "Disassembler.h"
 #include "VarValue.h"
 
@@ -740,7 +741,7 @@ public:
 	virtual RegisterEffect ForwardingEffect() const { return { .written = dstReg }; }
 
 	virtual std::string ToString() {
-		return std::format("{} = LoadStaticField({:#x})", dstReg.Name(), fieldOffset);
+		return std::format("{} = Load{}StaticField({:#x})", dstReg.Name(), fieldOffset & kSharedFieldTable ? "Shared" : "", fieldOffset & ~kSharedFieldTable);
 	}
 
 	A64::Register dstReg;

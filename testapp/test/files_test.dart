@@ -9,4 +9,8 @@ void main() {
   test('tells whether a folder is a Dart package', () {
     expect([folderHasPubspec('.'), folderHasPubspec('lib')], [true, false]);
   });
+
+  test('read of a static field that isolates share', () {
+    expect(fileExists(executablePath()), true);
+  });
 }

@@ -9,8 +9,13 @@ bool fileExists(String path) => File(path).existsSync();
 @neverInline
 bool folderHasPubspec(String path) => File('$path/pubspec.yaml').existsSync();
 
+// `Platform.resolvedExecutable` is a static late field that isolates share.
+@neverInline
+String executablePath() => Platform.resolvedExecutable;
+
 @entryPoint
 void exerciseFiles() {
   use(fileExists(unknown()));
   use(folderHasPubspec(unknown()));
+  use(executablePath());
 }
