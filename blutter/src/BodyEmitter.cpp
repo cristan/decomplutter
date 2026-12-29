@@ -182,6 +182,9 @@ std::vector<DartStatement> BodyEmitter::Statements() {
 	const auto writtenAddrs = InstructionAddrsOf(statements);
 	if (cfg.HasCatchBlock() && std::ranges::any_of(code.All(), [&](const auto& il) { return code.MayThrow(il) && !writtenAddrs.contains(il->Start()) && !functionStatements.NeedsNoStatement(il->Start()); }))
 		allTriesWritten = false;
+	statements = WithFinallyClauses(std::move(statements));
+	if (!asmWriter.MixesInAssembly() && HasUncaughtErrors(statements))
+		allTriesWritten = false;
 	return WithChoicesAsValues(WithDeclarationsBeforeTry(std::move(statements)));
 }
 
@@ -417,7 +420,7 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 		});
 	};
 	const bool hasUncaughtCall = std::any_of(first, afterLast, throwsUncaughtError);
-	if ((hasUncaughtCall && !asmWriter.MixesInAssembly()) || std::ranges::any_of(addrsInTry, isUsedElsewhere)) {
+	if (std::ranges::any_of(addrsInTry, isUsedElsewhere)) {
 		allTriesWritten = false;
 		return statements;
 	}
@@ -734,6 +737,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 	returned.instructionAddrs.insert(retAddr->second);
 	if (code.Function().HasOnlyReturnsWithoutValue()) {
 		returned.text = ReturnWithoutValue;
+		returned.returnsConstant = true;
 		out.push_back(std::move(returned));
 		return;
 	}
@@ -790,5 +794,6 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 	consumed.add(value);
+	returned.returnsConstant = value.kind != ReturnValueKind::Param;
 	appendReturn(literal(value.text));
 }

@@ -64,6 +64,154 @@ bool areSame(const std::vector<DartStatement>& statements, const std::vector<Dar
 	});
 }
 
+bool containsKind(const std::vector<DartStatement>& statements, DartStatement::Kind kind) {
+	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
+		return statement.kind == kind || containsKind(statement.body, kind) || containsKind(statement.elseBody, kind);
+	});
+}
+
+bool jumpsOut(const std::vector<DartStatement>& statements, std::set<int> targetsAround = {}) {
+	return std::ranges::any_of(statements, [&](const DartStatement& statement) {
+		if (statement.kind == DartStatement::Break || statement.kind == DartStatement::BreakLoop || statement.kind == DartStatement::Continue)
+			return !targetsAround.contains(statement.block);
+		auto targets = targetsAround;
+		if (statement.kind == DartStatement::Loop || statement.kind == DartStatement::Labeled || statement.kind == DartStatement::Switch)
+			targets.insert(statement.block);
+		return jumpsOut(statement.body, targets) || jumpsOut(statement.elseBody, targets);
+	});
+}
+
+// The statements of a `finally`, which the compiler copied to each way out of the `try`.
+struct CopiedCleanup {
+	std::vector<DartStatement> statements;
+	// The addresses of the instructions of the removed copies.
+	std::set<uint64_t> addrsOfCopies = {};
+
+	// Removes the copy that starts at `first`, unless a `try` catches its errors.
+	bool RemoveCopy(std::vector<DartStatement>& from, size_t first, const DartStatement* tryAround) {
+		if (first + statements.size() > from.size())
+			return false;
+		const auto begin = from.begin() + first;
+		const std::vector<DartStatement> copy(begin, begin + statements.size());
+		if (!areSame(statements, copy))
+			return false;
+		const auto addrs = InstructionAddrsOf(copy);
+		const auto isIn = [&](const std::set<uint64_t>& others) { return std::ranges::any_of(addrs, [&](uint64_t addr) { return others.contains(addr); }); };
+		if (tryAround != nullptr && (isIn(tryAround->caughtAddrs) || !isIn(tryAround->uncaughtAddrs)))
+			return false;
+		from.erase(begin, begin + statements.size());
+		addrsOfCopies.insert(addrs.begin(), addrs.end());
+		return true;
+	}
+
+	// Removes the copy before each `return` in the body of the `try` or of its catch clause.
+	bool RemoveCopiesBeforeReturns(std::vector<DartStatement>& from, const DartStatement& tryAround) {
+		for (size_t i = 0; i < from.size(); ++i) {
+			auto& statement = from[i];
+			if (statement.kind == DartStatement::Try) {
+				if (containsKind({ statement }, DartStatement::Return))
+					return false;
+				continue;
+			}
+			if (!RemoveCopiesBeforeReturns(statement.body, tryAround) || !RemoveCopiesBeforeReturns(statement.elseBody, tryAround))
+				return false;
+			if (statement.kind != DartStatement::Return)
+				continue;
+			const bool mayThrow = std::ranges::any_of(statement.instructionAddrs, [&](uint64_t addr) { return tryAround.caughtAddrs.contains(addr) || tryAround.uncaughtAddrs.contains(addr); });
+			if (mayThrow || i < statements.size() || !RemoveCopy(from, i - statements.size(), &tryAround))
+				return false;
+			i -= statements.size();
+		}
+		return true;
+	}
+};
+
+void eraseAddrsCaughtInside(std::set<uint64_t>& addrs, const std::vector<DartStatement>& statements) {
+	for (const auto& statement : statements) {
+		if (statement.kind == DartStatement::Try)
+			for (const uint64_t addr : InstructionAddrsOf(statement.body))
+				if (!statement.uncaughtAddrs.contains(addr))
+					addrs.erase(addr);
+		eraseAddrsCaughtInside(addrs, statement.body);
+		eraseAddrsCaughtInside(addrs, statement.elseBody);
+	}
+}
+
+// Removes the copies from the body of a `try` or of its catch clause, unless it has other errors that the `try` doesn't catch.
+bool removeCopies(CopiedCleanup& cleanup, std::vector<DartStatement>& body, const DartStatement& tryAround) {
+	if (jumpsOut(body) || !cleanup.RemoveCopiesBeforeReturns(body, tryAround))
+		return false;
+	auto uncaughtAddrs = tryAround.uncaughtAddrs;
+	eraseAddrsCaughtInside(uncaughtAddrs, body);
+	return std::ranges::all_of(uncaughtAddrs, [&](uint64_t addr) { return cleanup.addrsOfCopies.contains(addr); });
+}
+
+// Returns whether the clauses are only a `catch` that runs some code and rethrows.
+bool isCleanup(const std::vector<DartStatement>& clauses) {
+	return clauses.size() == 1 && clauses.front().text == DartText("catch (_)") && clauses.front().body.size() > 1 && clauses.front().body.back().text == Rethrow;
+}
+
+// Returns the `try` that a catch clause starts with, when that only reruns the errors of the clause after some code.
+DartStatement* cleanupTryOf(std::vector<DartStatement>& clauses) {
+	// Other errors than those of an `on` clause skip the code.
+	if (clauses.size() != 1 || clauses.front().text.WithoutPrefix("on ") || clauses.front().body.empty())
+		return nullptr;
+	DartStatement& first = clauses.front().body.front();
+	return first.kind == DartStatement::Try && isCleanup(first.elseBody) ? &first : nullptr;
+}
+
+// Removes the copies from a catch clause that starts with such a `try`, whose body it then takes the place of.
+bool removeCopiesFromClause(CopiedCleanup& cleanup, std::vector<DartStatement>& clause) {
+	DartStatement tryStatement = std::move(clause.front());
+	clause.erase(clause.begin());
+	if (!removeCopies(cleanup, tryStatement.body, tryStatement))
+		return false;
+	if (!clause.empty()) {
+		if (!CanReachEnd(tryStatement.body) || !cleanup.RemoveCopy(clause, 0, nullptr) || clause.size() != 1 || !clause.front().returnsConstant)
+			return false;
+		tryStatement.body.push_back(std::move(clause.front()));
+	}
+	clause = std::move(tryStatement.body);
+	return true;
+}
+
+// Gives the `try` at `index` a `finally`, when every other way out of it also runs the code of a rethrowing `catch (_)`.
+void addFinally(std::vector<DartStatement>& statements, size_t index) {
+	DartStatement tryStatement = statements[index];
+	auto& clauses = tryStatement.elseBody;
+	DartStatement* tryOfClause = cleanupTryOf(clauses);
+	if (tryOfClause == nullptr && !isCleanup(clauses))
+		return;
+	std::vector<DartStatement> rethrowing = (tryOfClause != nullptr ? tryOfClause->elseBody : clauses).front().body;
+	const auto rethrowAddrs = std::move(rethrowing.back().instructionAddrs);
+	rethrowing.pop_back();
+	CopiedCleanup cleanup{ std::move(rethrowing) };
+
+	bool reachesEnd = CanReachEnd(tryStatement.body);
+	if (!removeCopies(cleanup, tryStatement.body, tryStatement))
+		return;
+	if (tryOfClause != nullptr) {
+		if (!removeCopiesFromClause(cleanup, clauses.front().body))
+			return;
+		reachesEnd |= CanReachEnd(clauses.front().body);
+	}
+	else
+		clauses.clear();
+	std::vector<DartStatement> statementsAfter(statements.begin() + index + 1, statements.end());
+	if (reachesEnd ? !cleanup.RemoveCopy(statementsAfter, 0, nullptr) : cleanup.addrsOfCopies.empty())
+		return;
+
+	auto& first = cleanup.statements.front();
+	first.instructionAddrs.insert(cleanup.addrsOfCopies.begin(), cleanup.addrsOfCopies.end());
+	first.instructionAddrs.insert(rethrowAddrs.begin(), rethrowAddrs.end());
+	clauses.push_back({ .kind = DartStatement::Finally, .text = "finally", .body = std::move(cleanup.statements) });
+	tryStatement.caughtAddrs.clear();
+	tryStatement.uncaughtAddrs.clear();
+	statements.erase(statements.begin() + index, statements.end());
+	statements.push_back(std::move(tryStatement));
+	std::ranges::move(statementsAfter, std::back_inserter(statements));
+}
+
 bool replaceBreak(std::vector<DartStatement>& statements, int block, std::vector<DartStatement>&& codeOfBlock) {
 	for (auto statement = statements.begin(); statement != statements.end(); ++statement) {
 		if (jumpsTo(*statement, DartStatement::Break, block)) {
@@ -206,6 +354,7 @@ std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, 
 			break;
 		case DartStatement::Case:
 		case DartStatement::Catch:
+		case DartStatement::Finally:
 			break;
 		case DartStatement::BreakLoop:
 		case DartStatement::Continue:
@@ -239,6 +388,7 @@ bool CanReachEnd(const std::vector<DartStatement>& statements) {
 		return CanReachEnd(last.body);
 	case DartStatement::Loop:
 		return last.condition || last.value.text != DartText() || containsJump(last.body, DartStatement::BreakLoop, last.block);
+	case DartStatement::Finally:
 	case DartStatement::Return:
 	case DartStatement::Break:
 	case DartStatement::BreakLoop:
@@ -266,6 +416,22 @@ std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statemen
 		addrs.merge(InstructionAddrsOf(statement.elseBody));
 	}
 	return addrs;
+}
+
+bool HasUncaughtErrors(const std::vector<DartStatement>& statements) {
+	return std::ranges::any_of(statements, [](const DartStatement& statement) {
+		return !statement.uncaughtAddrs.empty() || HasUncaughtErrors(statement.body) || HasUncaughtErrors(statement.elseBody);
+	});
+}
+
+std::vector<DartStatement> WithFinallyClauses(std::vector<DartStatement> statements) {
+	for (size_t i = 0; i < statements.size(); ++i) {
+		if (statements[i].kind == DartStatement::Try)
+			addFinally(statements, i);
+		statements[i].body = WithFinallyClauses(std::move(statements[i].body));
+		statements[i].elseBody = WithFinallyClauses(std::move(statements[i].elseBody));
+	}
+	return statements;
 }
 
 static void countReads(const std::vector<DartStatement>& statements, std::map<std::string, int>& readCounts) {

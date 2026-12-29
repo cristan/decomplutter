@@ -6,6 +6,7 @@
 #include <vector>
 
 inline const DartText ReturnWithoutValue = "return;";
+inline const DartText Rethrow = "rethrow;";
 
 struct DartStatement {
 	enum Kind {
@@ -21,8 +22,9 @@ struct DartStatement {
 		Loop,       // body, which repeats while condition holds, for each event of the stream in value with the variable that text declares, or until a BreakLoop when it has neither
 		BreakLoop,
 		Continue,
-		Try,        // body, with its Catch statements in elseBody
+		Try,        // body, with its Catch statements and Finally in elseBody
 		Catch,      // body when the `try` before it throws, with its type and variables in text
+		Finally,    // body, after the `try` before it however that ends
 	} kind;
 	DartText text;
 	std::vector<std::string> variables = {};
@@ -31,6 +33,8 @@ struct DartStatement {
 	std::optional<Condition> condition;
 	std::vector<std::string> constants = {};
 	bool isDefault = false;
+	// Set for a `return` without a value or with a constant.
+	bool returnsConstant = false;
 	// The block of the code after the Labeled or Switch statement, the loop's header, or the catch block of a Try.
 	int block = -1;
 	std::vector<DartStatement> body;
@@ -65,6 +69,11 @@ std::vector<DartStatement> WithEqualCasesMerged(std::vector<DartStatement> cases
 bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block);
 
 std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock);
+
+bool HasUncaughtErrors(const std::vector<DartStatement>& statements);
+
+// Writes `finally` for code that the compiler copied to each way out of a `try`.
+std::vector<DartStatement> WithFinallyClauses(std::vector<DartStatement> statements);
 
 // Moves a variable's declaration to before the `try` when code outside the `try` body reads it.
 std::vector<DartStatement> WithDeclarationsBeforeTry(std::vector<DartStatement> statements);

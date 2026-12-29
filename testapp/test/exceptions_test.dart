@@ -36,6 +36,17 @@ void main() {
     expect(log, ['parsed 53317', 'parsed 1.18.1']);
   });
 
+  test('return after finally', () {
+    final log = <String>[];
+    expect(lengthAfterFinally(log, '1.18.1'), 2);
+  });
+
+  test('finally', () {
+    final log = <String>[];
+    expect([returnInTryCatchFinally(log, '-1'), returnInTryCatchFinally(log, '53317'), returnInTryCatchFinally(log, '1.18.1')], ['negative', 'positive', 'invalid']);
+    expect(log, ['-1', '53317', 'failed: FormatException: Invalid radix-10 number (at character 1)\n1.18.1\n^\n', '1.18.1']);
+  });
+
   test('logs why text is no number, and passes the error on', () {
     final log = <String>[];
     expect(rethrowException(log, '53317'), 53317);

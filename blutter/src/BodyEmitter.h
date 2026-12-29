@@ -28,8 +28,6 @@ struct TableSwitch {
 	std::set<SsaValue*> valuesRead;
 };
 
-inline const DartText Rethrow = "rethrow;";
-
 // The Dart of a value a function returns that it computes, and what EmitterStats counts it as.
 struct ComputedReturn {
 	Expression value;

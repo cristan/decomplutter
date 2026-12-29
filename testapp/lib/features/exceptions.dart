@@ -101,6 +101,33 @@ int tryFinally(List<String> log, String text) {
 }
 
 @neverInline
+String returnInTryCatchFinally(List<String> log, String text) {
+  try {
+    if (int.parse(text) < 0) {
+      return 'negative';
+    }
+    return 'positive';
+  } catch (error) {
+    log.add('failed: $error');
+    return 'invalid';
+  } finally {
+    log.add(text);
+  }
+}
+
+@neverInline
+int lengthAfterFinally(List<String> log, String text) {
+  try {
+    return int.parse(text);
+  } catch (error) {
+    log.add('failed');
+  } finally {
+    log.add(text);
+  }
+  return log.length;
+}
+
+@neverInline
 int rethrowException(List<String> log, String text) {
   try {
     return int.parse(text);
@@ -171,6 +198,8 @@ void exerciseExceptions() {
   use(passCaughtStackTraceOn(unknown()));
   use(tryFinally(unknown(), unknown()));
   use(rethrowException(unknown(), unknown()));
+  use(lengthAfterFinally(unknown(), unknown()));
+  use(returnInTryCatchFinally(unknown(), unknown()));
   use(throwWithStackTrace(unknown()));
   use(tryBeforeLoop(unknown(), unknown()));
   use(tryInLoop(unknown()));
