@@ -44,6 +44,7 @@ public:
 	const std::vector<FieldsConstructorCall>& FieldsConstructorCalls() const { return fieldsConstructorCalls; }
 	// Returns whether the call is to a constructor that Dart also runs without `super(…)` in the source: an unnamed one of a superclass, without arguments.
 	bool IsImplicitSuperConstructorCall(CallInstr* call);
+	bool IsImplicitSuperConstructorCallOnThis(CallInstr* call, Consumed& consumed);
 	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
 	std::string MovedArgumentsComment(CallInstr* call);
 
@@ -80,6 +81,8 @@ private:
 	// when the app has lost the name of the one that is called.
 	DartFunction* calledFunction(CallInstr* call);
 
+	bool mayConstructSuperclassOfThis(CallInstr* call);
+	bool isImplicitConstructorCall(const DartClass& cls, CallInstr* call);
 	std::optional<DartCall> superConstructorCall(CallInstr* call, Consumed& consumed);
 	// Such as `TranslationProvider(LocaleSettings.instance)`, when the compiler inlined that constructor but not that of a superclass.
 	std::optional<DartCall> constructorCallWithSuperArguments(const DartClass& cls, DartFunction& superConstructor, CallInstr* call, SsaValue* object, Consumed& consumed);

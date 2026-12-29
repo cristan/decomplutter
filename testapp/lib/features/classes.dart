@@ -574,6 +574,14 @@ NamedMapper? implicitSuperConstructorCallInTry(String id) {
   }
 }
 
+class SortedMapper extends NamedMapper {
+  @neverInline
+  SortedMapper(super.id);
+}
+
+@neverInline
+NamedMapper implicitSuperConstructorCallInConstructor(String id) => SortedMapper(id);
+
 class TrayIcon {
   bool isShown = false;
 
@@ -1041,6 +1049,7 @@ void exerciseClasses() {
   use(implicitSuperConstructorCall(unknown()).subtypes);
   use(implicitSuperConstructorCall(unknown()).id);
   use(implicitSuperConstructorCallInTry(unknown())?.id);
+  use(implicitSuperConstructorCallInConstructor(unknown()).id);
   final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
   callsOfMethodsWithEqualCode(desktop);
   use(fieldOfLateFieldOnEachPath(desktop, unknown()));

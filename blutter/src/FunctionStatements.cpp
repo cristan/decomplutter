@@ -286,6 +286,12 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
+		if (calls.IsImplicitSuperConstructorCallOnThis(call, callConsumed)) {
+			callConsumed.instructions.insert(call->Start());
+			consumed.merge(callConsumed);
+			addrsNeedingNoStatement.insert(callConsumed.instructions.begin(), callConsumed.instructions.end());
+			continue;
+		}
 		if (const auto creationAddr = objectCreationMaking(call)) {
 			callAt.at(*creationAddr).text += calls.MovedArgumentsComment(call);
 			callConsumed.instructions.insert(call->Start());

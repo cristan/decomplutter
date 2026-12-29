@@ -173,11 +173,7 @@ std::string CallWriter::MovedArgumentsComment(CallInstr* call) {
 
 // Such as `super.fromReference(arg0)`.
 std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consumed& consumed) {
-	// The compiler merges functions with equal code, so a later call of that code on `this` can be of a method.
-	const auto callsSameCodeOnThis = [&](ILInstr* il) {
-		return il->Kind() == ILInstr::Call && static_cast<CallInstr*>(il)->GetFunction() == call->GetFunction() && contexts.IsThis(code.FirstArgument(il));
-	};
-	if (!code.Function().IsGenerativeConstructor() || code.AnyInstructionBetween(code.All().front()->Start(), call->Start(), callsSameCodeOnThis))
+	if (!mayConstructSuperclassOfThis(call))
 		return std::nullopt;
 	const auto callable = call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode();
 	const auto constructorOf = [&](const DartClass* cls) -> DartFunction* {
@@ -199,10 +195,30 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 
 bool CallWriter::IsImplicitSuperConstructorCall(CallInstr* call) {
 	const auto* cls = code.ClassOfObjectConstructedBy(call);
-	if (cls == nullptr)
+	return cls != nullptr && isImplicitConstructorCall(*cls, call);
+}
+
+bool CallWriter::IsImplicitSuperConstructorCallOnThis(CallInstr* call, Consumed& consumed) {
+	if (call->GetFunction() == nullptr || call->GetFunction()->IsStub() || !mayConstructSuperclassOfThis(call) || !contexts.IsThis(code.FirstArgument(call))
+		|| !isImplicitConstructorCall(*contexts.ThisClass(), call) || !MovedArgumentsComment(call).empty())
 		return false;
+	// Before Dart 3.4, `this` is pushed on the stack.
+	if (const auto slot = code.SlotOfFirstStackArgument(call))
+		consumed.instructions.insert(code.ReadOfStackArgument(call, *slot)->addr);
+	return true;
+}
+
+bool CallWriter::mayConstructSuperclassOfThis(CallInstr* call) {
+	// The compiler merges functions with equal code, so a later call of that code on `this` can be of a method.
+	const auto callsSameCodeOnThis = [&](ILInstr* il) {
+		return il->Kind() == ILInstr::Call && static_cast<CallInstr*>(il)->GetFunction() == call->GetFunction() && contexts.IsThis(code.FirstArgument(il));
+	};
+	return code.Function().IsGenerativeConstructor() && !code.AnyInstructionBetween(code.All().front()->Start(), call->Start(), callsSameCodeOnThis);
+}
+
+bool CallWriter::isImplicitConstructorCall(const DartClass& cls, CallInstr* call) {
 	const auto callable = call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode();
-	for (auto* superclass = cls->Parent(); superclass != nullptr; superclass = superclass->Parent()) {
+	for (auto* superclass = cls.Parent(); superclass != nullptr; superclass = superclass->Parent()) {
 		const auto constructor = std::ranges::find_if(callable, [&](const DartFunction* fn) { return &fn->Class() == superclass && fn->IsGenerativeConstructor() && fn->ConstructorName().empty(); });
 		if (constructor != callable.end()) {
 			Consumed argumentsConsumed;

@@ -219,6 +219,10 @@ void main() {
     expect(implicitSuperConstructorCallInTry('FileInfo')?.id, 'FileInfo');
   });
 
+  test('leaves out a super constructor call that a constructor implies', () {
+    expect(implicitSuperConstructorCallInConstructor('FileInfo').id, 'FileInfo');
+  });
+
   test('writes the name of a method called on an object of one of two classes', () {
     expect(callOnEitherObject(neverConstant(true), '0.0.0.0', 53317), 'https://0.0.0.0:53317');
     expect(callOnEitherObject(neverConstant(false), '0.0.0.0', 53317), 'http://0.0.0.0:53317');
