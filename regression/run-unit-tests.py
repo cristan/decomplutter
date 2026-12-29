@@ -43,6 +43,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function reads at offset 303': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListWithoutIndexCheck\((?:(?!^}|\b303\b)[\s\S])*^}', re.M)),
     'that the function reads 2 bytes at once': ('collections.dart', re.compile(r'^  (?:\w+ )?typedListReadWithTwoSizes\((?:(?!^  }|ldurh)[\s\S])*^  }', re.M)),
     'that the function accesses several bytes instead of an element': ('collections.dart', re.compile(r'^  (?:\w+ )?(?:twoBytesReadAtIndex|fourBytesReadAtTwoOffsets|fourBytesWritten)\((?:(?!^  })[\s\S])*?field_8\[', re.M)),
+    'that the index counts bytes': ('collections.dart', re.compile(r'^  (?:\w+ )?twoBytesReadAtIndex\((?:(?!^  })[\s\S])*?; TypedUnsigned_2"', re.M)),
     'that the function compares the month with 2': ('date_time.dart', re.compile(r'^\w+ isLeapYear\((?:(?!^})[\s\S])*?asm\("cmp w\d+, #4"', re.M)),
     'which class the function compares the text with': ('strings.dart', re.compile(r'^\w+ startsWithBullet\((?:(?!^})[\s\S])*?asm\("cmp w\d+, #\w+"', re.M)),
     'that the function reads element 70': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListParameterAtLargeOffset\((?:(?!^}|\[70\])[\s\S])*^}', re.M)),

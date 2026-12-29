@@ -899,10 +899,9 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
 			const auto idxShiftVal = arrayOp.SizeLog2();
 			arrayOp.hasSmiIndex = isSmiExtended && shift.value + 1 == idxShiftVal;
 			arrayOp.hasUnscaledIndex = !arrayOp.hasSmiIndex && shift.value != idxShiftVal;
+			INSN_ASSERT(!arrayOp.hasUnscaledIndex || shift.value == 0);
 			if (arrayOp.arrType == ArrayOp::List || arrayOp.arrType == ArrayOp::Unknown) {
-				// A register index is the shape of an array access; a shift that matches no
-				// known element size (a SIMD lane) still leaves it one, so take it without
-				// the shift check.
+				// A register index is the shape of an array access, also when it counts bytes.
 			}
 			else if (shift.value == idxShiftVal) {
 				// nothing to do

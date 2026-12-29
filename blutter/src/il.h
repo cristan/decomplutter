@@ -617,6 +617,7 @@ struct ArrayOp {
 	bool isLoad; // else isStore
 	ArrayType arrType;
 	bool hasSmiIndex = false;
+	// Whether the index counts bytes, although the elements are larger.
 	bool hasUnscaledIndex = false;
 	// Whether the array's register holds the address of element 0 instead of the object.
 	bool isAtDataPointer = false;
@@ -626,14 +627,20 @@ struct ArrayOp {
 
 	bool IsArrayOp() const { return size != 0; }
 	uint8_t SizeLog2() const {
+		if (size == 16) return 4;
 		if (size == 8) return 3;
 		if (size == 4) return 2;
 		if (size == 2) return 1;
 		if (size == 1) return 0;
 		return 255;
 	}
-	// TODO: correct List type or typed_data type (Int32x4, ...)
 	std::string ToString() {
+		return typeName() + (hasUnscaledIndex ? ", index in bytes" : "");
+	}
+
+private:
+	// TODO: correct List type or typed_data type (Int32x4, ...)
+	std::string typeName() const {
 		switch (arrType) {
 		case List: return std::format("List_{}", size);
 		case TypedUnknown: return std::format("TypeUnknown_{}", size);
