@@ -44,6 +44,8 @@ public:
 	const DartClass* ClassOfArgument(SsaValue* value);
 	// Leaves out the members that the receiver's class or the arguments rule out.
 	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
+	const DartClass* ClassOfReceiver(const GdtCallInstr* call);
+	std::vector<PassedArgument> ArgumentsAfterReceiver(const GdtCallInstr* call);
 
 	bool HasSignature() const { return !signature.IsNull(); }
 	bool IsKnownClosure(SsaValue* value) const;
@@ -87,9 +89,7 @@ private:
 	// Returns the closest shared superclass of the classes that earlier branches leave, or null when they rule out none.
 	const DartClass* remainingClassAt(SsaValue* object, uint64_t addr);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
-	const DartClass* classOfReceiver(const GdtCallInstr* call);
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call);
-	std::vector<PassedArgument> argumentsAfterReceiver(const GdtCallInstr* call);
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	const dart::AbstractType& declaredTypeOfParameter(SsaValue* value) const;

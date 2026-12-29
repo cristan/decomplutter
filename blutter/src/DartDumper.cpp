@@ -244,7 +244,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		}
 		for (const auto& il : code.All())
 			if (il->Kind() == ILInstr::GdtCall)
-				if (const auto* call = static_cast<const GdtCallInstr*>(il); statements.Values().Types().MembersCalledBy(call).size() != 1)
+				if (const auto* call = static_cast<const GdtCallInstr*>(il); context.sdkMemberAtOffset.contains(call->Offset()) || statements.Values().Types().MembersCalledBy(call).size() != 1)
 					result.offsetsOfUnknownMethods.insert(call->Offset());
 		const FunctionAssembly assembly(code, statements.Values().Types(), contexts, [&](const AsmText& asmText) { return annotationOf(asmText); });
 		const bool isFinished = result.decompiledBody && std::ranges::none_of(result.decompiledBody->statements, &DartText::HasUnknownArguments);

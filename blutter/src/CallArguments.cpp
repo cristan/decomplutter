@@ -134,7 +134,8 @@ DartText CallArguments::commentOnPossibleArguments(ILInstr* call, std::span<cons
 
 CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCallInstr* call, const DispatchedMember& member) const {
 	const auto& passed = decompilationContext.argumentsOfDispatchCall.at(call->Start());
-	const auto count = decompilationContext.dispatchedMembers.ArgumentCountOf(member, call->Offset());
+	const auto* sdkMember = decompilationContext.SdkMemberCalledBy(call);
+	const auto count = sdkMember != nullptr ? sdkMember->argumentCount : decompilationContext.dispatchedMembers.ArgumentCountOf(member, call->Offset());
 	DispatchRegisters registers;
 	auto& [certain, possible] = registers;
 	const auto add = [&](const std::vector<A64::Register>& inOrder, int certainCount) {

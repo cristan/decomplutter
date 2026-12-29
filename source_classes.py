@@ -272,6 +272,16 @@ class DartSource:
             layers.append(mixed_in)
         return layers + [declaration]
 
+    def supertypes(self, declaration: Declaration) -> list[Declaration]:
+        """Returns the declaration and everything that it extends, mixes in or implements."""
+        found = [declaration]
+        for current in found:
+            for name in [current.superclass, *current.mixins, *current.interfaces]:
+                supertype = self.class_named(current.library, name) if name else None
+                if supertype is not None and not any(supertype is known for known in found):
+                    found.append(supertype)
+        return found
+
     def fields(self, declaration: Declaration) -> list[tuple[Declaration, Field]]:
         return [(layer, declared) for layer in self.layers(declaration) or [] for declared in layer.fields if not layer.library.is_dropped(declared)]
 
@@ -727,10 +737,60 @@ def native_functions(library: Library) -> list[tuple[str, str, str, str, str]]:
              ' '.join(parameter.name for parameter in function.parameters if parameter.is_named)) for class_name, name, function in functions if function.native_name]
 
 
+def instance_members(declaration: Declaration) -> dict[str, Function | Field]:
+    """Returns the instance members by name, which ends in `=` for a setter."""
+    return {function.name + ('=' if function.accessor == 'set' else ''): function for function in declaration.functions if not function.is_static} \
+        | {name: declared for declared in declaration.fields for name in (declared.name, declared.name + '=')}
+
+
+def kind_of_result(type_name: str) -> str:
+    name = type_name.split('<')[0].removesuffix('?')
+    return name if name == 'bool' else 'maybe bool' if name in ('', 'dynamic', 'Object', 'FutureOr') else ''
+
+
+def only_throws(declaration: Declaration, member: Function | Field) -> bool:
+    throwing = {'throw'} | {function.name for function in declaration.functions if function.type == 'Never'}
+    return isinstance(member, Function) and bool(member.used_names & throwing) and not member.used_names & {'return', 'if', 'for', 'while', 'switch', 'try', 'this'}
+
+
+def dispatched_member_lines(source: DartSource) -> dict[tuple[str, str], list[tuple]]:
+    """Returns the lines about supertypes, layers and instance members, by library and class of the Dart SDK."""
+    declarations = [declaration for library in source.all_libraries() if library.uri.startswith('dart:') for declaration in library.declarations.values() if declaration.is_fully_parsed]
+    members = {(declaration.library.uri, declaration.name): instance_members(declaration) for declaration in declarations}
+    selectors = {}
+
+    def selector_of(member: tuple[str, str, str]) -> tuple[str, str, str]:
+        while selectors.get(member, member) != member:
+            member = selectors[member]
+        return member
+
+    supertypes = {(declaration.library.uri, declaration.name): [(supertype.library.uri, supertype.name) for supertype in source.supertypes(declaration) if (supertype.library.uri, supertype.name) in members] for declaration in declarations}
+    for classes in supertypes.values():
+        furthest = {name: cls for cls in classes for name in members[cls]}
+        for cls in classes:
+            for name in members[cls]:
+                selectors[selector_of((*cls, name))] = selector_of((*furthest[name], name))
+    lines = {}
+    for declaration in declarations:
+        cls = (declaration.library.uri, declaration.name)
+        lines[cls] = [('supertype', *supertype) for supertype in supertypes[cls]]
+        lines[cls] += [('layer', layer.library.uri, layer.name) for layer in source.layers(declaration) or []]
+        for name, member in members[cls].items():
+            if name in members['dart:core', 'Object']:
+                continue
+            uri, class_name, _ = selector_of((*cls, name))
+            is_getter = not name.endswith('=') and (isinstance(member, Field) or member.accessor == 'get')
+            is_generic = isinstance(member, Function) and member.is_generic
+            body = 'none' if isinstance(member, Function) and member.is_abstract else 'throws' if only_throws(declaration, member) else ''
+            lines[cls].append(('member', name, 'getter' if is_getter else '', 'generic' if is_generic else '', f'{class_name}.{name} of {uri}', body, kind_of_result(member.type)))
+    return lines
+
+
 def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     """Returns the lines that readSourceClasses in SourceClasses.cpp reads, which describe the classes of the source of the Dart SDK and Flutter."""
     source = DartSource(sdk_lib_dir, flutter_dir)
     lines = []
+    dispatched_members = dispatched_member_lines(source)
     for library in source.all_libraries():
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
@@ -742,7 +802,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
         for declaration in library.declarations.values():
             if not declaration.is_fully_parsed:
                 continue
-            lines.append(('class', library.uri, declaration.name))
+            lines += [('class', library.uri, declaration.name), *dispatched_members.get((library.uri, declaration.name), [])]
             # RenderObject declares `parent` before `semanticsParent`, which returns the same field.
             getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
             for declared in (kept for kept in declaration.fields if not library.is_dropped(kept)):

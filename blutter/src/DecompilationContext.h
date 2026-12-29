@@ -32,10 +32,16 @@ struct DecompilationContext {
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;
+	// By offset in the dispatch table, the member of the Dart SDK that is called there, when the app lost its name.
+	std::map<int64_t, SdkMember> sdkMemberAtOffset;
 
 	int TypeArgumentCountFromCallers(const DartFunction& fn) const {
 		const auto counts = argumentCountsOfFunction.find(&fn);
 		return counts != argumentCountsOfFunction.end() ? counts->second.typeArguments : 0;
 	}
 	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call, const FunctionInstructions& code) const { return dispatchedMembers.Of(call, code, argumentsOfDispatchCall); }
+	const SdkMember* SdkMemberCalledBy(const GdtCallInstr* call) const {
+		const auto member = sdkMemberAtOffset.find(call->Offset());
+		return member != sdkMemberAtOffset.end() && !member->second.callsThatDoNotFit.contains(call->Start()) ? &member->second : nullptr;
+	}
 };

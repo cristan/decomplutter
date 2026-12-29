@@ -122,6 +122,8 @@ class Declaration:
     library: 'Library'
     superclass: str = ''
     mixins: list[str] = field(default_factory=list)
+    # The types after `implements`, and after the `on` of a mixin.
+    interfaces: list[str] = field(default_factory=list)
     is_abstract: bool = False
     fields: list[Field] = field(default_factory=list)
     constants: dict[str, Field] = field(default_factory=dict)
@@ -394,11 +396,11 @@ class Parser:
         if self.take('extends') or self.take('='):
             declaration.superclass = self.type()
         if self.take('on'):
-            self.types()
+            declaration.interfaces = self.types()
         if self.take('with'):
             declaration.mixins = self.types()
         if self.take('implements'):
-            self.types()
+            declaration.interfaces += self.types()
         if not self.take(';'):
             self.class_body(declaration)
         declared = self.library.declarations.setdefault(declaration.name, declaration)

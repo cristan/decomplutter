@@ -11,17 +11,6 @@
 #include <algorithm>
 #include <ranges>
 
-namespace {
-
-struct PassedArgumentCounts {
-	bool haveDescriptor;
-	bool haveTypeArguments;
-	int minCount;
-	int maxCount;
-	int maxInCpuRegisters;
-	int maxInFpuRegisters;
-};
-
 std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, const FunctionInstructions& code, const ArgumentsInRegisters& inRegisters) {
 	if (const auto& descriptor = dart::Array::Handle(ArgumentsDescriptorIn(code.ConstantReadAt(call->Start(), A64::Register::R4))); !descriptor.IsNull()) {
 		const dart::ArgumentsDescriptor arguments(descriptor);
@@ -37,6 +26,8 @@ std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, 
 	return PassedArgumentCounts{ false, false, inRegisters.MinInCpuRegisters() + (int)inRegisters.writtenFpuRegisterIndexes.size(), maxInCpuRegisters + inRegisters.maxInFpuRegisters,
 		maxInCpuRegisters, inRegisters.maxInFpuRegisters };
 }
+
+namespace {
 
 // The tree shaker never removes the parameter of a setter or an operator.
 std::optional<int> argumentCountFromKind(const dart::Function& method) {

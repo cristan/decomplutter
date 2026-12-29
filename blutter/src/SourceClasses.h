@@ -100,7 +100,25 @@ struct SourceClass {
 		// or `bits value 24 255 255` for `(value >> 24 & 255) / 255` with the parameter `value`.
 		std::vector<std::string> fieldValues;
 	};
+	// A method, getter, setter or field that a call through the dispatch table can reach.
+	struct InstanceMember {
+		std::string name;
+		bool isGetter;
+		bool isGeneric;
+		// Shared by members that override each other or implement the same declaration.
+		// `Iterable.contains of dart:core`, for example.
+		std::string selector;
+		bool isAbstract;
+		// Whether its body only throws, like `_ConstSet.add`.
+		bool onlyThrows;
+		enum class ResultType { Bool, MayBeBool, NotBool } resultType;
+	};
 	std::vector<Variable> fields;
+	// Only filled in for classes of the Dart SDK, like the libraries and names below.
+	std::vector<InstanceMember> instanceMembers;
+	std::vector<std::pair<std::string, std::string>> supertypes;
+	// The classes and mixins that its objects get their members from, with the class itself last.
+	std::vector<std::pair<std::string, std::string>> layers;
 	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
 	std::map<std::string, Getter> getterOfField;
 	// The getters that only return whether a field isn't null, such as State's `mounted` for its field `_element`.

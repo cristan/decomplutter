@@ -30,6 +30,10 @@ bool mayHaveMethod(const DartClass& cls, const DartFunction& method) {
 	return cls.ValuesOfTypeMayRun(method) || std::ranges::any_of(cls.TypesOfObjects(), [&](const DartClass* type) { return mayDeclare(*type, method); });
 }
 
+std::string methodNameFromOffset(int64_t offset) {
+	return std::format("method_{}{:x}", offset < 0 ? "minus_" : "", std::abs(offset));
+}
+
 std::string movedArgumentsComment(const DartFunction& calledFunction) {
 	return " /* constant arguments may be in " + calledFunction.NameFromAddress() + " */";
 }
@@ -293,6 +297,8 @@ std::optional<CallWriter::CallText> CallWriter::DispatchCall(GdtCallInstr* call,
 		return CallText{ DartCall{ operandText(*receiver, kPrimaryPrecedence) + "." + member->name }, member->name };
 	const auto passed = arguments.DispatchArguments(call, *member, consumed);
 	auto dart = memberCall(*receiver, member->name, passed);
+	if (!dart && decompilationContext.SdkMemberCalledBy(call) != nullptr)
+		dart = memberCall(*receiver, methodNameFromOffset(call->Offset()), passed);
 	if (!dart)
 		return std::nullopt;
 	if (const auto* fn = passed ? arguments.FunctionUsingMoreArguments(call, *member) : nullptr) {
@@ -330,7 +336,7 @@ std::optional<DartCall> CallWriter::memberCall(const Expression& receiver, const
 std::optional<DispatchedMember> CallWriter::dispatchedMember(GdtCallInstr* call) const {
 	const auto members = values.Types().MembersCalledBy(call);
 	if (members.empty())
-		return DispatchedMember{ std::format("method_{}{:x}", call->Offset() < 0 ? "minus_" : "", std::abs(call->Offset())) };
+		return DispatchedMember{ methodNameFromOffset(call->Offset()) };
 	return members.size() == 1 ? std::optional(*members.begin()) : std::nullopt;
 }
 

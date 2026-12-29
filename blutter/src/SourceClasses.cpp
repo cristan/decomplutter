@@ -234,6 +234,8 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 	std::map<std::pair<std::string, std::string>, SourceClass> classes;
 	SourceClass* cls = nullptr;
 	SourceClass::Method* method = nullptr;
+	using enum SourceClass::InstanceMember::ResultType;
+	const std::map<std::string, SourceClass::InstanceMember::ResultType> resultTypes{ { "bool", Bool }, { "maybe bool", MayBeBool }, { "", NotBool } };
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line);) {
 		std::vector<std::string> parts;
@@ -244,6 +246,12 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 			cls = &classes[{ parts[1], parts[2] }];
 		else if (parts[0] == "field")
 			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), !parts[4].empty() });
+		else if (parts[0] == "member")
+			cls->instanceMembers.push_back({ parts[1], !parts[2].empty(), !parts[3].empty(), parts[4], parts[5] == "none", parts[5] == "throws", resultTypes.at(parts[6]) });
+		else if (parts[0] == "supertype")
+			cls->supertypes.emplace_back(parts[1], parts[2]);
+		else if (parts[0] == "layer")
+			cls->layers.emplace_back(parts[1], parts[2]);
 		else if (parts[0] == "getter")
 			cls->getterOfField[parts[1]] = { parts[2], !parts[3].empty() };
 		else if (parts[0] == "not null getter")

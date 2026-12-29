@@ -35,6 +35,27 @@ struct MemberArgumentCount {
 	std::optional<int> highest;
 };
 
+struct PassedArgumentCounts {
+	bool haveDescriptor;
+	bool haveTypeArguments;
+	int minCount;
+	int maxCount;
+	int maxInCpuRegisters;
+	int maxInFpuRegisters;
+};
+
+std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, const FunctionInstructions& code, const ArgumentsInRegisters& inRegisters);
+
+// A member of the Dart SDK that the app only kept the code of.
+struct SdkMember {
+	DispatchedMember member;
+	// Such as `Iterable.contains of dart:core`.
+	std::string qualifiedName;
+	MemberArgumentCount argumentCount;
+	// The addresses of the calls at its offset in the dispatch table that don't fit the member.
+	std::set<uint64_t> callsThatDoNotFit;
+};
+
 class DispatchedMembers {
 public:
 	explicit DispatchedMembers(DartApp& app) : app(app) {}

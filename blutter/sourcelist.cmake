@@ -183,6 +183,8 @@ set(SRCS
     RegisterArgumentCounts.h
     RegisterContents_arm64.cpp
     RegisterParameters_arm64.cpp
+    SdkMembers.cpp
+    SdkMembers.h
     SourceClasses.cpp
     SourceClasses.h
     Ssa.cpp

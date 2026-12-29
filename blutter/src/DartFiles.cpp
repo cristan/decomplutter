@@ -16,6 +16,7 @@
 #include "MixinMembers.h"
 #include "ParameterNames.h"
 #include "RegisterArgumentCounts.h"
+#include "SdkMembers.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
@@ -620,10 +621,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	};
 #ifndef NO_CODE_ANALYSIS
 	recordFieldsReachedByArguments(app, context);
+	const Captures noCaptures;
+	const auto& sdkMemberAtOffset = context.sdkMemberAtOffset = recoveredSdkMembers(app, app.classes, app.sourceClasses, context, [&](const FunctionInstructions& code) { return contextsOf(code, noCaptures, context); });
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
 	rewriteCallersOfLostMethods(functions, codeOfFunction, context, declarationOf);
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
 #else
+	const std::map<int64_t, SdkMember> sdkMemberAtOffset;
 	const std::function<FunctionCode(DartFunction*, std::vector<DartFunction*>)> codeWithoutAnalysis = [&](DartFunction* dartFn, std::vector<DartFunction*> enclosing) {
 		FunctionCode code{ .dartFn = dartFn, .declaration = declarationOf(*dartFn, {}), .declarationWithoutReturnType = declarationOf(*dartFn, { .omitsReturnType = true }) };
 		enclosing.push_back(dartFn);
@@ -733,7 +737,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	if (!offsetsInDispatchTableText.empty()) {
 		std::vector<const DartClass*> classesWithoutWrittenId;
 		std::ranges::copy_if(app.classes, std::back_inserter(classesWithoutWrittenId), [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->Library().ptr != nullptr && !dartCls->IsAbstract() && !headOfClass.contains(dartCls); });
-		std::ofstream(dartDir / "dispatch_table.txt") << DispatchTableText(app, offsetsInDispatchTableText, writtenAddrs, classesWithoutWrittenId);
+		std::ofstream(dartDir / "dispatch_table.txt") << DispatchTableText(app, offsetsInDispatchTableText, sdkMemberAtOffset, writtenAddrs, classesWithoutWrittenId);
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);

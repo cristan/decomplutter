@@ -102,7 +102,7 @@ const DartClass* ValueTypes::ClassOfArgument(SsaValue* value) {
 	return IsKnownInt(value) ? code.App().GetClass(dart::kMintCid) : ClassOf(value);
 }
 
-const DartClass* ValueTypes::classOfReceiver(const GdtCallInstr* call) {
+const DartClass* ValueTypes::ClassOfReceiver(const GdtCallInstr* call) {
 	const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
 	SsaValue* receiver = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
 	if (receiver == nullptr)
@@ -112,10 +112,12 @@ const DartClass* ValueTypes::classOfReceiver(const GdtCallInstr* call) {
 }
 
 std::set<DispatchedMember> ValueTypes::MembersCalledBy(const GdtCallInstr* call) {
-	return membersCalledOn(classOfReceiver(call), call);
+	return membersCalledOn(ClassOfReceiver(call), call);
 }
 
 std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) {
+	if (const auto* sdkMember = decompilationContext.SdkMemberCalledBy(call))
+		return { sdkMember->member };
 	auto members = decompilationContext.MembersCalledBy(call, code);
 	const auto& table = code.App().DispatchTable();
 	if (receiverClass != nullptr) {
@@ -127,7 +129,7 @@ std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiver
 	if (members.size() < 2)
 		return members;
 	const auto& methods = table.TargetsAt(call->Offset()).methods;
-	const auto arguments = argumentsAfterReceiver(call);
+	const auto arguments = ArgumentsAfterReceiver(call);
 	std::erase_if(members, [&](const DispatchedMember& member) {
 		return !member.isGetterOrTearOff && std::ranges::none_of(methods.at(member), [&](dart::FunctionPtr method) {
 			const auto* source = code.App().GetClass(dart::Function::Handle(method).Owner().untag()->id())->SourceMethod(member.name);
@@ -137,7 +139,7 @@ std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiver
 	return members;
 }
 
-std::vector<PassedArgument> ValueTypes::argumentsAfterReceiver(const GdtCallInstr* call) {
+std::vector<PassedArgument> ValueTypes::ArgumentsAfterReceiver(const GdtCallInstr* call) {
 	std::vector<PassedArgument> arguments;
 	const auto passed = decompilationContext.argumentsOfDispatchCall.find(call->Start());
 	if (passed == decompilationContext.argumentsOfDispatchCall.end())
@@ -151,7 +153,7 @@ std::vector<PassedArgument> ValueTypes::argumentsAfterReceiver(const GdtCallInst
 }
 
 const DartClass* ValueTypes::declaredClassOfResult(const GdtCallInstr* call) {
-	const auto* receiverClass = classOfReceiver(call);
+	const auto* receiverClass = ClassOfReceiver(call);
 	const auto members = membersCalledOn(receiverClass, call);
 	if (members.size() != 1)
 		return nullptr;
