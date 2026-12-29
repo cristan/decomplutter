@@ -6,6 +6,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 
@@ -197,6 +198,9 @@ struct FnParams {
 		if ((index < NumParam() && params[index].paramReg.IsSet()) || !implicitParamName)
 			return index;
 		return index == 0 ? std::nullopt : std::optional(index - 1);
+	}
+	bool IsUnboxedDouble(int number) const {
+		return std::ranges::any_of(std::views::iota(0, NumParam()), [&](int index) { return params[index].paramReg.IsDecimal() && ArgNumber(index) == number; });
 	}
 	void NumberNamedParams();
 	std::string ToString() const;
