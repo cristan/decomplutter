@@ -511,13 +511,14 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	if (auto* load = code.StaticFieldLoadOf(value))
 		return staticFieldRead(value, load, readAddr, consumed);
 	auto* load = code.FieldLoadOf(value);
-	if (load == nullptr)
-		return std::nullopt;
 	if (contexts.IsThis(value)) {
-		consumed.instructions.insert(load->Start());
+		if (load != nullptr)
+			consumed.instructions.insert(load->Start());
 		consumed.readsThis = true;
 		return literal("this");
 	}
+	if (load == nullptr)
+		return std::nullopt;
 	if (const auto variable = capturedVariableRead(value, readAddr, consumed))
 		return literal(*variable);
 	if (order.MayChangeBeforeRead(value, load, readAddr))
