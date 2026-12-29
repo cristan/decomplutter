@@ -349,6 +349,36 @@ std::vector<const FunctionCode*> codeWithClosures(const std::vector<DartFunction
 	return codes;
 }
 
+std::vector<DartFile> filesOfLibraries(const std::vector<DartLibrary*>& libs, const std::filesystem::path& dartDir, const std::unordered_map<const DartClass*, ClassHead>& headOfClass,
+	const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
+{
+	std::unordered_set<std::string> takenPaths;
+	std::vector<DartFile> dartFiles;
+	for (auto dartLib : libs) {
+		std::vector<DartClass*> classesOfFile;
+		std::ranges::copy_if(dartLib->classes, std::back_inserter(classesOfFile), [&](const DartClass* dartCls) { return headOfClass.contains(dartCls); });
+		if (classesOfFile.empty())
+			continue;
+
+		auto out_file = dartLib->FilePath(dartDir.string());
+		if (takenPaths.contains(toLower(out_file)))
+			out_file.insert(out_file.length() - 5, "_" + casePattern(dartLib->url));
+		takenPaths.insert(toLower(out_file));
+
+		std::vector<DartClassSource> dartClasses;
+		if (dartLib->ptr == nullptr)
+			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
+		if (dartLib->isInternal)
+			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Only part of {}: classes and functions whose names may be obfuscated, and some variables.", dartLib->url) } } });
+		for (auto dartCls : classesOfFile)
+			std::ranges::move(classSources(*dartCls, headOfClass.at(dartCls), dartSources, isObfuscated), std::back_inserter(dartClasses));
+
+		if (!dartClasses.empty())
+			dartFiles.push_back({ out_file, dartLib, std::move(dartClasses) });
+	}
+	return dartFiles;
+}
+
 std::set<const DartClass*> classesNamedByTypedef(const std::vector<const FunctionCode*>& codes, const std::vector<DartFile>& dartFiles)
 {
 	std::set<const DartClass*> aliasedClasses;
@@ -544,13 +574,8 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
-	std::unordered_set<std::string> takenPaths;
 	const auto closures = closuresByParent(closureLoaders());
 	const auto numberedNameOfClosure = numberedClosureNames(closures);
-	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
-	std::vector<DartFile> dartFiles;
-	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
-	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	const bool isObfuscated = app.IsObfuscated();
 
 #ifndef NO_CODE_ANALYSIS
@@ -602,6 +627,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 	const auto codes = codeWithClosures(functions, codeOfFunction);
 	std::unordered_map<const DartFunction*, const FunctionCode*> firstCopyOfFunction;
+	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
+	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	for (const auto* code : codes) {
 		firstCopyOfFunction.emplace(code->dartFn, code);
 		privateFunctionsOfOtherLibraries.insert(code->privateFunctionsOfOtherLibraries.begin(), code->privateFunctionsOfOtherLibraries.end());
@@ -613,30 +640,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	auto classes = classesWithFields(codes, headOfClass, mixins);
 
-	for (auto dartLib : app.libs) {
-		std::vector<DartClass*> classesOfFile;
-		std::ranges::copy_if(dartLib->classes, std::back_inserter(classesOfFile), [&](const DartClass* dartCls) { return headOfClass.contains(dartCls); });
-		if (classesOfFile.empty())
-			continue;
-
-		auto out_file = dartLib->FilePath(dartDir.string());
-		if (takenPaths.contains(toLower(out_file)))
-			out_file.insert(out_file.length() - 5, "_" + casePattern(dartLib->url));
-		takenPaths.insert(toLower(out_file));
-
-		std::vector<DartClassSource> dartClasses;
-		if (dartLib->ptr == nullptr)
-			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
-		if (dartLib->isInternal)
-			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Only part of {}: classes and functions whose names may be obfuscated, and some variables.", dartLib->url) } } });
-		for (auto dartCls : classesOfFile)
-			std::ranges::move(classSources(*dartCls, headOfClass.at(dartCls), dartSources, isObfuscated), std::back_inserter(dartClasses));
-
-		if (!dartClasses.empty()) {
-			fileOfLibrary.emplace(dartLib, out_file);
-			dartFiles.push_back({ out_file, dartLib, std::move(dartClasses) });
-		}
-	}
+	auto dartFiles = filesOfLibraries(app.libs, dartDir, headOfClass, dartSources, isObfuscated);
 
 	addFieldDeclarations(dartFiles, classes, codeOfFunction, dartSources);
 	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes);
@@ -677,6 +681,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			}
 		return comments;
 	};
+	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
+	for (const auto& dartFile : dartFiles)
+		fileOfLibrary.emplace(dartFile.library, dartFile.path);
 	std::set<std::string> importedUris;
 	std::set<int64_t> offsetsInDispatchTableText;
 	std::set<uint64_t> writtenAddrs;
