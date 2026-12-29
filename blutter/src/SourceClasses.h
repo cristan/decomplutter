@@ -32,6 +32,7 @@ struct SourceClass {
 		// A value of the type can be an object of a subtype.
 		bool MayHoldValueOf(const DartClass& type) const;
 	};
+	using Field = Variable;
 	// A getter that only returns a field, such as State's `widget` for its field `_widget`.
 	struct Getter {
 		std::string name;
@@ -99,6 +100,7 @@ struct SourceClass {
 	std::vector<Variable> fields;
 	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
 	std::map<std::string, Getter> getterOfField;
+	std::map<std::pair<std::string, std::string>, std::string> getterChains;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
 	// By the name of the static member that it stands for, such as `MediaQuery.of` for `_of` of MediaQuery.

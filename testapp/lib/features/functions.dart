@@ -19,6 +19,20 @@ String optionalPositional(String name, [String greeting = 'Hello']) => '$greetin
 String callWithOptionalPositional(String name, bool formal) =>
     formal ? optionalPositional(name, 'Good day') : optionalPositional(name);
 
+class NoArgRunner {
+  @neverInline
+  int run() => 7;
+}
+
+@neverInline
+int callNoArgRunner() => NoArgRunner().run();
+
+@neverInline
+double optionalDouble(double first, [double second = 2.0]) => first + second;
+
+@neverInline
+double callOptionalDouble(double first) => optionalDouble(first);
+
 @neverInline
 String namedParameters({required String name, int age = 30, String? city}) => '$name, $age, $city';
 
@@ -354,6 +368,8 @@ void exerciseFunctions() {
   use(callFunction(unknown()));
   use(nestedCall(unknown()));
   use(callWithOptionalPositional(unknown(), unknown()));
+  use(callNoArgRunner());
+  use(callOptionalDouble(unknown()));
   use(callWithNamedParameters(unknown(), unknown(), unknown()));
   use(namedArgumentsThatEveryCallPasses(unknown()));
   use(positionalDefaults(unknown()));

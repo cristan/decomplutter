@@ -336,6 +336,20 @@ class Box<T> {
 @neverInline
 Box<int> genericClass(Box<String> box) => box.map((value) => value.length);
 
+// Keeps a generic map call and a regular object field load adjacent in the
+// prologue. This is a positive ArgsDescriptor provenance fixture.
+@neverInline
+Box<int> genericMapArgsDescriptorFixture(Box<String> box) =>
+    box.map<int>((value) => value.length);
+
+// Ordinary object loads must not be mistaken for an ArgumentsDescriptor type
+// argument load when register state happens to carry a stale alias.
+@neverInline
+int ordinaryObjectLoadAfterGenericMap(Box<String> box) {
+  final mapped = genericMapArgsDescriptorFixture(box);
+  return box.value.length + mapped.value;
+}
+
 class NumberBox<T extends num> {
   final T value;
 
@@ -546,6 +560,9 @@ double perimeterAfterCast(bool isSquare, double side) => perimeter(squareOrSide(
 bool isHttpError(Object? error) => error is HttpException;
 
 @neverInline
+BigInt bigIntFactory(int value) => BigInt.from(value);
+
+@neverInline
 bool isCheckOfException(Object? error) => error is Exception;
 
 @neverInline
@@ -596,6 +613,8 @@ void exerciseTypeSystem() {
   use(unknown<Box<int>>().listAfter(unknown()));
   use(withoutLabel());
   use(readOfGenericField(unknown()));
+  use(genericMapArgsDescriptorFixture(unknown()));
+  use(ordinaryObjectLoadAfterGenericMap(unknown()));
   use(unknown<Labeled<String>>().isLabelOrFuture(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentPassedOn(unknown()));
   use(unknown<Labeled<String>>().classTypeArgumentInListTypePassedOn(unknown()));
@@ -642,4 +661,5 @@ void exerciseTypeSystem() {
   use(isCheckOfNullableException(unknown()));
   use(isCheckOfError(unknown()));
   use(isCheckOfNullableError(unknown()));
+  use(bigIntFactory(unknown()));
 }
