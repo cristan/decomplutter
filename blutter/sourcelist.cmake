@@ -105,6 +105,7 @@ set(SRCS
     FieldStore.h
     FieldTypes.cpp
     FieldTypes.h
+    FieldsAndElements_arm64.cpp
     FilledArray.cpp
     FilledArray.h
     FrameValues.cpp
@@ -177,6 +178,7 @@ set(SRCS
     ProcessResults.cpp
     ProcessResults.h
     RecordCreation.cpp
+    RegisterContents_arm64.cpp
     RegisterParameters_arm64.cpp
     SourceClasses.cpp
     SourceClasses.h
