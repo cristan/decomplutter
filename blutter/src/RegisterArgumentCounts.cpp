@@ -248,57 +248,69 @@ static std::optional<int> firstPossibleLeftoverIndex(const FunctionInstructions&
 	return std::nullopt;
 }
 
-// Records what each call shows on its own, for a direct call in the ArgumentsFromCallers of the function it calls.
+static void addHeldSinceEntry(std::vector<HeldArgument>& heldSinceEntry, const ArgumentsAtCall& arguments, DartFunction& caller, ArgumentsInRegisters& passed)
+{
+	for (const auto& reg : arguments.heldSinceEntry)
+		heldSinceEntry.push_back({ &caller.ArgumentsFromCallers(), &passed, reg });
+}
+
+// Records what each direct call shows on its own, in the ArgumentsFromCallers of the function it calls.
+static void recordDirectCalls(DartFunction& caller, const FunctionInstructions& code, RecordedCalls& recorded)
+{
+	for (const auto& il : caller.GetAnalyzedData()->il_insns) {
+		auto* callee = calledFunction(il.get());
+		if (callee == nullptr || !code.IsReachable(il->Start()))
+			continue;
+		const auto countInDescriptor = registerCountInDescriptor(code, il.get());
+		const auto arguments = argumentsOfDirectCall(code, il.get(), *callee, countInDescriptor);
+		auto& passed = callee->ArgumentsFromCallers();
+		addArgumentsOfCall(passed, arguments.inRegisters);
+		addHeldSinceEntry(recorded.heldSinceEntry, arguments, caller, passed);
+		if (callee->GetAnalyzedData() == nullptr)
+			recorded.calledFunctionsWithoutAnalysis.insert(callee);
+		if (countInDescriptor)
+			recorded.registerCountsInDescriptors[callee] = std::max(recorded.registerCountsInDescriptors[callee], *countInDescriptor);
+		else if (code.HasStackArguments(il.get()))
+			recorded.passingOnStackWithoutDescriptor.insert(&passed);
+	}
+}
+
+static void recordDispatchCalls(DartFunction& caller, const FunctionCfg& cfg, const FunctionInstructions& code, RecordedCalls& recorded)
+{
+	std::optional<FrameValues> frameValues;
+	std::map<std::pair<int64_t, uint64_t>, std::vector<CallOnReceiver>> callsOnReceiver;
+	for (const auto& il : caller.GetAnalyzedData()->il_insns) {
+		if (il->Kind() != ILInstr::GdtCall || !code.IsReachable(il->Start()))
+			continue;
+		const auto* call = static_cast<GdtCallInstr*>(il.get());
+		if (!frameValues)
+			frameValues.emplace(code);
+		const auto arguments = argumentsOfDispatchCall(code, call, *frameValues);
+		auto& passed = recorded.argumentsOfDispatchCall[call->Start()];
+		addArgumentsOfCall(passed, arguments.inRegisters);
+		addHeldSinceEntry(recorded.heldSinceEntry, arguments, caller, passed);
+		recorded.dispatchCalls.push_back({ call->Offset(), &passed, firstPossibleLeftoverIndex(code, call, passed) });
+		const auto receiver = frameValues->ValueAtCall(call, A64::Register::R1);
+		if (receiver && !registerCountInDescriptor(code, call) && !code.HasStackArguments(call))
+			callsOnReceiver[{ call->Offset(), *receiver }].push_back({ call, &passed });
+	}
+	for (const auto& calls : callsOnReceiver | std::views::values)
+		std::ranges::copy(callsGroupedByFirst(calls, cfg), std::back_inserter(recorded.dispatchCallsOfSameMethod));
+}
+
 static RecordedCalls recordCalls(const DartApp& app)
 {
 	RecordedCalls recorded;
 	for (auto* dartFn : app.AllFunctions()) {
-		auto* data = dartFn->GetAnalyzedData();
-		if (data == nullptr)
+		if (dartFn->GetAnalyzedData() == nullptr)
 			continue;
-		const auto cfg = FunctionCfg::Build(*data);
+		const auto cfg = FunctionCfg::Build(*dartFn->GetAnalyzedData());
 		if (cfg.IsIrreducible())
 			continue;
 		const SsaReachingDefs noReachingDefs;
-		const FunctionInstructions code(cfg, *data, noReachingDefs);
-		std::optional<FrameValues> frameValues;
-		std::map<std::pair<int64_t, uint64_t>, std::vector<CallOnReceiver>> callsOnReceiver;
-		const auto addHeldSinceEntry = [&](const ArgumentsAtCall& arguments, ArgumentsInRegisters& passed) {
-			for (const auto& reg : arguments.heldSinceEntry)
-				recorded.heldSinceEntry.push_back({ &dartFn->ArgumentsFromCallers(), &passed, reg });
-		};
-		for (const auto& il : data->il_insns) {
-			if (!code.IsReachable(il->Start()))
-				continue;
-			if (auto* callee = calledFunction(il.get())) {
-				const auto countInDescriptor = registerCountInDescriptor(code, il.get());
-				const auto arguments = argumentsOfDirectCall(code, il.get(), *callee, countInDescriptor);
-				auto& passed = callee->ArgumentsFromCallers();
-				addArgumentsOfCall(passed, arguments.inRegisters);
-				addHeldSinceEntry(arguments, passed);
-				if (callee->GetAnalyzedData() == nullptr)
-					recorded.calledFunctionsWithoutAnalysis.insert(callee);
-				if (countInDescriptor)
-					recorded.registerCountsInDescriptors[callee] = std::max(recorded.registerCountsInDescriptors[callee], *countInDescriptor);
-				else if (code.HasStackArguments(il.get()))
-					recorded.passingOnStackWithoutDescriptor.insert(&passed);
-			}
-			else if (il->Kind() == ILInstr::GdtCall) {
-				const auto* call = static_cast<GdtCallInstr*>(il.get());
-				if (!frameValues)
-					frameValues.emplace(code);
-				const auto arguments = argumentsOfDispatchCall(code, call, *frameValues);
-				auto& passed = recorded.argumentsOfDispatchCall[call->Start()];
-				addArgumentsOfCall(passed, arguments.inRegisters);
-				addHeldSinceEntry(arguments, passed);
-				recorded.dispatchCalls.push_back({ call->Offset(), &passed, firstPossibleLeftoverIndex(code, call, passed) });
-				const auto receiver = frameValues->ValueAtCall(call, A64::Register::R1);
-				if (receiver && !registerCountInDescriptor(code, call) && !code.HasStackArguments(call))
-					callsOnReceiver[{ call->Offset(), *receiver }].push_back({ call, &passed });
-			}
-		}
-		for (const auto& calls : callsOnReceiver | std::views::values)
-			std::ranges::copy(callsGroupedByFirst(calls, cfg), std::back_inserter(recorded.dispatchCallsOfSameMethod));
+		const FunctionInstructions code(cfg, *dartFn->GetAnalyzedData(), noReachingDefs);
+		recordDirectCalls(*dartFn, code, recorded);
+		recordDispatchCalls(*dartFn, cfg, code, recorded);
 	}
 	return recorded;
 }
@@ -381,6 +393,20 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsInRegisters(Dar
 			dartFn->ArgumentsFromCallers().maxInCpuRegisters = dartFn->ArgumentsFromCallers().maxInFpuRegisters = 0;
 	auto calls = recordCalls(app);
 	narrowArgumentCounts(app, calls);
+	std::ranges::for_each(calls.dispatchCallsOfSameMethod, shareArgumentCountsOnReceiver);
+	combineArgumentCountsAtOffsets(calls.dispatchCalls, app);
+	return std::move(calls.argumentsOfDispatchCall);
+}
+
+std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsOfDispatchCallsIn(DartFunction& dartFn, const DartApp& app)
+{
+	RecordedCalls calls;
+	const auto cfg = FunctionCfg::Build(*dartFn.GetAnalyzedData());
+	if (!cfg.IsIrreducible()) {
+		const SsaReachingDefs noReachingDefs;
+		recordDispatchCalls(dartFn, cfg, FunctionInstructions(cfg, *dartFn.GetAnalyzedData(), noReachingDefs), calls);
+	}
+	removeArgumentsCallersLack(calls.heldSinceEntry, {});
 	std::ranges::for_each(calls.dispatchCallsOfSameMethod, shareArgumentCountsOnReceiver);
 	combineArgumentCountsAtOffsets(calls.dispatchCalls, app);
 	return std::move(calls.argumentsOfDispatchCall);

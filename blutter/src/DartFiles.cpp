@@ -15,6 +15,7 @@
 #include "FunctionCode.h"
 #include "MixinMembers.h"
 #include "ParameterNames.h"
+#include "RegisterArgumentCounts.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
 #include "Util.h"
@@ -567,9 +568,8 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
 				addParametersFromCallers(*dartFn, context);
 				nameParametersFromLast(*dartFn, context);
-				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
-					if (il->Kind() == ILInstr::GdtCall)
-						context.argumentsOfDispatchCall[il->Start()].writtenCpuRegisterIndexes.insert(0);
+				for (auto& [callAddr, passed] : countArgumentsOfDispatchCallsIn(*dartFn, app))
+					context.argumentsOfDispatchCall.insert_or_assign(callAddr, std::move(passed));
 				interpretLeftShiftsByOne(*dartFn, context);
 				functions.push_back(dartFn);
 				codeOfFunction.emplace(dartFn, functionCode({ .dartFn = dartFn }, context, declarationOf, {}, {}));
