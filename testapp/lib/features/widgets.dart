@@ -94,6 +94,9 @@ Color themeColor(BuildContext context) => Theme.of(context).colorScheme.primary;
 MaterialColor materialColor() => Colors.red;
 
 @neverInline
+Widget textWithFontFamily(String text) => Text(text, style: const TextStyle(fontFamily: 'RobotoMono'));
+
+@neverInline
 Future<void> navigation(BuildContext context, String route) => Navigator.of(context).pushNamed(route);
 
 @neverInline
@@ -245,6 +248,7 @@ void exerciseWidgets() {
   use(inlinedWidgetConstructor(unknown()));
   use(themeColor(unknown()));
   use(materialColor());
+  use(textWithFontFamily(unknown()));
   use(navigation(unknown(), unknown()));
   use(screenSize(unknown()));
   use(widthOfScreen(unknown()));

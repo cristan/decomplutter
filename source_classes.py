@@ -487,6 +487,8 @@ class DartSource:
                 return Calculation(operands[0].parameter, ((symbol, operands[1]),))
             if isinstance(operands[0], Calculation):
                 return Calculation(operands[0].parameter, (*operands[0].operations, (symbol, operands[1])))
+        if symbol == '==' and operands == (None, None):
+            return True
         if any(type(operand) not in (int, float) for operand in operands):
             if symbol == '!' and type(operands[0]) is bool:
                 return not operands[0]
@@ -714,10 +716,10 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
                 lines_of_constructor = constructor_lines(source, declaration, constructor, constructor.parameters)
                 lines += lines_of_constructor
                 if ('value', '') in lines_of_constructor:
-                    for optional in constructor.parameters:
-                        if optional.is_named and not optional.is_required:
-                            lines_with_optional = constructor_lines(source, declaration, constructor, [parameter for parameter in constructor.parameters if parameter.is_required or parameter is optional])
-                            lines += lines_with_optional if ('value', '') not in lines_with_optional else []
+                    used_in_calculations = [optional for optional in constructor.parameters if optional.is_named and not optional.is_required
+                                            and ('value', '') in constructor_lines(source, declaration, constructor, [parameter for parameter in constructor.parameters if parameter.is_required or parameter is optional])]
+                    lines_without_calculations = constructor_lines(source, declaration, constructor, [parameter for parameter in constructor.parameters if parameter not in used_in_calculations])
+                    lines += lines_without_calculations if ('value', '') not in lines_without_calculations else []
     return lines
 
 

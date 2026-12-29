@@ -684,12 +684,12 @@ class Parser:
             return ('value', int(text, 16) if text[:2] in ('0x', '0X') else int(text) if text.isdigit() else float(text))
         if token.kind == 'string':
             text = ''
+            is_plain = True
             while self.token.kind == 'string':
-                if not re.fullmatch(r'''(['"])[^\\$'"\n]*\1''', self.token.text):
-                    raise UnsupportedSyntax('string')
+                is_plain &= re.fullmatch(r'''(['"])[^\\$'"\n]*\1''', self.token.text) is not None
                 text += self.token.text[1:-1]
                 self.at += 1
-            return ('value', text)
+            return ('value', text) if is_plain else ('unsupported',)
         if self.take('('):
             inner = self.expression()
             self.expect(')')
