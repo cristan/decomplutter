@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DartDumper.h"
+#include "BoxedDoubles.h"
 #include "ClassFields.h"
 #include "DartClassHeader.h"
 #include "DartClosures.h"
@@ -9,6 +10,7 @@
 #include "DartThreadInfo.h"
 #include "DecompilationContext.h"
 #include "DispatchedMembers.h"
+#include "FieldTypes.h"
 #include "CodeAnalyzer.h"
 #include "FunctionAnalysis.h"
 #include "FunctionAssembly.h"
@@ -18,9 +20,11 @@
 #include "FunctionStatements.h"
 #include "MixedBody.h"
 #include "Operation.h"
+#include "ParameterNames.h"
 #include "ProcessResults.h"
 #include "StackParams.h"
 #include "TypeArguments.h"
+#include "UnboxedInts.h"
 #include "il.h"
 #include "VarValue.h"
 #include "DartApp.h"
@@ -371,6 +375,24 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));
+
+	numberAndNameParameters(app, context);
+	UnboxedIntArguments unboxedIntArguments(app, context);
+	FieldAndArgumentTypes fieldAndArgumentTypes(app);
+	BoxedDoubles boxedDoubles(app);
+	for (auto* dartFn : app.AllFunctions())
+		if (auto* analyzed = dartFn->GetAnalyzedData()) {
+			const FunctionAnalysis analysis(*analyzed, context);
+			unboxedIntArguments.AddFunction(analysis.code);
+			fieldAndArgumentTypes.AddFunction(*dartFn, analysis.code);
+			boxedDoubles.AddFunction(*dartFn, analysis.code);
+		}
+	unboxedIntArguments.AddEvidenceWherePassedOn();
+	fieldAndArgumentTypes.RecordTypesOfCallResults();
+	boxedDoubles.RecordParametersAndResults();
+	findWhetherReturnedIntsAreUnboxed(app, context);
+	for (auto* dartFn : app.AllFunctions())
+		interpretLeftShiftsByOne(*dartFn, context);
 	return context;
 }
 #endif

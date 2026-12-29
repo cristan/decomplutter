@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "DartDumper.h"
-#include "BoxedDoubles.h"
 #include "ClassFields.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
@@ -12,8 +11,6 @@
 #include "DartSignature.h"
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
-#include "FieldTypes.h"
-#include "FunctionAnalysis.h"
 #include "FunctionCode.h"
 #include "ParameterNames.h"
 #include "UnboxedInts.h"
@@ -486,23 +483,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 #ifndef NO_CODE_ANALYSIS
 	auto context = decompilationContext(isObfuscated, closures, numberedNameOfClosure);
-	numberAndNameParameters(app, context);
-	UnboxedIntArguments unboxedIntArguments(app, context);
-	FieldAndArgumentTypes fieldAndArgumentTypes(app);
-	BoxedDoubles boxedDoubles(app);
-	for (auto* dartFn : app.AllFunctions())
-		if (auto* analyzed = dartFn->GetAnalyzedData()) {
-			const FunctionAnalysis analysis(*analyzed, context);
-			unboxedIntArguments.AddFunction(analysis.code);
-			fieldAndArgumentTypes.AddFunction(*dartFn, analysis.code);
-			boxedDoubles.AddFunction(*dartFn, analysis.code);
-		}
-	unboxedIntArguments.AddEvidenceWherePassedOn();
-	fieldAndArgumentTypes.RecordTypesOfCallResults();
-	boxedDoubles.RecordParametersAndResults();
-	findWhetherReturnedIntsAreUnboxed(app, context);
-	for (auto* dartFn : app.AllFunctions())
-		interpretLeftShiftsByOne(*dartFn, context);
 #endif
 	for (auto* dartCls : app.classes)
 		if (dartCls != nullptr)
