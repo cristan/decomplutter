@@ -5,6 +5,7 @@
 #include "DartLiterals.h"
 #include "DartSignature.h"
 #include "FunctionInstructions.h"
+#include "StackParams.h"
 #include "Disassembler.h"
 #include "CodeAnalyzer.h"
 #include "il.h"
@@ -238,8 +239,13 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 			const auto& selectorCounts = countsOfSelector[*selector];
 			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
 			// Selectors of unrelated classes can have the same offset.
-			if (namesOfSelector[*selector].size() == 1)
+			if (namesOfSelector[*selector].size() == 1) {
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
+				// Calls that pass more are for an override with optional parameters.
+				const auto* data = dartFn->GetAnalyzedData();
+				if (onStack.size() > 1 && data != nullptr && data->params.NumOptionalParam() == 0 && stackParameterCountFromReads(data->il_insns) == *onStack.begin())
+					onStack = { *onStack.begin() };
+			}
 		}
 		countsOfFunction[dartFn] = { onStack.size() == 1 && *onStack.begin() != 0 ? std::optional(*onStack.begin()) : std::nullopt, std::max(typeArguments, inRegisters.typeArgumentCount.value_or(0)), argumentsDescriptors };
 	}
