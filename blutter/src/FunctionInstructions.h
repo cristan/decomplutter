@@ -210,6 +210,9 @@ public:
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(const ILInstr* call, A64::Register reg) const { return ValueOf({ call->Start(), reg }); }
 	SsaValue* ValueOf(const RegisterRead& read) const;
+	bool IsOnlyUsedBy(const SsaValue* value, const std::set<uint64_t>& instructionAddrs) const;
+	// Returns whether no other call or store runs between the first and the last instruction, and whether both always run together.
+	bool RunsNothingElseBetween(const std::set<uint64_t>& instructionAddrs) const;
 	// Returns the value of the call's first argument, such as the receiver, or null when it isn't known.
 	SsaValue* FirstArgument(ILInstr* call) const;
 	// Dart before 3.13 passes them as the first argument.

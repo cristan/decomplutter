@@ -172,6 +172,10 @@ std::unique_ptr<Operation> FindRecordCreation(const FunctionInstructions& code, 
 // Returns the inlined constructor or getter of Flutter or the Dart SDK that creates the object that `call` allocates, such as `File(path)`, or null.
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
+// Returns the call of a public method of the Dart SDK that the compiler inlined, such as `map[key] = value`,
+// when `call` runs the private code that the public one ends with, such as `_set`, or null.
+std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call);
+
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its elements aren't known.
 // Operations, such as an inlined `add`, may also read the array if their Dart doesn't.

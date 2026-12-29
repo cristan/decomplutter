@@ -98,6 +98,10 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 			if (auto inlined = !constructedAllocations.contains(call->Start()) ? FindInlinedMemberCall(code, call, fieldsConstructorOfClassId, contexts) : nullptr)
 				operations.Add(std::move(inlined));
 	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
+			if (auto inlined = FindInlinedSdkCall(code, call))
+				operations.Add(std::move(inlined));
+	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) && operations.Containing(il->Start()) == nullptr ? FindObjectCreation(code, il, fieldsConstructorOfClassId, contexts) : nullptr)
 			operations.Add(std::move(creation));
 	for (const auto& il : reachable)

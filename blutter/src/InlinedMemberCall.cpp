@@ -98,7 +98,7 @@ public:
 		: code(code), fieldsConstructorOfClassId(fieldsConstructorOfClassId), contexts(contexts), member(member) {}
 
 	std::unique_ptr<Operation> CallCreating(SsaValue* object) {
-		if (!isObject(object, member.object) || !std::ranges::all_of(valuesUsedOnlyByMember, [&](const SsaValue* value) { return isUsedOnlyByMember(value); }))
+		if (!isObject(object, member.object) || !std::ranges::all_of(valuesUsedOnlyByMember, [&](const SsaValue* value) { return code.IsOnlyUsedBy(value, instructionAddrs); }))
 			return nullptr;
 		if (!member.isGetter && !std::ranges::all_of(typeArguments, [&](const VarValue* types) { return types != nullptr && types->ToString() == typeArguments.front()->ToString(); }))
 			return nullptr;
@@ -106,11 +106,9 @@ public:
 			return nullptr;
 		if (member.nullMember)
 			addReadOfNullMember();
-		const uint64_t first = *instructionAddrs.begin(), last = *instructionAddrs.rbegin();
-		const auto isOther = [&](ILInstr* il) { return !instructionAddrs.contains(il->Start()) && callsOrStoresField(il); };
-		if (!code.AlwaysRunTogether(code.BlockOf(first), code.BlockOf(last)) || code.AnyInstructionBetween(first, last, isOther))
+		if (!code.RunsNothingElseBetween(instructionAddrs))
 			return nullptr;
-		if (!std::ranges::all_of(std::views::keys(fieldsOfResult), [&](const SsaValue* value) { return isOnlyUsedAfter(last, value); }))
+		if (!std::ranges::all_of(std::views::keys(fieldsOfResult), [&](const SsaValue* value) { return isOnlyUsedAfter(*instructionAddrs.rbegin(), value); }))
 			return nullptr;
 		return std::make_unique<InlinedMemberCall>(member, object, typeArguments.empty() ? nullptr : typeArguments.front(), std::move(argumentOfParameter), std::move(fieldsOfResult), instructionAddrs);
 	}
@@ -173,7 +171,7 @@ private:
 			const auto* field = load != nullptr ? code.App().StaticFieldAt(load->fieldOffset) : nullptr;
 			if (field == nullptr || &field->cls != part.cls || field->Name() != part.member.name)
 				return false;
-			if (!isUsedOnlyByMember(argument.readValue))
+			if (!code.IsOnlyUsedBy(argument.readValue, instructionAddrs))
 				return true;
 			instructionAddrs.insert(load->Start());
 			if (lateRead)
@@ -216,12 +214,6 @@ private:
 		return std::pair{ addr, A64::Register{ A64::Register::Value(reg) } };
 	}
 
-	bool isUsedOnlyByMember(const SsaValue* value) const {
-		const auto isOtherUse = [&](const auto& use) { return use.second == value && !instructionAddrs.contains(use.first.first); };
-		return std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0 && std::ranges::none_of(code.Reaching().useOf, isOtherUse) && std::ranges::none_of(code.Reaching().registerAtCall, isOtherUse)
-			&& std::ranges::none_of(code.Reaching().returnOf, [&](const auto& returned) { return returned.second == value; });
-	}
-
 	bool isOnlyUsedAfter(uint64_t addr, const SsaValue* value) const {
 		const auto isUsedBefore = [&](const auto& use) { return use.second == value && !instructionAddrs.contains(use.first.first) && !code.AlwaysRunsBefore(addr, use.first.first); };
 		const auto isJoinedBefore = [&](const SsaValue* joined) {
@@ -248,7 +240,7 @@ private:
 				lastCall = il.get();
 		const auto* callee = calledFunction(lastCall);
 		if (callee != nullptr && callee->Class().Name() == member.nullMember->className && callee->Name() == member.nullMember->name && callee->Class().Library().url == member.nullMember->libraryUrl
-			&& isUsedOnlyByMember(code.ResultOfCallAt(lastCall->Start())))
+			&& code.IsOnlyUsedBy(code.ResultOfCallAt(lastCall->Start()), instructionAddrs))
 			instructionAddrs.insert(lastCall->Start());
 	}
 };

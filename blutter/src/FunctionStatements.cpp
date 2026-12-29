@@ -138,7 +138,7 @@ void FunctionStatements::writeCalls() {
 			}
 			continue;
 		}
-		if (const auto* operation = operations.Containing(il->Start()); operation != nullptr && il->Kind() == ILInstr::Call && operation->StatementAddr() > il->Start())
+		if (const auto* operation = operations.Containing(il->Start()); operation != nullptr && (il->Kind() == ILInstr::Call || il->Kind() == ILInstr::GdtCall) && operation->StatementAddr() > il->Start())
 			continue;
 		if (il->Kind() == ILInstr::GdtCall) {
 			auto* call = static_cast<GdtCallInstr*>(il);

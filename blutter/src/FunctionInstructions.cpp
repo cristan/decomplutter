@@ -417,6 +417,19 @@ SsaValue* FunctionInstructions::FirstArgument(ILInstr* call) const {
 	return ValueReadAt(storeAddr, A64::Register::Value{ reg });
 }
 
+bool FunctionInstructions::IsOnlyUsedBy(const SsaValue* value, const std::set<uint64_t>& instructionAddrs) const {
+	const auto isOtherUse = [&](const auto& use) { return use.second == value && !instructionAddrs.contains(use.first.first); };
+	const auto isReturned = [&](const auto& returned) { return returned.second == value || (returned.second->kind == SsaValue::Record && std::ranges::count(returned.second->operands, value) != 0); };
+	return std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 0 && std::ranges::none_of(reaching.useOf, isOtherUse) && std::ranges::none_of(reaching.registerAtCall, isOtherUse)
+		&& std::ranges::none_of(reaching.returnOf, isReturned);
+}
+
+bool FunctionInstructions::RunsNothingElseBetween(const std::set<uint64_t>& instructionAddrs) const {
+	const uint64_t first = *instructionAddrs.begin(), last = *instructionAddrs.rbegin();
+	return AlwaysRunTogether(BlockOf(first), BlockOf(last))
+		&& !AnyInstructionBetween(first, last, [&](ILInstr* il) { return !instructionAddrs.contains(il->Start()) && callsOrStoresField(il); });
+}
+
 std::optional<RegisterRead> FunctionInstructions::ReadOfFactoryTypeArguments(const ILInstr* call) const {
 	if (const auto slot = SlotOfTypeArguments(call))
 		return ReadOfStackArgument(call, *slot);

@@ -317,4 +317,16 @@ void main() {
     expect(constantOfClassWithPrivateConstructor(neverConstant(true)), Endian.little);
     expect(constantOfClassWithPrivateConstructor(neverConstant(false)), Endian.big);
   });
+
+  test('map assignment in a loop', () {
+    expect(mapAssignmentInLoop(['DCIM', 'Music', 'DCIM']), {'DCIM': 2, 'Music': 1});
+  });
+
+  test('map assignment of a constant in a loop', () {
+    expect(mapAssignmentOfConstantInLoop(['localhost', '224.0.0.167']), {'localhost': 53317, '224.0.0.167': 53317});
+  });
+
+  test('Set.add with a result in a loop', () {
+    expect(setAddInLoop(['DCIM', 'Music', 'DCIM']), ['DCIM']);
+  });
 }

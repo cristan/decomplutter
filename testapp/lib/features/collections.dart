@@ -323,6 +323,24 @@ int mapPutIfAbsent(Map<String, int> counts, String key) => counts.putIfAbsent(ke
 int? mapRemove(Map<String, int> counts, String key) => counts.remove(key);
 
 @neverInline
+Map<String, int> mapAssignmentInLoop(List<String> names) {
+  final positions = <String, int>{};
+  for (var index = 0; index < names.length; index++) {
+    positions[names[index]] = index;
+  }
+  return positions;
+}
+
+@neverInline
+Map<String, int> mapAssignmentOfConstantInLoop(List<String> hosts) {
+  final portOfHost = <String, int>{};
+  for (var index = 0; index < hosts.length; index++) {
+    portOfHost[hosts[index]] = 53317;
+  }
+  return portOfHost;
+}
+
+@neverInline
 int mapForEach(Map<String, int> counts) {
   var total = 0;
   counts.forEach((key, value) => total += value);
@@ -366,6 +384,18 @@ Map<String, T> mapLiteralWithTypeArgument<T>(String key, T value) => {key: value
 
 @neverInline
 List<T> listCopyWithTypeArgument<T>(Iterable<T> items) => List.of(items);
+
+@neverInline
+List<String> setAddInLoop(List<String> names) {
+  final uniqueNames = <String>{};
+  final repeatedNames = <String>[];
+  for (var index = 0; index < names.length; index++) {
+    if (!uniqueNames.add(names[index])) {
+      repeatedNames.add(names[index]);
+    }
+  }
+  return repeatedNames;
+}
 
 @neverInline
 bool setContains(Set<String> names, String name) => names.contains(name);
@@ -687,4 +717,7 @@ void exerciseCollections() {
   use(firstElementReadInLoopFromOne(listFilledWithName(unknown(), unknown())));
   use(uint32List(unknown()));
   use(fixedSizeCopyInLoop(unknown()));
+  use(mapAssignmentInLoop(unknown()));
+  use(mapAssignmentOfConstantInLoop(unknown()));
+  use(setAddInLoop(unknown()));
 }
