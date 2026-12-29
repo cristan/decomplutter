@@ -204,6 +204,11 @@ void main() {
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');
   });
 
+  test('abstract method with an extra optional parameter in one override', () {
+    expect(abstractMethodWithDifferentOverrides('Pixel 8')(ActiveTransfer(20)), '20 files for Pixel 8');
+    expect(abstractMethodWithDifferentOverrides('Pixel 8')(BatchTransfer(20)), '20 files for Pixel 8, 10 at a time');
+  });
+
   test('field that a mixin reads from its class', () {
     expect(mixinMethod('LocalSend'), 'Hello, LocalSend');
   });

@@ -198,6 +198,8 @@ abstract class Transfer {
 
   String label();
 
+  String labelFor<D extends Object>(D device);
+
   @override
   @neverInline
   String toString() {
@@ -216,6 +218,10 @@ class ActiveTransfer extends Transfer {
   @override
   @neverInline
   String label() => '$files files left';
+
+  @override
+  @neverInline
+  String labelFor<D extends Object>(D device, [int? speed]) => '$files files for $device${speed == null ? '' : ' at $speed MB/s'}';
 }
 
 class BatchTransfer extends Transfer {
@@ -228,7 +234,17 @@ class BatchTransfer extends Transfer {
   @override
   @neverInline
   String label() => '$files files left, 10 at a time';
+
+  @override
+  @neverInline
+  String labelFor<D extends Object>(D device) => '$files files for $device, 10 at a time';
 }
+
+@neverInline
+String Function(Transfer) abstractMethodWithDifferentOverrides(String device) => (transfer) => transfer.labelFor<String>(device);
+
+@neverInline
+String callWithOptionalParameterOfOverride(ActiveTransfer transfer, String device, int speed) => transfer.labelFor<String>(device, speed);
 
 abstract class PageState<W> {
   final String route;
@@ -643,6 +659,8 @@ List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), 
 @entryPoint
 void exerciseTypeSystem() {
   use(abstractMethodCall(unknown()));
+  use(abstractMethodWithDifferentOverrides(unknown())(unknown()));
+  use(callWithOptionalParameterOfOverride(unknown(), unknown(), unknown()));
   use(portOfServer(WebServer(), unknown()));
   use(portOfServer(ConfiguredServer(unknown()), unknown()));
   use(areaOfTwoCopies(unknown(), unknown()));

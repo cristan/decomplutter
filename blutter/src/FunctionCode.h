@@ -21,8 +21,8 @@ struct FunctionCode {
 	// those that the code calls by that name, and those of the SDK or Flutter that may hold arguments of its calls.
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
-	std::optional<DartCode> declaration;
-	std::optional<DartCode> declarationWithoutReturnType;
+	std::optional<FunctionDeclaration> declaration;
+	std::optional<FunctionDeclaration> declarationWithoutReturnType;
 	std::optional<DecompiledBody> decompiledBody;
 	std::string declarationsAboveClosures;
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;

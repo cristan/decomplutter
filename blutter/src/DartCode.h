@@ -36,6 +36,16 @@ struct Parameter {
 	bool isNamed = false;
 };
 
+// The fields can be empty for a function that isn't an instance member.
+struct FunctionDeclaration : DartCode {
+	FunctionDeclaration() = default;
+	FunctionDeclaration(DartCode code) : DartCode(std::move(code)) {}
+
+	std::string returnType;
+	std::string typeParameters;
+	std::vector<Parameter> parameters;
+};
+
 // A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
 	DartFunction* dartFn;

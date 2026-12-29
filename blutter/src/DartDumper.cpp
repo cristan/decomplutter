@@ -184,7 +184,7 @@ std::string DartDumper::annotationOf(const AsmText& asmText)
 	return text;
 }
 
-FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf,
+FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf,
 	const Captures& captures, std::vector<DartFunction*> enclosing, bool hidesImpliedCode)
 {
 	auto* dartFn = result.dartFn;
@@ -305,7 +305,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 }
 
 std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
-	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
+	const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf)
 {
 	constexpr size_t processCount = 4;
 	const auto bytesOfProcess = resultsOfProcesses(processCount, [&](size_t process) {
@@ -324,7 +324,7 @@ std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByP
 }
 
 void DartDumper::rewriteCallersOfLostMethods(const std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
-	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
+	const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf)
 {
 	const std::function<void(const FunctionCode&)> addLostMethods = [&](const FunctionCode& code) {
 		for (const auto& [functionWithItsCode, receiverClass] : code.lostMethods)

@@ -58,5 +58,5 @@ std::string closureName(const DartFunction& closure, const std::unordered_map<co
 ParametersInRegisters explicitParameters(DartFunction& dartFn);
 std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const ArgumentCounts& argumentCountsFromCallers, bool isObfuscated);
 std::vector<std::string> explicitParameterNames(const dart::FunctionType& sig, DartFunction& dartFn);
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
+std::optional<FunctionDeclaration> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb);

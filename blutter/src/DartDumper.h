@@ -13,6 +13,7 @@ struct ClassesWithFields;
 struct DartCode;
 struct FieldsConstructor;
 struct FunctionCode;
+struct FunctionDeclaration;
 struct ParametersInRegisters;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
@@ -62,14 +63,14 @@ private:
 	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,
 		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 	std::string annotationOf(const AsmText& asmText);
-	FunctionCode functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf,
+	FunctionCode functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf,
 		const Captures& captures, std::vector<DartFunction*> enclosing, bool hidesImpliedCode = true);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
-		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+		const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void rewriteCallersOfLostMethods(const std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
-		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+		const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
-		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
+		const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf);
 	FunctionContexts contextsOf(const FunctionInstructions& code, const Captures& captures, DecompilationContext& context);
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif

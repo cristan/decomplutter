@@ -117,6 +117,24 @@ bool takesTypedParameters(const DartFunction& method) {
 	return !type.IsNull() && type.NumParameters() > type.num_implicit_parameters();
 }
 
+bool canOverride(const FunctionDeclaration& method, const FunctionDeclaration& overridden) {
+	const auto parameterFor = [](const Parameter& parameter, size_t index, const std::vector<Parameter>& others) {
+		const auto other = parameter.isNamed ? std::ranges::find(others, parameter.name, &Parameter::name) : others.begin() + std::min(index, others.size());
+		return other != others.end() && other->isNamed == parameter.isNamed ? &*other : nullptr;
+	};
+	for (size_t i = 0; i < overridden.parameters.size(); ++i) {
+		const auto& passed = overridden.parameters[i];
+		const auto* own = parameterFor(passed, i, method.parameters);
+		if (own == nullptr || (own->type.text != passed.type.text && own->type.text != "dynamic") || (own->isRequired && !passed.isRequired))
+			return false;
+	}
+	for (size_t i = 0; i < method.parameters.size(); ++i)
+		if (method.parameters[i].isRequired && parameterFor(method.parameters[i], i, overridden.parameters) == nullptr)
+			return false;
+	// Without a return type, an override gets that of the member it overrides.
+	return (method.returnType == overridden.returnType || method.returnType == "dynamic") && method.typeParameters == overridden.typeParameters;
+}
+
 // Returns nothing when the implementations have no declaration in common, when a class below the type would not compile with it,
 // or when the calls may be meant for the implementing class.
 std::optional<DartCode> abstractMember(const DartClass& type, const std::string& name, const std::map<CalledMember, int>& callerCounts, const std::vector<DartClass*>& classes, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction) {
@@ -144,12 +162,14 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 	const auto callersOnClass = callerCounts.find({ implementingClass, name });
 	if (implementations.size() == 1 && callersOnClass != callerCounts.end() && callersOnClass->second >= callerCounts.at({ &type, name }))
 		return std::nullopt;
-	const auto declarationOfAll = [&](std::optional<DartCode> FunctionCode::* declaration) -> std::optional<DartCode> {
-		const auto isSame = [&](const FunctionCode* other) { return (other->*declaration)->text == (implementations.front()->*declaration)->text; };
-		return !implementations.empty() && std::ranges::all_of(implementations, isSame) ? implementations.front()->*declaration : std::nullopt;
+	const auto declarationForAll = [&](std::optional<FunctionDeclaration> FunctionCode::* declaration) -> std::optional<DartCode> {
+		for (const auto* overridden : implementations)
+			if (std::ranges::all_of(implementations, [&](const FunctionCode* method) { return canOverride(*(method->*declaration), *(overridden->*declaration)); }))
+				return *(overridden->*declaration);
+		return std::nullopt;
 	};
-	const auto withTypes = mayCopyTypes ? declarationOfAll(&FunctionCode::declaration) : std::nullopt;
-	return withTypes ? withTypes : declarationOfAll(&FunctionCode::declarationWithoutReturnType);
+	const auto withTypes = mayCopyTypes ? declarationForAll(&FunctionCode::declaration) : std::nullopt;
+	return withTypes ? withTypes : declarationForAll(&FunctionCode::declarationWithoutReturnType);
 }
 
 // Passes the class made for a `with` if dart/ writes the function in the mixin instead, and null otherwise.

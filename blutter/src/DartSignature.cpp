@@ -629,7 +629,7 @@ std::optional<DartCode> fieldDeclaration(const dart::Field& field, const std::st
 
 }  // namespace
 
-std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
+std::optional<FunctionDeclaration> dartSignature(DartFunction& dartFn, bool onlyExistsAsTearOff, const SignatureClues& clues, const ParametersInRegisters& parametersOfSelector,
 	const std::string& localName, const std::optional<InheritedSignature>& inherited, DartTypeDb& typeDb)
 {
 	if (!dartFn.HasFunctionObject())
@@ -669,17 +669,24 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		returnType = DartCode{ "dynamic" };
 	// Without a return type, an instance member gets that of the member it overrides, such as `bool` for `==`.
 	const auto returnTypePrefix = !func.is_static() && returnType.text == "dynamic" ? "" : returnType.text + " ";
+	const auto declaration = [&](std::string text) {
+		FunctionDeclaration result{ dartCodeOf(std::move(text), { returnType, *typeParamList, params }) };
+		result.returnType = returnType.text;
+		result.typeParameters = typeParamList->text;
+		result.parameters = parameterList.parameters;
+		return result;
+	};
 	switch (kind) {
 	case dart::UntaggedFunction::kGetterFunction:
 	case dart::UntaggedFunction::kImplicitGetter:
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
-		return dartCodeOf(std::format("{}{}get {}", staticPrefix, returnTypePrefix, name), { returnType });
+		return declaration(std::format("{}{}get {}", staticPrefix, returnTypePrefix, name));
 	case dart::UntaggedFunction::kSetterFunction:
 	case dart::UntaggedFunction::kImplicitSetter:
 		if (!name.ends_with('=') || !Util::IsDartIdentifier(name.substr(0, name.size() - 1)))
 			return std::nullopt;
-		return dartCodeOf(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text), { params });
+		return declaration(std::format("{}set {}({})", staticPrefix, name.substr(0, name.size() - 1), params.text));
 	case dart::UntaggedFunction::kClosureFunction: {
 		if (!Util::IsDartIdentifier(localName))
 			return std::nullopt;
@@ -695,11 +702,11 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 		if (const auto op = dartOperator(name)) {
 			// Dart requires `[]=` to return void.
 			if (name == "[]=")
-				return dartCodeOf(std::format("void operator []=({})", params.text), { params });
-			return dartCodeOf(std::format("{}operator {}({})", returnTypePrefix, *op, params.text), { returnType, params });
+				return declaration(std::format("void operator []=({})", params.text));
+			return declaration(std::format("{}operator {}({})", returnTypePrefix, *op, params.text));
 		}
 		if (!Util::IsDartIdentifier(name))
 			return std::nullopt;
-		return dartCodeOf(std::format("{}{}{}{}({})", staticPrefix, returnTypePrefix, name, typeParamList->text, params.text), { returnType, *typeParamList, params });
+		return declaration(std::format("{}{}{}{}({})", staticPrefix, returnTypePrefix, name, typeParamList->text, params.text));
 	}
 }

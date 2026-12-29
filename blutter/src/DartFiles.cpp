@@ -554,7 +554,7 @@ void DartDumper::declareVariablesWithoutFieldObject(const std::set<const DartFie
 
 #ifndef NO_CODE_ANALYSIS
 void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,
-	const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf)
+	const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf)
 {
 	CodeAnalyzer analyzer(app);
 	std::map<uint64_t, DartFunction*> addedFunctionAt;
@@ -608,7 +608,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	const auto headOfClass = classHeads(mixins);
 	auto functions = outermostFunctions(closures);
 
-	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
+	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<FunctionDeclaration> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
 		if (dartFn.Size() <= 0 || (!isClosure && !headOfClass.at(&dartFn.Class()).header))
 			return std::nullopt;

@@ -22,6 +22,8 @@ MEMBERS_OF(FieldsOfConstructor, parameters, fixedValues, assignedOffsets)
 MEMBERS_OF(FixedFieldValue, offset, text, dependsOnOrder, statementIndexes)
 MEMBERS_OF(LostMethod, functionWithItsCode, receiverClass)
 MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, privateFunctionsOfOtherLibraries, declaration, declarationWithoutReturnType, decompiledBody, declarationsAboveClosures, fieldsConstructorCalls, classesWithInlinedConstructor, calledMembers, fieldsReadOnTypes, fieldsOfThis, lostMethods, offsetsOfUnknownMethods, stats, closures)
+MEMBERS_OF(Parameter, type, name, defaultValueSuffix, isRequired, isNamed)
+static auto membersOf(FunctionDeclaration& value) { return std::tie(static_cast<DartCode&>(value), value.returnType, value.typeParameters, value.parameters); }
 
 std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
 	std::map<CreatedClosure, std::string> nameOfClosure;
