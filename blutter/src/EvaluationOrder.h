@@ -52,7 +52,6 @@ public:
 	// Late field reads can throw or run initializers, so they must not move past branches,
 	// reads of other fields, or anything that may change fields.
 	bool KeepsOrderWhereUsed(const LateFieldRead& read, const SsaValue* value, const std::set<uint64_t>& loadsOfValue = {}) const;
-	bool KeepsOrderAtEndOf(int block, const LateFieldRead& read) const;
 	bool IsComparedWithSentinel(const SsaValue* value) const;
 	bool IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const;
 

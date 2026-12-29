@@ -83,6 +83,13 @@ void main() {
     expect([trayIcon.isShown, window.isOpen], [true, true]);
   });
 
+  test('fields of late fields as the values of a conditional expression', () {
+    final desktop = Desktop()
+      ..trayIcon = TrayIcon()
+      ..window = createOpenWindow();
+    expect([fieldOfLateFieldOnEachPath(desktop, neverConstant(true)), fieldOfLateFieldOnEachPath(desktop, neverConstant(false))], [false, true]);
+  });
+
   test('creates a shown tray icon and an open window', () {
     expect([createShownTrayIcon().isShown, createOpenWindow().isOpen], [true, true]);
   });

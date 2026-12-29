@@ -629,18 +629,21 @@ std::optional<DartText> FunctionValues::lateFieldText(const LateFieldRead& read,
 	if (!names.HasUsableName(field))
 		return std::nullopt;
 	DartText text;
+	Consumed readConsumed;
 	if (read.load->Kind() == ILInstr::LoadField) {
-		const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, consumed);
+		const auto object = ObjectAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg, readConsumed);
 		if (!object)
 			return std::nullopt;
-		text = operandText(*object, kPrimaryPrecedence) + "." + names.FieldName(field, false, consumed);
+		text = operandText(*object, kPrimaryPrecedence) + "." + names.FieldName(field, false, readConsumed);
 	}
 	else {
-		text = *names.StaticFieldName(field, false, consumed);
+		text = *names.StaticFieldName(field, false, readConsumed);
 	}
 	for (const auto& il : code.InstructionsBetween(read.load->Start(), read.end))
-		consumed.instructions.insert(il->Start());
-	consumed.instructions.insert(read.stubCall->Start());
+		readConsumed.instructions.insert(il->Start());
+	readConsumed.instructions.insert(read.stubCall->Start());
+	readConsumed.instructionsOfLateFields = readConsumed.instructions;
+	consumed.merge(readConsumed);
 	return text;
 }
 

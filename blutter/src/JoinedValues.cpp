@@ -5,7 +5,6 @@
 #include "EvaluationOrder.h"
 #include "FunctionInstructions.h"
 #include "FunctionValues.h"
-#include "LateFieldRead.h"
 #include "NullChecks.h"
 #include "Operation.h"
 #include "Ssa.h"
@@ -77,10 +76,7 @@ std::optional<JoinVariable::Assignment> JoinedValues::AssignmentAtEndOf(int bloc
 	auto text = number ? literal(std::to_string(*number)) : values.ObjectValue(assigned, assignment.consumed);
 	if (const auto typeArguments = shown.textOf != nullptr && !text ? OwnTypeArgumentsText(code, assigned, assignment.consumed) : std::nullopt)
 		text = literal(*typeArguments);
-	auto readAtEnd = assignment.consumed.instructions;
-	if (const auto read = FindLateFieldRead(code, assigned); read && order.KeepsOrderAtEndOf(block, *read))
-		std::erase_if(readAtEnd, [&](uint64_t addr) { return (addr >= read->load->Start() && addr < read->end) || addr == read->stubCall->Start(); });
-	if (!text || !canBeReadAtEndOf(block, readAtEnd))
+	if (!text || !canBeReadAtEndOf(block, assignment.consumed))
 		return std::nullopt;
 	assignment.value = *text;
 	if (number)
@@ -114,13 +110,13 @@ bool JoinedValues::assignOnEachPath(SsaValue* value, JoinVariable& variable) {
 	return true;
 }
 
-bool JoinedValues::canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const {
+bool JoinedValues::canBeReadAtEndOf(int block, const Consumed& consumed) const {
 	const uint64_t lastAddr = cfg.BlockEnd(block) - 1;
-	return std::ranges::all_of(instructions, [&](uint64_t addr) {
+	return std::ranges::all_of(consumed.instructions, [&](uint64_t addr) {
 		ILInstr* instruction = code.InstructionAt(addr);
 		const auto kind = instruction->Kind();
 		return kind == ILInstr::BoxInt64 || kind == ILInstr::LoadInt32 || kind == ILInstr::LoadClassId || kind == ILInstr::Select || kind == ILInstr::Compare || kind == ILInstr::BinaryOp || kind == ILInstr::UnaryOp || IsPartOfDoubleExpression(code, instruction)
-			|| allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
+			|| consumed.instructionsOfLateFields.contains(addr) || allocatesClosure(instruction) || nullChecks.IsPartOfCheck(addr)
 			|| (kind == ILInstr::LoadField && values.Types().UnboxesDouble(*static_cast<LoadFieldInstr*>(instruction)))
 			|| ((kind == ILInstr::LoadField || kind == ILInstr::LoadStaticField) && !order.MayChangeBefore(lastAddr, instruction));
 	});

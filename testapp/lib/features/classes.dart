@@ -552,6 +552,9 @@ void callsOfMethodsWithEqualCode(Desktop desktop) {
 }
 
 @neverInline
+bool fieldOfLateFieldOnEachPath(Desktop desktop, bool isInTray) => isInTray ? desktop.trayIcon.isShown : desktop.window.isOpen;
+
+@neverInline
 TrayIcon createShownTrayIcon() => TrayIcon()..show();
 
 @neverInline
@@ -963,6 +966,7 @@ void exerciseClasses() {
   use(implicitSuperConstructorCallInTry(unknown())?.id);
   final desktop = Desktop()..trayIcon = TrayIcon()..window = AppWindow();
   callsOfMethodsWithEqualCode(desktop);
+  use(fieldOfLateFieldOnEachPath(desktop, unknown()));
   use(desktop.trayIcon.isShown);
   use(desktop.window.isOpen);
   // The app keeps the names of both methods because closures are made of them.

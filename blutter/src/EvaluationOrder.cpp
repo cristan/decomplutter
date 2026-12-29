@@ -335,7 +335,10 @@ bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, const SsaVa
 	const bool keepsOrderAtUses = std::ranges::none_of(UseAddrs(value), [&](uint64_t use) {
 		return use >= read.end && (code.BlockOf(use) > lastBlock || wouldChangeOrderAt(use));
 	});
-	return keepsOrderAtUses && std::ranges::all_of(ReadAddrs(value), [&](uint64_t readAddr) {
+	const bool keepsOrderAtJoins = std::ranges::all_of(EndsOfPathsJoining(value), [&](uint64_t end) {
+		return code.BlockOf(end) <= lastBlock && code.Cfg().Blocks()[code.BlockOf(end)].succs.size() == 1 && !wouldChangeOrderAt(end);
+	});
+	return keepsOrderAtUses && keepsOrderAtJoins && std::ranges::all_of(ReadAddrs(value), [&](uint64_t readAddr) {
 		auto* load = code.InstructionOfKindAt<LoadFieldInstr>(readAddr, ILInstr::LoadField);
 		const auto field = load != nullptr ? code.Reaching().defOf.find({ readAddr, (int)load->dstReg }) : code.Reaching().defOf.end();
 		if (field == code.Reaching().defOf.end() || operations.Containing(readAddr) != nullptr || IsComparedWithSentinel(field->second) || MayChangeBeforeRead(field->second, load, std::nullopt))
@@ -343,12 +346,6 @@ bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, const SsaVa
 		auto loadsOfField = loadsOfValue;
 		loadsOfField.insert(readAddr);
 		return KeepsOrderWhereUsed(read, field->second, loadsOfField);
-	});
-}
-
-bool EvaluationOrder::KeepsOrderAtEndOf(int block, const LateFieldRead& read) const {
-	return code.BlockOf(read.end) == block && code.Cfg().Blocks()[block].succs.size() == 1 && std::ranges::none_of(code.InstructionsBetween(read.end, code.Cfg().BlockEnd(block)), [&](const auto& il) {
-		return il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField || mayChangeFields(il.get());
 	});
 }
 

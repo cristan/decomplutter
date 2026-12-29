@@ -57,5 +57,5 @@ private:
 
 	bool assignOnEachPath(SsaValue* value, JoinVariable& variable);
 	std::string suggestedNameOfJoinedValue(SsaValue* value) const;
-	bool canBeReadAtEndOf(int block, const std::set<uint64_t>& instructions) const;
+	bool canBeReadAtEndOf(int block, const Consumed& consumed) const;
 };
