@@ -187,7 +187,7 @@ std::string DartText::WithClosures(const std::map<CreatedClosure, std::string>& 
 			continue;
 		}
 		if (const auto* part = std::get_if<UnknownPart>(&piece)) {
-			result += *part == UnknownPart::Arguments ? "/* unknown arguments */" : "/* unknown type arguments */";
+			result += *part == UnknownPart::Arguments ? "/* unknown arguments */" : " /* unknown type arguments */ ";
 			continue;
 		}
 		const auto lineStart = result.rfind('\n') + 1;

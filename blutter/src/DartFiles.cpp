@@ -83,8 +83,10 @@ std::string dedentedByTwo(const std::string& text)
 {
 	std::istringstream lines(text);
 	std::string result;
-	for (std::string line; std::getline(lines, line);)
-		result += line.substr(2) + "\n";
+	for (std::string line; std::getline(lines, line);) {
+		line.erase(line.find_last_not_of(' ') + 1);
+		result += line.substr(std::min<size_t>(line.size(), 2)) + "\n";
+	}
 	return result;
 }
 
@@ -131,18 +133,20 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
-	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment
+	const auto opening = isFieldInitializer ? " = (() {"
 		: openingWithInitializers(signature.text, decompiledBody ? decompiledBody->initializers : std::vector<std::string>{}, isConstructorWithoutBody ? ";" : " {");
 	const auto marker = dartFn.AsyncMarker();
 	DartFunctionSource source{
 		.dartFn = code.dartFn,
 		.creationNumber = code.creationNumber,
 		.comments = "\n" + sourceComment(dartFn.NamedFunction()) + lostNameComment(dartFn) + addressComment(dartFn),
+		.fieldComment = fieldComment,
 		.declaration = signature.text,
 		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
 		.opening = (marker.empty() ? "" : " " + marker) + opening,
 		.declarationsAboveClosures = Util::IndentedByTwo(code.declarationsAboveClosures),
 		.body = body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"),
+		.hasBodyStatements = !decompiledBody || !decompiledBody->statements.empty(),
 		.references = { .namedClasses = signature.namedClasses },
 		.nameOfClosure = code.NameOfClosure(),
 	};
@@ -179,6 +183,8 @@ std::string commentedFunction(const DartFunction& dartFn, const std::string& asm
 struct DartClassSource {
 	std::optional<DartCode> header;
 	std::vector<DartCode> declarations;
+	// The last one has no `,` or `;` yet.
+	std::vector<DartCode> enumValues;
 	std::vector<DartFunction*> functions;
 	std::vector<DartFunction*> functionsWithoutDart;
 	// For a mixin: the functions of classes made for a `with` that have the same Dart as one in `functions`.
@@ -225,7 +231,7 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 
 struct ClassHead {
 	bool isTopLevel;
-	std::vector<DartCode> enumDeclarations;
+	EnumDeclarations enumDeclarations;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
 };
@@ -255,7 +261,7 @@ struct DartFile {
 std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
 	const auto& [isTopLevel, enumDeclarations, classHeader] = head;
-	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
+	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations.fields, enumDeclarations.values };
 	std::vector<DartClassSource> extensions;
 	std::unordered_map<std::string, size_t> extensionIndex;
 	const auto extensionSource = [&](const std::string& header) -> DartClassSource& {
@@ -454,8 +460,9 @@ std::set<const DartClass*> classesNamedByTypedef(const std::vector<const Functio
 		for (const auto& dartClass : dartFile.classes) {
 			if (dartClass.header)
 				addClassesNamedIn(*dartClass.header, *dartFile.library);
-			for (const auto& declaration : dartClass.declarations)
-				addClassesNamedIn(declaration, *dartFile.library);
+			for (const auto* declarations : { &dartClass.enumValues, &dartClass.declarations })
+				for (const auto& declaration : *declarations)
+					addClassesNamedIn(declaration, *dartFile.library);
 		}
 	return aliasedClasses;
 }
@@ -487,27 +494,44 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 {
 	DartCode code;
 	for (const auto& dartClass : dartClasses) {
-		std::string declarations;
+		std::string members;
+		for (const auto& value : dartClass.enumValues) {
+			members += value.text + "\n";
+			code.AddReferencesOf(value);
+		}
+		if (!dartClass.enumValues.empty()) {
+			const bool hasOnlyValues = dartClass.declarations.empty() && dartClass.functions.empty() && dartClass.functionsWithoutDart.empty();
+			members.insert(members.size() - 1, hasOnlyValues ? "," : ";");
+			if (!dartClass.declarations.empty())
+				members += "\n";
+		}
 		for (const auto& declaration : dartClass.declarations) {
-			declarations += declaration.text + "\n";
+			members += declaration.text + "\n";
 			code.AddReferencesOf(declaration);
 		}
-		if (dartClass.header) {
-			code.text += "\n" + dartClass.header->text + Util::IndentedByTwo(declarations);
-			code.AddReferencesOf(*dartClass.header);
-		}
-		else if (!declarations.empty())
-			code.text += "\n" + declarations;
+		if (!dartClass.header && !members.empty())
+			members.insert(0, "\n");
 		const auto add = [&](const DartCode& source) {
-			code.text += dartClass.header ? Util::IndentedByTwo(source.text) : source.text;
+			members += source.text;
 			code.AddReferencesOf(source);
 		};
 		for (auto* dartFn : dartClass.functions)
 			add(sourceOf(dartFn, dartFn->Class().Library()));
 		for (auto* dartFn : dartClass.functionsWithoutDart)
 			add(commentsAndClosuresOf(dartFn));
-		if (dartClass.header)
-			code.text += "}\n";
+		if (!dartClass.header) {
+			code.text += members;
+			continue;
+		}
+		code.AddReferencesOf(*dartClass.header);
+		code.text += "\n" + dartClass.header->text;
+		// dart format writes an empty body as `{}`.
+		if (members.empty())
+			code.text.pop_back();
+		// dart format has no blank line after a `{`.
+		else if (members.starts_with('\n'))
+			members.erase(0, 1);
+		code.text += Util::IndentedByTwo(members) + "}\n";
 	}
 	return code;
 }
@@ -544,7 +568,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : isDeclared ? dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls)) : std::nullopt;
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : EnumDeclarations{}, std::move(header) });
 		}
 	}
 	return headOfClass;
@@ -745,6 +769,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::set<std::string> importedUris;
 	std::set<int64_t> offsetsInDispatchTableText;
 	std::set<uint64_t> writtenAddrs;
+	const std::string_view version = dart::Version::String();
 	for (const auto& [path, library, dartClasses] : dartFiles) {
 		std::set<int64_t> offsetsInFile;
 		for (const auto& dartClass : dartClasses)
@@ -758,16 +783,20 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
-		std::string deferredImports;
+		std::vector<std::pair<std::string, std::string>> deferredImports;
 		for (const auto& [prefix, importedLibrary] : code.deferredImports) {
 			const auto uri = uriOfDeferredImport(path, *importedLibrary, fileOfLibrary);
-			deferredImports += std::format("import '{}' deferred as {};\n", uri, prefix);
+			deferredImports.emplace_back(uri, prefix);
 			if (importedLibrary->isInternal)
 				importedUris.insert(uri);
 		}
 		std::filesystem::create_directories(path.parent_path());
-		std::ofstream(path) << (offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n")
-			<< (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << deferredImports << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
+		std::string preamble = offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n";
+		const auto directives = importDirectives(namesOfImport, deferredImports, code.usesMathLibrary, version);
+		const auto commentOnClasses = commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated);
+		preamble += directives + (directives.empty() || commentOnClasses.empty() ? "" : "\n") + commentOnClasses;
+		// The code starts with a blank line, which dart format doesn't have at the start of a file.
+		std::ofstream(path) << preamble << std::string_view(code.text).substr(preamble.empty() && !code.text.empty() ? 1 : 0);
 		offsetsInDispatchTableText.merge(offsetsInFile);
 	}
 	if (!offsetsInDispatchTableText.empty()) {
@@ -775,7 +804,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		std::ranges::copy_if(app.classes, std::back_inserter(classesWithoutWrittenId), [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->Library().ptr != nullptr && !dartCls->IsAbstract() && !headOfClass.contains(dartCls); });
 		std::ofstream(dartDir / "dispatch_table.txt") << DispatchTableText(app, offsetsInDispatchTableText, sdkMemberAtOffset, writtenAddrs, classesWithoutWrittenId);
 	}
-	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS

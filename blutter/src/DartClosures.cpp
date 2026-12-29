@@ -100,25 +100,34 @@ DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary&
 	auto result = source.references;
 	auto dartOfClosure = source.nameOfClosure;
 	std::string closuresText;
+	bool endsWithLocalFunction = false;
 	for (const auto& closure : source.closures) {
 		const CreatedClosure createdClosure{ closure.dartFn, closure.creationNumber };
 		const bool isWrittenWhereUsed = (isAnonymous(*closure.dartFn) || source.capturingClosures.contains(createdClosure)) && source.body.UseCount(createdClosure) == 1;
 		const auto closureSource = sourceWithClosures(closure, library, isWrittenWhereUsed);
 		if (isWrittenWhereUsed)
 			dartOfClosure[createdClosure] = closureSource.text;
-		else
+		else {
 			closuresText += Util::IndentedByTwo(closureSource.text);
+			endsWithLocalFunction = closure.hasBodyStatements || !closure.declarationsAboveClosures.empty() || !closure.closures.empty();
+		}
 		result.AddReferencesOf(closureSource);
 	}
 	const auto comments = (&library == &surroundingLibrary ? "" : "\n// from library " + source.dartFn->Class().DeclaringClass().Library().url) + source.comments;
+	// dart format has no blank line after a `{`, but one after a local function with statements.
+	if (!closuresText.empty() && source.declarationsAboveClosures.empty() && !isFunctionExpression && source.opening.ends_with('{'))
+		closuresText.erase(0, 1);
+	if (endsWithLocalFunction && source.hasBodyStatements)
+		closuresText += "\n";
 	const auto body = source.declarationsAboveClosures + closuresText + source.body.WithClosures(dartOfClosure);
 	if (isFunctionExpression) {
 		result.text = source.declarationWithoutReturnType + source.opening + Util::IndentedByTwo(comments) + body;
 		result.text.pop_back();
 		return result;
 	}
+	const bool isEmptyBlock = source.opening.ends_with('{') && !source.hasBodyStatements && source.declarationsAboveClosures.empty() && closuresText.empty();
 	result.text = source.declarationWithValue && closuresText.empty() ? comments + source.declarationWithValue->WithClosures(dartOfClosure)
-		: comments + source.declaration + source.opening + "\n" + body;
+		: (source.fieldComment.empty() ? "" : "\n// " + source.fieldComment) + comments + source.declaration + source.opening + (isEmptyBlock ? "" : "\n") + body;
 	return result;
 }
 

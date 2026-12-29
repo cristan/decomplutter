@@ -8,7 +8,7 @@ STATEMENT_END = re.compile(r';(?: //.*)?$')
 BODY_START = re.compile(r'\{(?: //.*)?$')
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at 0x[0-9a-f]+$')
 UNKNOWN_ARGUMENTS = re.compile(r'/\* unknown (?:type )?arguments \*/')
-IGNORED_ARGUMENTS = re.compile(r'/\* ignores its arguments and returns \w+ \*/\([^()]*\)')
+IGNORED_ARGUMENTS = re.compile(r'/\* ignores its arguments and returns \w+ \*/ \([^()]*\)')
 IMPORT_OUTSIDE_FEATURES = re.compile(r"^import '(?!dart:(?!ui')|\w+\.dart|\.\./recovered\.dart).*\n", re.M)
 
 

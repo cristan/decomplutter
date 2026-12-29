@@ -244,7 +244,7 @@ DartCode codeOf(const ParameterList& list)
 		code.AddReferencesOf(type);
 		code.AddReferencesOf(defaultValueSuffix);
 	}
-	code.text += closingBracket + list.comment;
+	code.text += list.comment + closingBracket;
 	return code;
 }
 

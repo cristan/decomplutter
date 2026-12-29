@@ -12,8 +12,8 @@ import sys
 
 FUNCTION_START = re.compile(r'^(\s*)// 0x[0-9a-f]+ bytes at (0x[0-9a-f]+)$')
 CALL = re.compile(r'^\s*//\s+(?:0x[0-9a-f]+: bl\s+#(?P<address>0x[0-9a-f]+)\s+; (?P<name>.*)$|.*asm\("bl #(?P<asm_address>0x[0-9a-f]+)  // (?P<asm_name>[^"]*)")')
-DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?!asm\()(?:\w+\.)?(\w+)(?:<.*?>)?\(')
-MERGED_FEATURE_RESULT = re.compile(r'^\s*final \w+ = (?:fn_0x[0-9a-f]+/\* same code as (.*?) \*/.*|\w+\.(\w+));$')
+DART_CALL = re.compile(r'^\s*(?:final \w+ = )?(?!asm\()(?:\w+\.)?(\w+)(?:<.*?>)?(?: /\*.*?\*/ )*\(')
+MERGED_FEATURE_RESULT = re.compile(r'^\s*final \w+ = (?:fn_0x[0-9a-f]+ /\* same code as (.*?) \*/ .*|\w+\.(\w+));$')
 DECLARED_NAME = re.compile(r'\b(?!Function\b)(\w+)(?:<[^>]*>+)?\(')
 
 

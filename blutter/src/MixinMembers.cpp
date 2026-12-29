@@ -54,7 +54,7 @@ std::string withNumberedClosures(const DartText& text, const DartFunctionSource&
 
 bool isSameDart(const DartFunctionSource& source, const DartFunctionSource& other) {
 	const auto declaration = [](const DartFunctionSource& function) { return isAnonymous(*function.dartFn) ? function.declarationWithoutReturnType : function.declaration; };
-	return declaration(source) == declaration(other) && source.opening == other.opening && source.declarationsAboveClosures == other.declarationsAboveClosures
+	return declaration(source) == declaration(other) && source.opening == other.opening && source.fieldComment == other.fieldComment && source.declarationsAboveClosures == other.declarationsAboveClosures
 		&& withNumberedClosures(source.body, source) == withNumberedClosures(other.body, other)
 		&& std::ranges::equal(source.closures, other.closures, isSameDart);
 }

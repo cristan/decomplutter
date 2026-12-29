@@ -75,7 +75,7 @@ DartCode DartDumper::enumFieldValue(const dart::Instance& enumValue, int32_t off
 }
 
 // Returns the declarations of an enum's values, and of its own fields and constructor if it has any.
-std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, const std::vector<dart::InstancePtr>& constants, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
+EnumDeclarations DartDumper::enumDeclarations(const DartClass& dartCls, const std::vector<dart::InstancePtr>& constants, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId)
 {
 	std::map<int32_t, DartCode> typeOfField;
 	for (const auto* dartField : dartCls.Fields())
@@ -100,22 +100,22 @@ std::vector<DartCode> DartDumper::enumDeclarations(const DartClass& dartCls, con
 		valueAtIndex.emplace(enumIndex(instance), std::move(value));
 	}
 
-	std::vector<DartCode> declarations;
+	EnumDeclarations declarations;
 	const auto lastIndex = valueAtIndex.empty() ? 0 : valueAtIndex.rbegin()->first;
 	if ((int64_t)valueAtIndex.size() != lastIndex + 1)
-		declarations.push_back({ "// The app lacks the values that are named after their index here. More may be missing after the last value." });
+		declarations.values.push_back({ "// The app lacks the values that are named after their index here. More may be missing after the last value." });
 	for (int64_t index = 0; index <= lastIndex; index++) {
 		const DartCode lostValue{ std::format("_value{}{}", index, typeOfField.empty() ? "" : "(/* unknown arguments */)") };
 		auto value = valueAtIndex.try_emplace(index, lostValue).first->second;
-		value.text += index == lastIndex ? ";" : ",";
-		declarations.push_back(std::move(value));
+		value.text += index == lastIndex ? "" : ",";
+		declarations.values.push_back(std::move(value));
 	}
 	std::string parameters;
 	for (const auto& [offset, type] : typeOfField) {
-		declarations.push_back(dartCodeOf(std::format("final {} field_{:x};", type.text, offset), { type }));
+		declarations.fields.push_back(dartCodeOf(std::format("final {} field_{:x};", type.text, offset), { type }));
 		parameters += std::format("{}this.field_{:x}", parameters.empty() ? "" : ", ", offset);
 	}
 	if (!typeOfField.empty())
-		declarations.push_back({ std::format("const {}({});", dartCls.Name(), parameters) });
+		declarations.fields.push_back({ std::format("const {}({});", dartCls.Name(), parameters) });
 	return declarations;
 }

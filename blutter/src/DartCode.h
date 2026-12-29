@@ -46,12 +46,20 @@ struct FunctionDeclaration : DartCode {
 	std::vector<Parameter> parameters;
 };
 
+struct EnumDeclarations {
+	// The last value has no `,` or `;` after it.
+	std::vector<DartCode> values;
+	std::vector<DartCode> fields;
+};
+
 // A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
 	DartFunction* dartFn;
 	int creationNumber;
 	// Starts with a newline, such as `\n// 0x40 bytes at 0x1234\n`.
 	std::string comments;
+	// For a field initializer, such as `offset: 0xbb8`.
+	std::string fieldComment;
 	std::string declaration;
 	// For a closure, such as `(int arg0)`.
 	std::string declarationWithoutReturnType;
@@ -59,6 +67,8 @@ struct DartFunctionSource {
 	std::string opening;
 	std::string declarationsAboveClosures;
 	DartText body;
+	// Whether the body has statements besides its closures and declarationsAboveClosures.
+	bool hasBodyStatements;
 	// Has no text, only what the declaration and body refer to.
 	DartCode references;
 	std::set<CreatedClosure> capturingClosures;

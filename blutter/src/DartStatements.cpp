@@ -356,23 +356,23 @@ std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, 
 					cases += "  default:\n";
 				cases += (switchCase.body.empty() ? "  break;\n" : indentedTexts(switchCase.body, aroundCases)).IndentedByTwo();
 			}
-			texts.push_back((haveJumpWithLabelOf(statement, statement.body, aroundCases) ? std::format("block{}: ", statement.block) : "") + ("switch (" + statement.value.text + ") {\n") + cases + "}");
+			texts.push_back((haveJumpWithLabelOf(statement, statement.body, aroundCases) ? std::format("block{}:\n", statement.block) : "") + ("switch (" + statement.value.text + ") {\n") + cases + "}");
 			break;
 		}
 		case DartStatement::Labeled:
-			texts.push_back(std::format("block{}: {{\n", statement.block) + indentedTexts(statement.body, around) + "}");
+			texts.push_back(std::format("block{}:\n{{\n", statement.block) + indentedTexts(statement.body, around) + "}");
 			break;
 		case DartStatement::Break:
 			texts.push_back(needsLabel(statement, around) ? std::format("break block{};", statement.block) : "break;");
 			break;
 		case DartStatement::Loop:
-			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}: ", statement.block) : "") + (statement.value.text != DartText() ? "await for (" + statement.text + " in " + statement.value.text : "while (" + (statement.condition ? statement.condition->text : "true"))
-				+ ") {\n" + indentedTexts(statement.body, around.Inside(statement)) + "}");
+			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}:\n", statement.block) : "") + (statement.value.text != DartText() ? "await for (" + statement.text + " in " + statement.value.text : "while (" + (statement.condition ? statement.condition->text : "true"))
+				+ (statement.body.empty() ? DartText(") {}") : ") {\n" + indentedTexts(statement.body, around.Inside(statement)) + "}"));
 			break;
 		case DartStatement::Try:
 			texts.push_back("try {\n" + indentedTexts(statement.body, around) + "}");
 			for (const auto& catchClause : statement.elseBody)
-				texts.back() += " " + catchClause.text + " {\n" + indentedTexts(catchClause.body, around) + "}";
+				texts.back() += " " + catchClause.text + (catchClause.body.empty() ? DartText(" {}") : " {\n" + indentedTexts(catchClause.body, around) + "}");
 			break;
 		case DartStatement::Case:
 		case DartStatement::Catch:

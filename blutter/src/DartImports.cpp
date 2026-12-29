@@ -100,12 +100,26 @@ std::string uriOfDeferredImport(const std::filesystem::path& path, const DartLib
 	return importedLibrary.isInternal || file == fileOfLibrary.end() ? uriToImport(importedLibrary.url) : file->second.lexically_relative(path.parent_path()).generic_string();
 }
 
-// Returns the import directives of the names to import from each URI.
-std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport)
+std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport,
+	const std::vector<std::pair<std::string, std::string>>& deferredImports, bool usesMathLibrary, std::string_view dartVersion)
 {
-	std::string imports;
+	std::vector<std::pair<std::string, std::string>> directives;
+	if (usesMathLibrary)
+		directives.emplace_back("dart:math", "import 'dart:math' as math;\n");
 	for (const auto& [uri, names] : namesOfImport)
-		imports += std::format("import '{}' show {};\n", uri, joined(names));
+		directives.emplace_back(uri, std::format("import '{}' show {};\n", uri, joined(names)));
+	for (const auto& [uri, prefix] : deferredImports)
+		directives.emplace_back(uri, std::format("import '{}' deferred as {};\n", uri, prefix));
+
+	// From language version 3.13, dart format puts a blank line between `dart:`, `package:` and other URIs.
+	const auto minor = std::stoi(std::string(dartVersion.substr(dartVersion.find('.') + 1)));
+	const auto section = [](const std::string& uri) { return uri.starts_with("dart:") ? 0 : uri.starts_with("package:") ? 1 : 2; };
+	std::string imports;
+	for (size_t i = 0; i < directives.size(); ++i) {
+		if (minor >= 13 && i > 0 && section(directives[i].first) != section(directives[i - 1].first))
+			imports += "\n";
+		imports += directives[i].second;
+	}
 	return imports;
 }
 
