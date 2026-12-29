@@ -179,6 +179,8 @@ set(SRCS
     ProcessResults.cpp
     ProcessResults.h
     RecordCreation.cpp
+    RegisterArgumentCounts.cpp
+    RegisterArgumentCounts.h
     RegisterContents_arm64.cpp
     RegisterParameters_arm64.cpp
     SourceClasses.cpp
