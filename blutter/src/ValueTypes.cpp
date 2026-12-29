@@ -430,20 +430,55 @@ bool ValueTypes::ReadsFieldOrDouble(const LoadFieldInstr& load) {
 	SsaValue* object = FunctionInstructions::MayUnboxDouble(load) ? code.ValueReadAt(load.Start(), load.objReg) : nullptr;
 	if (object == nullptr || operations.TypeCheckOf(object) != nullptr || UnboxesDouble(load) || code.IsCheckedToBeNumber(object, load.Start()) == false)
 		return false;
-	const auto* cls = ClassOf(object);
+	const auto hasTypeOfObject = [&](const SsaValue* value) { return value == object || haveSameDeclaredType(value, object); };
 	const auto showsOtherClass = [&](const auto& il) {
 		if (il->Kind() == ILInstr::StoreField)
-			return code.ValueReadAt(il->Start(), static_cast<const StoreFieldInstr*>(il)->objReg) == object;
+			return hasTypeOfObject(code.ValueReadAt(il->Start(), static_cast<const StoreFieldInstr*>(il)->objReg));
 		const auto* read = il->Kind() == ILInstr::LoadField ? static_cast<const LoadFieldInstr*>(il) : nullptr;
-		return read != nullptr && read->offset != load.offset && code.ValueReadAt(read->Start(), read->objReg) == object;
+		return read != nullptr && read->offset != load.offset && hasTypeOfObject(code.ValueReadAt(read->Start(), read->objReg));
 	};
-	return (cls == nullptr || code.App().GetClass(dart::kDoubleCid)->IsSubtypeOf(*cls)) && std::ranges::none_of(code.All(), showsOtherClass);
+	const auto mayBeDouble = [&](const DartClass* cls) { return code.App().GetClass(dart::kDoubleCid)->IsSubtypeOf(*cls); };
+	const auto* cls = ClassOf(object);
+	const auto* objectLoad = code.FieldLoadOf(object);
+	return (cls == nullptr || mayBeDouble(cls)) && std::ranges::none_of(code.All(), showsOtherClass)
+		&& (objectLoad == nullptr || std::ranges::all_of(typesStoredInFieldReadBy(*objectLoad), mayBeDouble));
+}
+
+bool ValueTypes::haveSameDeclaredType(const SsaValue* value, const SsaValue* other) const {
+	if (value == nullptr || other == nullptr)
+		return false;
+	const auto* load = code.FieldLoadOf(value);
+	const auto* otherLoad = code.FieldLoadOf(other);
+	const bool areFromSameField = load != nullptr && otherLoad != nullptr && load->offset == otherLoad->offset
+		&& haveSameDeclaredType(code.ValueReadAt(load->Start(), load->objReg), code.ValueReadAt(otherLoad->Start(), otherLoad->objReg));
+	return (value == other || areFromSameField) && !code.ReadsClassOf(value) && !code.ReadsClassOf(other);
+}
+
+std::set<const DartClass*> ValueTypes::typesStoredInFieldReadBy(const LoadFieldInstr& load) {
+	SsaValue* object = code.ValueReadAt(load.Start(), load.objReg);
+	const auto* cls = object != nullptr ? ClassWithFieldsOf(object) : nullptr;
+	const int32_t offset = (int32_t)load.offset + dart::kHeapObjectTag;
+	auto types = cls != nullptr && !cls->IsFieldOfGenericClass(offset) ? cls->TypesStoredInField(offset) : std::set<const DartClass*>{};
+	for (const auto& il : code.All()) {
+		const auto* store = il->Kind() == ILInstr::StoreField ? static_cast<const StoreFieldInstr*>(il) : nullptr;
+		SsaValue* stored = store != nullptr ? code.ValueReadAt(store->Start(), store->valReg) : nullptr;
+		if (stored == nullptr || store->offset != load.offset || !haveSameDeclaredType(code.ValueReadAt(store->Start(), store->objReg), object))
+			continue;
+		for (SsaValue* possible : PossibleValuesOf({ stored }))
+			if (const auto* storedClass = code.IsBoxedDouble(possible) ? code.App().GetClass(dart::kDoubleCid) : ClassOf(possible))
+				types.insert(storedClass);
+	}
+	return types;
 }
 
 bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
 	if (code.IsBoxedDouble(object) || isElementOfConstantDoubleList(object))
 		return true;
+	const auto* doubleClass = code.App().GetClass(dart::Type::Handle(dart::Type::Double()).type_class_id());
+	const auto isDouble = [&](const DartClass* cls) { return cls->IsSubtypeOf(*doubleClass); };
 	if (auto* load = code.FieldLoadOf(object)) {
+		if (std::ranges::any_of(typesStoredInFieldReadBy(*load), isDouble))
+			return true;
 		if (const auto captured = contexts.VariableAt(load))
 			return captured->isDouble;
 		SsaValue* record = code.ValueReadAt(load->Start(), load->objReg);
@@ -453,7 +488,7 @@ bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
 		}
 	}
 	const auto* declaredClass = DeclaredClassOf(object);
-	if (declaredClass != nullptr && declaredClass->Id() == dart::Type::Handle(dart::Type::Double()).type_class_id())
+	if (declaredClass != nullptr && isDouble(declaredClass))
 		return true;
 	if (const auto* load = code.StaticFieldLoadOf(object)) {
 		const auto* field = code.App().StaticFieldAt(load->fieldOffset);

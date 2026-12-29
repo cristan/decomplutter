@@ -16,6 +16,15 @@ void main() {
     expect(doubleReturnedAfterObjectRead(Box(Square(double.nan))).isNaN, true);
   });
 
+  test('double or another object in the field of a generic class', () {
+    expect(doubleInFieldOfGenericClass(0.5).value, 0.25);
+    expect(SquareBox(Square(0.5)).objectInFieldOfGenericClass(), 0.5);
+  });
+
+  test('nullable double read after its assignment', () {
+    expect(FileDownload(0.5).nullableDoubleReadAfterAssignment(512, 2048), 25.0);
+  });
+
   test('returns the double instead of the new object that is only assigned to a field', () {
     final download = FileDownload(0.25);
     expect(download.doubleReturnedAfterNewObjectAssignment('LocalSend.apk', 0.5), 0.25);

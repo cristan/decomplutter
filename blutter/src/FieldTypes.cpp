@@ -141,6 +141,8 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 				ILInstr* definition = code.DefinitionOf(possible);
 				if (const auto* created = code.ClassOfObjectCreatedBy(definition))
 					cls->AddTypeStoredInField(offset, *created);
+				else if (code.IsBoxedDouble(possible))
+					cls->AddTypeStoredInField(offset, *app.GetClass(dart::kDoubleCid));
 				else if (auto* callee = calledFunction(definition))
 					fieldsHoldingResultOf[callee].insert({ cls, offset });
 			}

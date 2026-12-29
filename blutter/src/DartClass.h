@@ -108,6 +108,8 @@ public:
 	void AddTypeStoredInField(int32_t offset, const DartClass& storedType) { classDeclaringFieldAt(*this, offset).typesStoredInFields[offset].insert(&storedType); }
 	// Returns the types of the values that functions are seen to store in the field. It can hold values of other types too.
 	std::set<const DartClass*> TypesStoredInField(int32_t offset) const;
+	// Whether the class that declares the field is generic, so that the type of the field can differ per object.
+	bool IsFieldOfGenericClass(int32_t offset) const { return classDeclaringFieldAt(*this, offset).num_type_parameters != 0; }
 	// Returns whether a field whose Field object the compiler dropped is at the offset, such as field_8 and field_c of LocalSend's PersistenceService:
 	// an offset in the part of its objects that the class adds, that holds an object other than the type arguments or starts an unboxed int or double,
 	// and that no field blutter knows is at.

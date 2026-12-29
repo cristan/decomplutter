@@ -186,6 +186,16 @@ final settings = Settings();
 String? topLevelFinalsReadInARow() => settings.valueOf(defaultThemeSentence);
 
 @neverInline
+Box<double> doubleInFieldOfGenericClass(double number) => Box(number / 2);
+
+class SquareBox extends Box<Square> {
+  SquareBox(super.value);
+
+  @neverInline
+  double objectInFieldOfGenericClass() => value.side;
+}
+
+@neverInline
 double doubleReturnedAfterObjectRead(Box<Square> box) {
   final half = box.value.side / 2;
   if (half <= 0) {
@@ -230,6 +240,14 @@ class FileDownload {
 
   double progress;
   ReceivedFile? file;
+  double? fraction;
+
+  @neverInline
+  double nullableDoubleReadAfterAssignment(int received, int total) {
+    fraction = received / total;
+    use(this);
+    return fraction! * 100;
+  }
 
   @neverInline
   double doubleReturnedAfterNewObjectAssignment(String name, double part) {
@@ -342,6 +360,9 @@ void exerciseFields() {
   use(download.progress);
   use(download.file);
   use(doubleReturnedAfterObjectRead(Box(Square(unknown()))));
+  use(doubleInFieldOfGenericClass(unknown()));
+  use(SquareBox(Square(unknown())).objectInFieldOfGenericClass());
+  use(FileDownload(unknown()).nullableDoubleReadAfterAssignment(unknown(), unknown()));
   use(setFieldAtLargeOffset);
   use(setFieldAtLargeOffset(StatusTexts(), unknown()));
   use(fieldAtLargeOffset);

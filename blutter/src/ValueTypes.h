@@ -94,5 +94,10 @@ private:
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	const dart::AbstractType& declaredTypeOfParameter(SsaValue* value) const;
 	bool isDoubleInSomeCall(SsaValue* object);
+	// Returns whether they are the same value or from the same field, and the function doesn't check the class of either.
+	bool haveSameDeclaredType(const SsaValue* value, const SsaValue* other) const;
+	// Returns the types that this function stores in the field.
+	// When the object's class is known and the one that declares the field isn't generic, those of all functions.
+	std::set<const DartClass*> typesStoredInFieldReadBy(const LoadFieldInstr& load);
 	bool isElementOfConstantDoubleList(SsaValue* object) const;
 };
