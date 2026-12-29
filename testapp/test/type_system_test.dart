@@ -142,6 +142,18 @@ void main() {
     expect(isLabels(['Pictures']), false);
   });
 
+  test('type arguments of a superclass in created objects', () {
+    final copies = LabeledList(['Music', 'Documents']).twoCopiesByInlinedSuperclassMethod();
+    expect(copies, [isA<Labeled<List<String>>>(), isA<Labeled<List<String>>>()]);
+    expect((copies.first as Labeled).label, ['Music', 'Documents']);
+  });
+
+  test('type arguments of a superclass in a cast', () {
+    final folders = LabeledList(['Music', 'Documents']);
+    expect(folders.castByInlinedSuperclassMethod(['Pictures']), ['Pictures']);
+    expect(() => folders.castByInlinedSuperclassMethod('Pictures'), throwsA(isA<TypeError>()));
+  });
+
   test('recognizes the label in a pair of a label and a number when asked later', () {
     final isLabel = neverConstant<Function>(LabelPair('DCIM', 599).checkOfFirst().isLabel);
     expect(isLabel('DCIM'), true);

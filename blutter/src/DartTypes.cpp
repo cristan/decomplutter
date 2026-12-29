@@ -185,8 +185,13 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 	if (scope.classTypeArguments != nullptr) {
 		if (scope.classTypeArguments == &DartTypeArguments::Null)
 			return "dynamic";
+		// Code inlined from a subclass's method can use more type arguments than this class has.
+		if (index >= scope.classTypeArguments->Length())
+			return std::nullopt;
 		const auto& argument = scope.classTypeArguments->At(index);
-		const auto text = argument.ToDartSyntax(DartTypeScope{ .className = scope.className });
+		auto argumentScope = scope;
+		argumentScope.classTypeArguments = nullptr;
+		const auto text = argument.ToDartSyntax(argumentScope);
 		return text && !argument.IsNullable() ? *text + suffix : text;
 	}
 	// In a class's code, a class type parameter's index is its position among the class's type arguments,

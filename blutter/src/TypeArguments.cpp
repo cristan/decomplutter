@@ -4,6 +4,7 @@
 #include "DartApp.h"
 #include "DartClass.h"
 #include "DartClassHeader.h"
+#include "DartFunction.h"
 #include "DartStub.h"
 #include "FunctionContexts.h"
 #include "il.h"
@@ -156,6 +157,10 @@ std::string nameOf(const DartClass& cls, Consumed&) {
 
 }  // namespace
 
+const DartTypeArguments* TypeArgumentsOfThis(const FunctionInstructions& code, const FunctionContexts& contexts) {
+	return contexts.ThisClass() != nullptr && code.Function().IsNameCertain() ? code.App().TypeDb()->FindOrAdd(contexts.ThisClass()->TypeArgumentsOfObjects()) : nullptr;
+}
+
 bool HoldsOwnTypeArguments(const FunctionInstructions& code, const SsaValue* value, std::set<uint64_t>& instructionAddrs) {
 	const auto& params = code.Params();
 	if (!params.typeArguments || value == nullptr)
@@ -233,13 +238,11 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 		return TypeArgumentsText(*constant, count, writeClassName, consumed, first);
 	if (value == nullptr)
 		return std::nullopt;
-	const auto textOfNames = [&](const std::vector<std::string>& names) {
-		const auto written = names | std::views::drop(first) | std::views::take(count);
-		return written.size() == count && std::ranges::none_of(written, &std::string::empty) ? std::optional(inAngleBrackets(written)) : std::nullopt;
-	};
 	auto& addrs = consumed.instructions;
-	if (HoldsOwnTypeArguments(code, value, addrs))
-		return textOfNames(code.Params().typeArguments->parameterNames);
+	if (HoldsOwnTypeArguments(code, value, addrs)) {
+		const auto written = code.Params().typeArguments->parameterNames | std::views::drop(first) | std::views::take(count);
+		return written.size() == count && std::ranges::none_of(written, &std::string::empty) ? std::optional(inAngleBrackets(written)) : std::nullopt;
+	}
 	const auto* thisClass = contexts.ThisClass();
 	const bool isThisClassCommented = thisClass != nullptr && isCommentedInDartFolder(*thisClass, code.App().IsObfuscated());
 	const auto holdsTypeArgumentsOfThis = [&](const SsaValue* held) {
@@ -249,23 +252,17 @@ std::optional<std::string> PassedTypeArguments::Names(const ClassNameWriter& wri
 		addrs.insert(load->Start());
 		return true;
 	};
-	if (holdsTypeArgumentsOfThis(value)) {
-		const auto& parameters = dart::TypeParameters::Handle(dart::Class::Handle(thisClass->Ptr()).type_parameters());
-		// The type arguments of superclasses come first and have no name.
-		std::vector<std::string> names(thisClass->FirstTypeParameterIndex());
-		for (uint32_t i = 0; i < thisClass->NumTypeParameters(); ++i)
-			names.push_back(isThisClassCommented ? std::format("X{}", i) : TypeParameterName(parameters, i));
-		return textOfNames(names);
-	}
+	const DartTypeScope scopeOfThis{ .cls = isThisClassCommented ? nullptr : thisClass, .namesByIndex = isThisClassCommented, .classTypeArguments = TypeArgumentsOfThis(code, contexts) };
+	if (holdsTypeArgumentsOfThis(value))
+		return first >= thisClass->FirstTypeParameterIndex() || scopeOfThis.classTypeArguments != nullptr
+			? TypeArgumentsText(thisClass->TypeArgumentsOfObjects(), count, *code.App().TypeDb(), writeClassName, consumed, first, scopeOfThis) : std::nullopt;
 	const auto instantiated = instantiatedTypeArguments(code, value);
 	if (!instantiated)
 		return std::nullopt;
 	addrs.insert(instantiated->instructionAddrs.begin(), instantiated->instructionAddrs.end());
 	DartTypeScope scope;
-	if (holdsTypeArgumentsOfThis(instantiated->ofObject)) {
-		scope.cls = isThisClassCommented ? nullptr : thisClass;
-		scope.namesByIndex = isThisClassCommented;
-	}
+	if (holdsTypeArgumentsOfThis(instantiated->ofObject))
+		scope = scopeOfThis;
 	if (const auto* object = instantiated->ConstantObject(code)) {
 		scope.classTypeArguments = code.App().TypeDb()->FindOrAdd(dart::Instance::Handle(object->Instance()).GetTypeArguments());
 		addrs.insert(instantiated->loadFromObject->Start());

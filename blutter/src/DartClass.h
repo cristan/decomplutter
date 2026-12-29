@@ -87,6 +87,8 @@ public:
 	uint32_t NumTypeParameters() const { return num_type_parameters; }
 	uint32_t FirstTypeParameterIndex() const { return num_type_arguments - num_type_parameters; }
 	int32_t TypeArgumentsOffset() const { return type_argument_offset; }
+	// Returns the type arguments that its objects hold, with those of superclasses first, such as `<List<E>, E>` for a `LabeledList<E> extends Labeled<List<E>>`.
+	dart::TypeArgumentsPtr TypeArgumentsOfObjects() const;
 
 	int32_t Size() const { return size; }
 	dart::UnboxedFieldBitmap UnboxedFieldsBitmap() const { return unboxed_fields_bitmap; }

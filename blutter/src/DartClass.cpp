@@ -344,6 +344,11 @@ const DartClass& DartClass::DeclaringClass() const
 	return lib.IsMixinDeduplication() && IsInternal() ? *mixin : *this;
 }
 
+dart::TypeArgumentsPtr DartClass::TypeArgumentsOfObjects() const
+{
+	return dart::Class::Handle(ptr).GetDeclarationInstanceTypeArguments();
+}
+
 bool DartClass::CombinesClasses() const
 {
 	// Dart 3.11 and later have a library for those of the app. In older apps that aren't obfuscated,

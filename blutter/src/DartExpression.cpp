@@ -109,15 +109,19 @@ std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size
 	}
 	if (typeArguments.RawTypeId() != dart::kTypeArgumentsCid)
 		return std::nullopt;
-	const auto types = static_cast<const VarTypeArgument&>(typeArguments).typeArgs.Sublist(first, count);
+	const auto& allTypes = static_cast<const VarTypeArgument&>(typeArguments).typeArgs;
+	if (allTypes.Length() < first + count)
+		return std::nullopt;
+	const auto types = allTypes.Sublist(first, count);
 	auto scopeWithClassNames = scope;
 	scopeWithClassNames.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
 	return types.ToDartSyntax(scopeWithClassNames);
 }
 
-std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first) {
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first,
+	const DartTypeScope& scope) {
 	return typeArguments == dart::TypeArguments::null() ? TypeArgumentsText(VarNull(), count, writeClassName, consumed)
-		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, writeClassName, consumed, first);
+		: TypeArgumentsText(VarTypeArgument(*typeDb.FindOrAdd(typeArguments)), count, writeClassName, consumed, first, scope);
 }
 
 Expression resultOf(const DartCall& call) {

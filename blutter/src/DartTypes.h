@@ -27,7 +27,7 @@ struct DartTypeScope {
 	bool functionNamesByIndex{ false };
 	// Whether the positions in classes also count the type arguments of superclasses, which an object has before its own.
 	bool positionsCountSuperclasses{ false };
-	// What to write for the type parameters of a class, such as `String` for `T`.
+	// What to write for the type parameters of a class, such as `String` for `T`, or `List<E>` with the `E` of cls.
 	const DartTypeArguments* classTypeArguments{ nullptr };
 	// Returns the name the code uses for a class, unless that only depends on which library the code is in.
 	std::function<std::string(const DartClass&)> className{};

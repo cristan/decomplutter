@@ -157,7 +157,8 @@ using ConstantWriter = std::function<std::optional<Expression>(const VarValue& c
 // A null constant means that all of them are dynamic.
 std::optional<std::string> TypeArgumentsText(const VarValue& typeArguments, size_t count, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0,
 	const DartTypeScope& scope = {});
-std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0);
+std::optional<std::string> TypeArgumentsText(dart::TypeArgumentsPtr typeArguments, size_t count, DartTypeDb& typeDb, const ClassNameWriter& writeClassName, Consumed& consumed, size_t first = 0,
+	const DartTypeScope& scope = {});
 
 // The Dart text of a call, the class of the object it creates, if any,
 // and the variable it declares for its result, when a later statement or return reads that result.

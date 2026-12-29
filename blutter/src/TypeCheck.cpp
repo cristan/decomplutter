@@ -14,7 +14,11 @@ std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uin
 	const auto* thisClass = contexts.ThisClass();
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
 		&& contexts.IsThis(code.ValueReadAt(typeArgumentsLoad->Start(), typeArgumentsLoad->objReg));
-	DartTypeScope scope{ .cls = usesTypeArgumentsOfThis ? thisClass : nullptr };
+	DartTypeScope scope;
+	if (usesTypeArgumentsOfThis) {
+		scope.cls = thisClass;
+		scope.classTypeArguments = TypeArgumentsOfThis(code, contexts);
+	}
 	std::set<uint64_t> functionTypeArgumentAddrs;
 	AddTypeParametersOfFunction(scope, code, code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kFunctionTypeArgumentsReg }), functionTypeArgumentAddrs);
 	if (type.ToDartSyntax(scope))

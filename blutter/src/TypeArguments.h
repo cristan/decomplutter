@@ -61,6 +61,9 @@ std::optional<AsyncReturnType> ReturnTypeSetUpByInitAsyncCall(const FunctionInst
 // Returns nothing when the object's class isn't generic.
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls);
 
+// Returns DartClass::TypeArgumentsOfObjects for the class of `this`, or null when there is no `this` or the function's name, and with it its class, is a guess.
+const DartTypeArguments* TypeArgumentsOfThis(const FunctionInstructions& code, const FunctionContexts& contexts);
+
 // Returns whether the value holds the type arguments of the function, or of the one around a closure.
 // Adds the instructions that read them to `instructionAddrs`.
 bool HoldsOwnTypeArguments(const FunctionInstructions& code, const SsaValue* value, std::set<uint64_t>& instructionAddrs);

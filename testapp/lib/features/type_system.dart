@@ -357,6 +357,9 @@ class Labeled<T> {
   Labeled<T> copy() => Labeled(label);
 
   @preferInline
+  T castToLabel(Object? value) => value as T;
+
+  @preferInline
   Labeled<T?> copyWithNullableType() => Labeled(label);
 
   @preferInline
@@ -383,6 +386,12 @@ class LabeledList<E> extends Labeled<List<E>> {
 
   @neverInline
   bool Function(List<E>) closureOfInlinedSuperclassMethod() => inlinedClosureTakingClassType();
+
+  @neverInline
+  List<Object?> twoCopiesByInlinedSuperclassMethod() => [copy(), copy()];
+
+  @neverInline
+  Object? castByInlinedSuperclassMethod(Object? value) => castToLabel(value);
 }
 
 class LabelCheck<T> {
@@ -570,6 +579,8 @@ void exerciseTypeSystem() {
   use(unknown<Labeled<String>>().withLabels(unknown()));
   use(unknown<Labeled<String>>().closureReturningClassType());
   use(LabeledList<String>(unknown()).closureOfInlinedSuperclassMethod());
+  use(LabeledList<String>(unknown()).twoCopiesByInlinedSuperclassMethod());
+  use(LabeledList<String>(unknown()).castByInlinedSuperclassMethod(unknown()));
   use(LabelPair<String, int>(unknown(), unknown()).checkOfFirst().isLabel);
   use(closureOfInlinedMethodOfGenericClass(unknown()));
   use(tearOffInGenericClass(unknown()));
