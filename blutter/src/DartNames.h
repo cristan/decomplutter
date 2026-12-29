@@ -5,6 +5,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 class DartClass;
 class DartField;
@@ -32,6 +33,9 @@ public:
 
 	// Classes of the SDK and Flutter that dart/ doesn't declare can be named too, even when dart/ can't import them.
 	bool IsNameable(const DartClass& cls) const;
+	// Also true for a private class that another library can use by a typedef.
+	bool HasUsableName(const DartClass& cls) const;
+	const DartClass* TypeWithUsableName(std::vector<const DartClass*> types) const;
 	bool AreNameable(const std::set<const DartClass*>& classes) const;
 	bool IsPrivateToOtherLibrary(const DartClass& cls) const;
 

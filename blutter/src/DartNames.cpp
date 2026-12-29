@@ -47,6 +47,16 @@ bool DartNames::IsNameable(const DartClass& cls) const {
 	return &cls.Library() == libraryOfPrivateNames || cls.IsInternal() || isNameableOutsideItsLibrary(cls, isObfuscated);
 }
 
+bool DartNames::HasUsableName(const DartClass& cls) const {
+	return IsNameable(cls) || cls.NameInOtherLibraries() != cls.Name();
+}
+
+const DartClass* DartNames::TypeWithUsableName(std::vector<const DartClass*> types) const {
+	std::erase_if(types, [&](const DartClass* type) { return !HasUsableName(*type); });
+	const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return IsPrivateToOtherLibrary(*type); });
+	return publicType != types.end() ? *publicType : types.empty() ? nullptr : types.front();
+}
+
 bool DartNames::AreNameable(const std::set<const DartClass*>& classes) const {
 	return std::ranges::all_of(classes, [&](const DartClass* dartCls) { return IsNameable(*dartCls); });
 }

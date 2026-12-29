@@ -9,6 +9,7 @@
 #include <vector>
 
 class DartClass;
+class DartNames;
 class EvaluationOrder;
 class FunctionContexts;
 class FunctionInstructions;
@@ -17,6 +18,13 @@ struct DecompilationContext;
 struct PassedArgument;
 struct SsaReachingDefs;
 struct SsaValue;
+
+struct ClassIdBranch {
+	int64_t firstId;
+	int64_t lastId;
+	int blockWhereInRange;
+	int blockWhereOutsideRange;
+};
 
 // Works out what a function's values are: the class of an object, and whether a value is an int, a bool or a double.
 class ValueTypes {
@@ -29,6 +37,9 @@ public:
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	const DartClass* ClassWithFieldsOf(SsaValue* object);
+	// Like ClassWithFieldsOf, but when that class lacks the field, returns the one that earlier class checks leave.
+	const DartClass* ClassWithFieldAt(SsaValue* object, int32_t offset, uint64_t addr);
+	bool NeedsCastTo(const DartClass& cls, SsaValue* object, bool isInPromotableVariable, uint64_t addr, const DartNames& names);
 	// Like ClassOf, but also knows the class of ints and constants.
 	const DartClass* ClassOfArgument(SsaValue* value);
 	// Leaves out the members that the receiver's class or the arguments rule out.
@@ -65,9 +76,16 @@ private:
 	const Operations& operations;
 	const EvaluationOrder& order;
 	std::map<SsaValue*, const DartClass*> classOfJoinedValues;
+	// By object, and by the block that ends with the branch.
+	const std::map<const SsaValue*, std::map<int, ClassIdBranch>> classIdBranches;
+	std::map<const SsaValue*, std::vector<std::set<int64_t>>> possibleIdRangesOf;
+	std::map<std::pair<const SsaValue*, int>, const DartClass*> remainingClassInBlock;
 
 	bool isKnownBool(SsaValue* value, std::set<SsaValue*>& visited) const;
 	const DartClass* classOfJoinedValue(SsaValue* joinedValue);
+	std::vector<std::set<int64_t>> possibleIdRangesInBlocks(const std::map<int, ClassIdBranch>& branches) const;
+	// Returns the closest shared superclass of the classes that earlier branches leave, or null when they rule out none.
+	const DartClass* remainingClassAt(SsaValue* object, uint64_t addr);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classOfReceiver(const GdtCallInstr* call);
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call);

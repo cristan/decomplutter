@@ -47,7 +47,7 @@ std::optional<FieldAssignment> StoreWriter::FieldStore(StoreFieldInstr* store, C
 	if (object != nullptr && store->size == 4 && (int32_t)store->offset + dart::kHeapObjectTag >= dart::UntaggedTypedData::payload_offset() && (store->valReg == A64::Register::ZR || code.ConstantIntStoredBy(*store)) && mayBeTypedData(object))
 		return std::nullopt;
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
-	const auto field = object != nullptr ? values.FieldAccessText(object, offset, store->size, true, consumed) : std::nullopt;
+	const auto field = object != nullptr ? values.FieldAccessText(object, offset, store->size, store->Start(), true, consumed) : std::nullopt;
 	if (!field)
 		return std::nullopt;
 	const auto cid = code.ClassIdOfCreatedList(object);
@@ -81,7 +81,7 @@ std::optional<DartText> StoreWriter::UnsetLateFieldComment(StoreFieldInstr* stor
 	const int32_t offset = (int32_t)store->offset + dart::kHeapObjectTag;
 	if (names.IsWrittenAsLate(values.Types().ClassWithFieldsOf(object), offset) || code.IsFieldAlwaysSetAfter(*store))
 		return DartText();
-	const auto field = values.FieldAccessText(object, offset, store->size, false, consumed);
+	const auto field = values.FieldAccessText(object, offset, store->size, store->Start(), false, consumed);
 	return field ? std::optional("/* " + *field + ": late, not set */") : std::nullopt;
 }
 

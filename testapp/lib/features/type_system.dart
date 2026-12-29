@@ -317,18 +317,31 @@ extension type UserId(int value) {
 @neverInline
 bool extensionType(int value) => UserId(value).isValid;
 
-sealed class Result {}
+sealed class Result {
+  String get message;
+
+  @neverInline
+  String fieldOfSubclass() => message;
+}
 
 class Success extends Result {
   final String value;
 
   Success(this.value);
+
+  @override
+  String get message => value;
 }
 
 class Failure extends Result {
   final String error;
 
   Failure(this.error);
+
+  late final String _message = 'Failure: $error';
+
+  @override
+  String get message => _message;
 }
 
 @neverInline
@@ -655,6 +668,8 @@ void exerciseTypeSystem() {
   use(genericExtensionGetter(unknown()));
   use(extensionType(unknown()));
   use(sealedClassSwitch(unknown()));
+  use(Success(unknown()).fieldOfSubclass());
+  use(Failure(unknown()).fieldOfSubclass());
   use(finalClass(unknown()));
   use(baseClassOverride());
   use(genericClass(unknown()));

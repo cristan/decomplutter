@@ -53,6 +53,8 @@ String show(Object? value) => switch (value) {
   _ => '$value',
 };
 
+final stackTrace = RegExp(r'(#\d+ .*\n|<asynchronous suspension>\n)+');
+
 Future<String> outcome(Object? Function() feature) async {
   final printed = <String>[];
   final waits = <Duration>[];
@@ -64,7 +66,7 @@ Future<String> outcome(Object? Function() feature) async {
       while (returned is Object? Function(int) || returned is Object? Function()) {
         returned = await (returned is Object? Function(int) ? returned(7) : (returned as Object? Function())());
       }
-      return show(returned is Stream ? await returned.map(show).toList() : returned);
+      return show(returned is Stream ? await returned.map(show).toList() : returned).replaceAll(stackTrace, 'stack trace');
     }, zoneSpecification: ZoneSpecification(
       print: (_, _, _, line) => printed.add(line),
       createTimer: (_, parent, zone, duration, callback) {

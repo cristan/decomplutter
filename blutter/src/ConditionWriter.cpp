@@ -121,12 +121,9 @@ std::optional<Condition> ConditionWriter::typeTest(const ClassIdTest& test, Cons
 }
 
 std::optional<Condition> ConditionWriter::hasClassId(const Expression& object, const SsaValue* value, int64_t firstId, int64_t lastId, Consumed& consumed) const {
-	auto [types, onlyClass] = code.App().ClassesWithIds({ { firstId, lastId } });
-	std::erase_if(types, [&](const DartClass* type) { return !names.IsNameable(*type) && type->NameInOtherLibraries() == type->Name(); });
-	if (!types.empty()) {
-		const auto publicType = std::ranges::find_if_not(types, [&](const DartClass* type) { return names.IsPrivateToOtherLibrary(*type); });
-		return isInstanceOf(operandText(object, kRelationalPrecedence + 1), value, names.ClassName(publicType != types.end() ? **publicType : *types.front(), consumed));
-	}
+	const auto [types, onlyClass] = code.App().ClassesWithIds({ { firstId, lastId } });
+	if (const auto* type = names.TypeWithUsableName(types))
+		return isInstanceOf(operandText(object, kRelationalPrecedence + 1), value, names.ClassName(*type, consumed));
 	// A class that the VM predefines can have another runtimeType, such as int for a _Smi, and that of a generic class has type arguments.
 	if (onlyClass == nullptr || !names.IsNameable(*onlyClass) || onlyClass->Id() < dart::kNumPredefinedCids || onlyClass->NumTypeParameters() != 0)
 		return std::nullopt;

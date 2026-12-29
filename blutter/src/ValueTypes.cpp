@@ -6,6 +6,7 @@
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLiterals.h"
+#include "DartNames.h"
 #include "DecompilationContext.h"
 #include "EvaluationOrder.h"
 #include "FieldTypes.h"
@@ -20,6 +21,7 @@
 #include "UnboxedInts.h"
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <ranges>
 
 namespace {
@@ -33,10 +35,25 @@ const DartClass* closestSharedSuperclass(const std::set<const DartClass*>& class
 	return sharedClass;
 }
 
+std::map<const SsaValue*, std::map<int, ClassIdBranch>> findClassIdBranches(const FunctionInstructions& code) {
+	std::map<const SsaValue*, std::map<int, ClassIdBranch>> branches;
+	for (const auto& il : code.All()) {
+		const auto* branch = il->Kind() == ILInstr::ConditionalBranch ? static_cast<const ConditionalBranchInstr*>(il) : nullptr;
+		const auto test = branch != nullptr ? code.ClassIdTestReadBy(branch, branch->cc) : std::nullopt;
+		if (!test)
+			continue;
+		const int blockWhereTrue = code.BlockOf(branch->trueTarget);
+		const int blockWhereFalse = code.BlockOf(branch->falseTarget);
+		branches[code.ValueReadAt(test->load->Start(), test->load->objReg)].try_emplace(code.BlockOf(branch->Start()), test->firstId, test->lastId,
+			test->holdsOutsideRange ? blockWhereFalse : blockWhereTrue, test->holdsOutsideRange ? blockWhereTrue : blockWhereFalse);
+	}
+	return branches;
+}
+
 }  // namespace
 
 ValueTypes::ValueTypes(const FunctionInstructions& code, const DecompilationContext& decompilationContext, FunctionContexts& contexts, const Operations& operations, const EvaluationOrder& order)
-	: code(code), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()), decompilationContext(decompilationContext), contexts(contexts), operations(operations), order(order) {}
+	: code(code), reaching(code.Reaching()), signature(signatureOf(code.Function())), returnedValues(code.ReturnedValues()), decompilationContext(decompilationContext), contexts(contexts), operations(operations), order(order), classIdBranches(findClassIdBranches(code)) {}
 
 const DartClass* ValueTypes::ClassOfThisOrCreatedObject(SsaValue* value) {
 	return contexts.IsThis(value) ? contexts.ThisClass() : code.ClassOfObjectCreatedBy(code.DefinitionOf(value));
@@ -167,6 +184,92 @@ const DartClass* ValueTypes::ClassWithFieldsOf(SsaValue* object) {
 		return cls;
 	const auto* cls = ClassOf(object);
 	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
+}
+
+// Splits the class ids into ranges that no branch divides.
+// Returns, by block, the first id of each range that the object's class can be in.
+std::vector<std::set<int64_t>> ValueTypes::possibleIdRangesInBlocks(const std::map<int, ClassIdBranch>& branches) const {
+	const auto& cfg = code.Cfg();
+	std::vector<std::set<int64_t>> possible(cfg.Blocks().size());
+	possible.front().insert(0);
+	for (const auto& branch : std::views::values(branches))
+		possible.front().insert({ branch.firstId, branch.lastId + 1 });
+	const auto addRangesFrom = [&](int pred, int block) {
+		const auto branch = branches.find(pred);
+		const auto sizeBefore = possible[block].size();
+		for (const int64_t id : possible[pred]) {
+			if (branch != branches.end()) {
+				const auto& [firstId, lastId, blockWhereInRange, blockWhereOutsideRange] = branch->second;
+				if (blockWhereInRange != blockWhereOutsideRange && block == (id >= firstId && id <= lastId ? blockWhereOutsideRange : blockWhereInRange))
+					continue;
+			}
+			possible[block].insert(id);
+		}
+		return possible[block].size() != sizeBefore;
+	};
+	for (bool isChanged = true; isChanged; ) {
+		isChanged = false;
+		for (const int block : cfg.PostOrder() | std::views::reverse)
+			for (const int pred : cfg.ReachablePredsAndThrowingBlocks(block))
+				isChanged |= addRangesFrom(pred, block);
+	}
+	return possible;
+}
+
+const DartClass* ValueTypes::remainingClassAt(SsaValue* object, uint64_t addr) {
+	const auto branches = classIdBranches.find(object);
+	if (branches == classIdBranches.end())
+		return nullptr;
+	auto& possibleInBlock = possibleIdRangesOf[object];
+	if (possibleInBlock.empty())
+		possibleInBlock = possibleIdRangesInBlocks(branches->second);
+	const int block = code.BlockOf(addr);
+	const auto& possible = possibleInBlock[block];
+	const auto& allRanges = possibleInBlock.front();
+	if (possible == allRanges)
+		return nullptr;
+	const auto [known, isNew] = remainingClassInBlock.try_emplace({ object, block }, nullptr);
+	auto& checked = known->second;
+	if (!isNew)
+		return checked;
+	const auto* declared = ClassOf(object);
+	const bool hasKnownSubtypes = declared != nullptr && !declared->ConcreteSubtypes().empty();
+	for (const auto* cls : (hasKnownSubtypes ? declared : code.App().GetClass(dart::kInstanceCid))->ConcreteSubtypes()) {
+		if (!possible.contains(*std::prev(allRanges.upper_bound(cls->Id()))))
+			continue;
+		checked = closestSharedSuperclass({ checked != nullptr ? checked : cls, cls });
+		if (checked->Parent() == nullptr)
+			break;
+	}
+	return checked;
+}
+
+const DartClass* ValueTypes::ClassWithFieldAt(SsaValue* object, int32_t offset, uint64_t addr) {
+	const auto* cls = ClassWithFieldsOf(object);
+	if (cls != nullptr && offset < cls->Size())
+		return cls;
+	const auto* checked = remainingClassAt(object, addr);
+	return checked != nullptr && offset < checked->Size() ? checked : cls;
+}
+
+bool ValueTypes::NeedsCastTo(const DartClass& cls, SsaValue* object, bool isInPromotableVariable, uint64_t addr, const DartNames& names) {
+	std::vector<const DartClass*> knownTypes;
+	if (const auto* declared = ClassOf(object)) {
+		if (declared == &cls || declared->IsSubtypeOf(cls))
+			return false;
+		knownTypes.push_back(declared);
+	}
+	// Dart doesn't promote `this`.
+	if (const auto branches = classIdBranches.find(object); branches != classIdBranches.end() && isInPromotableVariable && !contexts.IsThis(object))
+		for (const auto& branch : std::views::values(branches->second))
+			if (code.Cfg().Blocks()[branch.blockWhereInRange].preds.size() == 1 && code.Cfg().Dominates(branch.blockWhereInRange, code.BlockOf(addr))) {
+				const auto types = code.App().ClassesWithIds({ { branch.firstId, branch.lastId } }).types;
+				if (names.IsPrivateToOtherLibrary(cls) && cls.NameInOtherLibraries() == cls.Name())
+					knownTypes.insert(knownTypes.end(), types.begin(), types.end());
+				else if (const auto* type = names.TypeWithUsableName(types))
+					knownTypes.push_back(type);
+			}
+	return !knownTypes.empty() && std::ranges::none_of(knownTypes, [&](const DartClass* known) { return known->IsSubtypeOf(cls); });
 }
 
 bool ValueTypes::IsKnownClosure(SsaValue* value) const {

@@ -53,6 +53,11 @@ void main() {
     expect(sealedClassSwitch(Failure('The recipient has rejected the request.')), 'Failure: The recipient has rejected the request.');
   });
 
+  test('field of a subclass', () {
+    expect(Success('Finished').fieldOfSubclass(), 'Finished');
+    expect(Failure('The recipient has rejected the request.').fieldOfSubclass(), 'Failure: The recipient has rejected the request.');
+  });
+
   test('takes the first of a list, or the fallback when it is empty', () {
     expect(genericExtension([]), 'nobody');
     expect(genericExtension(['LocalSend']), 'LocalSend');
