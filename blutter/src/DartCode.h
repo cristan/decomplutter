@@ -59,6 +59,8 @@ struct DartFunctionSource {
 	std::string opening;
 	std::string declarationsAboveClosures;
 	DartText body;
+	// Whether the body has statements besides its closures and declarationsAboveClosures.
+	bool hasBodyStatements;
 	// Has no text, only what the declaration and body refer to.
 	DartCode references;
 	std::set<CreatedClosure> capturingClosures;

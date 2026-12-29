@@ -143,6 +143,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 		.opening = (marker.empty() ? "" : " " + marker) + opening,
 		.declarationsAboveClosures = Util::IndentedByTwo(code.declarationsAboveClosures),
 		.body = body + (isFieldInitializer ? "})();\n" : isConstructorWithoutBody ? "" : "}\n"),
+		.hasBodyStatements = !decompiledBody || !decompiledBody->statements.empty(),
 		.references = { .namedClasses = signature.namedClasses },
 		.nameOfClosure = code.NameOfClosure(),
 	};
@@ -487,27 +488,31 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 {
 	DartCode code;
 	for (const auto& dartClass : dartClasses) {
-		std::string declarations;
+		std::string members;
 		for (const auto& declaration : dartClass.declarations) {
-			declarations += declaration.text + "\n";
+			members += declaration.text + "\n";
 			code.AddReferencesOf(declaration);
 		}
-		if (dartClass.header) {
-			code.text += "\n" + dartClass.header->text + Util::IndentedByTwo(declarations);
-			code.AddReferencesOf(*dartClass.header);
-		}
-		else if (!declarations.empty())
-			code.text += "\n" + declarations;
+		if (!dartClass.header && !members.empty())
+			members.insert(0, "\n");
 		const auto add = [&](const DartCode& source) {
-			code.text += dartClass.header ? Util::IndentedByTwo(source.text) : source.text;
+			members += source.text;
 			code.AddReferencesOf(source);
 		};
 		for (auto* dartFn : dartClass.functions)
 			add(sourceOf(dartFn, dartFn->Class().Library()));
 		for (auto* dartFn : dartClass.functionsWithoutDart)
 			add(commentsAndClosuresOf(dartFn));
-		if (dartClass.header)
-			code.text += "}\n";
+		if (!dartClass.header) {
+			code.text += members;
+			continue;
+		}
+		code.AddReferencesOf(*dartClass.header);
+		code.text += "\n" + dartClass.header->text;
+		// dart format has no blank line after a `{`.
+		if (members.starts_with('\n'))
+			members.erase(0, 1);
+		code.text += Util::IndentedByTwo(members) + "}\n";
 	}
 	return code;
 }
@@ -745,6 +750,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::set<std::string> importedUris;
 	std::set<int64_t> offsetsInDispatchTableText;
 	std::set<uint64_t> writtenAddrs;
+	const std::string_view version = dart::Version::String();
 	for (const auto& [path, library, dartClasses] : dartFiles) {
 		std::set<int64_t> offsetsInFile;
 		for (const auto& dartClass : dartClasses)
@@ -758,16 +764,20 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
-		std::string deferredImports;
+		std::vector<std::pair<std::string, std::string>> deferredImports;
 		for (const auto& [prefix, importedLibrary] : code.deferredImports) {
 			const auto uri = uriOfDeferredImport(path, *importedLibrary, fileOfLibrary);
-			deferredImports += std::format("import '{}' deferred as {};\n", uri, prefix);
+			deferredImports.emplace_back(uri, prefix);
 			if (importedLibrary->isInternal)
 				importedUris.insert(uri);
 		}
 		std::filesystem::create_directories(path.parent_path());
-		std::ofstream(path) << (offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n")
-			<< (code.usesMathLibrary ? "import 'dart:math' as math;\n" : "") << importDirectives(namesOfImport) << deferredImports << commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated) << code.text;
+		std::string preamble = offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n";
+		const auto directives = importDirectives(namesOfImport, deferredImports, code.usesMathLibrary, version);
+		const auto commentOnClasses = commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated);
+		preamble += directives + (directives.empty() || commentOnClasses.empty() ? "" : "\n") + commentOnClasses;
+		// The code starts with a blank line, which dart format doesn't have at the start of a file.
+		std::ofstream(path) << preamble << std::string_view(code.text).substr(preamble.empty() && !code.text.empty() ? 1 : 0);
 		offsetsInDispatchTableText.merge(offsetsInFile);
 	}
 	if (!offsetsInDispatchTableText.empty()) {
@@ -775,7 +785,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		std::ranges::copy_if(app.classes, std::back_inserter(classesWithoutWrittenId), [&](const DartClass* dartCls) { return dartCls != nullptr && dartCls->Library().ptr != nullptr && !dartCls->IsAbstract() && !headOfClass.contains(dartCls); });
 		std::ofstream(dartDir / "dispatch_table.txt") << DispatchTableText(app, offsetsInDispatchTableText, sdkMemberAtOffset, writtenAddrs, classesWithoutWrittenId);
 	}
-	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
 
 #ifndef NO_CODE_ANALYSIS
