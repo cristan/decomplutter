@@ -128,6 +128,17 @@ int lengthAfterFinally(List<String> log, String text) {
 }
 
 @neverInline
+int finallyWithVariable(List<String> log, String text) {
+  try {
+    return int.parse(text);
+  } finally {
+    final trimmed = text.trim();
+    log.add(trimmed);
+    log.add(trimmed);
+  }
+}
+
+@neverInline
 int rethrowException(List<String> log, String text) {
   try {
     return int.parse(text);
@@ -197,6 +208,7 @@ void exerciseExceptions() {
   use(catchWithStackTrace(unknown()));
   use(passCaughtStackTraceOn(unknown()));
   use(tryFinally(unknown(), unknown()));
+  use(finallyWithVariable(unknown(), unknown()));
   use(rethrowException(unknown(), unknown()));
   use(lengthAfterFinally(unknown(), unknown()));
   use(returnInTryCatchFinally(unknown(), unknown()));

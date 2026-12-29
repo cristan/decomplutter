@@ -81,24 +81,46 @@ bool jumpsOut(const std::vector<DartStatement>& statements, std::set<int> target
 	});
 }
 
+// Each copy of the same code declares its variables under other names.
+std::vector<DartStatement> withVariablesNamedAsIn(const std::vector<DartStatement>& others, std::vector<DartStatement> statements) {
+	for (size_t i = 0; i < statements.size(); ++i) {
+		// Without a type, it declares no variable.
+		if (statements[i].text == DartText() || statements[i].variables.size() != others[i].variables.size())
+			continue;
+		for (size_t j = 0; j < others[i].variables.size(); ++j) {
+			const auto name = statements[i].variables[j];
+			const auto& otherName = others[i].variables[j];
+			if (name == otherName)
+				continue;
+			statements = WithVariableReplaced(std::move(statements), name, { DartText::Variable(otherName), kPrimaryPrecedence });
+			statements[i].variables[j] = otherName;
+		}
+	}
+	return statements;
+}
+
 // The statements of a `finally`, which the compiler copied to each way out of the `try`.
 struct CopiedCleanup {
 	std::vector<DartStatement> statements;
 	// The addresses of the instructions of the removed copies.
 	std::set<uint64_t> addrsOfCopies = {};
 
-	// Removes the copy that starts at `first`, unless a `try` catches its errors.
+	// Removes the copy that starts at `first`, unless a `try` catches its errors or other code reads its variables.
 	bool RemoveCopy(std::vector<DartStatement>& from, size_t first, const DartStatement* tryAround) {
 		if (first + statements.size() > from.size())
 			return false;
 		const auto begin = from.begin() + first;
 		const std::vector<DartStatement> copy(begin, begin + statements.size());
-		if (!areSame(statements, copy))
+		if (!areSame(statements, withVariablesNamedAsIn(statements, copy)))
 			return false;
 		const auto addrs = InstructionAddrsOf(copy);
 		const auto isIn = [&](const std::set<uint64_t>& others) { return std::ranges::any_of(addrs, [&](uint64_t addr) { return others.contains(addr); }); };
 		if (tryAround != nullptr && (isIn(tryAround->caughtAddrs) || !isIn(tryAround->uncaughtAddrs)))
 			return false;
+		for (const auto& statement : copy)
+			for (const auto& variable : statement.variables)
+				if (statement.text != DartText() && CountReads(from, variable) != CountReads(copy, variable))
+					return false;
 		from.erase(begin, begin + statements.size());
 		addrsOfCopies.insert(addrs.begin(), addrs.end());
 		return true;

@@ -36,6 +36,12 @@ void main() {
     expect(log, ['parsed 53317', 'parsed 1.18.1']);
   });
 
+  test('`finally` with a variable', () {
+    final log = <String>[];
+    expect(finallyWithVariable(log, ' 53317 '), 53317);
+    expect(log, ['53317', '53317']);
+  });
+
   test('return after finally', () {
     final log = <String>[];
     expect(lengthAfterFinally(log, '1.18.1'), 2);
