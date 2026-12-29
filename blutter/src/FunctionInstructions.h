@@ -236,9 +236,11 @@ public:
 	std::span<const MachineInstr> MachineInstructionsOf(const ILInstr* il) const;
 	bool IsReachable(uint64_t addr) const { return BlockOf(addr) >= 0 && cfg.Idom()[BlockOf(addr)] != -1; }
 	bool MayReturnValue(ILInstr* il) const;
+	bool MayReturnDoubleIn(A64::Register reg, ILInstr* il) const { return reg == A64::Register::V0 && MayReturnValue(il); }
 	bool ReadsFlags(const ILInstr* il) const;
 	// Calls of Dart and runtime functions count as writers. Null stands for the function's caller, or the runtime before a catch block.
 	std::set<ILInstr*> LastWritersBefore(uint64_t addr, const std::function<bool(ILInstr*)>& writes) const;
+	std::set<ILInstr*> LastWritersOf(A64::Register reg, uint64_t addr) const;
 	bool WritesRegister(ILInstr* il, A64::Register reg) const;
 	bool AlwaysRunsBefore(uint64_t addr, uint64_t laterAddr) const;
 	bool AlwaysRunTogether(int earlierBlock, int laterBlock) const;

@@ -114,9 +114,9 @@ DartText CallArguments::commentOnPossibleArguments(ILInstr* call, std::span<cons
 	std::vector<A64::Register> callerRegisters;
 	for (const auto reg : possible) {
 		auto argument = registerArgument(call, reg, consumed);
-		const auto writers = code.LastWritersBefore(call->Start(), [&](ILInstr* il) { return code.WritesRegister(il, reg); });
+		const auto writers = code.LastWritersOf(reg, call->Start());
 		if (argument || writers != std::set<ILInstr*>{ nullptr }) {
-			const bool isReturned = reg == A64::Register{ A64::Register::V0 } && std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
+			const bool isReturned = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnDoubleIn(reg, writer); });
 			arguments.push_back(!argument && isReturned ? literal(kReturnedDouble) : std::move(argument));
 			callerRegisters.clear();
 			continue;

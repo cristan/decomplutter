@@ -605,6 +605,10 @@ std::set<ILInstr*> FunctionInstructions::LastWritersBefore(uint64_t addr, const 
 	return writers;
 }
 
+std::set<ILInstr*> FunctionInstructions::LastWritersOf(A64::Register reg, uint64_t addr) const {
+	return LastWritersBefore(addr, [&](ILInstr* il) { return WritesRegister(il, reg); });
+}
+
 // Returns which blocks the block leads to, itself included.
 const std::vector<bool>& FunctionInstructions::blocksAfter(int start) const {
 	const auto [known, isNew] = knownBlocksAfter.try_emplace(start, blocks.size());

@@ -59,9 +59,7 @@ private:
 	const ShownAssembly& shown;
 
 	std::vector<AsmInput> inputsOf(ILInstr* il) const;
-	bool mayReturnDoubleIn(A64::Register reg, ILInstr* writer) const;
 	SsaValue* valueLeftIn(A64::Register reg, ILInstr* writer) const;
-	std::set<ILInstr*> writersOf(const AsmInput& input) const;
 	// Returns a comment such as `  // calls NullCastErrorSharedWithoutFPURegsStub when equal`, when the branch after the comparison throws or sets a late field.
 	std::string callWhenEqual(ILInstr* compare) const;
 	// Returns a comment such as `  // compares with 47`, when the immediate is twice that, or `  // compares with class _OneByteString`.

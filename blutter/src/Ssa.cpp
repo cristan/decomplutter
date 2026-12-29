@@ -480,8 +480,8 @@ private:
 		return std::ranges::any_of(reachablePreds[block], [&](int pred) { return visited.insert(pred).second && isSetForReturn(reg, pred, cfg.BlockEnd(pred), visited); });
 	}
 	bool mayHoldLeftover(const FunctionInstructions& code, int reg, uint64_t addr) const {
-		const auto writers = code.LastWritersBefore(addr, [&](ILInstr* writer) { return code.WritesRegister(writer, A64::Register::Value(reg)); });
-		return std::ranges::any_of(writers, [&](ILInstr* writer) { return writer == nullptr ? !reaching.registersWithPossibleArguments.contains(reg) : reg == A64::Register::V0 && code.MayReturnValue(writer); });
+		const auto writers = code.LastWritersOf(A64::Register::Value(reg), addr);
+		return std::ranges::any_of(writers, [&](ILInstr* writer) { return writer == nullptr ? !reaching.registersWithPossibleArguments.contains(reg) : code.MayReturnDoubleIn(A64::Register::Value(reg), writer); });
 	}
 	// Returns whether the function's caller, or a function that it calls, may have left the value in its register by chance.
 	bool mayBeLeftover(SsaValue* value, bool isDouble, std::set<SsaValue*>& visited) {

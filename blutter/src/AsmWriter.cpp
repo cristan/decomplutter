@@ -120,11 +120,11 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		const auto addWhenWritten = [&](A64::Register reg) {
 			if (!code.MayHoldValueWrittenSinceCall(reg, il->Start(), reaching.registersWithPossibleArguments.contains((int)reg)))
 				return;
-			const auto writers = code.LastWritersBefore(il->Start(), [&](ILInstr* writer) { return code.WritesRegister(writer, reg); });
+			const auto writers = code.LastWritersOf(reg, il->Start());
 			// The code loads an arguments descriptor into r4 as a constant, so any other value in r4 isn't one.
 			if (reg == A64::Register::R4 && std::ranges::any_of(writers, [](const ILInstr* writer) { return writer != nullptr && (writer->Kind() != ILInstr::LoadValue || ArgumentsDescriptorIn(writer->GetRegisterLoad().value) == dart::Array::null()); }))
 				return;
-			if (std::ranges::any_of(writers, [&](ILInstr* writer) { return writer != nullptr && !mayReturnDoubleIn(reg, writer) && valueLeftIn(reg, writer) == nullptr; }))
+			if (std::ranges::any_of(writers, [&](ILInstr* writer) { return writer != nullptr && !code.MayReturnDoubleIn(reg, writer) && valueLeftIn(reg, writer) == nullptr; }))
 				return;
 			SsaValue* held = possiblyRead((int)reg);
 			const bool isLeftByCall = std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
@@ -138,10 +138,6 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 	return inputs;
 }
 
-bool AsmWriter::mayReturnDoubleIn(A64::Register reg, ILInstr* writer) const {
-	return reg == A64::Register::V0 && code.MayReturnValue(writer);
-}
-
 SsaValue* AsmWriter::valueLeftIn(A64::Register reg, ILInstr* writer) const {
 	const auto& reaching = code.Reaching();
 	if (const auto copied = reaching.copiedValueAt.find(writer->Start()); copied != reaching.copiedValueAt.end())
@@ -153,10 +149,6 @@ SsaValue* AsmWriter::valueLeftIn(A64::Register reg, ILInstr* writer) const {
 	}
 	const auto written = reaching.defOf.find({ writer->Start(), (int)reg });
 	return written != reaching.defOf.end() ? written->second : nullptr;
-}
-
-std::set<ILInstr*> AsmWriter::writersOf(const AsmInput& input) const {
-	return code.LastWritersBefore(input.readAddr, [&](ILInstr* writer) { return code.WritesRegister(writer, input.reg); });
 }
 
 std::string AsmWriter::inputOfFunction(A64::Register reg, Consumed& consumed) const {
@@ -246,8 +238,8 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 }
 
 std::optional<DartText> AsmWriter::possibleTextsOf(const AsmInput& input, Consumed& consumed) {
-	const auto writersInAnyOrder = writersOf(input);
-	if (std::ranges::none_of(writersInAnyOrder, [&](ILInstr* writer) { return writer == nullptr || mayReturnDoubleIn(input.reg, writer); }))
+	const auto writersInAnyOrder = code.LastWritersOf(input.reg, input.readAddr);
+	if (std::ranges::none_of(writersInAnyOrder, [&](ILInstr* writer) { return writer == nullptr || code.MayReturnDoubleIn(input.reg, writer); }))
 		return std::nullopt;
 	std::vector<ILInstr*> writers(writersInAnyOrder.begin(), writersInAnyOrder.end());
 	std::ranges::sort(writers, {}, [](const ILInstr* writer) { return writer != nullptr ? writer->Start() : 0; });
@@ -256,7 +248,7 @@ std::optional<DartText> AsmWriter::possibleTextsOf(const AsmInput& input, Consum
 		std::optional<DartText> text;
 		if (writer == nullptr)
 			text = inputOfFunction(input.reg, consumed);
-		else if (mayReturnDoubleIn(input.reg, writer))
+		else if (code.MayReturnDoubleIn(input.reg, writer))
 			text = kReturnedDouble;
 		else if (SsaValue* value = valueLeftIn(input.reg, writer))
 			text = textOf({ input.name, input.reg, input.readAddr, value }, consumed);
@@ -331,7 +323,7 @@ std::set<ILInstr*> AsmWriter::WritersOfUnlistedRegisters(ILInstr* il) {
 	Consumed ignored;
 	for (const auto& input : inputsOf(il))
 		if (input.value == nullptr && !textOf(input, ignored)) {
-			writers.merge(writersOf(input));
+			writers.merge(code.LastWritersOf(input.reg, input.readAddr));
 			if (isStackSlot(input) && code.ConstantReadAt(input.readAddr, input.reg) == nullptr)
 				writers.insert(code.InstructionAt(input.readAddr));
 		}
