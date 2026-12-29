@@ -46,18 +46,23 @@ bool hasPrivateName(const DartCode& type)
 	return std::ranges::any_of(type.namedClasses, [](const DartClass* dartCls) { return dartCls->Name().starts_with('_'); });
 }
 
+const std::string* publicTypeNameOfClass(const DartClass& dartCls)
+{
+	static const std::unordered_map<std::string, std::string> publicTypeOfClass{
+		{ "_Mint", "int" }, { "_Double", "double" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" }, { "_Closure", "Function" },
+		{ "_Array", "List" }, { "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
+	};
+	const auto publicType = publicTypeOfClass.find(dartCls.Name());
+	return publicType != publicTypeOfClass.end() ? &publicType->second : nullptr;
+}
+
 // Returns the Dart type of a value's class, such as `int` for `_Mint` or `List<String>` for `_ImmutableList<String>`,
 // or `dynamic` when Dart can't name the class.
 DartCode dartTypeOfValue(const DartType& type)
 {
-	static const std::unordered_map<std::string, std::string> publicTypeOfClass{
-		{ "_Mint", "int" }, { "_Double", "double" }, { "_OneByteString", "String" }, { "_TwoByteString", "String" }, { "_Closure", "Function" },
-		{ "_ImmutableList", "List" }, { "_ConstSet", "Set" }, { "_ConstMap", "Map" },
-	};
-	const auto replacement = publicTypeOfClass.find(type.Class().Name());
-	const bool hasReplacement = replacement != publicTypeOfClass.end();
-	const auto text = type.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& dartCls) { return hasReplacement && &dartCls == &type.Class() ? replacement->second : dartCls.Name(); } });
-	const DartCode valueType{ text.value_or(""), hasReplacement ? type.Arguments().NamedClasses() : type.NamedClasses() };
+	const auto* replacement = publicTypeNameOfClass(type.Class());
+	const auto text = type.ToDartSyntax(DartTypeScope{ .className = [&](const DartClass& dartCls) { return replacement != nullptr && &dartCls == &type.Class() ? *replacement : dartCls.Name(); } });
+	const DartCode valueType{ text.value_or(""), replacement != nullptr ? type.Arguments().NamedClasses() : type.NamedClasses() };
 	if (!text || hasPrivateName(valueType))
 		return DartCode{ "dynamic" };
 	return valueType;

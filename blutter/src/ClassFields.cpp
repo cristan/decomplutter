@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ClassFields.h"
+#include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "DartCode.h"
 #include "DartSignature.h"
@@ -65,7 +66,24 @@ bool extendsOrIs(const DartClass& dartCls, const DartClass& ancestor)
 	return false;
 }
 
-DartCode droppedFieldType(const DartClass& dartCls, int32_t offset, const ClassesWithFields& classes)
+// Returns the public class that a private class is named after, such as `List` for `_GrowableList`, or null.
+const DartClass* publicClassNamedIn(const DartClass& privateClass, const DartLibrary& library, bool isObfuscated)
+{
+	const DartClass* publicClass = nullptr;
+	for (const auto* type : privateClass.TypesOfObjects())
+		if (isNameableIn(library, *type, isObfuscated) && privateClass.Name().find(type->Name()) != std::string::npos
+			&& (publicClass == nullptr || type->Name().size() > publicClass->Name().size()))
+			publicClass = type;
+	return publicClass;
+}
+
+struct DroppedFieldType {
+	DartCode code;
+	// Names the private class that `code` replaces with a public one.
+	std::string comment;
+};
+
+DroppedFieldType droppedFieldType(const DartClass& dartCls, int32_t offset, const ClassesWithFields& classes)
 {
 	std::vector<const DartClass*> valueClasses;
 	bool isNullable = false;
@@ -78,7 +96,18 @@ DartCode droppedFieldType(const DartClass& dartCls, int32_t offset, const Classe
 		return std::ranges::all_of(valueClasses, [&](const DartClass* other) { return extendsOrIs(*candidate, *other); });
 	};
 	const auto type = std::ranges::find_if(valueClasses, extendsAll);
-	return type != valueClasses.end() ? DartCode{ (*type)->Name() + (isNullable ? "?" : ""), { *type } } : DartCode{ "dynamic" };
+	if (type == valueClasses.end())
+		return { DartCode{ "dynamic" } };
+	const auto& valueClass = **type;
+	const std::string suffix = isNullable ? "?" : "";
+	if (valueClass.Name().starts_with('_') && &valueClass.Library() != &dartCls.Library()) {
+		const std::string comment = " // " + valueClass.Name();
+		if (const auto* publicName = publicTypeNameOfClass(valueClass))
+			return { DartCode{ *publicName + suffix }, comment };
+		if (const auto* publicClass = publicClassNamedIn(valueClass, dartCls.Library(), classes.isObfuscated))
+			return { DartCode{ publicClass->Name() + suffix, { publicClass } }, comment };
+	}
+	return { DartCode{ valueClass.Name() + suffix, { &valueClass } } };
 }
 
 // Returns a field's declaration, such as `late Offset _offset; // field_14` for LocalSend's _InitialSlideTransitionState.
@@ -340,7 +369,7 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		const auto* dartField = dartCls.InstanceField(offset);
 		const bool isDroppedField = dartCls.HoldsDroppedField(offset);
 		const bool isRequired = dartField != nullptr ? !isNullableType(dartFieldType(*dartField, constructorCalls, classes.typeDb).text)
-			: isDroppedField && !isNullableType(droppedFieldType(dartCls, offset, classes).text);
+			: isDroppedField && !isNullableType(droppedFieldType(dartCls, offset, classes).code.text);
 		const bool isOwnField = dartField != nullptr || isDroppedField;
 		const auto name = dartCls.FieldParameterName(offset).value();
 		const bool isSuperParameter = !isOwnField && std::ranges::find(superParameters, name, &FieldsConstructorDeclaration::Parameter::name) != superParameters.end();
@@ -532,8 +561,8 @@ std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const st
 		return declarations;
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets()) {
-		const auto type = droppedFieldType(dartCls, offset, classes);
-		declarations.push_back({ dartCodeOf(std::format("{}{} field_{:x}{};", fieldsAreFinal ? "final " : "", type.text, offset, valueSuffix(offset)), { type }), offset });
+		const auto [type, comment] = droppedFieldType(dartCls, offset, classes);
+		declarations.push_back({ dartCodeOf(std::format("{}{} field_{:x}{};{}", fieldsAreFinal ? "final " : "", type.text, offset, valueSuffix(offset), comment), { type }), offset });
 	}
 	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
 		declarations.push_back({ DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parametersText(constructor->parameters),

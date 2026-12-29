@@ -32,6 +32,7 @@ struct ClassesWithFields {
 	// Includes those of the constant objects, which the compiler created.
 	std::unordered_set<const DartClass*> classesWithInlinedConstructor;
 	DartTypeDb& typeDb;
+	bool isObfuscated;
 
 	// Returns the superclass that the class's header names, or null when dart/ doesn't declare it.
 	DartClass* DeclaredSuperclass(const DartClass& dartCls) const {

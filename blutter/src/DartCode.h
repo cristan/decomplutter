@@ -73,5 +73,7 @@ std::optional<DartCode> dartType(dart::AbstractTypePtr type, DartTypeDb& typeDb,
 DartCode dartTypeOrDynamic(dart::AbstractTypePtr type, DartTypeDb& typeDb, const DartTypeScope& scope);
 DartCode dartCodeOf(std::string text, std::initializer_list<DartCode> parts);
 bool hasPrivateName(const DartCode& type);
+// Returns the public type of a private class of the SDK, such as `Function` for `_Closure`, or null.
+const std::string* publicTypeNameOfClass(const DartClass& dartCls);
 DartCode dartTypeOfValue(const DartType& type);
 bool isNullableType(const std::string& typeText);

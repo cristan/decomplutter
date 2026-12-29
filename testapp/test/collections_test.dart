@@ -10,6 +10,12 @@ void main() {
     expect([constantListOfDoubles(0), constantListOfDoubles(2)], [0.03035269835488375, 0.15176349177441875]);
   });
 
+  test('type of a field that the app dropped', () {
+    final openPorts = OpenPorts()..add(53317);
+    openPorts.add(443);
+    expect(openPorts.summary, '53317, 443');
+  });
+
   test('list element at an offset above 255', () {
     expect(listElementAtLargeOffset(longListLiteral()), 511);
   });

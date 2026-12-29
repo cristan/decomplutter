@@ -518,7 +518,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 
 ClassesWithFields DartDumper::classesWithFields(const std::vector<const FunctionCode*>& codes, const std::unordered_map<const DartClass*, ClassHead>& headOfClass, const std::unordered_set<const DartClass*>& mixins)
 {
-	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
+	ClassesWithFields classes{ .typeDb = *app.TypeDb(), .isObfuscated = app.IsObfuscated() };
 	for (const DartClass* dartCls : app.classes)
 		if (dartCls != nullptr && dartCls->HasConstantObject())
 			for (; dartCls != nullptr; dartCls = dartCls->Parent())

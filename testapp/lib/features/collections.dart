@@ -613,8 +613,20 @@ ByteData byteDataWrite() => ByteData(400)..setUint32(5, 8080, Endian.little);
 @neverInline
 Endian constantOfClassWithPrivateConstructor(bool isLittleEndian) => isLittleEndian ? Endian.little : Endian.big;
 
+class OpenPorts {
+  final _ports = <int>[];
+
+  @neverInline
+  void add(int port) => _ports.add(port);
+
+  @neverInline
+  String get summary => _ports.join(', ');
+}
+
 @entryPoint
 void exerciseCollections() {
+  final openPorts = OpenPorts()..add(unknown());
+  use(openPorts.summary);
   use(listLiteral(unknown()));
   use(longListLiteral());
   use(emptyList());
