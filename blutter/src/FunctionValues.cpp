@@ -293,7 +293,7 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 	if (!read || (order.IsJoinedOrUsedAfter(read->end, value) && order.KeepsOrderWhereUsed(*read, value)))
 		return std::nullopt;
 	auto text = lateFieldText(*read, consumed);
-	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).Name()) }) : std::nullopt;
+	return text ? std::optional(CheckedReadStatement{ std::move(*text), value, fromFirstLetter(FieldReadBy(code, *read).NameInExtension()) }) : std::nullopt;
 }
 
 std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(ILInstr* load, Consumed& consumed) {
@@ -329,7 +329,7 @@ std::optional<std::string> FunctionValues::NameOf(SsaValue* value) {
 	if (const auto variable = ResultVariable(value))
 		return variable;
 	if (const auto read = FindLateFieldRead(code, value))
-		return FieldReadBy(code, *read).Name();
+		return FieldReadBy(code, *read).NameInExtension();
 	if (const auto name = variableNameForFieldValue(value))
 		return name;
 	Consumed ignored;
@@ -620,7 +620,7 @@ std::optional<std::string> FunctionValues::recordFieldName(SsaValue* object, int
 std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {
 	if (const auto* load = code.StaticFieldLoadOf(value)) {
 		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
-		return field != nullptr ? std::optional(fromFirstLetter(field->Name()) + (field->Ptr() == nullptr ? "Value" : "")) : std::nullopt;
+		return field != nullptr ? std::optional(fromFirstLetter(field->NameInExtension()) + (field->Ptr() == nullptr ? "Value" : "")) : std::nullopt;
 	}
 	auto* load = code.FieldLoadOf(value);
 	if (load == nullptr)

@@ -138,6 +138,8 @@ bool DartNames::IsWrittenAsLate(const DartClass* cls, int32_t offset) const {
 }
 
 bool DartNames::HasUsableName(const DartField& field) const {
+	if (const auto member = extensionMember(field.Name()))
+		return Util::IsDartIdentifier(member->extension) && Util::IsDartIdentifier(member->name);
 	const bool isHidden = field.cls.IsTopClass() && params.KnownNames().contains(WrittenFieldName(field));
 	return !isHidden && Util::IsDartIdentifier(field.Name());
 }
@@ -155,6 +157,8 @@ std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bo
 	if (!HasUsableName(field))
 		return std::nullopt;
 	consumed.staticFields.insert(&field);
+	if (const auto member = extensionMember(field.Name()))
+		return member->extension + "." + member->name;
 	const auto name = FieldName(field, isSetter, consumed);
 	return field.cls.IsTopClass() ? name : std::format("{}.{}", ClassName(field.cls, consumed), name);
 }

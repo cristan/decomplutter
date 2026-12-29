@@ -208,6 +208,11 @@ void main() {
     expect(extensionGetterIgnoringReceiver(), 'Download');
   });
 
+  test('static field of an extension', () {
+    expect(staticFieldOfExtension(neverConstant('LocalSend')), ['LocalSend']);
+    expect(staticFieldOfExtension(neverConstant('testapp')), ['LocalSend', 'testapp']);
+  });
+
   test('adds a missing method to an interface', () {
     expect(interfaceMethodWithOneImplementation(neverConstant('theme'))(SavedPreferences({'theme': 'dark'})), 'dark');
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');

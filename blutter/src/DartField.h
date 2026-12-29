@@ -27,6 +27,7 @@ public:
 
 	dart::FieldPtr Ptr() const { return ptr; }
 	const std::string& Name() const { return name; }
+	std::string NameInExtension() const { return name.substr(name.find('.') + 1); }
 	uint32_t Offset() const { return offset; }
 	uint32_t TablePlace() const { return is_shared ? offset | kSharedFieldTable : offset; }
 	bool IsStatic() const { return is_static; }

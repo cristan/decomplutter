@@ -53,16 +53,20 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		return member ? member->extension : func.IsSetterFunction() ? name.substr(0, name.size() - 1) : name;
 	};
 	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) && &dartCls.Library() != &library ? dartCls.NameInOtherLibraries() : dartCls.Name(); };
+	const auto variableName = [&](const DartField& variable) {
+		const auto member = extensionMember(variable.Name());
+		return member ? member->extension : &variable.cls.Library() == &library ? variable.Name() : variable.NameInOtherLibraries();
+	};
 	std::unordered_map<std::string, int> declarationsWithName;
 	for (const auto dartCls : namedClasses)
 		declarationsWithName[className(*dartCls)]++;
-	std::set<std::pair<std::string, const DartLibrary*>> functionDeclarations;
+	std::set<std::pair<std::string, const DartLibrary*>> topLevelDeclarations;
 	for (const auto fn : namedFunctions)
-		functionDeclarations.emplace(functionName(*fn), &fn->Class().Library());
-	for (const auto& name : std::views::keys(functionDeclarations))
-		declarationsWithName[name]++;
+		topLevelDeclarations.emplace(functionName(*fn), &fn->Class().Library());
 	for (const auto variable : namedTopLevelVariables)
-		declarationsWithName[&variable->cls.Library() == &library ? variable->Name() : variable->NameInOtherLibraries()]++;
+		topLevelDeclarations.emplace(variableName(*variable), &variable->cls.Library());
+	for (const auto& name : std::views::keys(topLevelDeclarations))
+		declarationsWithName[name]++;
 	for (const auto dartCls : library.classes)
 		if (declaredClasses.contains(dartCls) && !namedClasses.contains(dartCls))
 			declarationsWithName[dartCls->Name()]++;
@@ -90,7 +94,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	for (const auto fn : namedFunctions)
 		importTopLevelName(functionName(*fn), fn->Class().Library(), dartSources.contains(fn));
 	for (const auto variable : namedTopLevelVariables)
-		importTopLevelName(variable->NameInOtherLibraries(), variable->cls.Library(), true);
+		importTopLevelName(variableName(*variable), variable->cls.Library(), true);
 	return namesOfImport;
 }
 

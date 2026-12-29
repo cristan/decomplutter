@@ -316,6 +316,19 @@ extension SettingsWithFolder on Settings {
 @neverInline
 String extensionGetterIgnoringReceiver() => Settings().folder;
 
+extension RememberedNames on String {
+  static final _names = <String>[];
+
+  @neverInline
+  List<String> remember() {
+    _names.add(this);
+    return _names;
+  }
+}
+
+@neverInline
+List<String> staticFieldOfExtension(String name) => name.remember();
+
 extension IntListSumOfSquares on List<int> {
   @neverInline
   int get sumOfSquares {
@@ -705,6 +718,7 @@ void exerciseTypeSystem() {
   use(extensionGetterOnDouble(unknown()));
   storageFolder = unknown();
   use(extensionGetterIgnoringReceiver());
+  use(staticFieldOfExtension(unknown()));
   use(extensionMethodOnInt(unknown()));
   use(extensionOnListOfInt(unknown()));
   use(genericExtension(unknown()));
