@@ -390,6 +390,8 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			fieldAndArgumentTypes.AddFunction(*dartFn, analysis.code);
 			boxedDoubles.AddFunction(*dartFn, analysis.code);
 		}
+	CodeAnalyzer calleeAnalyzer(app);
+	unboxedIntArguments.AddParametersOfCalleesPassedEvenNumbers(calleeAnalyzer);
 	unboxedIntArguments.AddEvidenceWherePassedOn();
 	fieldAndArgumentTypes.RecordTypesOfCallResults();
 	boxedDoubles.RecordParametersAndResults();

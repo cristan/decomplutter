@@ -331,6 +331,9 @@ double mathAtan2(double y, double x) => math.atan2(y, x);
 BigInt bigIntMultiplication(String a, String b) => BigInt.parse(a) * BigInt.parse(b);
 
 @neverInline
+BigInt bigIntFromEvenNumbers() => BigInt.from(1000) * BigInt.from(260);
+
+@neverInline
 int randomInt(int seed, int max) => Random(seed).nextInt(max);
 
 @entryPoint
@@ -421,5 +424,6 @@ void exerciseMath() {
   use(mathSin(unknown()));
   use(mathAtan2(unknown(), unknown()));
   use(bigIntMultiplication(unknown(), unknown()));
+  use(bigIntFromEvenNumbers());
   use(randomInt(unknown(), unknown()));
 }

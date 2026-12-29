@@ -18,6 +18,7 @@ public:
 	UnboxedIntArguments(const DartApp& app, DecompilationContext& context) : app(app), context(context) {}
 
 	void AddFunction(const FunctionInstructions& code);
+	void AddParametersOfCalleesPassedEvenNumbers(CodeAnalyzer& analyzer);
 	void AddEvidenceWherePassedOn();
 
 private:
@@ -27,6 +28,7 @@ private:
 	const DartApp& app;
 	DecompilationContext& context;
 	std::map<IntEvidence*, std::set<IntEvidence*>> evidenceWherePassedOn;
+	std::set<DartFunction*> calleesPassedEvenNumbers;
 };
 
 IntEvidence EvidenceOfArgument(ILInstr* call, int reg, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context);

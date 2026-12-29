@@ -225,4 +225,8 @@ void main() {
   test('combines hashes into one of at most 29 bits', () {
     expect([combineHashes(0, 53317), combineHashes(55370708, 443), combineHashes(-1, 0)], [55370708, 381201673, 528483344]);
   });
+
+  test('even int argument of an SDK function', () {
+    expect(bigIntFromEvenNumbers().toString(), '260000');
+  });
 }

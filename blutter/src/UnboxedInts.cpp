@@ -129,19 +129,48 @@ void UnboxedIntArguments::AddFunction(const FunctionInstructions& code)
 		const auto number = Immediate(constant);
 		return IntEvidence{ number.value_or(0) % 2 != 0, constant != nullptr && !number };
 	};
+	const auto addCalleePassedEvenNumber = [&](ILInstr* call, const SsaValue* value) {
+		const auto number = Immediate(code.LoadedConstant(value)).value_or(0);
+		if (auto* callee = calledFunction(call); callee != nullptr && number != 0 && number % 2 == 0)
+			calleesPassedEvenNumbers.insert(callee);
+	};
 	for (const auto& [read, value] : code.Reaching().useOf) {
 		auto* evidence = evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second);
 		if (evidence == nullptr)
 			continue;
+		addCalleePassedEvenNumber(code.InstructionAt(read.first), value);
 		*evidence |= evidenceFromConstant(value);
 		*evidence |= { IsSetAsUnboxedInt(code, value), IsSetAsObject(code, value) };
 		if (const auto parameter = evidenceOfParameter.find(value); parameter != evidenceOfParameter.end())
 			evidenceWherePassedOn[parameter->second].insert(evidence);
 	}
-	for (const auto& [read, value] : code.Reaching().registerAtCall)
-		if (auto* evidence = !code.Reaching().possibleLeftovers.contains(read) ? evidenceOfPassedArgument(code, code.InstructionAt(read.first), read.second) : nullptr)
+	for (const auto& [read, value] : code.Reaching().registerAtCall) {
+		if (code.Reaching().possibleLeftovers.contains(read))
+			continue;
+		auto* call = code.InstructionAt(read.first);
+		addCalleePassedEvenNumber(call, value);
+		if (auto* evidence = evidenceOfPassedArgument(code, call, read.second))
 			*evidence |= evidenceFromConstant(value);
+	}
 }
+
+#ifndef NO_CODE_ANALYSIS
+void UnboxedIntArguments::AddParametersOfCalleesPassedEvenNumbers(CodeAnalyzer& analyzer)
+{
+	for (auto* callee : calleesPassedEvenNumbers) {
+		if (callee->GetAnalyzedData() != nullptr)
+			continue;
+		analyzer.Analyze(*callee);
+		if (callee->GetAnalyzedData() == nullptr)
+			continue;
+		for (const auto& il : callee->GetAnalyzedData()->il_insns)
+			if (il->Kind() == ILInstr::GdtCall)
+				context.argumentsOfDispatchCall.try_emplace(il->Start());
+		recordEvidenceOfParameters(FunctionAnalysis(*callee->GetAnalyzedData(), context).code);
+		callee->SetAnalyzedData(nullptr);
+	}
+}
+#endif // NO_CODE_ANALYSIS
 
 void UnboxedIntArguments::AddEvidenceWherePassedOn()
 {
