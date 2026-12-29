@@ -9,6 +9,7 @@
 #include <map>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <tuple>
 #include <unordered_set>
@@ -303,6 +304,23 @@ private:
 		value = resolve(value);
 		return value == other || (value->kind == SsaValue::Phi && (!phis.insert(value).second
 			|| std::ranges::all_of(value->operands, [&](SsaValue* operand) { return isAlwaysEqualTo(operand, other, phis); })));
+	}
+	void addWithOperands(SsaValue* value, std::set<const SsaValue*>& values) {
+		value = resolve(value);
+		if (values.insert(value).second)
+			for (SsaValue* operand : value->operands)
+				addWithOperands(operand, values);
+	}
+	void removeUnreadPhis(std::span<const std::unique_ptr<SsaValue>> values) {
+		std::set<const SsaValue*> read;
+		for (SsaValue* value : std::views::values(reaching.returnOf))
+			addWithOperands(value, read);
+		for (SsaValue* value : std::views::values(reaching.possiblyReadRegisterAt))
+			addWithOperands(value, read);
+		for (const auto& value : values)
+			if (value->kind == SsaValue::Phi && !read.contains(value.get()))
+				for (SsaValue* operand : value->operands)
+					std::erase(resolve(operand)->users, value.get());
 	}
 	bool tryRemovePhisWithOneValue(SsaValue* phi) {
 		return std::ranges::any_of(phi->operands, [&](SsaValue* operand) {
@@ -1235,6 +1253,7 @@ SsaAnnotations SsaBuilder::Build() {
 	// The value each return returns, read after render() so the recovered phi headers are
 	// already fixed: a new phi created here never reaches the dump. A plain read, not a recordUse,
 	// so the ret line carries no ssa hint and the dump stays byte-identical.
+	const size_t valueCountBeforeReturns = pool.size();
 	std::map<uint64_t, ReturnKind> kindOfReturnAt;
 	for (const auto& il : il_insns) {
 		const int block = il->Kind() == ILInstr::Return && !analyzed.dartFn.HasOnlyReturnsWithoutValue() ? blockContaining(il->Start()) : -1;
@@ -1257,6 +1276,7 @@ SsaAnnotations SsaBuilder::Build() {
 					reaching.possiblyReadRegisterAt[{ addr, reg }] = value;
 			}
 	}
+	removeUnreadPhis(std::span(pool).subspan(valueCountBeforeReturns));
 	reaching.pool = std::move(pool);
 	out.reaching = std::move(reaching);
 	return out;
