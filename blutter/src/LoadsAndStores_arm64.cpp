@@ -399,17 +399,22 @@ std::unique_ptr<WriteBarrierInstr> FunctionAnalyzer::processWriteBarrierInstr(As
 	return std::make_unique<WriteBarrierInstr>(insn.Wrap(marker.Take()), objReg, valReg, isArray);
 }
 
+// Offsets from a tagged pointer to element 0.
+static const int32_t kListDataOffset = dart::Array::data_offset() - dart::kHeapObjectTag;
+static const int32_t kStringDataOffset = dart::OneByteString::data_offset() - dart::kHeapObjectTag; // also of a TwoByteString
+static const int32_t kTypedDataOffset = dart::UntaggedTypedData::payload_offset() - dart::kHeapObjectTag;
+
 static ArrayOp getArrayOp(AsmIterator& insn, int32_t arr_data_offset)
 {
 	if (insn.writeback())
 		return ArrayOp();
-	const bool isListData = arr_data_offset == dart::Array::data_offset() - dart::kHeapObjectTag;
+	const bool isListData = arr_data_offset == kListDataOffset;
 	// A compressed build puts an Array's data and a String's at the same offset,
 	// so that offset alone cannot say which is being read. The width can: a List
 	// element is a tagged pointer, so a one or two byte read from there is a
 	// character, never an element. Where the two offsets differ this is simply
 	// the String answer.
-	const bool isStringData = arr_data_offset == dart::OneByteString::data_offset() - dart::kHeapObjectTag;
+	const bool isStringData = arr_data_offset == kStringDataOffset;
 	switch (insn.id()) {
 	case ARM64_INS_LDUR:
 		// for 64 bit integer, LDUR is used too
@@ -667,7 +672,7 @@ std::unique_ptr<StoreArrayElementInstr> FunctionAnalyzer::processStoreConstantIn
 		return nullptr;
 	auto constantLoad = processLoadValueInstr(insn);
 	if (constantLoad == nullptr || insn.id() != ARM64_INS_STUR || A64::Register{ insn.ops(0).reg } != constantLoad->dstReg || GetCsRegSize(insn.ops(0).reg) != dart::kCompressedWordSize
-		|| insn.ops(1).mem.base != addressReg || insn.ops(1).mem.disp != dart::Array::data_offset() - dart::kHeapObjectTag)
+		|| insn.ops(1).mem.base != addressReg || insn.ops(1).mem.disp != kListDataOffset)
 		return nullptr;
 	if (Immediate(constantLoad->val.Value()))
 		constantLoad->val.Get<VarInteger>()->intTypeId = dart::kSmiCid;
@@ -778,7 +783,7 @@ std::unique_ptr<StoreArrayElementInstr> FunctionAnalyzer::processStoreInListInst
 	ArrayOp arrayOp(dart::kCompressedWordSize, false, ArrayOp::List);
 	if (insn.ops(2).type == ARM64_OP_IMM) {
 		// const int64_t offset = index * index_scale + HeapDataOffset(is_external, cid);
-		const auto arr_idx = (insn.ops(2).imm + dart::kHeapObjectTag - dart::Array::data_offset()) / dart::kCompressedWordSize;
+		const auto arr_idx = (insn.ops(2).imm - kListDataOffset) / dart::kCompressedWordSize;
 		if (arr_idx < 0)
 			return nullptr;
 		idx = VarStorage::NewSmallImm(arr_idx);
@@ -794,7 +799,7 @@ std::unique_ptr<StoreArrayElementInstr> FunctionAnalyzer::processStoreInListInst
 		++insn;
 
 		if (insn.id() != ARM64_INS_ADD || insn.ops(0).reg != CSREG_DART_WB_SLOT || insn.ops(1).reg != CSREG_DART_WB_SLOT
-			|| insn.ops(2).imm != dart::Array::data_offset() - dart::kHeapObjectTag)
+			|| insn.ops(2).imm != kListDataOffset)
 			return nullptr;
 		++insn;
 	}
@@ -847,12 +852,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processElementAtRegisterIndex(AsmIter
 	arrayOp.hasSmiIndex = isSmiExtended && shift.value + 1 == idxShiftVal;
 	arrayOp.hasUnscaledIndex = !arrayOp.hasSmiIndex && shift.value != idxShiftVal;
 	INSN_ASSERT(!arrayOp.hasUnscaledIndex || shift.value == 0);
-	bool isTypedData = dart::UntaggedTypedData::payload_offset() - dart::kHeapObjectTag == arr_data_offset;
-	// Reading a character out of a String is the same shape of access,
-	// but its payload starts right after the header and length rather
-	// than at the TypedData payload.
-	const bool isStringData = arr_data_offset == dart::OneByteString::data_offset() - dart::kHeapObjectTag;
-	INSN_ASSERT(isTypedData || isStringData || arr_data_offset == dart::Array::data_offset() - dart::kHeapObjectTag);
+	INSN_ASSERT(arr_data_offset == kListDataOffset || arr_data_offset == kStringDataOffset || arr_data_offset == kTypedDataOffset);
 	const auto op0Reg = A64::Register{ insn.ops(0).reg };
 	++insn;
 	if (arrayOp.isLoad) {
@@ -864,6 +864,53 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processElementAtRegisterIndex(AsmIter
 		// store operation
 		return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), op0Reg, arrReg, idx, arrayOp);
 	}
+}
+
+// The list, string or typed data of which an instruction loads or stores an element.
+struct AccessedArray {
+	ArrayOp::ArrayType arrType;
+	int32_t dataOffset;
+};
+
+// Returns std::nullopt when the access is of a field, or may be.
+// newListCid is the class id of the object if it's a new list, testedCid the one that a check before the access proves.
+static std::optional<AccessedArray> accessedArray(const ArrayOp& access, int32_t offset, intptr_t newListCid, intptr_t testedCid)
+{
+	// The stub that allocated this Array wrote its type arguments and length,
+	// so everything the caller stores at a fixed offset is an element.
+	if (newListCid == dart::kArrayCid && offset >= kListDataOffset)
+		return AccessedArray{ ArrayOp::List, kListDataOffset };
+	if (dart::IsTypedDataClassId(newListCid) && offset >= kTypedDataOffset) {
+		const bool hasKnownType = access.arrType != ArrayOp::Unknown && access.arrType != ArrayOp::List;
+		return AccessedArray{ hasKnownType ? access.arrType : ArrayOp::TypedUnknown, kTypedDataOffset };
+	}
+	// A GrowableObjectArray has no elements of its own: its payload is
+	// the separate array its data field points at, so its own fixed
+	// offsets are fields however much one of them looks like a payload.
+	if (newListCid == dart::kGrowableObjectArrayCid || access.arrType == ArrayOp::Unknown)
+		return std::nullopt;
+
+	// What the code itself proved about this object outranks anything
+	// the displacement suggests, and is the only thing that can tell a
+	// String read from a TypedData one where their payloads overlap.
+	if (testedCid == dart::kOneByteStringCid || testedCid == dart::kTwoByteStringCid)
+		return AccessedArray{ ArrayOp::String, kStringDataOffset };
+	if (testedCid == dart::kArrayCid || testedCid == dart::kImmutableArrayCid)
+		return AccessedArray{ ArrayOp::List, kListDataOffset };
+	if (dart::IsTypedDataClassId(testedCid))
+		return AccessedArray{ access.arrType, kTypedDataOffset };
+
+	// A compressed build puts a plain field at the offset of an Array's payload,
+	// and nothing here proves this object is an Array.
+	if (access.arrType == ArrayOp::List)
+		return std::nullopt;
+	// This can also be a later character of a string.
+	if (offset >= kTypedDataOffset)
+		return AccessedArray{ access.size <= 2 ? ArrayOp::Unknown : access.arrType, kTypedDataOffset };
+	// Typed data has no elements before kTypedDataOffset, so this is a character of a string.
+	if (offset >= kStringDataOffset && access.size <= 2)
+		return AccessedArray{ ArrayOp::String, kStringDataOffset };
+	return std::nullopt;
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processAccessAtFixedOffset(AsmIterator& insn)
@@ -884,152 +931,42 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processAccessAtFixedOffset(AsmIterato
 
 	if (insn.ops(1).mem.base == CSREG_DART_FP || offset == 0)
 		return nullptr;
-	const auto arrayOp = isFar ? ArrayOp(dart::kCompressedWordSize, insn.id() == ARM64_INS_LDR, ArrayOp::Unknown) : getArrayOp(insn, offset);
+	auto arrayOp = isFar ? ArrayOp(dart::kCompressedWordSize, insn.id() == ARM64_INS_LDR, ArrayOp::Unknown) : getArrayOp(insn, offset);
 	if (!arrayOp.IsArrayOp())
 		return nullptr;
 	const auto valReg = A64::Register{ insn.ops(0).reg };
 	const auto objReg = A64::Register{ insn.ops(1).mem.base };
-	const auto accessAddr = insn.address();
+	const auto newListCid = classIdOfNewList(insn, insn.address(), objReg);
+	if (dart::IsTypedDataClassId(newListCid) && offset >= kTypedDataOffset && dart::TypedDataBase::ElementSizeInBytes(newListCid) != arrayOp.size)
+		return nullptr;
+	const auto array = accessedArray(arrayOp, offset, newListCid, guardedClassId(insn, insn.address(), objReg));
+	// Not a Dart object access at all — no field or element of one
+	// lives before its header. FFI trampolines read their arguments
+	// this way. Leave the instruction as it is rather than describe
+	// it wrongly.
+	if (!array && offset < 0 && arrayOp.arrType != ArrayOp::Unknown)
+		return nullptr;
 	++insn;
-	const bool isKnownSmi = arrayOp.size == dart::kCompressedWordSize && !valReg.IsDecimal() && !decompressesPointer(insn);
 
-	// An allocation stub says what the register holds, where an offset
-	// cannot: only element zero of an Array sits at a distinguishable
-	// offset, and GrowableObjectArray::data sits at that very offset
-	// without being an element at all.
-	const auto freshCid = classIdOfNewList(insn, accessAddr, objReg);
-	if (freshCid == dart::kArrayCid && arrayOp.arrType == ArrayOp::Unknown) {
-		const int32_t arrayPayload = (int32_t)(dart::Array::data_offset() - dart::kHeapObjectTag);
-		if (offset >= arrayPayload && (offset - arrayPayload) % arrayOp.size == 0) {
-			// The stub that allocated this Array wrote its type arguments and length,
-			// so everything the caller stores at a fixed offset is an
-			// element — element zero included, which the offset comparison
-			// already reached on its own.
-			auto op = arrayOp;
-			op.arrType = ArrayOp::List;
-			const auto idx = VarStorage::NewSmallImm((offset - arrayPayload) / op.size);
-			if (op.isLoad)
-				return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
-			processWriteBarrierInstr(insn);
-			return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
-		}
-	}
-
-	const int32_t typedPayload = (int32_t)(dart::UntaggedTypedData::payload_offset() - dart::kHeapObjectTag);
-	if (dart::IsTypedDataClassId(freshCid) && offset >= typedPayload) {
-		if (dart::TypedDataBase::ElementSizeInBytes(freshCid) != arrayOp.size)
-			return nullptr;
-		auto op = arrayOp;
-		if (op.arrType == ArrayOp::Unknown || op.arrType == ArrayOp::List)
-			op.arrType = ArrayOp::TypedUnknown;
-		const auto idx = VarStorage::NewSmallImm((offset - typedPayload) / op.size);
-		if (op.isLoad)
-			return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
-		return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
-	}
-
-	if (freshCid == dart::kGrowableObjectArrayCid) {
-		// A GrowableObjectArray has no elements of its own: its payload is
-		// the separate array its data field points at, so its own fixed
-		// offsets are fields however much one of them looks like a payload.
-		if (arrayOp.isLoad)
-			return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
-		processWriteBarrierInstr(insn);
-		return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
-	}
-
-	if (arrayOp.arrType == ArrayOp::Unknown) {
-		// might be array or object. set it as object first.
-		if (arrayOp.isLoad) {
-			return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
-		}
+	if (!arrayOp.isLoad) {
 		// This fails when the code added a part of a large offset to the object first:
 		// add  x17, x1, #1, lsl #12
 		// stur  w0, [x17, #0x6f]
 		const auto il_wb = processWriteBarrierInstr(insn);
 		INSN_ASSERT(!il_wb || (il_wb->objReg == objReg && il_wb->valReg == valReg));
-		return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 	}
-	else {
-		// array
-		// The index is relative to where the payload starts, and that
-		// differs by array kind: an Array (List) has a type_arguments
-		// field ahead of its data, TypedData does not, and a String's
-		// characters start before either. Computing an index off the
-		// wrong base yields a negative one, which no element access has.
-		const int32_t arrayPayload = (int32_t)(dart::Array::data_offset() - dart::kHeapObjectTag);
-		// OneByteString and TwoByteString share it; the element size
-		// says which of the two this is.
-		const int32_t stringPayload = (int32_t)(dart::OneByteString::data_offset() - dart::kHeapObjectTag);
-
-		auto op = arrayOp;
-		int32_t payload_offset;
-		// What the code itself proved about this object outranks anything
-		// the displacement suggests, and is the only thing that can tell a
-		// String read from a TypedData one where their payloads overlap.
-		const auto guardedCid = guardedClassId(insn, accessAddr, objReg);
-		if (guardedCid == dart::kOneByteStringCid || guardedCid == dart::kTwoByteStringCid) {
-			payload_offset = stringPayload;
-			op.arrType = ArrayOp::String;
-		}
-		else if (guardedCid == dart::kArrayCid || guardedCid == dart::kImmutableArrayCid) {
-			payload_offset = arrayPayload;
-			op.arrType = ArrayOp::List;
-		}
-		else if (guardedCid != dart::kIllegalCid && dart::IsTypedDataClassId(guardedCid)) {
-			payload_offset = typedPayload;
-		}
-		else if (op.arrType == ArrayOp::List) {
-			// The displacement coincides with an Array's payload, but a compressed build
-			// puts a plain field at that same offset, and nothing here -- no allocation,
-			// no class-id guard -- proves this object is an Array. A fresh Array allocation
-			// is the one thing that does; without it, report the field that is actually
-			// there.
-			if (freshCid != dart::kArrayCid) {
-				if (op.isLoad)
-					return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
-				processWriteBarrierInstr(insn);
-				return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
-			}
-			payload_offset = arrayPayload;
-		}
-		else if (offset >= typedPayload) {
-			payload_offset = typedPayload;
-			// This can also be a later character of a string.
-			if (op.size <= 2)
-				op.arrType = ArrayOp::Unknown;
-		}
-		else if (offset >= stringPayload && op.size <= 2) {
-			// Below the TypedData payload, so this cannot be indexing one:
-			// its element zero lives at typedPayload and an index never
-			// runs backwards. A character read is the access of this shape
-			// that reads from there.
-			payload_offset = stringPayload;
-			op.arrType = ArrayOp::String;
-		}
-		else if (offset < 0) {
-			// Not a Dart object access at all — no field or element of one
-			// lives before its header. FFI trampolines read their arguments
-			// this way. Leave the instruction as it is rather than describe
-			// it wrongly.
-			return nullptr;
-		}
-		else {
-			// Below every payload base, so nothing here says which array
-			// this indexes, if any. Report the read that is actually there
-			// rather than invent an element for it.
-			if (op.isLoad)
-				return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
-			return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
-		}
-
-		const auto idx = VarStorage::NewSmallImm((offset - payload_offset) / op.size);
-		if (op.isLoad) {
-			return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
-		}
-		processWriteBarrierInstr(insn);
-		return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, op);
+	if (array) {
+		const auto idx = VarStorage::NewSmallImm((offset - array->dataOffset) / arrayOp.size);
+		arrayOp.arrType = array->arrType;
+		if (arrayOp.isLoad)
+			return std::make_unique<LoadArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, arrayOp);
+		return std::make_unique<StoreArrayElementInstr>(insn.Wrap(marker.Take()), valReg, objReg, idx, arrayOp);
 	}
+	if (arrayOp.isLoad) {
+		const bool isKnownSmi = arrayOp.size == dart::kCompressedWordSize && !valReg.IsDecimal() && !decompressesPointer(insn);
+		return std::make_unique<LoadFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size, isKnownSmi);
+	}
+	return std::make_unique<StoreFieldInstr>(insn.Wrap(marker.Take()), valReg, objReg, offset, arrayOp.size);
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processLoadStore(AsmIterator& insn)
