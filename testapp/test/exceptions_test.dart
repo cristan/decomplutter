@@ -69,6 +69,12 @@ void main() {
     expect([tryBeforeLoop('443', '5'), tryBeforeLoop('443', '1.18.1')], ['00443', '443']);
   });
 
+  test('code after `try`', () {
+    final log = <String>[];
+    expect([logAfterTry(log, '53317'), logAfterTry(log, '')], [53317, -1]);
+    expect(log, ['53317']);
+  });
+
   test('reads a decimal number, or else a hexadecimal one', () {
     expect([tryInLoop('53317'), tryInLoop('f8be958a')], [53317, 4173239690]);
     expect(() => tryInLoop('1.18.1'), throwsA(predicate((error) => error is FormatException)));

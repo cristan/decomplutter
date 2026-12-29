@@ -401,6 +401,8 @@ std::vector<DartStatement> BodyEmitter::withTry(std::vector<DartStatement> state
 	std::vector<DartStatement> statementsOfCatchBlock;
 	writeFrom(catchBlock, statementsOfCatchBlock);
 	DartStatement tryStatement{ .kind = DartStatement::Try, .block = catchBlock, .elseBody = catchClauses(std::move(statementsOfCatchBlock), catchBlock) };
+	if (!MayBecomeFinally(tryStatement.elseBody) && std::ranges::none_of(tryStatement.elseBody, [](const DartStatement& clause) { return CanReachEnd({ clause }); }))
+		statements = WithGuardClauses(std::move(statements), hasCaughtCall, throwsUncaughtError);
 	const auto first = std::ranges::find_if(statements, hasCaughtCall);
 	if (first == statements.end() || !std::ranges::includes(InstructionAddrsOf(statements), caughtAddrs)) {
 		allTriesWritten = false;

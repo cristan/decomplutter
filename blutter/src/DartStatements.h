@@ -1,6 +1,7 @@
 #pragma once
 #include "DartExpression.h"
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <set>
 #include <vector>
@@ -77,6 +78,11 @@ bool HasOneNestedBreak(const std::vector<DartStatement>& statements, int block);
 std::vector<DartStatement> WithCodeInPlaceOfBreak(std::vector<DartStatement> statements, int block, std::vector<DartStatement> codeOfBlock);
 
 bool HasUncaughtErrors(const std::vector<DartStatement>& statements);
+
+bool MayBecomeFinally(std::vector<DartStatement> catchClauses);
+
+// Makes guard clauses until no statement from the first to the last with a caught call throws uncaught errors, or changes nothing.
+std::vector<DartStatement> WithGuardClauses(std::vector<DartStatement> statements, const std::function<bool(const DartStatement&)>& hasCaughtCall, const std::function<bool(const DartStatement&)>& throwsUncaughtError);
 
 // Writes `finally` for code that the compiler copied to each way out of a `try`.
 std::vector<DartStatement> WithFinallyClauses(std::vector<DartStatement> statements);

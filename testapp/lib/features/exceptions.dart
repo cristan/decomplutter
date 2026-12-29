@@ -173,6 +173,19 @@ String tryBeforeLoop(String text, String length) {
 }
 
 @neverInline
+int logAfterTry(List<String> log, String text) {
+  final int number;
+  try {
+    if (text.isEmpty) throw StateError('No text');
+    number = int.parse(text);
+  } catch (error) {
+    return -1;
+  }
+  log.add(text);
+  return number;
+}
+
+@neverInline
 int tryInLoop(String text) {
   var radix = 10;
   while (true) {
@@ -215,5 +228,6 @@ void exerciseExceptions() {
   use(throwWithStackTrace(unknown()));
   use(tryBeforeLoop(unknown(), unknown()));
   use(tryInLoop(unknown()));
+  use(logAfterTry(unknown(), unknown()));
   use(multipleCatches(unknown(), unknown()));
 }

@@ -420,6 +420,47 @@ bool CanReachEnd(const std::vector<DartStatement>& statements) {
 	return true;
 }
 
+// Turns the if statement at the index into a guard clause without statements that match, if it can. Returns whether it did.
+static bool makeGuardClause(std::vector<DartStatement>& statements, size_t index, const std::function<bool(const DartStatement&)>& matches) {
+	DartStatement guard = statements[index];
+	if (guard.kind != DartStatement::If)
+		return false;
+	const bool doesBodyLeave = !CanReachEnd(guard.body);
+	if (!doesBodyLeave && CanReachEnd(guard.elseBody))
+		return false;
+	auto leaving = doesBodyLeave ? std::move(guard.body) : std::move(guard.elseBody);
+	auto others = doesBodyLeave ? std::move(guard.elseBody) : std::move(guard.body);
+	const bool hasOtherBranch = !others.empty();
+	others.insert(others.end(), statements.begin() + index + 1, statements.end());
+	bool isLeavingGuard = true;
+	if (!hasOtherBranch || std::ranges::any_of(leaving, matches)) {
+		if (CanReachEnd(others) || std::ranges::any_of(others, matches) || std::ranges::none_of(leaving, matches))
+			return false;
+		std::swap(leaving, others);
+		isLeavingGuard = false;
+	}
+	if (isLeavingGuard != doesBodyLeave)
+		guard.condition = guard.condition->Negated();
+	guard.body = std::move(leaving);
+	guard.elseBody.clear();
+	statements.erase(statements.begin() + index, statements.end());
+	statements.push_back(std::move(guard));
+	std::ranges::move(others, std::back_inserter(statements));
+	return true;
+}
+
+std::vector<DartStatement> WithGuardClauses(std::vector<DartStatement> statements, const std::function<bool(const DartStatement&)>& hasCaughtCall, const std::function<bool(const DartStatement&)>& throwsUncaughtError) {
+	auto guarded = statements;
+	while (true) {
+		const auto first = std::ranges::find_if(guarded, hasCaughtCall);
+		const auto afterLast = std::ranges::find_if(guarded | std::views::reverse, hasCaughtCall).base();
+		if (first == guarded.end() || !std::any_of(first, afterLast, throwsUncaughtError))
+			return guarded;
+		if (!makeGuardClause(guarded, afterLast - guarded.begin() - 1, throwsUncaughtError))
+			return statements;
+	}
+}
+
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements) {
 	std::set<std::string> variables;
 	for (const auto& statement : statements) {
@@ -467,6 +508,10 @@ bool HasUncaughtErrors(const std::vector<DartStatement>& statements) {
 	return std::ranges::any_of(statements, [](const DartStatement& statement) {
 		return !statement.uncaughtAddrs.empty() || HasUncaughtErrors(statement.body) || HasUncaughtErrors(statement.elseBody);
 	});
+}
+
+bool MayBecomeFinally(std::vector<DartStatement> catchClauses) {
+	return isCleanup(catchClauses) || cleanupTryOf(catchClauses) != nullptr;
 }
 
 std::vector<DartStatement> WithFinallyClauses(std::vector<DartStatement> statements) {
