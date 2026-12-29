@@ -343,6 +343,42 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 			}
 }
 
+std::vector<const FunctionCode*> codeWithClosures(const std::vector<DartFunction*>& functions, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
+{
+	std::vector<const FunctionCode*> codes;
+	const std::function<void(const FunctionCode&)> add = [&](const FunctionCode& code) {
+		codes.push_back(&code);
+		std::ranges::for_each(code.closures, add);
+	};
+	for (const auto* dartFn : functions)
+		add(codeOfFunction.at(dartFn));
+	return codes;
+}
+
+std::set<const DartClass*> classesNamedByTypedef(const std::vector<const FunctionCode*>& codes, const std::vector<DartFile>& dartFiles)
+{
+	std::set<const DartClass*> aliasedClasses;
+	const auto addClassesNamedIn = [&](const DartCode& code, const DartLibrary& library) {
+		std::ranges::copy_if(code.namedClasses, std::inserter(aliasedClasses, aliasedClasses.end()),
+			[&](const DartClass* named) { return &named->Library() != &library && named->NameInOtherLibraries() != named->Name(); });
+	};
+	for (const auto* code : codes) {
+		aliasedClasses.insert(code->classesAliasedInComments.begin(), code->classesAliasedInComments.end());
+		if (code->declaration)
+			addClassesNamedIn(*code->declaration, code->dartFn->Class().Library());
+		if (code->declaration && code->decompiledBody)
+			aliasedClasses.insert(code->decompiledBody->aliasedClasses.begin(), code->decompiledBody->aliasedClasses.end());
+	}
+	for (const auto& dartFile : dartFiles)
+		for (const auto& dartClass : dartFile.classes) {
+			if (dartClass.header)
+				addClassesNamedIn(*dartClass.header, *dartFile.library);
+			for (const auto& declaration : dartClass.declarations)
+				addClassesNamedIn(declaration, *dartFile.library);
+		}
+	return aliasedClasses;
+}
+
 // Returns the function's code and that of the closures that dart/ has inside it, at any depth.
 std::vector<const FunctionCode*> withWrittenClosures(const FunctionCode& code)
 {
@@ -493,7 +529,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::vector<DartFile> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
-	std::set<const DartClass*> aliasedClasses;
 	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	const bool isObfuscated = app.IsObfuscated();
 
@@ -549,35 +584,23 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		codeOfFunction.emplace(dartFn, codeWithoutAnalysis(dartFn, {}));
 #endif
 
-	const auto addAliasedClassesOf = [&](const DartCode& code, const DartLibrary& library) {
-		std::ranges::copy_if(code.namedClasses, std::inserter(aliasedClasses, aliasedClasses.end()),
-			[&](const DartClass* named) { return &named->Library() != &library && named->NameInOtherLibraries() != named->Name(); });
-	};
+	const auto codes = codeWithClosures(functions, codeOfFunction);
 	std::unordered_map<const DartFunction*, const FunctionCode*> firstCopyOfFunction;
-	std::vector<const FunctionCode*> firstCopies;
-	const std::function<void(const FunctionCode&)> addSource = [&](const FunctionCode& code) {
-		if (firstCopyOfFunction.emplace(code.dartFn, &code).second)
-			firstCopies.push_back(&code);
-		const bool isWrittenAsDart = code.declaration && code.decompiledBody;
-		for (const auto& call : code.fieldsConstructorCalls)
+	for (const auto* code : codes) {
+		firstCopyOfFunction.emplace(code->dartFn, code);
+		const bool isWrittenAsDart = code->declaration && code->decompiledBody;
+		for (const auto& call : code->fieldsConstructorCalls)
 			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
-		classes.classesWithInlinedConstructor.insert(code.classesWithInlinedConstructor.begin(), code.classesWithInlinedConstructor.end());
-		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
-		privateFunctionsOfOtherLibraries.insert(code.privateFunctionsOfOtherLibraries.begin(), code.privateFunctionsOfOtherLibraries.end());
-		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
-		if (code.declaration) {
-			addAliasedClassesOf(*code.declaration, code.dartFn->Class().Library());
-			dartSources.try_emplace(code.dartFn, dartFunctionSource(code, code.decompiledBody));
-			if (code.decompiledBody) {
-				addFieldUses(*code.decompiledBody, classes);
-				aliasedClasses.insert(code.decompiledBody->aliasedClasses.begin(), code.decompiledBody->aliasedClasses.end());
-				declareVariablesWithoutFieldObject(code.decompiledBody->namedTopLevelVariables);
-			}
+		classes.classesWithInlinedConstructor.insert(code->classesWithInlinedConstructor.begin(), code->classesWithInlinedConstructor.end());
+		privateFunctionsOfOtherLibraries.insert(code->privateFunctionsOfOtherLibraries.begin(), code->privateFunctionsOfOtherLibraries.end());
+		declareVariablesWithoutFieldObject(code->staticFieldsInComments);
+		if (code->declaration)
+			dartSources.try_emplace(code->dartFn, dartFunctionSource(*code, code->decompiledBody));
+		if (isWrittenAsDart) {
+			addFieldUses(*code->decompiledBody, classes);
+			declareVariablesWithoutFieldObject(code->decompiledBody->namedTopLevelVariables);
 		}
-		std::ranges::for_each(code.closures, addSource);
-	};
-	for (auto* dartFn : functions)
-		addSource(codeOfFunction.at(dartFn));
+	}
 
 	for (auto dartLib : app.libs) {
 		std::vector<DartClass*> classesOfFile;
@@ -617,14 +640,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (auto& dartClass : dartFile.classes)
 			if (const auto members = abstractMembers.find(dartClass.classOfFields); members != abstractMembers.end())
 				std::ranges::copy(members->second, std::back_inserter(dartClass.declarations));
-	for (const auto& dartFile : dartFiles)
-		for (const auto& dartClass : dartFile.classes) {
-			if (dartClass.header)
-				addAliasedClassesOf(*dartClass.header, *dartFile.library);
-			for (const auto& declaration : dartClass.declarations)
-				addAliasedClassesOf(declaration, *dartFile.library);
-		}
-
+	const auto aliasedClasses = classesNamedByTypedef(codes, dartFiles);
 	for (auto& [_, dartLib, dartClasses] : dartFiles) {
 		DartClassSource aliases;
 		for (auto* dartCls : dartLib->classes)
@@ -696,7 +712,9 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;
 	UnwrittenCodeCounts unwrittenCode;
-	for (const auto* code : firstCopies) {
+	for (const auto* code : codes) {
+		if (firstCopyOfFunction.at(code->dartFn) != code)
+			continue;
 		for (const auto outcome : code->stats.outcomes)
 			++countOfOutcome[outcome];
 		countUnwrittenCode(code->stats.unwrittenKinds, code->dartFn->Address(), unwrittenCode);
