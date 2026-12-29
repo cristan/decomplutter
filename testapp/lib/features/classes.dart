@@ -191,6 +191,26 @@ class HttpStatus {
   int get hashCode => code;
 }
 
+class CertificatePair {
+  final String certificate;
+  final String privateKey;
+
+  CertificatePair(this.certificate, this.privateKey);
+
+  @override
+  int get hashCode => certificate.hashCode ^ privateKey.hashCode;
+}
+
+class FileNames {
+  final String name;
+  final String type;
+
+  FileNames(this.name, this.type);
+
+  @override
+  int get hashCode => name.hashCode ^ type.hashCode;
+}
+
 class Temperature {
   double _celsius = 0;
 
@@ -966,6 +986,8 @@ void exerciseClasses() {
   use(objectHashCode(HttpAddress(unknown(), unknown())));
   use(objectHashCode(HttpsAddress(unknown(), unknown())));
   use(objectHashCode(HttpStatus(unknown())));
+  use(objectHashCode(CertificatePair(unknown(), unknown())));
+  use(objectHashCode(FileNames(unknown(), unknown())));
   use(callWithArgumentsInRegistersAndOnStack(HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(callWithArgumentsInRegistersAndOnStack(HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown()));
   use(HttpAddress(unknown(), unknown()).callAfterTypeTest(unknown(), unknown()));

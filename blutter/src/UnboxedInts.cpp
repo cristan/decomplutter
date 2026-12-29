@@ -256,7 +256,12 @@ void findWhetherReturnedIntsAreUnboxed(const DartApp& app, const DecompilationCo
 		}
 	}
 	// Methods that override the same method return an int the same way.
-	for (auto* dartFn : app.AllFunctions())
-		if (dartFn->MergedWith() != nullptr)
-			dartFn->EvidenceOfReturnedInt() |= app.FunctionOf(dart::Function::Handle(dartFn->Ptr()))->AsFunction()->EvidenceOfReturnedInt();
+	for (auto* dartFn : app.AllFunctions()) {
+		if (dartFn->MergedWith() == nullptr)
+			continue;
+		for (const auto& methods : app.DispatchTable().TargetsAt(*app.DispatchTable().SelectorOffset(*dartFn)).methods | std::views::values)
+			if (std::ranges::find(methods, dartFn->Ptr()) != methods.end())
+				for (const auto method : methods)
+					dartFn->EvidenceOfReturnedInt() |= app.FunctionOf(dart::Function::Handle(method))->AsFunction()->EvidenceOfReturnedInt();
+	}
 }

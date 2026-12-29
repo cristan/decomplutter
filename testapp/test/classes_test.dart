@@ -224,6 +224,12 @@ void main() {
     expect(callOnEitherObject(neverConstant(false), '0.0.0.0', 53317), 'http://0.0.0.0:53317');
   });
 
+  test('`^` in a getter that the compiler merged with another', () {
+    final hashCode = objectHashCode(FileNames('logo-32.png', 'image/png'));
+    expect(hashCode == objectHashCode(CertificatePair('logo-32.png', 'image/png')), true);
+    expect(hashCode == objectHashCode(FileNames('logo-32.png', 'LocalSend')), false);
+  });
+
   test('even int passed to a method with two implementations', () {
     expect(callWithEvenInt(HttpAddress('0.0.0.0', 53317)), 'http://0.0.0.0:8080');
     expect(callWithEvenInt(HttpsAddress('0.0.0.0', 53317)), 'https://0.0.0.0:8080');
