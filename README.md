@@ -36,7 +36,7 @@ Future<Uint8List> convertBmpToPng([dynamic arg0]) async {
 ```
 
 ## Accurate, runnable Dart
-No pseudocode. We only write Dart when we're certain it's correct. A method that can't be fully decompiled yet throws an error. The comment above it shows the Dart we do have, with assembly for the rest, so you (or more likely your LLM) can still work out everything the app does.
+No pseudocode. Dart is only written when we're certain it's correct. A method that can't be fully decompiled yet throws an error. The comment above it shows the Dart we do have, with assembly for the rest, so you (or more likely your LLM) can still work out everything the app does.
 
 The proof: we compile a test app together with its unit tests, decompile all of it, run the decompiled tests on the decompiled code, and the tests pass 🤯 GitHub does this on every push.
 
