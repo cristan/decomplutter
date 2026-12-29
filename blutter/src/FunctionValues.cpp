@@ -532,10 +532,10 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	Consumed fieldConsumed;
 	std::optional<DartText> field;
-	if (!isLength)
+	if (!isLength && !types.UnboxesDouble(*load))
 		field = FieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, load->Start(), kindOfRead(value, readAddr.has_value()), fieldConsumed);
 	else if (const auto objectText = ObjectValue(object, fieldConsumed))
-		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
+		field = operandText(*objectText, kPrimaryPrecedence) + (isLength ? ".length" : "");
 	const auto readsChangedVariable = [&](uint64_t addr) {
 		auto* read = code.InstructionOfKindAt<LoadFieldInstr>(addr, ILInstr::LoadField);
 		return read != nullptr && order.MayChangeBeforeRead(value, read, readAddr);
