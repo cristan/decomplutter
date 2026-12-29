@@ -518,7 +518,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		return std::nullopt;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	const bool isLength = code.ReadsLength(*load);
-	if (object == nullptr || (!contexts.IsThis(object) && !describesUnwritableValues && types.IsRecordParameter(object)))
+	if (object == nullptr)
 		return std::nullopt;
 	// A closer load is more often a field of an object that also has one where typed data keeps its length.
 	if (load->isKnownSmi && (int32_t)load->offset > 255 && code.ReadsLengthOfTypedData(object))
@@ -580,9 +580,15 @@ std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
-	const auto shape = code.ShapeOfRecord(object);
-	const auto name = shape && offset >= dart::Record::field_offset(0) ? RecordFieldNames(*shape)[(offset - dart::Record::field_offset(0)) / dart::kCompressedWordSize] : names.InstanceFieldName(types.ClassWithFieldsOf(object), offset, isSetter, consumed);
+	const auto recordField = recordFieldName(object, offset);
+	const auto name = recordField ? recordField : names.InstanceFieldName(types.ClassWithFieldsOf(object), offset, isSetter, consumed);
 	return operandText(*objectText, kPrimaryPrecedence) + "." + name.value_or(fieldNameFromOffset(offset));
+}
+
+std::optional<std::string> FunctionValues::recordFieldName(SsaValue* object, int32_t offset) const {
+	const auto parameterShape = types.ShapeOfRecordParameter(object);
+	const auto shape = parameterShape ? parameterShape : code.ShapeOfRecord(object);
+	return shape && offset >= dart::Record::field_offset(0) ? std::optional(RecordFieldNames(*shape)[(offset - dart::Record::field_offset(0)) / dart::kCompressedWordSize]) : std::nullopt;
 }
 
 std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaValue* value) {
@@ -600,6 +606,8 @@ std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaVa
 	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
 	Consumed ignored;
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+	if (const auto recordField = object != nullptr ? recordFieldName(object, offset) : std::nullopt)
+		return recordField->starts_with('$') ? "field" + recordField->substr(1) : *recordField;
 	const auto name = object != nullptr ? names.InstanceFieldName(types.ClassWithFieldsOf(object), offset, false, ignored) : std::nullopt;
 	return name ? fromFirstLetter(*name) : fieldNameFromOffset(offset);
 }

@@ -26,6 +26,12 @@ void main() {
     expect(recordFieldsOnTwoPaths(false, 16, null), 'left: 16, right: null');
   });
 
+  test('writes the names of the fields of a closure parameter', () {
+    expect(recordFieldsInClosure([('0.0.0.0', 53317)]), ['0.0.0.0:53317']);
+    expect(namedRecordFieldsInClosure([(ip: '0.0.0.0', port: 53317)]), ['0.0.0.0:53317']);
+    expect(doubleRecordFieldsInClosure([(400.0, 500.0)]), [200000.0]);
+  });
+
   test('uses the default multicast address when the list is null', () {
     expect(multicastAddresses(neverConstant(null)).toString(), '[(group: 224.0.0.167, port: 53317)]');
   });

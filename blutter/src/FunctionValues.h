@@ -147,6 +147,7 @@ private:
 	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	bool isComparedWithSentinel(const SsaValue* value) const;
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
+	std::optional<std::string> recordFieldName(SsaValue* object, int32_t offset) const;
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(const SsaValue* value);
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);

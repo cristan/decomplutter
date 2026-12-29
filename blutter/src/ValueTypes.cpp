@@ -150,9 +150,14 @@ const dart::AbstractType& ValueTypes::declaredParameterType(int argNumber) const
 	return dart::AbstractType::Handle(signature.IsNull() || index >= signature.num_fixed_parameters() ? dart::Object::dynamic_type().ptr() : signature.ParameterTypeAt(index));
 }
 
-bool ValueTypes::IsRecordParameter(SsaValue* value) const {
+const dart::AbstractType& ValueTypes::declaredTypeOfParameter(SsaValue* value) const {
 	const auto argNumber = RenderReturnValue(code, value).argNumber;
-	return argNumber && declaredParameterType(*argNumber).IsRecordType();
+	return argNumber ? declaredParameterType(*argNumber) : dart::Object::dynamic_type();
+}
+
+std::optional<dart::RecordShape> ValueTypes::ShapeOfRecordParameter(SsaValue* value) const {
+	const auto& type = declaredTypeOfParameter(value);
+	return type.IsRecordType() ? std::optional(dart::RecordType::Cast(type).shape()) : std::nullopt;
 }
 
 bool ValueTypes::IsKnownInt(SsaValue* value) const {
@@ -298,9 +303,15 @@ bool ValueTypes::UnboxesDouble(const LoadFieldInstr& load) {
 bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
 	if (code.IsBoxedDouble(object) || isElementOfConstantDoubleList(object))
 		return true;
-	if (auto* load = code.FieldLoadOf(object))
+	if (auto* load = code.FieldLoadOf(object)) {
 		if (const auto captured = contexts.VariableAt(load))
 			return captured->isDouble;
+		SsaValue* record = code.ValueReadAt(load->Start(), load->objReg);
+		if (const auto& type = record != nullptr ? declaredTypeOfParameter(record) : dart::Object::dynamic_type(); type.IsRecordType()) {
+			const intptr_t index = ((int32_t)load->offset + dart::kHeapObjectTag - dart::Record::field_offset(0)) / dart::kCompressedWordSize;
+			return dart::AbstractType::Handle(dart::RecordType::Cast(type).FieldTypeAt(index)).IsDoubleType();
+		}
+	}
 	const auto* declaredClass = DeclaredClassOf(object);
 	if (declaredClass != nullptr && declaredClass->Id() == dart::Type::Handle(dart::Type::Double()).type_class_id())
 		return true;

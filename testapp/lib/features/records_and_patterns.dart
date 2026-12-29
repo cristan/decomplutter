@@ -22,6 +22,15 @@ int recordField((int, int) pair) => pair.$1 + pair.$2;
 String namedRecordField(({String name, int age}) person) => '${person.name} is ${person.age}';
 
 @neverInline
+List<String> recordFieldsInClosure(List<(String, int)> addresses) => addresses.map((address) => '${address.$1}:${address.$2}').toList();
+
+@neverInline
+List<String> namedRecordFieldsInClosure(List<({String ip, int port})> addresses) => addresses.map((address) => '${address.ip}:${address.port}').toList();
+
+@neverInline
+List<double> doubleRecordFieldsInClosure(List<(double, double)> sizes) => sizes.map((size) => size.$1 * size.$2).toList();
+
+@neverInline
 (String, int, bool) recordOfThree(String a, int b, bool c) => (a, b, c);
 
 @neverInline
@@ -99,6 +108,9 @@ void exerciseRecordsAndPatterns() {
   use(swappedRecord(unknown()));
   use(recordField(unknown()));
   use(namedRecordField(unknown()));
+  use(recordFieldsInClosure(unknown()));
+  use(namedRecordFieldsInClosure(unknown()));
+  use(doubleRecordFieldsInClosure(unknown()));
   use(recordOfThree(unknown(), unknown(), unknown()));
   use(recordWithNullAndNamedField(unknown(), unknown(), unknown()));
   use(recordFieldsOnTwoPaths(unknown(), unknown(), unknown()));

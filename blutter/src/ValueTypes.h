@@ -32,7 +32,7 @@ public:
 
 	bool HasSignature() const { return !signature.IsNull(); }
 	bool IsKnownClosure(SsaValue* value) const;
-	bool IsRecordParameter(SsaValue* value) const;
+	std::optional<dart::RecordShape> ShapeOfRecordParameter(SsaValue* value) const;
 	bool IsKnownInt(SsaValue* value) const;
 	bool IsIntOnSomePath(SsaValue* value) const;
 	bool IsKnownBool(SsaValue* value) const {
@@ -67,6 +67,7 @@ private:
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
+	const dart::AbstractType& declaredTypeOfParameter(SsaValue* value) const;
 	bool isDoubleInSomeCall(SsaValue* object);
 	bool isElementOfConstantDoubleList(SsaValue* object) const;
 };
