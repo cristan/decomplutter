@@ -26,15 +26,6 @@
 
 namespace {
 
-const DartClass* closestSharedSuperclass(const std::set<const DartClass*>& classes) {
-	if (classes.empty() || classes.contains(nullptr))
-		return nullptr;
-	const auto* sharedClass = *classes.begin();
-	while (sharedClass != nullptr && !std::ranges::all_of(classes, [&](const DartClass* cls) { return cls == sharedClass || cls->IsSubclassOf(*sharedClass); }))
-		sharedClass = sharedClass->Parent();
-	return sharedClass;
-}
-
 std::map<const SsaValue*, std::map<int, ClassIdBranch>> findClassIdBranches(const FunctionInstructions& code) {
 	std::map<const SsaValue*, std::map<int, ClassIdBranch>> branches;
 	for (const auto& il : code.All()) {
@@ -102,7 +93,7 @@ const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 	if (definition != nullptr && definition->Kind() == ILInstr::GdtCall)
 		return declaredClassOfResult(static_cast<const GdtCallInstr*>(definition));
 	const auto* callee = calledFunction(definition);
-	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
+	return callee != nullptr ? callee->ClassOfResult() : nullptr;
 }
 
 const DartClass* ValueTypes::ClassOfArgument(SsaValue* value) {

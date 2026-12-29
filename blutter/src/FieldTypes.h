@@ -14,6 +14,8 @@ struct SsaValue;
 // Returns kIllegalCid when the class isn't known. All strings get the class of one-byte strings, and all integers that of Mint.
 intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value);
 
+const DartClass* closestSharedSuperclass(const std::set<const DartClass*>& classes);
+
 // The classes' source fields must be set before.
 void recordFieldsReachedByArguments(DartApp& app, DecompilationContext& context);
 
@@ -26,8 +28,16 @@ public:
 
 private:
 	using Field = std::pair<DartClass*, int32_t>;
+	struct ReturnedObjects {
+		std::set<const DartClass*> classes;
+		std::set<const DartFunction*> callees;
+		bool hasObjectsOfUnknownClass = false;
+	};
 
 	const DartApp& app;
-	std::unordered_map<const DartFunction*, std::set<const DartClass*>> createdClassesReturnedBy;
-	std::unordered_map<const DartFunction*, std::set<Field>> fieldsHoldingResultOf;
+	std::unordered_map<DartFunction*, ReturnedObjects> objectsReturnedBy;
+	std::unordered_map<DartFunction*, std::set<Field>> fieldsHoldingResultOf;
+
+	void addReturnedObjects(DartFunction& dartFn, const FunctionInstructions& code);
+	void inferReturnClasses();
 };

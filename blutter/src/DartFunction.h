@@ -110,8 +110,9 @@ public:
 	void AddClassWithLostMethod(const DartClass& receiverClass) { classesWithLostMethod.insert(&receiverClass); }
 	void SetClassOfReturnType(const DartClass* dartCls) { classOfReturnType = dartCls; }
 	const DartClass* ClassOfReturnType() const { return classOfReturnType; }
-	// Returns null when the return type is unknown, or when functions with this code disagree or may do so.
-	const DartClass* DeclaredClassOfResult() const;
+	// Returns the class of every returned object or a superclass that they share.
+	// Returns null when it is unknown, or when functions with this code disagree or may do so.
+	const DartClass* ClassOfResult() const;
 	bool MakesDirectCallOrCreatesObject() const { return makesDirectCallOrCreatesObject; }
 	void AddTypePassedIn(const ArgumentPlace& place, const DartClass& type) { typesPassedIn[place].insert(&type); }
 	// Returns the types of the values that calls are seen to pass there. They can pass values of other types too.

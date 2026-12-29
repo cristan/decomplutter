@@ -75,6 +75,9 @@ double areaCalledTwice(Shape shape, String margin) {
 String inheritedMethodCall(double side) => Square(side).describe();
 
 @neverInline
+String methodCallOnResult(double side) => Square(side).describe().toUpperCase();
+
+@neverInline
 String constantWithZeroDouble(bool isKnown, double side) => 'Side: ${(isKnown ? Square(side) : const Square(0)).side}';
 
 @neverInline
@@ -646,6 +649,7 @@ void exerciseTypeSystem() {
   use(areaCalledTwice(unknown(), unknown()));
   use(Square(unknown()).prismVolume(unknown()));
   use(inheritedMethodCall(unknown()));
+  use(methodCallOnResult(unknown()));
   use(constantWithZeroDouble(unknown(), unknown()));
   use(subclasses(unknown()));
   use(interfaceGetter(unknown()));

@@ -54,14 +54,43 @@ intptr_t classIdOf(const FunctionInstructions& code, const SsaValue* value)
 	return isClosure ? dart::kClosureCid : code.ClassIdOfCreatedList(value);
 }
 
+const DartClass* closestSharedSuperclass(const std::set<const DartClass*>& classes)
+{
+	if (classes.empty() || classes.contains(nullptr))
+		return nullptr;
+	const auto* sharedClass = *classes.begin();
+	while (sharedClass != nullptr && !std::ranges::all_of(classes, [&](const DartClass* cls) { return cls == sharedClass || cls->IsSubclassOf(*sharedClass); }))
+		sharedClass = sharedClass->Parent();
+	return sharedClass;
+}
+
 static bool mayPassArgumentWithoutItsName(ILInstr* il)
 {
 	const auto* callee = calledFunction(il);
 	return callee != nullptr && sourceOfFunctionWithNamedParameters(*callee) != nullptr;
 }
 
+void FieldAndArgumentTypes::addReturnedObjects(DartFunction& dartFn, const FunctionInstructions& code)
+{
+	auto& returnedObjects = objectsReturnedBy[&dartFn];
+	for (const auto* returned : code.ReturnedValues()) {
+		const auto* constant = code.LoadedConstant(returned);
+		if (returned->kind == SsaValue::Phi || (constant != nullptr && constant->RawTypeId() == dart::kNullCid))
+			continue;
+		const bool isConstantObject = constant != nullptr && constant->RawTypeId() == dart::kInstanceCid;
+		if (const auto* cls = isConstantObject ? static_cast<const VarInstance*>(constant)->cls : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
+			returnedObjects.classes.insert(cls);
+		else if (const auto* callee = calledFunction(code.DefinitionOf(returned)))
+			returnedObjects.callees.insert(callee);
+		else
+			returnedObjects.hasObjectsOfUnknownClass = true;
+	}
+}
+
 void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInstructions& code)
 {
+	if (dartFn.AsyncMarker().empty())
+		addReturnedObjects(dartFn, code);
 	const auto& il_insns = dartFn.GetAnalyzedData()->il_insns;
 	const auto mayShowType = [](const auto& il) { return il->Kind() == ILInstr::StoreField || allocatesObject(il.get()) || unboxedFieldAccess(il.get()) || mayPassArgumentWithoutItsName(il.get()); };
 	if (std::ranges::none_of(il_insns, mayShowType))
@@ -71,10 +100,6 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 			return value != nullptr ? code.ClassOfObjectCreatedBy(code.DefinitionOf(value)) : nullptr;
 		return RenderReturnValue(code, value).text == "this" ? dartFn.ClassOfReceiver() : nullptr;
 	};
-	const bool isSuspendable = !dartFn.AsyncMarker().empty();
-	for (const auto* returned : code.ReturnedValues())
-		if (const auto* created = isSuspendable ? nullptr : code.ClassOfObjectCreatedBy(code.DefinitionOf(returned)))
-			createdClassesReturnedBy[&dartFn].insert(created);
 	const auto typeOf = [&](SsaValue* value) -> const DartClass* {
 		if (const auto* known = app.GetClass(classIdOf(code, value)))
 			return known;
@@ -83,7 +108,7 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 		if (value->kind == SsaValue::Param)
 			return code.Params().ClassOfParam(value->paramIndex);
 		const auto* callee = calledFunction(code.DefinitionOf(value));
-		return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
+		return callee != nullptr ? callee->ClassOfResult() : nullptr;
 	};
 	for (const auto& il : il_insns) {
 		if (mayPassArgumentWithoutItsName(il.get())) {
@@ -116,7 +141,7 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 				ILInstr* definition = code.DefinitionOf(possible);
 				if (const auto* created = code.ClassOfObjectCreatedBy(definition))
 					cls->AddTypeStoredInField(offset, *created);
-				else if (const auto* callee = calledFunction(definition))
+				else if (auto* callee = calledFunction(definition))
 					fieldsHoldingResultOf[callee].insert({ cls, offset });
 			}
 		}
@@ -126,12 +151,34 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 void FieldAndArgumentTypes::RecordTypesOfCallResults()
 {
 	for (const auto& [callee, fields] : fieldsHoldingResultOf) {
-		auto types = createdClassesReturnedBy[callee];
-		if (const auto* declared = callee->DeclaredClassOfResult())
+		auto types = objectsReturnedBy[callee].classes;
+		if (const auto* declared = callee->ClassOfResult())
 			types.insert(declared);
 		for (const auto& [cls, offset] : fields)
 			for (const auto* type : types)
 				cls->AddTypeStoredInField(offset, *type);
+	}
+	inferReturnClasses();
+}
+
+void FieldAndArgumentTypes::inferReturnClasses()
+{
+	for (bool foundClass = true; foundClass;) {
+		foundClass = false;
+		for (const auto& [dartFn, returned] : objectsReturnedBy) {
+			if (returned.hasObjectsOfUnknownClass || dartFn->ClassOfResult() != nullptr)
+				continue;
+			auto classes = returned.classes;
+			for (const auto* callee : returned.callees)
+				classes.insert(callee->ClassOfResult());
+			const auto* cls = closestSharedSuperclass(classes);
+			if (cls == nullptr || cls->Parent() == nullptr)
+				continue;
+			foundClass = true;
+			dartFn->SetClassOfReturnType(cls);
+			for (auto* sharingFn : dartFn->CallableFunctionsWithItsCode())
+				sharingFn->SetClassOfReturnType(cls);
+		}
 	}
 }
 

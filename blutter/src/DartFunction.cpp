@@ -244,7 +244,7 @@ void DartFunction::PrintHead(std::ostream& of) const
 		of << " " << marker;
 }
 
-const DartClass* DartFunction::DeclaredClassOfResult() const
+const DartClass* DartFunction::ClassOfResult() const
 {
 	const auto returnsSameClass = [&](const DartFunction* fn) { return fn->classOfReturnType == classOfReturnType; };
 	return std::ranges::all_of(callableFunctionsWithItsCode, returnsSameClass) ? classOfReturnType : nullptr;

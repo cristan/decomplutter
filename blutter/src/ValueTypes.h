@@ -34,7 +34,7 @@ public:
 	const DartClass* ClassOfThisOrCreatedObject(SsaValue* value);
 	// Returns the object's class or one of its supertypes, or null when none is known.
 	const DartClass* ClassOf(SsaValue* value);
-	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
+	// Uses the types that the app kept, those in the source of Flutter and the Dart SDK, and the objects that called functions return.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	const DartClass* ClassWithFieldsOf(SsaValue* object);
 	// Like ClassWithFieldsOf, but when that class lacks the field, returns the one that earlier class checks leave.

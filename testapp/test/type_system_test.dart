@@ -226,6 +226,10 @@ void main() {
     expect([ActiveTransfer(20), BatchTransfer(20)].join(', '), '19 files left, 10 files left, 10 at a time');
   });
 
+  test('method call on the result of a method call', () {
+    expect(methodCallOnResult(0.5), 'A SHAPE WITH AREA 0.25');
+  });
+
   test('mixin of two classes', () {
     expect(mixinOfTwoClasses(neverConstant('/chats')), ['# Page /chats', '# Page /chats']);
   });
