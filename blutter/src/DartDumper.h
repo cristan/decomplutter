@@ -9,13 +9,14 @@
 
 struct ArgumentCounts;
 struct ClassHead;
+struct ClassesWithFields;
 struct DartCode;
 struct FieldsConstructor;
+struct FunctionCode;
 struct ParametersInRegisters;
 struct UnboxedRecordReturns;
 #ifndef NO_CODE_ANALYSIS
 struct AsmText;
-struct FunctionCode;
 struct DecompilationContext;
 struct Captures;
 struct ContextWrites;
@@ -54,6 +55,8 @@ private:
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
 	std::vector<DartFunction*> outermostFunctions(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 	std::unordered_map<const DartClass*, ClassHead> classHeads(const std::unordered_set<const DartClass*>& mixins);
+	ClassesWithFields classesWithFields(const std::vector<const FunctionCode*>& codes, const std::unordered_map<const DartClass*, ClassHead>& headOfClass,
+		const std::unordered_set<const DartClass*>& mixins);
 	void declareVariablesWithoutFieldObject(const std::set<const DartField*>& variables);
 #ifndef NO_CODE_ANALYSIS
 	DecompilationContext decompilationContext(bool isObfuscated, const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures,

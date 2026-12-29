@@ -280,12 +280,6 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 	return sources;
 }
 
-void addFieldUses(const DecompiledBody& body, ClassesWithFields& classes)
-{
-	classes.fieldAccessors.insert(body.fieldAccessors.begin(), body.fieldAccessors.end());
-	classes.fieldValueClasses.insert(body.fieldValueClasses.begin(), body.fieldValueClasses.end());
-}
-
 // Returns what the class's constructors set, or nothing when the Dart of one of them isn't complete.
 std::vector<FieldsOfConstructor> fieldsOfConstructors(const std::vector<DartFunction*>& constructors, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
 {
@@ -476,6 +470,34 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 	return headOfClass;
 }
 
+ClassesWithFields DartDumper::classesWithFields(const std::vector<const FunctionCode*>& codes, const std::unordered_map<const DartClass*, ClassHead>& headOfClass, const std::unordered_set<const DartClass*>& mixins)
+{
+	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
+	for (const DartClass* dartCls : app.classes)
+		if (dartCls != nullptr && dartCls->HasConstantObject())
+			for (; dartCls != nullptr; dartCls = dartCls->Parent())
+				classes.classesWithInlinedConstructor.insert(dartCls);
+	for (const auto* code : codes) {
+		const bool isWrittenAsDart = code->declaration && code->decompiledBody;
+		for (const auto& call : code->fieldsConstructorCalls)
+			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
+		classes.classesWithInlinedConstructor.insert(code->classesWithInlinedConstructor.begin(), code->classesWithInlinedConstructor.end());
+		if (isWrittenAsDart) {
+			const auto& body = *code->decompiledBody;
+			classes.fieldAccessors.insert(body.fieldAccessors.begin(), body.fieldAccessors.end());
+			classes.fieldValueClasses.insert(body.fieldValueClasses.begin(), body.fieldValueClasses.end());
+		}
+	}
+	for (const auto* dartLib : app.libs)
+		for (const auto* dartCls : dartLib->classes)
+			if (const auto head = headOfClass.find(dartCls); head != headOfClass.end() && head->second.header && !head->second.isTopLevel) {
+				classes.declaredClasses.insert(dartCls);
+				if (!mixins.contains(dartCls) && !classHierarchy(*dartCls, *app.TypeDb()).superclasses.empty())
+					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
+			}
+	return classes;
+}
+
 void DartDumper::declareVariablesWithoutFieldObject(const std::set<const DartField*>& variables)
 {
 	auto& recoveredClass = *app.recoveredLib->topClass;
@@ -528,7 +550,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_map<DartFunction*, DartFunctionSource> dartSources;
 	std::vector<DartFile> dartFiles;
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
-	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
 	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	const bool isObfuscated = app.IsObfuscated();
 
@@ -545,11 +566,6 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	for (const auto* dartCls : app.classes)
 		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dart::Class::Handle(dartCls->Mixin()->Ptr()).is_mixin_class())
 			mixins.insert(dartCls->Mixin());
-
-	for (const DartClass* dartCls : app.classes)
-		if (dartCls != nullptr && dartCls->HasConstantObject())
-			for (; dartCls != nullptr; dartCls = dartCls->Parent())
-				classes.classesWithInlinedConstructor.insert(dartCls);
 
 	const auto headOfClass = classHeads(mixins);
 	auto functions = outermostFunctions(closures);
@@ -588,19 +604,14 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_map<const DartFunction*, const FunctionCode*> firstCopyOfFunction;
 	for (const auto* code : codes) {
 		firstCopyOfFunction.emplace(code->dartFn, code);
-		const bool isWrittenAsDart = code->declaration && code->decompiledBody;
-		for (const auto& call : code->fieldsConstructorCalls)
-			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
-		classes.classesWithInlinedConstructor.insert(code->classesWithInlinedConstructor.begin(), code->classesWithInlinedConstructor.end());
 		privateFunctionsOfOtherLibraries.insert(code->privateFunctionsOfOtherLibraries.begin(), code->privateFunctionsOfOtherLibraries.end());
 		declareVariablesWithoutFieldObject(code->staticFieldsInComments);
 		if (code->declaration)
 			dartSources.try_emplace(code->dartFn, dartFunctionSource(*code, code->decompiledBody));
-		if (isWrittenAsDart) {
-			addFieldUses(*code->decompiledBody, classes);
+		if (code->declaration && code->decompiledBody)
 			declareVariablesWithoutFieldObject(code->decompiledBody->namedTopLevelVariables);
-		}
 	}
+	auto classes = classesWithFields(codes, headOfClass, mixins);
 
 	for (auto dartLib : app.libs) {
 		std::vector<DartClass*> classesOfFile;
@@ -618,15 +629,8 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			dartClasses.push_back({ .declarations = { DartCode{ "// The names and libraries of the top-level functions and variables in this file are unknown." } } });
 		if (dartLib->isInternal)
 			dartClasses.push_back({ .declarations = { DartCode{ std::format("// Only part of {}: classes and functions whose names may be obfuscated, and some variables.", dartLib->url) } } });
-		for (auto dartCls : classesOfFile) {
-			const auto& head = headOfClass.at(dartCls);
-			if (head.header && !head.isTopLevel) {
-				classes.declaredClasses.insert(dartCls);
-				if (!mixins.contains(dartCls) && !classHierarchy(*dartCls, *app.TypeDb()).superclasses.empty())
-					classes.superclassOfClass.emplace(dartCls, dartCls->ExtendedClass());
-			}
-			std::ranges::move(classSources(*dartCls, head, dartSources, isObfuscated), std::back_inserter(dartClasses));
-		}
+		for (auto dartCls : classesOfFile)
+			std::ranges::move(classSources(*dartCls, headOfClass.at(dartCls), dartSources, isObfuscated), std::back_inserter(dartClasses));
 
 		if (!dartClasses.empty()) {
 			fileOfLibrary.emplace(dartLib, out_file);
