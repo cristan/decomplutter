@@ -169,7 +169,7 @@ List<double> listAddDoubles(double lightTone, double darkTone) {
 int listLength(List<int> numbers) => numbers.length;
 
 @neverInline
-int listLengthBeforeLastAdd(List<String> names, int count) {
+(int, List<String>) listLengthBeforeLastAdd(List<String> names, int count) {
   final copy = [...names];
   var length = copy.length;
   if (length < count) {
@@ -180,7 +180,7 @@ int listLengthBeforeLastAdd(List<String> names, int count) {
     case 1:
       copy.add('DCIM');
   }
-  return length;
+  return (length, copy);
 }
 
 @neverInline

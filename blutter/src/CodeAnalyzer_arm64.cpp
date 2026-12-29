@@ -318,7 +318,7 @@ std::unique_ptr<Int64ToDoubleInstr> FunctionAnalyzer::processSmiToDoubleInstr(As
 		return nullptr;
 	const A64::Register dstReg{ insn.ops(0).reg };
 	++insn;
-	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(marker.Take()), dstReg, srcReg);
+	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(marker.Take()), dstReg, srcReg, true);
 }
 
 std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
@@ -361,7 +361,7 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processDoubleInstr(AsmIterator& insn)
 		return std::make_unique<CompareDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
 	if (id == ARM64_INS_FNEG)
 		return std::make_unique<NegateDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
-	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg);
+	return std::make_unique<Int64ToDoubleInstr>(insn.Wrap(ins0_addr), dstReg, srcReg, false);
 }
 
 std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& insn)

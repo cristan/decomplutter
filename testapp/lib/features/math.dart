@@ -217,6 +217,13 @@ int combineHashes(int hash, int value) {
 double intToDouble(int a) => a.toDouble();
 
 @neverInline
+double percentageAdded(double lightness, int amount) {
+  if (amount <= 0) return lightness;
+  if (amount > 100) return 1;
+  return math.min(1, math.max(0, lightness + amount / 100));
+}
+
+@neverInline
 double castToDouble(Object a) => a as double;
 
 // Never called with an int, so the compiled code reads a double after the check.
@@ -378,6 +385,8 @@ void exerciseMath() {
   use(fnv1aHashIn32Bits(unknown(), unknown()));
   use(combineHashes(unknown(), unknown()));
   use(intToDouble(unknown()));
+  use(percentageAdded(0.5, 10));
+  use(percentageAdded(0.2, 101));
   use(castToDouble(unknown()));
   use(numToIntOrZero(unknown<double>()));
   use(numToIntOrZero(unknown<String>()));

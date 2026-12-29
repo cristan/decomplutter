@@ -167,6 +167,15 @@ void main() {
     expect(mapValues('DCIM', 599), [599]);
   });
 
+  test('switch on an int that is compared as an object', () {
+    final (length, names) = listLengthBeforeLastAdd([], 1);
+    expect(length, 1);
+    expect(names, ['Music', 'DCIM']);
+    final (secondLength, secondNames) = listLengthBeforeLastAdd(['Documents', 'Pictures'], 1);
+    expect(secondLength, 2);
+    expect(secondNames, ['Documents', 'Pictures']);
+  });
+
   test('starts a list of numbers with zeros', () {
     expect(typedListOfZeros(3), [0.0, 0.0, 0.0]);
   });

@@ -203,7 +203,15 @@ bool readsObject(const FunctionInstructions& code, const std::pair<uint64_t, int
 		auto* callee = static_cast<CallInstr*>(reader)->GetFunction();
 		return callee != nullptr && callee->IsStub() && callee->AsStub()->TakesObjectIn(A64::Register::Value(read.second));
 	}
-	case ILInstr::Compare: return static_cast<const CompareInstr*>(reader)->rhs.IsNull() || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::CompareNullableInts || static_cast<const CompareInstr*>(reader)->op == CompareInstr::Op::Identical;
+	case ILInstr::Int64ToDouble: return static_cast<const Int64ToDoubleInstr*>(reader)->isFromSmi;
+	case ILInstr::Compare: {
+		const auto* compare = static_cast<const CompareInstr*>(reader);
+		const SsaValue* value = code.ValueReadAt(read.first, A64::Register::Value(read.second));
+		const ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+		// A 64-bit calculation has an unboxed int as result, unless its last step makes that a Smi.
+		const bool isMadeSmi = definition != nullptr && MayMakeSmi(definition) && static_cast<const BinaryOpInstr*>(definition)->width == sizeof(int64_t);
+		return compare->rhs.IsNull() || compare->op == CompareInstr::Op::CompareNullableInts || compare->op == CompareInstr::Op::Identical || (isMadeSmi && compare->width != sizeof(int64_t));
+	}
 	default: return false;
 	}
 }

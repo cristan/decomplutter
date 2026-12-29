@@ -9,6 +9,10 @@ void main() {
     expect(timesDoubleOrInt(0.5, neverConstant(false)), 0.5);
   });
 
+  test('toDouble of an int that is stored as an object', () {
+    expect([percentageAdded(0.5, 0), percentageAdded(0.5, 10), percentageAdded(0.5, 101)], [0.5, 0.6, 1]);
+  });
+
   test('tells whether a number is less than another', () {
     expect(intLessThan(443, 53317), true);
     expect(intLessThan(53317, 443), false);

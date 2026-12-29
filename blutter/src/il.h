@@ -1057,8 +1057,8 @@ public:
 
 class Int64ToDoubleInstr : public ILInstr {
 public:
-	Int64ToDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg)
-		: ILInstr(Int64ToDouble, addrRange), dstReg(dstReg), srcReg(srcReg) {}
+	Int64ToDoubleInstr(AddrRange addrRange, A64::Register dstReg, A64::Register srcReg, bool isFromSmi)
+		: ILInstr(Int64ToDouble, addrRange), dstReg(dstReg), srcReg(srcReg), isFromSmi(isFromSmi) {}
 
 	virtual std::string ToString() {
 		return std::format("{} = {}.toDouble()", dstReg.Name(), srcReg.Name());
@@ -1066,6 +1066,7 @@ public:
 
 	A64::Register dstReg;
 	A64::Register srcReg;
+	bool isFromSmi;
 };
 
 // Converts a 32-bit number, such as an element of a Float32List, to a double, or the other way around.
