@@ -129,6 +129,8 @@ set(SRCS
     FunctionValues.h
     InheritedSignature.cpp
     InheritedSignature.h
+    InlinedListAdd.cpp
+    InlinedListAdd.h
     InlinedMemberCall.cpp
     InlinedMembers.cpp
     InlinedMembers.h
@@ -143,6 +145,8 @@ set(SRCS
     LateFieldRead.h
     LateFinalAssignment.cpp
     LateFinalAssignment.h
+    ListAccess.cpp
+    ListAccess.h
     ListCreation.cpp
     ListElement.cpp
     ListLiteral.cpp
@@ -187,6 +191,8 @@ set(SRCS
     TypeArguments.cpp
     TypeArguments.h
     TypeCheck.cpp
+    TypedDataElements.cpp
+    TypedDataElements.h
     Uint32Calculations.cpp
     Uint32Calculations.h
     UnboxedInts.cpp
