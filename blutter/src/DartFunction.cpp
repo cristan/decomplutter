@@ -302,6 +302,10 @@ const dart::FunctionType& signatureOf(const DartFunction& fn) {
 	return dart::FunctionType::Handle(func.IsNull() ? dart::FunctionType::null() : dart::Function::Handle(functionWithType(func)).signature());
 }
 
+const dart::FunctionType& signatureWithTypeParametersOf(const DartFunction& fn) {
+	return signatureOf(fn.MethodWithSameTypeParameters() != nullptr ? *fn.MethodWithSameTypeParameters() : fn);
+}
+
 std::optional<ExtensionMember> extensionMember(const std::string& name) {
 	const auto dot = name.find('.');
 	if (dot == std::string::npos)

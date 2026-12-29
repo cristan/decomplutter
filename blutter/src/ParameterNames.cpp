@@ -284,8 +284,28 @@ static void nameParametersFromCallers(const DartApp& app, const DecompilationCon
 			addPassedNames(dartFn->GetAnalyzedData()->params, counts->second.argumentsDescriptors);
 }
 
+// Methods with the same name and offset override each other or the same method, so they have equal type parameters.
+static void findMethodsWithSameTypeParameters(const DartApp& app)
+{
+	std::map<std::pair<int64_t, std::string>, const DartFunction*> typedMethodOfSelector;
+	std::vector<std::pair<DartFunction*, std::pair<int64_t, std::string>>> untypedMethods;
+	for (auto* dartFn : app.AllFunctions())
+		if (const auto offset = app.DispatchTable().SelectorOffset(*dartFn)) {
+			const auto& signature = signatureOf(*dartFn);
+			const std::pair selector{ *offset, dartFn->Name() };
+			if (signature.IsNull())
+				untypedMethods.emplace_back(dartFn, selector);
+			else if (signature.IsGeneric() && dart::TypeArguments::Handle(signature.type_parameters().untag()->bounds()).IsInstantiated(dart::kCurrentClass))
+				typedMethodOfSelector.emplace(selector, dartFn);
+		}
+	for (const auto& [dartFn, selector] : untypedMethods)
+		if (const auto typed = typedMethodOfSelector.find(selector); typed != typedMethodOfSelector.end())
+			dartFn->SetMethodWithSameTypeParameters(*typed->second);
+}
+
 void numberAndNameParameters(const DartApp& app, const DecompilationContext& context)
 {
+	findMethodsWithSameTypeParameters(app);
 	nameParametersFromCallers(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		if (dartFn->GetAnalyzedData() != nullptr)

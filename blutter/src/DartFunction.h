@@ -126,6 +126,9 @@ public:
 	// For a MergedMember, the function that the app knows its code by, otherwise null.
 	const DartFunction* MergedWith() const { return mergedWith; }
 	bool IsNameCertain() const { return isNameCertain; }
+	// Null unless the app lost this method's type and kept that of one with the same selector.
+	const DartFunction* MethodWithSameTypeParameters() const { return methodWithSameTypeParameters; }
+	void SetMethodWithSameTypeParameters(const DartFunction& method) { methodWithSameTypeParameters = &method; }
 
 	// Returns the part of a constructor's name after its class, such as `of` for `List.of`, which is empty for an unnamed one.
 	std::string ConstructorName() const;
@@ -175,6 +178,7 @@ private:
 	bool makesDirectCallOrCreatesObject = false;
 	const DartFunction* namedFunction = nullptr;
 	const DartFunction* mergedWith = nullptr;
+	const DartFunction* methodWithSameTypeParameters = nullptr;
 	bool isNameCertain = true;
 	std::string publicName;
 
@@ -202,3 +206,4 @@ bool isDeclaredAsExtensionGetter(DartFunction& fn, int typeArgumentCountFromCall
 dart::FunctionPtr functionWithType(const dart::Function& func);
 
 const dart::FunctionType& signatureOf(const DartFunction& fn);
+const dart::FunctionType& signatureWithTypeParametersOf(const DartFunction& fn);

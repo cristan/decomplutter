@@ -425,7 +425,7 @@ std::vector<std::string> typeParameterNames(const DartFunction& dartFn, const Ar
 		return placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
 	if (!canDeclareTypeParameters(dartFn))
 		return {};
-	const auto& sig = signatureOf(dartFn);
+	const auto& sig = signatureWithTypeParametersOf(dartFn);
 	const bool isCommented = !isNonImplicitClosure(dartFn) && isCommentedInDartFolder(dartFn.Class(), isObfuscated);
 	if (sig.IsNull())
 		return isCommented ? std::vector<std::string>{} : placeholderTypeParameterNames(argumentCountsFromCallers.typeArguments);
@@ -464,7 +464,7 @@ DartTypeScope typeScopeOf(const DartFunction& dartFn)
 			&& isNamedAfterItsClass(*fn);
 		if (!canDeclareTypeParameters(*fn) && !isConstructorTearOff)
 			continue;
-		const auto& fnSig = signatureOf(*fn);
+		const auto& fnSig = signatureWithTypeParametersOf(*fn);
 		if (fnSig.IsNull() || fnSig.NumTypeParameters() == 0)
 			continue;
 		const auto& typeParams = dart::TypeParameters::Handle(zone, fnSig.type_parameters());
@@ -481,7 +481,7 @@ std::optional<DartCode> typeParametersOfFunction(const DartFunction& dartFn, con
 {
 	if (!canDeclareTypeParameters(dartFn))
 		return DartCode{};
-	const auto& sig = signatureOf(dartFn);
+	const auto& sig = signatureWithTypeParametersOf(dartFn);
 	if (sig.IsNull())
 		return namelessTypeParameters(clues);
 	if (sig.NumTypeParameters() == 0)
