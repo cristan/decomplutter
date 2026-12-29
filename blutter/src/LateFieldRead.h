@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <set>
 
 class DartField;
 class FunctionInstructions;
@@ -15,9 +16,17 @@ struct LateFieldRead {
 	uint64_t end;
 };
 
+// A read of a static field, with what sets the field first when it's late.
+struct StaticFieldRead {
+	const DartField* field;
+	std::set<uint64_t> instructionAddrs;
+};
+
 bool RunsLateFieldInitializer(ILInstr* il);
 
 std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code, SsaValue* value);
+
+std::optional<StaticFieldRead> FindStaticFieldRead(const FunctionInstructions& code, SsaValue* value);
 
 // Right before the call to the stub, the code loads the field's Field object.
 const DartField& FieldReadBy(const FunctionInstructions& code, const LateFieldRead& read);

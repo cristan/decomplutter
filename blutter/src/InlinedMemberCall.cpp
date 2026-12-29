@@ -166,17 +166,11 @@ private:
 		if (argument.readValue == nullptr)
 			return false;
 		if (part.kind == InlinedMember::Part::StaticField) {
-			const auto lateRead = FindLateFieldRead(code, argument.readValue);
-			const auto* load = lateRead ? static_cast<LoadStaticFieldInstr*>(lateRead->load->Kind() == ILInstr::LoadStaticField ? lateRead->load : nullptr) : code.StaticFieldLoadOf(argument.readValue);
-			const auto* field = load != nullptr ? code.App().StaticFieldAt(load->fieldOffset) : nullptr;
-			if (field == nullptr || &field->cls != part.cls || field->Name() != part.member.name)
+			auto read = FindStaticFieldRead(code, argument.readValue);
+			if (!read || &read->field->cls != part.cls || read->field->Name() != part.member.name)
 				return false;
-			if (!code.IsOnlyUsedBy(argument.readValue, instructionAddrs))
-				return true;
-			instructionAddrs.insert(load->Start());
-			if (lateRead)
-				for (const auto& il : code.InstructionsBetween(load->Start(), lateRead->end))
-					instructionAddrs.insert(il->Start());
+			if (code.IsOnlyUsedBy(argument.readValue, instructionAddrs))
+				instructionAddrs.merge(read->instructionAddrs);
 			return true;
 		}
 		if (part.kind == InlinedMember::Part::Object && !part.fieldName.empty())

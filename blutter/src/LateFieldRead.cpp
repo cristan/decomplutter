@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "LateFieldRead.h"
+#include "DartApp.h"
 #include "FunctionInstructions.h"
 #include <algorithm>
 #include <iterator>
@@ -66,6 +67,19 @@ std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code,
 	if (auto read = lateFieldReadWithInitializer(code, value))
 		return read;
 	return lateFieldReadWithoutPhi(code, value);
+}
+
+std::optional<StaticFieldRead> FindStaticFieldRead(const FunctionInstructions& code, SsaValue* value) {
+	const auto lateRead = FindLateFieldRead(code, value);
+	const auto* load = lateRead ? code.InstructionOfKindAt<LoadStaticFieldInstr>(lateRead->load->Start(), ILInstr::LoadStaticField) : code.StaticFieldLoadOf(value);
+	const auto* field = load != nullptr ? code.App().StaticFieldAt(load->fieldOffset) : nullptr;
+	if (field == nullptr)
+		return std::nullopt;
+	StaticFieldRead read{ field, { load->Start() } };
+	if (lateRead)
+		for (const auto& il : code.InstructionsBetween(load->Start(), lateRead->end))
+			read.instructionAddrs.insert(il->Start());
+	return read;
 }
 
 const DartField& FieldReadBy(const FunctionInstructions& code, const LateFieldRead& read) {

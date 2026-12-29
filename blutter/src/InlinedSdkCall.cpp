@@ -1,12 +1,15 @@
 #include "pch.h"
 #include "DartApp.h"
 #include "DartClass.h"
+#include "DartField.h"
 #include "DartFunction.h"
 #include "FunctionInstructions.h"
+#include "LateFieldRead.h"
 #include "Operation.h"
 #include "TypeArguments.h"
 #include "VarValue.h"
 #include "il.h"
+#include <ranges>
 
 namespace {
 
@@ -46,7 +49,7 @@ private:
 	std::optional<RegisterRead> value;
 };
 
-// Such as `List<String>.unmodifiable(names)`.
+// Such as `List<String>.unmodifiable(names)` or `Future<bool>.value(true)`.
 class FactoryCall : public Operation {
 public:
 	FactoryCall(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* object, const DartClass& cls, const char* constructorName, const PassedTypeArguments& typeArguments, const RegisterRead& argument, const std::set<uint64_t>& instructionAddrs)
@@ -129,6 +132,34 @@ std::unique_ptr<Operation> findUnmodifiableList(const FunctionInstructions& code
 	return std::make_unique<FactoryCall>(code, call->Start(), code.ResultOfCallAt(call->Start()), *cls, "unmodifiable", PassedTypeArguments(code, contexts, *types, 0, 1), *elements, instructionAddrs);
 }
 
+std::unique_ptr<Operation> findCompletedFuture(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
+	SsaValue* future = code.FirstArgument(call);
+	const auto value = readOfArgument(code, call, 1);
+	auto* allocation = future != nullptr ? code.DefinitionOf(future) : nullptr;
+	const auto* createdClass = code.ClassOfObjectCreatedBy(allocation);
+	const auto* cls = code.App().FindClass("dart:async", "Future");
+	if (cls == nullptr || createdClass != &calledFunction(call)->Class() || !value)
+		return nullptr;
+	const auto initialized = code.ObjectAllocatedBy(static_cast<CallInstr*>(allocation));
+	auto instructionAddrs = initialized.instructionAddrs;
+	instructionAddrs.insert(call->Start());
+	bool usesCurrentZone = false;
+	for (const auto* store : initialized.storeOfField | std::views::values) {
+		if (store->valReg == A64::Register::ZR)
+			continue;
+		SsaValue* zone = code.ValueReadAt(store->Start(), store->valReg);
+		auto read = zone != nullptr ? FindStaticFieldRead(code, zone) : std::nullopt;
+		if (!read || read->field->Name() != "_current" || read->field->cls.Name() != "Zone")
+			return nullptr;
+		usesCurrentZone = true;
+		if (code.IsOnlyUsedBy(zone, instructionAddrs))
+			instructionAddrs.merge(read->instructionAddrs);
+	}
+	if (!usesCurrentZone || initialized.HasFieldOnlySetLater() || !code.RunsNothingElseBetween(instructionAddrs))
+		return nullptr;
+	return std::make_unique<FactoryCall>(code, call->Start(), future, *cls, "value", *TypeArgumentsOfObjectAllocatedAt(code, contexts, allocation->Start(), *createdClass), *value, instructionAddrs);
+}
+
 }  // namespace
 
 std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
@@ -141,5 +172,7 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 		return findHashedKeyInsertion(code, call, name == "_set");
 	if (library == "dart:_internal" && name == "makeFixedListUnmodifiable")
 		return findUnmodifiableList(code, call, contexts);
+	if (library == "dart:async" && name == "_asyncComplete")
+		return findCompletedFuture(code, call, contexts);
 	return nullptr;
 }

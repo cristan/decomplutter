@@ -126,4 +126,8 @@ void main() {
     final failing = returnFromAwaitFor(Stream.fromFutures([fetchNumber(443)]), 1024);
     expect(await yieldInTryCatch(Stream.fromFutures([failing])).toList(), [-1]);
   });
+
+  test('Future.value', () async {
+    expect(await futureValue('DCIM'), 'DCIM');
+  });
 }
