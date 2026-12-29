@@ -399,14 +399,6 @@ std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILIns
 	return arguments;
 }
 
-std::optional<Expression> CallArguments::ExtensionGetterReceiver(CallInstr* call, Consumed& consumed) {
-	if (const auto described = argumentsInDescriptor(call))
-		return described->count == 1 ? describedArgument(call, *described, 0, consumed) : std::nullopt;
-	if (!kPassesArgumentsInRegisters)
-		return stackArgument(call, 0, consumed);
-	return registerArgument(call, A64::Register::R1, consumed);
-}
-
 SsaValue* CallArguments::valueInStackSlot(const ILInstr* call, int slot) const {
 	const auto [storeAddr, reg] = code.Reaching().stackArgumentAtCall.at({ call->Start(), slot });
 	return code.ValueReadAt(storeAddr, A64::Register::Value{ reg });

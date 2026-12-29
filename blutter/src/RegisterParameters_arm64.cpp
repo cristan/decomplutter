@@ -137,15 +137,14 @@ void FunctionAnalyzer::addRegisterParameters(std::vector<FnParamInfo> params)
 	}
 
 	auto& first = fnInfo->params[0];
+	if (dartFn->IsExtensionInstanceGetter())
+		first.name = "this";
 	if (first.paramReg != possibleArgumentRegisters().front())
 		return;
 	if (!dartFn->IsStatic()) {
 		// class method. first parameter is "this"
 		first.name = "this";
 		first.type = dartFn->Class().DeclarationType(); // TODO: class with type arguments (generic class)
-	}
-	else if (dartFn->IsExtensionInstanceGetter()) {
-		first.name = "this";
 	}
 	else if (fnInfo->params.implicitParamName == "typeArguments") {
 		first.name = "typeArguments";

@@ -199,6 +199,15 @@ void main() {
     expect(extensionGetterOnInt(44620095), '44620.1 KB');
   });
 
+  test('getter of an extension on double', () {
+    expect(extensionGetterOnDouble(1609.344), '1.6 km');
+  });
+
+  test('getter of an extension that ignores its receiver', () {
+    storageFolder = neverConstant('Download');
+    expect(extensionGetterIgnoringReceiver(), 'Download');
+  });
+
   test('adds a missing method to an interface', () {
     expect(interfaceMethodWithOneImplementation(neverConstant('theme'))(SavedPreferences({'theme': 'dark'})), 'dark');
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');

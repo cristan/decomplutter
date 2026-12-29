@@ -66,6 +66,11 @@ void main() {
     expect(fieldOfEitherEnumValue(neverConstant(false)), 'development');
   });
 
+  test('getter of an extension of the SDK', () {
+    expect(enumFromString(neverConstant('production')), Flavor.production);
+    expect(enumFromString(neverConstant('staging')), null);
+  });
+
   test('method of an enum', () {
     expect(enhancedEnumMethod(Direction.north), Direction.south);
   });

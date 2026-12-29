@@ -362,24 +362,26 @@ std::optional<CallWriter::CallText> CallWriter::DynamicCall(DynamicCallInstr* ca
 	return dart ? std::optional(CallText{ std::move(*dart), name }) : std::nullopt;
 }
 
-// Returns the Dart of a call to a member of an extension as dart/ declares it:
-// a getter of the receiver, such as `ContextRefExt(arg0).ref`, or a static method that takes the receiver first, such as `FilePathStringExt.guessFileType(arg0)`.
-// A function that wasn't analyzed is of a library that dart/ doesn't write, such as dart:core's EnumByName, whose members aren't declared that way.
+// Returns the Dart of a call to a getter of an extension, such as `ContextRefExt(arg0).ref` or `IterableExtensions<String>(arg0).firstOrNull`,
+// or to a member that dart/ declares as a static method that takes the receiver first, such as `FilePathStringExt.guessFileType(arg0)`.
+// Returns null for the other members of an extension of the SDK or Flutter, such as those of dart:core's EnumByName.
 std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
-	if (fn.GetAnalyzedData() == nullptr)
-		return std::nullopt;
 	const auto member = extensionMember(fn.Name());
 	if (!member || !Util::IsDartIdentifier(member->extension) || !Util::IsDartIdentifier(member->name))
 		return std::nullopt;
-	if (!isDeclaredAsExtensionGetter(fn, decompilationContext.TypeArgumentCountFromCallers(fn))) {
+	const bool isInDartFolder = fn.GetAnalyzedData() != nullptr;
+	if (!isInDartFolder && (!fn.IsExtensionInstanceGetter() || member->extension.starts_with('_')))
+		return std::nullopt;
+	if (isInDartFolder && !isDeclaredAsExtensionGetter(fn, decompilationContext.TypeArgumentCountFromCallers(fn))) {
 		consumed.namedFunctions.insert(&fn);
 		return DartCall{ member->extension + "." + member->name + arguments.ArgumentPart(fn, call, consumed) };
 	}
-	const auto receiver = arguments.ExtensionGetterReceiver(call, consumed);
-	if (!receiver)
+	const auto passed = arguments.ArgumentsOf(fn, call, consumed);
+	if (!passed)
 		return std::nullopt;
 	consumed.namedFunctions.insert(&fn);
-	return DartCall{ member->extension + "(" + receiver->text + ")." + member->name };
+	const auto receiver = passed->arguments.empty() ? "null /* no receiver passed */" : passed->arguments.front().text;
+	return DartCall{ member->extension + passed->typeArguments + "(" + receiver + ")." + member->name };
 }
 
 // Returns the Dart of a call `List<E>.of(iterable)` that the compiler made from `iterable.toList()`.

@@ -298,6 +298,24 @@ String extensionGetterOnInt(int bytes) => bytes.asKilobytes;
 @neverInline
 int extensionMethodOnInt(int value) => value.timesTwo();
 
+extension DistanceText on double {
+  @neverInline
+  String get asKilometers => '${(this / 1000).toStringAsFixed(1)} km';
+}
+
+@neverInline
+String extensionGetterOnDouble(double meters) => meters.asKilometers;
+
+String storageFolder = 'Download';
+
+extension SettingsWithFolder on Settings {
+  @neverInline
+  String get folder => storageFolder;
+}
+
+@neverInline
+String extensionGetterIgnoringReceiver() => Settings().folder;
+
 extension IntListSumOfSquares on List<int> {
   @neverInline
   int get sumOfSquares {
@@ -684,6 +702,9 @@ void exerciseTypeSystem() {
   use(extensionGetter());
   use(secondExtensionGetter());
   use(extensionGetterOnInt(unknown()));
+  use(extensionGetterOnDouble(unknown()));
+  storageFolder = unknown();
+  use(extensionGetterIgnoringReceiver());
   use(extensionMethodOnInt(unknown()));
   use(extensionOnListOfInt(unknown()));
   use(genericExtension(unknown()));
