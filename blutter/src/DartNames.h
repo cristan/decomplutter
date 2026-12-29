@@ -19,6 +19,9 @@ struct VarValue;
 // constructorName is empty for an unnamed one.
 bool IsNameableConstructor(const DartClass& cls, const std::string& constructorName);
 
+// A nullable read gives null when the field holds null, so it can't be written as a getter that throws then.
+enum class FieldAccess { Read, NullableRead, Write };
+
 // How the Dart of a function names classes, fields and constructors.
 class DartNames {
 public:
@@ -47,9 +50,11 @@ public:
 	bool HasUsableName(const DartField& field) const;
 	std::string WrittenFieldName(const DartField& field) const;
 	std::string FieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
-	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, bool isSetter, Consumed& consumed) const;
+	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, FieldAccess access, Consumed& consumed) const;
 	// Returns whether InstanceFieldName gives a getter that checks the field for null, such as State's `widget`.
 	bool IsReadWithNullCheck(const DartClass* cls, int32_t offset) const;
+	// Returns the name of the getter that tests whether the field isn't null, such as State's `mounted`.
+	std::optional<std::string> NotNullGetterName(const DartClass* cls, int32_t offset) const;
 	bool IsWrittenAsLate(const DartClass* cls, int32_t offset) const;
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const;

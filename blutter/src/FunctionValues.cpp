@@ -533,7 +533,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	Consumed fieldConsumed;
 	std::optional<DartText> field;
 	if (!isLength)
-		field = FieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, load->Start(), false, fieldConsumed);
+		field = FieldAccessText(object, (int32_t)load->offset + dart::kHeapObjectTag, load->size, load->Start(), kindOfRead(value, readAddr.has_value()), fieldConsumed);
 	else if (const auto objectText = ObjectValue(object, fieldConsumed))
 		field = operandText(*objectText, kPrimaryPrecedence) + ".length";
 	const auto readsChangedVariable = [&](uint64_t addr) {
@@ -571,7 +571,7 @@ std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object
 	return offset >= elementsOffset && size == elementSize ? std::optional((offset - elementsOffset) / elementSize) : std::nullopt;
 }
 
-std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, uint64_t addr, bool isSetter, Consumed& consumed) {
+std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, uint64_t addr, FieldAccess access, Consumed& consumed) {
 	if (code.IsReadFromUnboxedField(object))
 		return std::nullopt;
 	const bool isOfThis = contexts.IsThis(object);
@@ -584,7 +584,7 @@ std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_
 		return operandText(*objectText, kPrimaryPrecedence) + "[" + std::to_string(*index) + "]";
 	const auto recordField = recordFieldName(object, offset);
 	const auto* cls = types.ClassWithFieldAt(object, offset, addr);
-	const auto name = recordField ? recordField : names.InstanceFieldName(cls, offset, isSetter, consumed);
+	const auto name = recordField ? recordField : names.InstanceFieldName(cls, offset, access, consumed);
 	const auto objectWithField = cls != nullptr && offset < cls->Size() ? castIfNeeded(object, *objectText, *cls, addr, consumed) : operandText(*objectText, kPrimaryPrecedence);
 	return objectWithField + "." + name.value_or(fieldNameFromOffset(offset));
 }
@@ -593,6 +593,18 @@ DartText FunctionValues::castIfNeeded(SsaValue* object, const Expression& object
 	if (!types.NeedsCastTo(cls, object, isInPromotableVariable(object), addr, names) || !names.HasUsableName(cls))
 		return operandText(objectText, kPrimaryPrecedence);
 	return "(" + operandText(objectText, kRelationalPrecedence + 1) + " as " + names.ClassName(cls, consumed) + ")";
+}
+
+std::optional<Expression> FunctionValues::NotNullGetter(SsaValue* value, Consumed& consumed) {
+	auto* load = namedResults.contains(value) ? nullptr : code.FieldLoadOf(value);
+	SsaValue* object = load != nullptr && !contexts.VariableAt(load) ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
+	if (object == nullptr)
+		return std::nullopt;
+	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+	const auto* cls = types.ClassWithFieldAt(object, offset, load->Start());
+	const auto name = names.NotNullGetterName(cls, offset);
+	const auto objectText = name ? ObjectValue(object, consumed) : std::nullopt;
+	return objectText ? std::optional(Expression{ castIfNeeded(object, *objectText, *cls, load->Start(), consumed) + "." + *name, kPrimaryPrecedence }) : std::nullopt;
 }
 
 std::optional<std::string> FunctionValues::recordFieldName(SsaValue* object, int32_t offset) const {
@@ -618,15 +630,26 @@ std::optional<std::string> FunctionValues::variableNameForFieldValue(const SsaVa
 	SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
 	if (const auto recordField = object != nullptr ? recordFieldName(object, offset) : std::nullopt)
 		return recordField->starts_with('$') ? "field" + recordField->substr(1) : *recordField;
-	const auto name = object != nullptr ? names.InstanceFieldName(types.ClassWithFieldAt(object, offset, load->Start()), offset, false, ignored) : std::nullopt;
+	const auto name = object != nullptr ? names.InstanceFieldName(types.ClassWithFieldAt(object, offset, load->Start()), offset, kindOfRead(value, true), ignored) : std::nullopt;
 	return name ? fromFirstLetter(*name) : fieldNameFromOffset(offset);
 }
 
+FieldAccess FunctionValues::kindOfRead(const SsaValue* loaded, bool isInVariable) {
+	auto* load = code.FieldLoadOf(loaded);
+	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+	const auto* cls = types.ClassWithFieldAt(code.ValueReadAt(load->Start(), load->objReg), offset, load->Start());
+	if (!names.IsReadWithNullCheck(cls, offset) || (!isInVariable && names.NotNullGetterName(cls, offset)))
+		return FieldAccess::Read;
+	const auto comparisons = code.NullComparisonsOf(loaded);
+	return std::ranges::all_of(comparisons, [&](uint64_t addr) { return nullChecks.IsPartOfCheck(addr); }) ? FieldAccess::Read : FieldAccess::NullableRead;
+}
+
 // A getter such as State's `widget` already checks its field for null.
-std::string FunctionValues::nullCheckOf(const SsaValue* value) {
+std::string FunctionValues::nullCheckOf(SsaValue* value) {
 	auto* load = code.FieldLoadOf(value);
 	SsaValue* object = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
-	const bool isDoneByGetter = object != nullptr && !contexts.VariableAt(load) && names.IsReadWithNullCheck(types.ClassWithFieldAt(object, (int32_t)load->offset + dart::kHeapObjectTag, load->Start()), (int32_t)load->offset + dart::kHeapObjectTag);
+	const bool isDoneByGetter = object != nullptr && !contexts.VariableAt(load) && names.IsReadWithNullCheck(types.ClassWithFieldAt(object, (int32_t)load->offset + dart::kHeapObjectTag, load->Start()), (int32_t)load->offset + dart::kHeapObjectTag)
+		&& kindOfRead(value, namedResults.contains(value)) == FieldAccess::Read;
 	return isDoneByGetter ? "" : "!";
 }
 

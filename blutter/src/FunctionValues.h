@@ -20,6 +20,7 @@
 #include <vector>
 
 class DartNames;
+enum class FieldAccess;
 class FunctionContexts;
 struct DecompilationContext;
 struct LateFieldRead;
@@ -70,8 +71,10 @@ public:
 	std::optional<DartText> UnboxedIntAt(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> Uint32At(uint64_t addr, A64::Register reg, Consumed& consumed);
 	std::optional<Expression> ArrayElement(uint64_t addr, A64::Register array, VarStorage index, const ArrayOp& arrayOp, Consumed& consumed);
-	std::optional<DartText> FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, uint64_t addr, bool isSetter, Consumed& consumed);
+	std::optional<DartText> FieldAccessText(SsaValue* object, int32_t offset, uint32_t size, uint64_t addr, FieldAccess access, Consumed& consumed);
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
+	// Returns the getter that tests a field for null, such as `this.mounted` for `_element` of a State, unless the field's value is in a variable.
+	std::optional<Expression> NotNullGetter(SsaValue* value, Consumed& consumed);
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 
@@ -149,8 +152,9 @@ private:
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
 	std::optional<std::string> recordFieldName(SsaValue* object, int32_t offset) const;
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
-	std::string nullCheckOf(const SsaValue* value);
+	std::string nullCheckOf(SsaValue* value);
 	DartText castIfNeeded(SsaValue* object, const Expression& objectText, const DartClass& cls, uint64_t addr, Consumed& consumed);
+	FieldAccess kindOfRead(const SsaValue* loaded, bool isInVariable);
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);
 	std::optional<std::string> paramText(SsaValue* value, Consumed& consumed);

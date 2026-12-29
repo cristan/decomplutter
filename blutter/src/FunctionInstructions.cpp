@@ -1177,6 +1177,16 @@ std::optional<EqualityBranch> FunctionInstructions::EqualityBranchAtEndOf(int bl
 	return EqualityBranch{ compare, branch->cc == ARM64_CC_EQ ? branch->trueTarget : branch->falseTarget };
 }
 
+std::vector<uint64_t> FunctionInstructions::NullComparisonsOf(const SsaValue* value) const {
+	std::vector<uint64_t> addrs;
+	for (const auto& il : All()) {
+		auto* compare = il->Kind() == ILInstr::Compare ? static_cast<CompareInstr*>(il) : nullptr;
+		if (compare != nullptr && compare->op == CompareInstr::Op::Cmp && compare->rhs.IsNull() && ValueReadAt(compare->Start(), compare->lhs.reg) == value)
+			addrs.push_back(compare->Start());
+	}
+	return addrs;
+}
+
 std::optional<NullCheck> FunctionInstructions::NullCheckAtEndOf(int block) const {
 	const auto branch = EqualityBranchAtEndOf(block);
 	if (!branch || !branch->compare->rhs.IsNull())

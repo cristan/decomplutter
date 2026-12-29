@@ -288,6 +288,7 @@ public:
 	// Returns nothing when the block doesn't end in a branch on whether two values are equal.
 	std::optional<EqualityBranch> EqualityBranchAtEndOf(int block) const;
 	std::optional<NullCheck> NullCheckAtEndOf(int block) const;
+	std::vector<uint64_t> NullComparisonsOf(const SsaValue* value) const;
 	std::optional<IndexComparison> IndexComparisonAtEndOf(int block) const;
 	std::optional<WritableCheck> WritableCheckAtEndOf(int block) const;
 	SwitchedInt IntSwitchedOnBy(const JumpThroughTableInstr* jump) const;

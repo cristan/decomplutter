@@ -37,8 +37,14 @@ std::optional<Condition> ConditionWriter::ConditionReadBy(const ILInstr* il, arm
 	if (comparesWithNegative && compare->rhs.kind != CompareInstr::Operand::Imm)
 		return std::nullopt;
 	if (compare->rhs.IsNull()) {
-		const auto value = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
-		return value ? std::optional(comparisonToNull(*value, code.ValueReadAt(compare->Start(), compare->lhs.reg), op->second == "==")) : std::nullopt;
+		SsaValue* value = code.ValueReadAt(compare->Start(), compare->lhs.reg);
+		const auto object = values.ObjectAt(compare->Start(), compare->lhs.reg, consumed);
+		if (!object)
+			return std::nullopt;
+		const bool holdsForNull = op->second == "==";
+		if (const auto isNotNull = value != nullptr ? values.NotNullGetter(value, consumed) : std::nullopt)
+			return holdsForNull ? conditionThat(*isNotNull).Negated() : conditionThat(*isNotNull);
+		return comparisonToNull(*object, value, holdsForNull);
 	}
 	if (compare->width != 8) {
 		const int64_t immediate = comparesWithNegative ? -compare->rhs.imm : compare->rhs.imm;

@@ -106,6 +106,14 @@ class Function:
         expression = self.returned_expression[1] if self.returns_with_null_check else self.returned_expression
         return expression[1] if expression is not None and expression[0] == 'name' else None
 
+    @property
+    def variable_tested_for_null(self) -> str | None:
+        """Returns the variable for a body such as `=> _element != null`."""
+        expression = self.returned_expression
+        if expression is None or expression[:2] != ('binary', '!=') or expression[2][0] != 'name' or expression[3] != ('value', None):
+            return None
+        return expression[2][1]
+
 
 @dataclass
 class Declaration:
@@ -153,6 +161,12 @@ class Library:
     # The types that other typedefs name, such as `WidgetStatePropertyAll<T>` by `MaterialStatePropertyAll`.
     named_types: dict[str, str] = field(default_factory=dict)
     names: set[str] = field(default_factory=set)
+    # The names that code outside asserts reads.
+    names_read: set[str] = field(default_factory=set)
+
+    def is_dropped(self, declared: Field) -> bool:
+        """Returns whether an app lacks the field because nothing reads it."""
+        return declared.name.startswith('_') and declared.name not in self.names_read
 
 
 def is_function_type(type_name: str) -> bool:
@@ -220,6 +234,7 @@ class Parser:
         library.names.update(token.text for token in self.tokens if token.kind == 'name')
         self.at = 0
         self.parts = []
+        self.positions_of_declared_variables = set()
 
     @property
     def token(self) -> Token:
@@ -323,6 +338,8 @@ class Parser:
             if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(self.type_definition) \
                     and not self.try_parse(lambda: self.constant_declaration(self.library)) and not self.try_parse(lambda: self.function(self.library, native_name)):
                 self.skip_body()
+        self.library.names_read.update(name for name, positions in self.positions_since(0).items()
+                                       if any(position not in self.positions_of_declared_variables and self.tokens[position + 1].text != '=' for position in positions))
 
     def directive(self) -> bool:
         keyword = self.name()
@@ -617,6 +634,7 @@ class Parser:
         declared_type = '' if is_untyped else self.type()
         declared = []
         while True:
+            self.positions_of_declared_variables.add(self.at)
             name = self.name()
             value = None
             if self.take('='):

@@ -273,7 +273,7 @@ class DartSource:
         return layers + [declaration]
 
     def fields(self, declaration: Declaration) -> list[tuple[Declaration, Field]]:
-        return [(layer, declared) for layer in self.layers(declaration) or [] for declared in layer.fields]
+        return [(layer, declared) for layer in self.layers(declaration) or [] for declared in layer.fields if not layer.library.is_dropped(declared)]
 
     def is_never_null(self, library: Library, type_name: str) -> bool:
         # Typedefs and type parameters can stand for nullable types.
@@ -745,11 +745,13 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             lines.append(('class', library.uri, declaration.name))
             # RenderObject declares `parent` before `semanticsParent`, which returns the same field.
             getters = {function.returned_variable: function for function in reversed(declaration.functions) if function.accessor == 'get' and function.returned_variable is not None}
-            for declared in declaration.fields:
+            for declared in (kept for kept in declaration.fields if not library.is_dropped(kept)):
                 lines.append(('field', declared.name, declared.type, 'object' if not declared.is_late and source.is_never_null(library, declared.type) else '',
                               'function' if source.is_type_of_functions(library, declared.type) else ''))
             for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
+            lines += [('not null getter', function.variable_tested_for_null, function.name) for function in declaration.functions
+                      if function.accessor == 'get' and function.variable_tested_for_null is not None and not function.name.startswith('_')]
             lines += function_lines(source, library, declaration.functions, declaration)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]

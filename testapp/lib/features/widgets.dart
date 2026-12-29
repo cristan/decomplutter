@@ -62,6 +62,14 @@ class _CounterPageState extends State<CounterPage> {
     setState(() => _loading = false);
   }
 
+  @neverInline
+  void showCount() {
+    if (mounted) {
+      final context = this.context;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$_count'), backgroundColor: Theme.of(context).primaryColor));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) {
@@ -72,6 +80,7 @@ class _CounterPageState extends State<CounterPage> {
         Text('$_count'),
         ElevatedButton(onPressed: increment, child: const Text('Increment')),
         IconButton(onPressed: reload, icon: const Icon(Icons.refresh)),
+        TextButton(onPressed: showCount, child: const Text('Show')),
         for (var index = 0; index < _count; index++) Text('Item $index'),
       ],
     );

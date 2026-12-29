@@ -103,6 +103,8 @@ struct SourceClass {
 	std::vector<Variable> fields;
 	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
 	std::map<std::string, Getter> getterOfField;
+	// The getters that only return whether a field isn't null, such as State's `mounted` for its field `_element`.
+	std::map<std::string, Getter> notNullGetterOfField;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.
 	std::map<std::string, Method> methods;
 	// By the name of the static member that it stands for, such as `MediaQuery.of` for `_of` of MediaQuery.
