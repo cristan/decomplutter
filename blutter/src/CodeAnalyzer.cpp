@@ -387,7 +387,7 @@ std::optional<int> DeclaredFixedParameterCount(DartFunction& fn)
 	const auto registers = params.ArgumentRegisters();
 	// Without direct calls, nothing shows whether it has parameters it doesn't read.
 	const bool mayHaveUnreadParams = !PossibleFurtherArgumentRegisters(fn).empty() || (registers.empty() && fn.DirectCallCount() == 0);
-	if (std::ranges::any_of(registers, &A64::Register::IsDecimal) || (params.numSubtractedFixedParam == 0 && mayHaveUnreadParams))
+	if (params.numSubtractedFixedParam == 0 && (mayHaveUnreadParams || std::ranges::any_of(registers, &A64::Register::IsDecimal)))
 		return std::nullopt;
 	const int explicitFixedCount = std::max(params.numSubtractedFixedParam, (int)registers.size()) - (params.implicitParamName ? 1 : 0);
 	std::vector<std::string> fixedNames;

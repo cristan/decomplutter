@@ -293,10 +293,10 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 			param.name.empty() ? params.ArgName(i) : param.name, clues.defaultValueSuffixes[i].text), { optional, clues.defaultValueSuffixes[i] });
 	}
 	const int knownFixedCount = std::max(params.numFixedParam - (params.implicitParamName ? 1 : 0), fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1);
-	const auto fixed = positionalParameters(0, declaredFixedCount.value_or(knownFixedCount), params.isNamedParam, dartFn, clues.fieldParameters);
+	const auto fixed = positionalParameters(0, declaredFixedCount.value_or(knownFixedCount), true, dartFn, clues.fieldParameters);
 	const auto separator = fixed.empty() ? "" : ", ";
-	const auto comment = declaredFixedCount && !params.mayHaveOtherNamedParams ? "" : commentOnParameters(dartFn, true);
-	return dartCodeOf(std::format("{}{}{}{}{}{}", params.isNamedParam ? "" : "[", fixed, separator, params.isNamedParam ? "{" : "", optional.text, params.isNamedParam ? "}" : "]") + comment, { optional });
+	const auto comment = commentOnParameters(dartFn, !declaredFixedCount || params.mayHaveOtherNamedParams);
+	return dartCodeOf(std::format("{}{}{}{}{}{}", fixed, separator, params.isNamedParam ? "{" : "[", optional.text, params.isNamedParam ? "}" : "]", comment), { optional });
 }
 
 }  // namespace
