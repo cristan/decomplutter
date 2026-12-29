@@ -144,6 +144,11 @@ void DartApp::LoadInfo()
 	// load pre-defined stub
 	loadStubs(store);
 
+#ifndef NO_CODE_ANALYSIS
+	if (const auto* table = ig->dispatch_table())
+		dispatchTable.Load(*table);
+#endif
+
 	// getting hidden functions from InstructionsTable are not compatible against old Dart version
 	// find all Code object in heap is a work around for getting all functions
 	findFunctionInHeap();
@@ -160,11 +165,7 @@ void DartApp::LoadInfo()
 
 	loadCodeSizesFromInstructionsTable();
 	findDirectCalls();
-
-#ifndef NO_CODE_ANALYSIS
-	if (const auto* table = ig->dispatch_table())
-		dispatchTable.Load(*table);
-#endif
+	dispatchTable.FindSelectorOffsets();
 
 	// there are instruction tables in vm isolate but their code are not called from Dart code (can be skipped)
 }

@@ -51,6 +51,8 @@ public:
 
 	void RegisterMethod(const dart::Function& method);
 	void Load(const dart::DispatchTable& table);
+	// Has to come after Load and after finding all functions.
+	void FindSelectorOffsets();
 	void AddSelectorOffset(const DartFunction& dartFn, int64_t offset) { selectorOffsets.emplace(&dartFn, offset); }
 
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,

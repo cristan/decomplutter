@@ -24,9 +24,6 @@ const DispatchedMember& DartDispatchTable::memberOf(dart::FunctionPtr method) co
 	return memberOfMethod.at(method.untag());
 }
 
-// The dispatch table holds a method at its selector's offset from the id of each class that runs it:
-// its own class and the subclasses that don't override it.
-// A method's offset is taken when exactly one offset puts every entry holding the method at its class or a subclass.
 void DartDispatchTable::Load(const dart::DispatchTable& table)
 {
 	const auto* entries = table.ArrayOrigin() - dart::DispatchTable::kOriginElement;
@@ -34,15 +31,20 @@ void DartDispatchTable::Load(const dart::DispatchTable& table)
 	isObfuscated = app.IsObfuscated();
 	for (intptr_t i = 0; i < table.length(); i++)
 		dispatchIndexesOfCode[entries[i] - app.base()].push_back(i - dart::DispatchTable::kOriginElement);
-	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
-	for (intptr_t i = 0; i < table.length(); i++)
-		if (auto* fn = app.FunctionStartingAt(entries[i] - app.base()); fn != nullptr && !fn->IsStub())
-			indexesOf[fn->AsFunction()].push_back(i - dart::DispatchTable::kOriginElement);
-
 	for (const auto* dartCls : classes)
 		for (const auto* ancestor = dartCls; ancestor != nullptr; ancestor = ancestor->Parent())
 			classAndSubclassIds[ancestor->Id()].insert(dartCls->Id());
+}
 
+// The dispatch table holds a method at its selector's offset from the id of each class that runs it:
+// its own class and the subclasses that don't override it.
+// A method's offset is taken when exactly one offset puts every entry holding the method at its class or a subclass.
+void DartDispatchTable::FindSelectorOffsets()
+{
+	std::unordered_map<const DartFunction*, std::vector<int64_t>> indexesOf;
+	for (const auto& [addr, indexes] : dispatchIndexesOfCode)
+		if (auto* fn = app.FunctionStartingAt(addr); fn != nullptr && !fn->IsStub())
+			indexesOf.emplace(fn->AsFunction(), indexes);
 	for (const auto& [dartFn, indexes] : indexesOf) {
 		const auto& cids = classAndSubclassIds[dartFn->Class().Id()];
 		const auto first = std::ranges::min(indexes);
