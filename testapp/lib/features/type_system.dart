@@ -186,6 +186,47 @@ String getterCalledByTwoMixins(String app) {
   return '${folder.describe()}, ${folder.describeHidden()}';
 }
 
+abstract class Transfer {
+  int files;
+
+  Transfer(this.files);
+
+  void advance();
+
+  String label();
+
+  @override
+  @neverInline
+  String toString() {
+    advance();
+    return label();
+  }
+}
+
+class ActiveTransfer extends Transfer {
+  ActiveTransfer(super.files);
+
+  @override
+  @neverInline
+  void advance() => files -= 1;
+
+  @override
+  @neverInline
+  String label() => '$files files left';
+}
+
+class BatchTransfer extends Transfer {
+  BatchTransfer(super.files);
+
+  @override
+  @neverInline
+  void advance() => files -= 10;
+
+  @override
+  @neverInline
+  String label() => '$files files left, 10 at a time';
+}
+
 abstract class PageState<W> {
   final String route;
 
@@ -602,6 +643,8 @@ void exerciseTypeSystem() {
   use(mixinMethod(unknown()));
   use(mixinOnMixin(unknown()));
   use(mixinOfTwoClasses(unknown()));
+  use(ActiveTransfer(unknown()));
+  use(BatchTransfer(unknown()));
   use(getterCalledByTwoMixins(unknown()));
   use(extensionGetter());
   use(secondExtensionGetter());

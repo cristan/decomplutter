@@ -217,6 +217,10 @@ void main() {
     expect(inheritedMethodCall(0.5), 'A shape with area 0.25');
   });
 
+  test('method calls that may pass what a register still held', () {
+    expect([ActiveTransfer(20), BatchTransfer(20)].join(', '), '19 files left, 10 files left, 10 at a time');
+  });
+
   test('mixin of two classes', () {
     expect(mixinOfTwoClasses(neverConstant('/chats')), ['# Page /chats', '# Page /chats']);
   });

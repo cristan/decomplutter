@@ -47,13 +47,13 @@ bool showsItsContents(const VarValue& constant) {
 
 bool isStackSlot(const AsmInput& input) { return input.name != input.reg.Name(); }
 
-std::string ofCaller(A64::Register reg) {
+}  // namespace
+
+std::string CallerRegisterName(A64::Register reg) {
 	std::string name = reg.Name();
 	name.front() = (char)std::toupper(name.front());
 	return "caller" + name;
 }
-
-}  // namespace
 
 bool ConvertsInt(const ILInstr* il) {
 	return il != nullptr && (il->Kind() == ILInstr::BoxInt64 || il->Kind() == ILInstr::LoadInt32);
@@ -163,10 +163,10 @@ std::string AsmWriter::inputOfFunction(A64::Register reg, Consumed& consumed) co
 	const auto& params = code.Params().params;
 	const auto param = std::ranges::find(params, reg, &FnParamInfo::paramReg);
 	if (param == params.end())
-		return ofCaller(reg);
+		return CallerRegisterName(reg);
 	const auto render = RenderParam(code.AnalyzedData(), (int)(param - params.begin()));
 	if (!render.grounded)
-		return ofCaller(reg);
+		return CallerRegisterName(reg);
 	consumed.add(render);
 	return render.text;
 }
@@ -223,7 +223,7 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 		const auto& [isSlot, reg, offset] = input.value->var;
 		if (!isSlot) {
 			const auto setup = std::ranges::find_if(code.All(), [&](const auto& il) { return il->Kind() == ILInstr::SetupParameters && code.WritesRegister(il, A64::Register::Value(reg)); });
-			return setup == code.All().end() ? std::optional<DartText>(ofCaller(A64::Register::Value(reg))) : std::nullopt;
+			return setup == code.All().end() ? std::optional<DartText>(CallerRegisterName(A64::Register::Value(reg))) : std::nullopt;
 		}
 		return offset >= 2 * dart::kWordSize ? std::optional<DartText>("callerSp" + std::to_string(offset - 2 * dart::kWordSize)) : std::nullopt;
 	}
@@ -257,7 +257,7 @@ std::optional<DartText> AsmWriter::possibleTextsOf(const AsmInput& input, Consum
 		if (writer == nullptr)
 			text = inputOfFunction(input.reg, consumed);
 		else if (mayReturnDoubleIn(input.reg, writer))
-			text = "returnedD0";
+			text = kReturnedDouble;
 		else if (SsaValue* value = valueLeftIn(input.reg, writer))
 			text = textOf({ input.name, input.reg, input.readAddr, value }, consumed);
 		if (!text)

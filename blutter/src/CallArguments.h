@@ -91,6 +91,8 @@ private:
 	FunctionValues& values;
 
 	DispatchRegisters argumentRegistersOf(const GdtCallInstr* call, const DispatchedMember& member) const;
+	DartText commentOnPossibleArguments(ILInstr* call, std::span<const A64::Register> certain, std::span<const A64::Register> possible, Consumed& consumed);
+	std::vector<A64::Register> withoutContexts(const ILInstr* call, std::span<const A64::Register> registers) const;
 	bool holdsReturnedObject(const ILInstr* call, A64::Register fpuRegister) const;
 	std::vector<A64::Register> registersUpToLastWrittenFor(const ILInstr* call) const;
 	bool mayPassDouble(const ILInstr* call) const;

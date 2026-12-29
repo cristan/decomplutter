@@ -569,7 +569,7 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 				nameParametersFromLast(*dartFn, context);
 				for (const auto& il : dartFn->GetAnalyzedData()->il_insns)
 					if (il->Kind() == ILInstr::GdtCall)
-						context.argumentsOfDispatchCall.try_emplace(il->Start());
+						context.argumentsOfDispatchCall[il->Start()].writtenCpuRegisterIndexes.insert(0);
 				interpretLeftShiftsByOne(*dartFn, context);
 				functions.push_back(dartFn);
 				codeOfFunction.emplace(dartFn, functionCode({ .dartFn = dartFn }, context, declarationOf, {}, {}));

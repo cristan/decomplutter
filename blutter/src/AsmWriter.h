@@ -33,6 +33,10 @@ struct AsmInput {
 bool ConvertsInt(const ILInstr* il);
 bool LoadsUnboxedInt(const ILInstr* il);
 
+// Such as `callerD0`, for what the caller of the function left in d0.
+std::string CallerRegisterName(A64::Register reg);
+inline constexpr const char* kReturnedDouble = "returnedD0";
+
 DartText WithIntConversion(const ILInstr& definition, const DartText& number);
 
 // Writes such as `asm("cmp w1, w2", r1: arg0, r2: submitResult)`.

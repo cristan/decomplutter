@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "CallArguments.h"
 #include "ArgumentNames.h"
+#include "AsmWriter.h"
 #include "ClosureLayout.h"
 #include "DartNames.h"
 #include "FunctionContexts.h"
@@ -95,11 +96,8 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 	else if (!described && fromCallers.maxInCpuRegisters > 0 && !code.HasStackArguments(call)) {
 		const auto registers = argumentRegistersOf(call, member);
 		const auto certain = registers.certain | std::views::drop(1);
-		const auto doubleCount = std::ranges::count_if(certain, &A64::Register::IsDecimal) + std::ranges::count_if(registers.possible, &A64::Register::IsDecimal);
 		arguments = argumentsInRegisters(call, certain, argumentsConsumed);
-		const auto possibleArguments = argumentsInRegisters(call, registers.possible, argumentsConsumed);
-		const bool isOrderKnown = doubleCount == 0 || doubleCount == (int)(arguments.size() + possibleArguments.size());
-		argumentsComment = commentOn(possibleArguments, isOrderKnown);
+		argumentsComment = commentOnPossibleArguments(call, certain, withoutContexts(call, registers.possible), argumentsConsumed);
 	}
 	else {
 		return std::nullopt;
@@ -109,6 +107,29 @@ std::optional<CallArguments::PassedArguments> CallArguments::DispatchArguments(G
 		argumentsComment = UnknownPart::Arguments;
 	consumed.merge(argumentsConsumed);
 	return PassedArguments{ std::move(typesText), std::move(written), std::move(argumentsComment) };
+}
+
+DartText CallArguments::commentOnPossibleArguments(ILInstr* call, std::span<const A64::Register> certain, std::span<const A64::Register> possible, Consumed& consumed) {
+	std::vector<std::optional<Expression>> arguments;
+	std::vector<A64::Register> callerRegisters;
+	for (const auto reg : possible) {
+		auto argument = registerArgument(call, reg, consumed);
+		const auto writers = code.LastWritersBefore(call->Start(), [&](ILInstr* il) { return code.WritesRegister(il, reg); });
+		if (argument || writers != std::set<ILInstr*>{ nullptr }) {
+			const bool isReturned = reg == A64::Register{ A64::Register::V0 } && std::ranges::all_of(writers, [&](ILInstr* writer) { return writer != nullptr && code.MayReturnValue(writer); });
+			arguments.push_back(!argument && isReturned ? literal(kReturnedDouble) : std::move(argument));
+			callerRegisters.clear();
+			continue;
+		}
+		if (!callerRegisters.empty() && (int)reg == (int)callerRegisters.back() + 1)
+			arguments.pop_back();
+		else
+			callerRegisters.clear();
+		callerRegisters.push_back(reg);
+		arguments.push_back(literal(CallerRegisterName(callerRegisters.front()) + (callerRegisters.size() > 1 ? " to " + CallerRegisterName(reg) : "")));
+	}
+	const auto doubleCount = std::ranges::count_if(certain, &A64::Register::IsDecimal) + std::ranges::count_if(possible, &A64::Register::IsDecimal);
+	return commentOn(arguments, doubleCount == 0 || doubleCount == (int)(certain.size() + possible.size()));
 }
 
 CallArguments::DispatchRegisters CallArguments::argumentRegistersOf(const GdtCallInstr* call, const DispatchedMember& member) const {
@@ -362,13 +383,18 @@ std::vector<std::optional<Expression>> CallArguments::describedArguments(ILInstr
 	return arguments;
 }
 
+// A context is never an argument, so the registers after it hold none either, except for doubles.
+std::vector<A64::Register> CallArguments::withoutContexts(const ILInstr* call, std::span<const A64::Register> registers) const {
+	const auto context = std::ranges::find_if(registers, [&](A64::Register reg) { return contexts.IsContext(code.ArgumentIn(call, reg)); });
+	std::vector<A64::Register> withArgument(registers.begin(), context);
+	std::copy_if(context, registers.end(), std::back_inserter(withArgument), [](A64::Register reg) { return reg.IsDecimal(); });
+	return withArgument;
+}
+
 std::vector<std::optional<Expression>> CallArguments::argumentsInRegisters(ILInstr* call, std::span<const A64::Register> registers, Consumed& consumed) {
 	std::vector<std::optional<Expression>> arguments;
-	// A context is never an argument, so the registers after it hold none either, except for doubles.
-	const auto context = std::ranges::find_if(registers, [&](A64::Register reg) { return contexts.IsContext(code.ArgumentIn(call, reg)); });
-	for (auto reg = registers.begin(); reg != registers.end(); ++reg)
-		if (reg < context || reg->IsDecimal())
-			arguments.push_back(registerArgument(call, *reg, consumed));
+	for (const auto reg : withoutContexts(call, registers))
+		arguments.push_back(registerArgument(call, reg, consumed));
 	return arguments;
 }
 
