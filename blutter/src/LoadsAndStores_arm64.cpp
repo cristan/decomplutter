@@ -448,19 +448,9 @@ const std::unordered_set<uint64_t>& FunctionAnalyzer::branchTargets()
 {
 	if (!branchTargetsBuilt) {
 		branchTargetsBuilt = true;
-		for (cs_insn* p = asm_insns.FirstPtr(); p <= asm_insns.LastPtr(); ++p) {
-			switch (p->id) {
-			case ARM64_INS_B: case ARM64_INS_CBZ: case ARM64_INS_CBNZ:
-			case ARM64_INS_TBZ: case ARM64_INS_TBNZ: {
-				const auto& detail = p->detail->arm64;
-				if (detail.op_count > 0) {
-					const auto& last = detail.operands[detail.op_count - 1];
-					if (last.type == ARM64_OP_IMM)
-						branchTargetAddrs.insert((uint64_t)last.imm);
-				}
-				break;
-			}
-			}
+		for (const auto& instr : fnInfo->machineInstrs) {
+			if (instr.branchTarget != 0 && instr.id != ARM64_INS_BL)
+				branchTargetAddrs.insert(instr.branchTarget);
 		}
 	}
 	return branchTargetAddrs;
