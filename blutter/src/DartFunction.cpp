@@ -256,13 +256,13 @@ std::set<const DartClass*> DartFunction::TypesPassedIn(const ArgumentPlace& plac
 	return types != typesPassedIn.end() ? types->second : std::set<const DartClass*>{};
 }
 
-bool DartFunction::IsKnownToReturnNothing() const
+bool DartFunction::HasOnlyReturnsWithoutValue() const
 {
-	const auto returnsNothing = [](const DartFunction* fn) {
+	const auto hasOnlyReturnsWithoutValue = [](const DartFunction* fn) {
 		const auto& signature = signatureOf(*fn);
-		return fn->IsGenerativeConstructor() || fn->kind == SETTER || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
+		return fn->IsGenerativeConstructor() || fn->kind == SETTER || fn->AsyncMarker().ends_with('*') || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
 	};
-	return returnsNothing(this) && std::ranges::all_of(callableFunctionsWithItsCode, returnsNothing);
+	return hasOnlyReturnsWithoutValue(this) && std::ranges::all_of(callableFunctionsWithItsCode, hasOnlyReturnsWithoutValue);
 }
 
 static std::string asyncMarkerShownBy(ILInstr* il)

@@ -205,6 +205,8 @@ set(SRCS
     ValueTypes.h
     VarValue.cpp
     VarValue.h
+    Yield.cpp
+    Yield.h
     args.hxx
     il.cpp
     il.h

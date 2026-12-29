@@ -181,7 +181,7 @@ std::string DartDumper::annotationOf(const AsmText& asmText)
 }
 
 FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf,
-	const Captures& captures, std::vector<DartFunction*> enclosing, bool writesAwaitFor)
+	const Captures& captures, std::vector<DartFunction*> enclosing, bool hidesImpliedCode)
 {
 	auto* dartFn = result.dartFn;
 	SignatureClues clues{ .closureName = result.name };
@@ -190,7 +190,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 	if (dartFn->GetAnalyzedData() != nullptr) {
 		const auto& machineInstrs = dartFn->GetAnalyzedData()->machineInstrs;
 		auto& il_insns = dartFn->GetAnalyzedData()->il_insns;
-		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context, writesAwaitFor);
+		const FunctionAnalysis analysis(*dartFn->GetAnalyzedData(), context, hidesImpliedCode);
 		const auto& code = analysis.code;
 		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
 		clues.typeArgumentCountFromCallers = context.TypeArgumentCountFromCallers(*dartFn);
@@ -279,7 +279,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			return result;
 		}
 
-		if (!analysis.cfg.AwaitForLoops().empty())
+		if (!analysis.cfg.AwaitForLoops().empty() || !analysis.cfg.Yields().empty())
 			return functionCode({ .dartFn = dartFn, .creationNumber = result.creationNumber, .name = result.name }, context, declarationOf, captures, std::move(enclosing), false);
 		std::unordered_map<uint64_t, std::string> comments;
 		if (!analysis.cfg.IsIrreducible()) {

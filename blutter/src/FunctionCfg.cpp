@@ -405,17 +405,31 @@ void FunctionCfg::computeDominators() {
 	ComputeIpdom();
 }
 
-void FunctionCfg::HideCodeImpliedBy(std::vector<AwaitForLoop> loops) {
+void FunctionCfg::hideEdges(const std::set<std::pair<int, int>>& edges) {
 	const auto reachableBefore = postorder;
-	for (const auto& loop : loops)
-		for (const auto& [from, to] : loop.hiddenEdges) {
-			std::erase(blocks[from].succs, to);
-			std::erase(blocks[to].preds, from);
-			blocks[from].branch.reset();
-		}
+	for (const auto& [from, to] : edges) {
+		std::erase(blocks[from].succs, to);
+		std::erase(blocks[to].preds, from);
+		blocks[from].branch.reset();
+	}
 	computeDominators();
 	std::ranges::copy_if(reachableBefore, std::inserter(blocksWithoutDart, blocksWithoutDart.end()), [&](int block) { return idom[block] == -1; });
+}
+
+void FunctionCfg::HideCodeImpliedBy(std::vector<AwaitForLoop> loops) {
+	std::set<std::pair<int, int>> edges;
+	for (const auto& loop : loops)
+		edges.insert(loop.hiddenEdges.begin(), loop.hiddenEdges.end());
+	hideEdges(edges);
 	awaitForLoops = std::move(loops);
+}
+
+void FunctionCfg::HideCodeImpliedBy(std::vector<Yield> yieldsOfFunction) {
+	std::set<std::pair<int, int>> edges;
+	for (const auto& yield : yieldsOfFunction)
+		edges.insert(yield.hiddenEdges.begin(), yield.hiddenEdges.end());
+	hideEdges(edges);
+	yields = std::move(yieldsOfFunction);
 }
 
 // Post-dominators are dominators on the reversed graph with one virtual sink the exits flow

@@ -14,6 +14,7 @@
 #include <vector>
 
 struct AwaitForLoop;
+struct Yield;
 class BinaryOpInstr;
 class CallInstr;
 class ILInstr;
@@ -199,6 +200,8 @@ std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, cons
 
 // Returns the check that the instruction ends, or null when its type or value can't be written or its instructions do more than check.
 std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const TestTypeInstr* test, FunctionContexts& contexts);
+
+std::unique_ptr<Operation> OperationOf(const Yield& yield, const FunctionInstructions& code);
 
 // Returns the stream of the `await for`, written at the address where the code stores it in the iterator.
 std::unique_ptr<Operation> FindStreamOf(const AwaitForLoop& loop, const FunctionInstructions& code, FunctionContexts& contexts);

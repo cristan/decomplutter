@@ -176,7 +176,7 @@ StoreFieldInstr* FunctionInstructions::StoreInBoxedDouble(const SsaValue* value)
 bool FunctionInstructions::IsUnreadBoxedDouble(const SsaValue* value) const {
 	const auto* store = StoreInBoxedDouble(value);
 	const auto isRead = [&](const auto& read) { return read.second == value && read.first.first != store->Start(); };
-	return Function().IsKnownToReturnNothing() && store != nullptr && value->users.empty()
+	return Function().HasOnlyReturnsWithoutValue() && store != nullptr && value->users.empty()
 		&& std::ranges::none_of(reaching.useOf, isRead) && std::ranges::none_of(reaching.registerAtCall, isRead);
 }
 

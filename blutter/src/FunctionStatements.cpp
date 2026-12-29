@@ -6,6 +6,7 @@
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "TypeArguments.h"
+#include "Yield.h"
 #include "il.h"
 #include <sstream>
 #include <utility>
@@ -209,7 +210,7 @@ void FunctionStatements::writeCalls() {
 			const auto created = values.ObjectValue(closure, callConsumed);
 			if (!created)
 				continue;
-			const bool isUnread = code.Function().IsKnownToReturnNothing() && order.TimesRead(closure) == 0;
+			const bool isUnread = code.Function().HasOnlyReturnsWithoutValue() && order.TimesRead(closure) == 0;
 			const auto createdClosure = callConsumed.capturingClosures.begin();
 			const auto* function = createdClosure != callConsumed.capturingClosures.end() ? const_cast<DartFnBase*>(createdClosure->closure)->AsFunction() : nullptr;
 			if (function != nullptr && (isUnread ? !isAnonymous(*function) : values.NeedsVariable(closure, *function))) {
@@ -228,6 +229,11 @@ void FunctionStatements::writeCalls() {
 				consumed.instructions.insert(returned->instructionAddrs.begin(), returned->instructionAddrs.end());
 				addrsNeedingNoStatement.insert(returned->instructionAddrs.begin(), returned->instructionAddrs.end());
 			}
+			continue;
+		}
+		if (StartsGenerator(code, call)) {
+			consumed.instructions.insert(call->Start());
+			addrsNeedingNoStatement.insert(call->Start());
 			continue;
 		}
 		if (IsAwait(call)) {

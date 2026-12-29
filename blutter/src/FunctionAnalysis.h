@@ -11,9 +11,9 @@ struct FunctionAnalysis {
 	const SsaAnnotations ssa;
 	const FunctionInstructions code;
 
-	FunctionAnalysis(AnalyzedFnData& analyzed, const DecompilationContext& context, bool writesAwaitFor = true)
+	FunctionAnalysis(AnalyzedFnData& analyzed, const DecompilationContext& context, bool hidesImpliedCode = true)
 		: stackParameters(stackParams(&analyzed.dartFn, context)),
-		cfg(cfgOf(analyzed, context, stackParameters, writesAwaitFor)),
+		cfg(cfgOf(analyzed, context, stackParameters, hidesImpliedCode)),
 		ssa(ssaOf(cfg, analyzed, context, stackParameters)),
 		code(cfg, analyzed, ssa.reaching) {}
 
@@ -22,13 +22,20 @@ private:
 		return BuildSsaAnnotations(cfg, analyzed, stackParameters.offsetOfParam, context.unboxedRecordReturns, context.argumentsOfDispatchCall);
 	}
 
-	static FunctionCfg cfgOf(AnalyzedFnData& analyzed, const DecompilationContext& context, const StackParams& stackParameters, bool writesAwaitFor) {
+	static FunctionCfg cfgOf(AnalyzedFnData& analyzed, const DecompilationContext& context, const StackParams& stackParameters, bool hidesImpliedCode) {
 		auto cfg = FunctionCfg::Build(analyzed);
-		if (!writesAwaitFor || !cfg.HasCatchBlock() || !cfg.HasLoop() || cfg.IsIrreducible())
+		if (!hidesImpliedCode || cfg.IsIrreducible())
 			return cfg;
-		const auto ssa = ssaOf(cfg, analyzed, context, stackParameters);
-		if (auto loops = FindAwaitForLoops(FunctionInstructions(cfg, analyzed, ssa.reaching)); !loops.empty())
-			cfg.HideCodeImpliedBy(std::move(loops));
+		if (cfg.HasCatchBlock() && cfg.HasLoop()) {
+			const auto ssa = ssaOf(cfg, analyzed, context, stackParameters);
+			if (auto loops = FindAwaitForLoops(FunctionInstructions(cfg, analyzed, ssa.reaching)); !loops.empty())
+				cfg.HideCodeImpliedBy(std::move(loops));
+		}
+		if (analyzed.dartFn.AsyncMarker().ends_with('*')) {
+			const auto ssa = ssaOf(cfg, analyzed, context, stackParameters);
+			if (auto yields = FindYields(FunctionInstructions(cfg, analyzed, ssa.reaching)); !yields.empty())
+				cfg.HideCodeImpliedBy(std::move(yields));
+		}
 		return cfg;
 	}
 };

@@ -103,7 +103,7 @@ std::vector<AsmInput> AsmWriter::inputsOf(ILInstr* il) const {
 		const auto held = reaching.possiblyReadRegisterAt.find({ il->Start(), reg });
 		return held != reaching.possiblyReadRegisterAt.end() ? held->second : nullptr;
 	};
-	if (il->Kind() == ILInstr::Return && !code.Function().IsKnownToReturnNothing()) {
+	if (il->Kind() == ILInstr::Return && !code.Function().HasOnlyReturnsWithoutValue()) {
 		SsaValue* returned = reaching.returnOf.at(il->Start());
 		const bool isKnown = returned->kind != SsaValue::Clobbered && returned->kind != SsaValue::LiveIn;
 		for (const auto reg : isKnown ? std::vector<int>{ returned->var.reg } : std::vector<int>{ A64::Register::R0, A64::Register::V0 })

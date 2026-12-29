@@ -10,13 +10,9 @@
 
 namespace {
 
-constexpr uint32_t offsetOfIteratorField(int index) {
-	return dart::kWordSize + index * dart::kCompressedWordSize - dart::kHeapObjectTag;
-}
-
-constexpr uint32_t kSubscription = offsetOfIteratorField(1);
-constexpr uint32_t kStateData = offsetOfIteratorField(2);
-constexpr uint32_t kHasValue = offsetOfIteratorField(3);
+constexpr uint32_t kSubscription = OffsetInGenericClass(1);
+constexpr uint32_t kStateData = OffsetInGenericClass(2);
+constexpr uint32_t kHasValue = OffsetInGenericClass(3);
 
 bool readsOrChangesField(ILInstr* il) {
 	return il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField || (callsOrStoresField(il) && il->Kind() != ILInstr::Return);

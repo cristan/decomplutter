@@ -732,7 +732,7 @@ void BodyEmitter::writeReturn(int block, std::vector<DartStatement>& out) {
 		return;
 	}
 	returned.instructionAddrs.insert(retAddr->second);
-	if (code.Function().IsKnownToReturnNothing()) {
+	if (code.Function().HasOnlyReturnsWithoutValue()) {
 		returned.text = ReturnWithoutValue;
 		out.push_back(std::move(returned));
 		return;

@@ -59,7 +59,7 @@ private:
 		const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 	std::string annotationOf(const AsmText& asmText);
 	FunctionCode functionCode(FunctionCode result, DecompilationContext& context, const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf,
-		const Captures& captures, std::vector<DartFunction*> enclosing, bool writesAwaitFor = true);
+		const Captures& captures, std::vector<DartFunction*> enclosing, bool hidesImpliedCode = true);
 	std::unordered_map<const DartFunction*, FunctionCode> codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 		const std::function<std::optional<DartCode>(DartFunction&, const SignatureClues&)>& declarationOf);
 	void rewriteCallersOfLostMethods(const std::vector<DartFunction*>& functions, std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, DecompilationContext& context,

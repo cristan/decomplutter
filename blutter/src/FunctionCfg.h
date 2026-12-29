@@ -1,5 +1,6 @@
 #pragma once
 #include "AwaitForLoop.h"
+#include "Yield.h"
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -70,6 +71,9 @@ public:
 	// Leaves out the code that the loops' `await for` implies.
 	void HideCodeImpliedBy(std::vector<AwaitForLoop> loops);
 	const std::vector<AwaitForLoop>& AwaitForLoops() const { return awaitForLoops; }
+	// Leaves out the returns of an `async*` function whose listener has cancelled its subscription.
+	void HideCodeImpliedBy(std::vector<Yield> yields);
+	const std::vector<Yield>& Yields() const { return yields; }
 
 	bool HasLoop() const;
 	// Terminator address -> rendered taken-edge condition, for the resolved branches only.
@@ -80,7 +84,7 @@ public:
 	// only for reducible control flow.
 	bool IsIrreducible() const { return isIrreducible; }
 
-	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to, or code that an `await for` implies.
+	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to, or code that an `await for` or `yield` implies.
 	bool NeedsNoDart(int block) const { return blocksWithoutDart.contains(block); }
 
 	bool HasCatchBlock() const { return !reachableCallsInTry.empty(); }
@@ -123,6 +127,7 @@ private:
 	void computeDominators();
 	void ComputeIpdom();
 	bool hasIrreducibleCycle() const;
+	void hideEdges(const std::set<std::pair<int, int>>& edges);
 
 	std::vector<CfgBlock> blocks;
 	uint64_t end = 0;
@@ -132,6 +137,7 @@ private:
 	bool isIrreducible = false;
 	std::unordered_set<int> blocksWithoutDart;
 	std::vector<AwaitForLoop> awaitForLoops;
+	std::vector<Yield> yields;
 	std::vector<ReachableCallInTry> reachableCallsInTry;
 	std::unordered_set<int> throwingStubCallBlocks;
 	std::unordered_set<uint64_t> skippableAddrs;

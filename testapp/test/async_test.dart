@@ -86,4 +86,44 @@ void main() {
   test('deferred import', () async {
     expect(await deferredImport(), 'Online, Naam, Apparaatnaam');
   });
+
+  test('yield in sync*', () {
+    expect(syncGenerator(4), [0, 1, 4, 9]);
+    expect(syncGenerator(4), isA<Iterable<int>>());
+  });
+
+  test('yield* of an iterable', () {
+    expect(syncGeneratorDelegating(4), [0, 0, 1, 4, 9]);
+  });
+
+  test('a captured parameter that sync* copies for each iterator', () {
+    final numbers = syncGeneratorChangingCapturedParameter(443, (change) => change());
+    expect(numbers, [444]);
+    expect(numbers, [444]);
+  });
+
+  test('yield in a closure', () {
+    expect(syncGeneratorInClosure(443, 446)(), [443, 444, 445]);
+  });
+
+  test('yield in async*', () async {
+    expect(await asyncGenerator(3).toList(), [0, 2, 4]);
+    expect(await asyncGenerator(443).first, 0);
+    expect(asyncGenerator(3), isA<Stream<int>>());
+  });
+
+  test('yield* of a stream', () async {
+    expect(await asyncGeneratorDelegating(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)])).toList(), [0, 886, 106634]);
+  });
+
+  test('yield and return in an await for', () async {
+    expect(await yieldInAwaitFor(Stream.fromFutures([fetchNumber(80), fetchNumber(443)]), 1024).toList(), [320, 1772, 1024]);
+    expect(await yieldInAwaitFor(Stream.fromFutures([fetchNumber(80), fetchNumber(53317)]), 1024).toList(), [320]);
+  });
+
+  test('yield in a try', () async {
+    expect(await yieldInTryCatch(Stream.fromFutures([fetchNumber(443)])).toList(), [886]);
+    final failing = returnFromAwaitFor(Stream.fromFutures([fetchNumber(443)]), 1024);
+    expect(await yieldInTryCatch(Stream.fromFutures([failing])).toList(), [-1]);
+  });
 }

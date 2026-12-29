@@ -684,6 +684,11 @@ public:
 	A64::Register addressReg;
 };
 
+// Returns the `offset` that loads and stores of a generic class's field have. Its first field, number 0, holds its type arguments.
+constexpr uint32_t OffsetInGenericClass(int fieldNumber) {
+	return dart::kWordSize + fieldNumber * dart::kCompressedWordSize - dart::kHeapObjectTag;
+}
+
 class LoadFieldInstr : public ILInstr {
 public:
 	LoadFieldInstr(AddrRange addrRange, A64::Register dstReg, A64::Register objReg, uint32_t offset, uint8_t size, bool isKnownSmi)

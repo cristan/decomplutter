@@ -79,7 +79,7 @@ public:
 	bool IsFfi() const      { return is_ffi; }
 	bool IsStatic() const   { return is_static; }
 	bool IsGenerativeConstructor() const { return kind == CONSTRUCTOR && !is_static; }
-	bool IsKnownToReturnNothing() const;
+	bool HasOnlyReturnsWithoutValue() const;
 	// Returns `async`, `async*` or `sync*`, or an empty text for other functions.
 	std::string AsyncMarker() const;
 	// Whether it is an instance getter of an extension, which the compiler makes a static function named like `IterableDoubleExtension|get#sum`

@@ -371,10 +371,10 @@ std::unique_ptr<ReturnInstr> FunctionAnalyzer::processReturnInstr(AsmIterator& i
 		++insn;
 		return std::make_unique<ReturnInstr>(insn.Wrap(ins0_addr), "ret");
 	}
-	// An async function returns by jumping to a stub, with the value in r0.
+	// An `async` or `async*` function returns by jumping to a stub, with the value in r0.
 	if (isJumpOutOfFunction(insn))
 		if (auto* fn = app.GetFunction(insn.ops(0).imm); fn != nullptr && fn->IsStub()
-			&& (fn->AsStub()->kind == DartStub::ReturnAsyncStub || fn->AsStub()->kind == DartStub::ReturnAsyncNotFutureStub)) {
+			&& (fn->AsStub()->kind == DartStub::ReturnAsyncStub || fn->AsStub()->kind == DartStub::ReturnAsyncNotFutureStub || fn->AsStub()->kind == DartStub::ReturnAsyncStarStub)) {
 			const auto ins0_addr = insn.address();
 			setCallTarget(ins0_addr, (uint64_t)insn.ops(0).imm);
 			++insn;

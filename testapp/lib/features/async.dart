@@ -232,6 +232,52 @@ Future<String> deferredImport() async {
   return classes.gettersWithEqualCode(classes.DutchTranslations());
 }
 
+@neverInline
+Iterable<int> syncGeneratorChangingCapturedParameter(int number, void Function(void Function()) run) sync* {
+  run(() => number++);
+  yield number;
+}
+
+@neverInline
+Iterable<int> Function() syncGeneratorInClosure(int first, int limit) => () sync* {
+  for (var number = first; number < limit; number++) {
+    yield number;
+  }
+};
+
+@neverInline
+Stream<int> asyncGeneratorDelegating(Stream<int> numbers) async* {
+  yield 0;
+  yield* numbers;
+}
+
+@neverInline
+Stream<int> yieldInAwaitFor(Stream<int> numbers, int limit) async* {
+  await for (final number in numbers) {
+    if (number > limit) return;
+    yield number * 2;
+  }
+  yield limit;
+}
+
+@neverInline
+Stream<int> yieldInTryCatch(Stream<int> numbers) async* {
+  try {
+    yield await numbers.first;
+  } catch (error) {
+    yield -1;
+  }
+}
+
+@neverInline
+Stream<int> yieldInTryFinally(int value, List<int> log) async* {
+  try {
+    yield await fetchNumber(value);
+  } finally {
+    log.add(value);
+  }
+}
+
 @entryPoint
 void exerciseAsync() {
   use(awaitCall(unknown()));
@@ -269,4 +315,10 @@ void exerciseAsync() {
   use(futureWhenComplete(unknown(), unknown()));
   use(syncGeneratorDelegating(unknown()));
   use(deferredImport());
+  use(syncGeneratorChangingCapturedParameter(unknown(), unknown()));
+  use(syncGeneratorInClosure(unknown(), unknown()));
+  use(asyncGeneratorDelegating(unknown()));
+  use(yieldInAwaitFor(unknown(), unknown()));
+  use(yieldInTryCatch(unknown()));
+  use(yieldInTryFinally(unknown(), unknown()));
 }

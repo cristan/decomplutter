@@ -81,6 +81,8 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 	std::set<uint64_t> constructedAllocations;
 	for (const auto& loop : code.Cfg().AwaitForLoops())
 		operations.Add(FindStreamOf(loop, code, contexts));
+	for (const auto& yield : code.Cfg().Yields())
+		operations.Add(OperationOf(yield, code));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
 			if (SsaValue* object = ConstructedObject(code, call))
