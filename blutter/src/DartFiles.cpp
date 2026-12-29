@@ -571,7 +571,7 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 				context.argumentCountsOfFunction.emplace(dartFn, context.argumentCountsOfFunction.at(app.FunctionStartingAt(addr)->AsFunction()));
 				addParametersFromCallers(*dartFn, context);
 				nameParametersFromLast(*dartFn, context);
-				for (auto& [callAddr, passed] : countArgumentsOfDispatchCallsIn(*dartFn, app))
+				for (auto& [callAddr, passed] : countArgumentsOfCallsIn(*dartFn, app))
 					context.argumentsOfDispatchCall.insert_or_assign(callAddr, std::move(passed));
 				interpretLeftShiftsByOne(*dartFn, context);
 				functions.push_back(dartFn);

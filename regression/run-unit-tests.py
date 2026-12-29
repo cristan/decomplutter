@@ -38,6 +38,7 @@ COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d
 CAST_BEFORE_ADD = re.compile(r'^ *final (\w+) = .* as dynamic /\* X0 .*\n *\w+\.add\(\1\);', re.M)
 CALL_ON_ITERATOR_WITH_ARGUMENT = re.compile(r'^ *// (.*asm\("r0 = GDT.*, r1: iteratorResult\d*, r2: .*)', re.M)
 CHECKS_OF_DECOMPILED_TEXT = {
+    'what runApp passes on': ('../../recovered.dart', re.compile(r'^// Same code as runApp\((?:(?!^}|_runWidget\(\w+, \w+\))[\s\S])*^}', re.M)),
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
     'that either register can hold its result': ('fields.dart', re.compile(r'^  (?:\w+ )?doubleForwardedByOnlyCaller\((?:(?!^  }|asm\("ret", r0: )[\s\S])*^  }', re.M)),
     'that an element can be a double instead of an object with a double in field_8': ('loops.dart', re.compile(r'^\w+ forLoopAddingDoubles\((?:(?!^})[\s\S])*?(?<!without )\.field_8(?! /\* without).*', re.M)),

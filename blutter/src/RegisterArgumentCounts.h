@@ -10,5 +10,5 @@ class DartFunction;
 // Returns the counts of each dispatch table call, by the address of the call.
 std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsInRegisters(DartApp& app);
 
-// Returns the argument counts of the function's dispatch table calls, by the address of the call.
-std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsOfDispatchCallsIn(DartFunction& dartFn, const DartApp& app);
+// Counts the arguments of the calls in a function that is analyzed after countArgumentsInRegisters, and returns the counts of its dispatch table calls.
+std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsOfCallsIn(DartFunction& dartFn, const DartApp& app);

@@ -398,15 +398,17 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsInRegisters(Dar
 	return std::move(calls.argumentsOfDispatchCall);
 }
 
-std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsOfDispatchCallsIn(DartFunction& dartFn, const DartApp& app)
+std::unordered_map<uint64_t, ArgumentsInRegisters> countArgumentsOfCallsIn(DartFunction& dartFn, const DartApp& app)
 {
 	RecordedCalls calls;
 	const auto cfg = FunctionCfg::Build(*dartFn.GetAnalyzedData());
 	if (!cfg.IsIrreducible()) {
 		const SsaReachingDefs noReachingDefs;
-		recordDispatchCalls(dartFn, cfg, FunctionInstructions(cfg, *dartFn.GetAnalyzedData(), noReachingDefs), calls);
+		const FunctionInstructions code(cfg, *dartFn.GetAnalyzedData(), noReachingDefs);
+		recordDirectCalls(dartFn, code, calls);
+		recordDispatchCalls(dartFn, cfg, code, calls);
 	}
-	removeArgumentsCallersLack(calls.heldSinceEntry, {});
+	removeArgumentsCallersLack(calls.heldSinceEntry, calls.passingOnStackWithoutDescriptor);
 	std::ranges::for_each(calls.dispatchCallsOfSameMethod, shareArgumentCountsOnReceiver);
 	combineArgumentCountsAtOffsets(calls.dispatchCalls, app);
 	return std::move(calls.argumentsOfDispatchCall);
