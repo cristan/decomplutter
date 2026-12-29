@@ -183,6 +183,12 @@ void main() {
     expect(address.callAfterTypeTest(neverConstant<Object>(StateError('No element')), 'api/localsend/v2/info'), 'no stack trace');
   });
 
+  test('call of a static setter', () {
+    final notifier = ScanNotifier()..isScanning = true;
+    staticSetter(notifier);
+    expect(ScanNotifier.active?.scanCount, 1);
+  });
+
   test('leaves out a super constructor call that creating the object implies', () {
     final mapper = implicitSuperConstructorCall('FileInfo');
     expect(mapper.id, 'FileInfo');

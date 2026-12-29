@@ -47,8 +47,10 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	const auto functionName = [&](const DartFunction& fn) {
 		if (!fn.HasFunctionObject())
 			return fn.NameFromAddress();
-		const auto member = dart::Function::Handle(fn.Ptr()).is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
-		return member ? member->extension : &fn.Class().Library() == &library ? fn.Name() : fn.NameInOtherLibraries();
+		const auto& func = dart::Function::Handle(fn.Ptr());
+		const auto member = func.is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
+		const auto& name = &fn.Class().Library() == &library ? fn.Name() : fn.NameInOtherLibraries();
+		return member ? member->extension : func.IsSetterFunction() ? name.substr(0, name.size() - 1) : name;
 	};
 	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) && &dartCls.Library() != &library ? dartCls.NameInOtherLibraries() : dartCls.Name(); };
 	std::unordered_map<std::string, int> declarationsWithName;

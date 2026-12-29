@@ -185,6 +185,21 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 	return ClassName(cls, consumed) + "." + FunctionName(fn, consumed);
 }
 
+std::optional<std::string> DartNames::StaticSetterName(DartFunction& setter, Consumed& consumed) const {
+	const auto& cls = setter.Class();
+	const auto name = setter.Name().substr(0, setter.Name().size() - 1);
+	if (!Util::IsDartIdentifier(name) || (name.starts_with('_') && &cls.Library() != libraryOfPrivateNames))
+		return std::nullopt;
+	if (!cls.IsTopClass())
+		return Util::IsDartIdentifier(cls.Name()) ? std::optional(ClassName(cls, consumed) + "." + name) : std::nullopt;
+	if (params.KnownNames().contains(name))
+		return std::nullopt;
+	const auto prefix = prefixOf(name, cls.Library(), consumed);
+	if (prefix.empty())
+		consumed.namedFunctions.insert(&setter);
+	return prefix + name;
+}
+
 const SourceClass::PublicMember* DartNames::PublicMemberFor(const std::string& name, const DartClass& cls) const {
 	if (cls.Source() == nullptr || &cls.Library() == libraryOfPrivateNames)
 		return nullptr;

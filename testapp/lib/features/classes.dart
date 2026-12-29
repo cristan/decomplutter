@@ -800,6 +800,13 @@ class Notifier {
 }
 
 class ScanNotifier {
+  static ScanNotifier? _active;
+
+  static ScanNotifier? get active => _active;
+
+  @neverInline
+  static set active(ScanNotifier? notifier) => _active = notifier;
+
   bool _isScanning = false;
   int scanCount = 0;
 
@@ -813,6 +820,9 @@ class ScanNotifier {
     _isScanning = value;
   }
 }
+
+@neverInline
+void staticSetter(ScanNotifier notifier) => ScanNotifier.active = notifier;
 
 String windowTitle(String app, String page) => _joined(app, page);
 
@@ -961,6 +971,8 @@ void exerciseClasses() {
   use(lateFinalFieldAssignment(Upload(unknown()), unknown()));
   lateFinalFieldAssignedTwice(Upload(unknown()), unknown(), unknown());
   use(superConstructorCall(unknown()));
+  staticSetter(unknown());
+  use(ScanNotifier.active?.scanCount);
   use(implicitSuperConstructorCall(unknown()).subtypes);
   use(implicitSuperConstructorCall(unknown()).id);
   use(implicitSuperConstructorCallInTry(unknown())?.id);

@@ -82,6 +82,7 @@ private:
 	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
 	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.
 	std::optional<DartCall> staticCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
+	std::optional<DartCall> staticSetterCall(DartFunction& fn, CallInstr* call, const DartNames& calleeNames, Consumed& consumed);
 
 	// Returns the Dart of a direct call to an instance method, getter or setter, such as `(arg0 / 1000.0).toStringAsFixed(1)`, `arg0.isFirst` or `arg0.text = arg1`.
 	// The receiver comes in r1.

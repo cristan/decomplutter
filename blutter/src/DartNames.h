@@ -62,6 +62,7 @@ public:
 	std::string FunctionName(const DartFunction& fn, Consumed& consumed) const;
 	// Returns how Dart names a static method or top-level function, such as `Uri.parse` or `runApp`.
 	std::optional<std::string> StaticFunctionName(DartFunction& fn, Consumed& consumed) const;
+	std::optional<std::string> StaticSetterName(DartFunction& setter, Consumed& consumed) const;
 
 	// Returns null when the library of the decompiled function can name the static member itself, or when no single public one forwards to it.
 	const SourceClass::PublicMember* PublicMemberFor(const std::string& name, const DartClass& cls) const;

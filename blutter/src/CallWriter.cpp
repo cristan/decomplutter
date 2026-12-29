@@ -230,6 +230,8 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
 			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, calleeNames, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
 		}
+		if (func.IsSetterFunction() && func.is_static())
+			return staticSetterCall(fn, call, calleeNames, consumed);
 		isGetter = func.IsGetterFunction();
 		if ((func.kind() != dart::UntaggedFunction::kRegularFunction && !isGetter) || !func.is_static())
 			return std::nullopt;
@@ -249,6 +251,16 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 	if (!name)
 		return std::nullopt;
 	return DartCall{ isGetter ? DartText(*name) : *name + arguments.ArgumentPart(fn, call, consumed) };
+}
+
+std::optional<DartCall> CallWriter::staticSetterCall(DartFunction& fn, CallInstr* call, const DartNames& calleeNames, Consumed& consumed) {
+	Consumed setterConsumed;
+	const auto name = calleeNames.StaticSetterName(fn, setterConsumed);
+	const auto passed = name ? arguments.ArgumentsOf(fn, call, setterConsumed) : std::nullopt;
+	if (!passed || passed->arguments.size() != 1)
+		return std::nullopt;
+	consumed.merge(setterConsumed);
+	return DartCall{ *name + " = " + passed->arguments[0].text };
 }
 
 std::optional<DartCall> CallWriter::GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
