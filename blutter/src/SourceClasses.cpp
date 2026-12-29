@@ -254,8 +254,11 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 			cls->publicFactories[parts[1]] = { parts[2], parts[3], parts[4] };
 		else if (parts[0] == "public constant")
 			cls->publicConstants[parts[1]] = { parts[2], parts[3] };
-		else if (parts[0] == "argument")
-			method->parameters.push_back({ { parts[1], parts[2], !parts[3].empty(), !parts[4].empty() }, !parts[5].empty(), parts[6], parts[7] });
+		else if (parts[0] == "argument") {
+			std::istringstream fields(parts[8]);
+			method->parameters.push_back({ { parts[1], parts[2], !parts[3].empty(), !parts[4].empty() }, !parts[5].empty(), parts[6], parts[7],
+				parts[8] != "unknown" ? std::optional(std::set<std::string>(std::istream_iterator<std::string>(fields), {})) : std::nullopt });
+		}
 		else if (parts[0] == "type")
 			cls->libraryOfType.emplace(parts[1], parts[2]);
 		else if (parts[0] == "constructor")

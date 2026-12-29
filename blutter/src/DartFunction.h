@@ -116,6 +116,9 @@ public:
 	void AddTypePassedIn(const ArgumentPlace& place, const DartClass& type) { typesPassedIn[place].insert(&type); }
 	// Returns the types of the values that calls are seen to pass there. They can pass values of other types too.
 	std::set<const DartClass*> TypesPassedIn(const ArgumentPlace& place) const;
+	// By register, the fields in which it puts the argument it gets there, or something made from it, in the form of SourceClass::MethodParameter::reachedFields.
+	const std::map<int, std::set<std::string>>& FieldsReachedByArguments() const { return fieldsReachedByArguments; }
+	void SetFieldsReachedByArguments(std::map<int, std::set<std::string>> fields) { fieldsReachedByArguments = std::move(fields); }
 	int DirectCallCount() const { return directCallCount; }
 	// The function that this `fn_0x...` is a copy of, if the app has its name.
 	const DartFunction* NamedFunction() const { return namedFunction; }
@@ -166,6 +169,7 @@ private:
 	std::set<const DartClass*> classesWithLostMethod;
 	const DartClass* classOfReturnType = nullptr;
 	std::map<ArgumentPlace, std::set<const DartClass*>> typesPassedIn;
+	std::map<int, std::set<std::string>> fieldsReachedByArguments;
 	int directCallCount = 0;
 	bool makesDirectCallOrCreatesObject = false;
 	const DartFunction* namedFunction = nullptr;

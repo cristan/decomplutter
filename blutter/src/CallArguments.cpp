@@ -554,21 +554,24 @@ std::vector<std::string> CallArguments::sourceNamesOf(ILInstr* call, std::span<c
 	const auto* method = called != nullptr ? sourceOfFunctionWithNamedParameters(*called) : nullptr;
 	if (method == nullptr)
 		return {};
-	std::vector<std::set<const DartClass*>> types;
+	std::vector<PassedArgument> arguments;
 	const auto addArgument = [&](std::set<const DartClass*> knownTypes, SsaValue* value) {
 		if (const auto* cls = value != nullptr ? values.Types().ClassOfArgument(value) : nullptr)
 			knownTypes.insert(cls);
-		types.push_back(std::move(knownTypes));
+		arguments.push_back({ std::move(knownTypes) });
 	};
+	const auto& fieldsReached = called->FieldsReachedByArguments();
 	for (const auto reg : registers) {
 		if (reg.IsDecimal())
-			types.push_back({ code.App().GetClass(dart::kDoubleCid) });
+			arguments.push_back({ { code.App().GetClass(dart::kDoubleCid) } });
 		else
 			addArgument(called->TypesPassedIn({ false, (int)reg }), code.ArgumentIn(call, reg));
+		if (const auto reached = fieldsReached.find((int)reg); reached != fieldsReached.end())
+			arguments.back().reachedFields = reached->second;
 	}
 	for (const int slot : stackSlots)
 		addArgument(called->TypesPassedIn({ true, *code.SlotOfFirstStackArgument(call) - slot }), valueInStackSlot(call, slot));
-	return namesOfPositionalArguments(*method, types).value_or(std::vector<std::string>{});
+	return namesOfPositionalArguments(*method, arguments).value_or(std::vector<std::string>{});
 }
 
 std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOf(DartFunction& fn, ILInstr* call, Consumed& consumed) {

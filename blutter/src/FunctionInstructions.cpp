@@ -88,6 +88,12 @@ const DartApp& FunctionInstructions::App() const {
 	return analyzed.app;
 }
 
+A64::Register FunctionInstructions::ArgumentRegisterOf(const SsaValue& value) const {
+	if (value.kind == SsaValue::Param && value.paramIndex < Params().NumParam())
+		return Params()[value.paramIndex].paramReg;
+	return value.kind == SsaValue::LiveIn && !value.var.slot ? A64::Register{ (A64::Register::Value)value.var.reg } : A64::Register{};
+}
+
 bool FunctionInstructions::IsTypeArgumentCount(const SsaValue* value) const {
 	if (value->kind != SsaValue::LiveIn || !Params().typeArgumentCountLoadAddr)
 		return false;

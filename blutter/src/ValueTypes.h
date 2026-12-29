@@ -14,6 +14,7 @@ class FunctionContexts;
 class FunctionInstructions;
 class Operations;
 struct DecompilationContext;
+struct PassedArgument;
 struct SsaReachingDefs;
 struct SsaValue;
 
@@ -70,7 +71,7 @@ private:
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classOfReceiver(const GdtCallInstr* call);
 	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call);
-	std::vector<std::set<const DartClass*>> typesOfArgumentsAfterReceiver(const GdtCallInstr* call);
+	std::vector<PassedArgument> argumentsAfterReceiver(const GdtCallInstr* call);
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	const dart::AbstractType& declaredTypeOfParameter(SsaValue* value) const;

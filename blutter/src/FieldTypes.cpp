@@ -1,8 +1,10 @@
 #include "pch.h"
 #include "FieldTypes.h"
 #include "ArgumentNames.h"
+#include "CodeAnalyzer.h"
 #include "DartApp.h"
 #include "DartLiterals.h"
+#include "FunctionAnalysis.h"
 #include "FunctionInstructions.h"
 #include "VarValue.h"
 #include "il.h"
@@ -135,3 +137,92 @@ void FieldAndArgumentTypes::RecordTypesOfCallResults()
 				cls->AddTypeStoredInField(offset, *type);
 	}
 }
+
+#ifndef NO_CODE_ANALYSIS
+// Returns the values that the instruction reads, null for those that aren't known.
+static std::vector<SsaValue*> valuesReadBy(ILInstr* il, const FunctionInstructions& code, CodeAnalyzer& analyzer)
+{
+	std::vector<SsaValue*> values;
+	const auto& uses = code.Reaching().useOf;
+	for (auto use = uses.lower_bound({ il->Start(), 0 }); use != uses.end() && use->first.first < il->End(); ++use)
+		values.push_back(use->second);
+	if (const auto* callee = calledFunction(il))
+		for (const auto reg : ArgumentRegistersReadBy(analyzer.MachineCodeOf(*callee), code.App()))
+			values.push_back(code.ArgumentIn(il, reg));
+	for (int slot = code.SlotOfFirstStackArgument(il).value_or(-1); slot >= 0; --slot)
+		if (const auto read = code.ReadOfStackArgument(il, slot))
+			values.push_back(code.ValueReadAt(read->addr, read->reg));
+	return values;
+}
+
+// Returns, by register, the fields in which the function puts the argument it gets there, or something made from it.
+static std::map<int, std::set<std::string>> fieldsReachedByArguments(const FunctionInstructions& code, CodeAnalyzer& analyzer)
+{
+	std::vector<std::pair<std::string, SsaValue*>> valuesOfFields;
+	std::map<SsaValue*, std::vector<SsaValue*>> contentsOfObject;
+	for (const auto& il : code.AnalyzedData().il_insns) {
+		if (il->Kind() == ILInstr::StoreArrayElement) {
+			const auto* store = static_cast<StoreArrayElementInstr*>(il.get());
+			contentsOfObject[code.ValueReadAt(store->Start(), store->arrReg)].push_back(code.ValueReadAt(store->Start(), store->valReg));
+		}
+		if (il->Kind() != ILInstr::StoreField)
+			continue;
+		const auto* store = static_cast<StoreFieldInstr*>(il.get());
+		SsaValue* value = code.ValueReadAt(store->Start(), store->valReg);
+		SsaValue* object = code.ValueReadAt(store->Start(), store->objReg);
+		const bool isThis = object != nullptr && code.Function().IsGenerativeConstructor() && code.ArgumentRegisterOf(*object) == A64::Register::R1;
+		const auto* cls = isThis ? &code.Function().Class() : object != nullptr ? code.ClassOfObjectCreatedBy(code.DefinitionOf(object)) : nullptr;
+		if (!isThis)
+			contentsOfObject[object].push_back(value);
+		if (const auto* field = cls != nullptr ? cls->SourceField((int32_t)store->offset + dart::kHeapObjectTag) : nullptr)
+			valuesOfFields.emplace_back((isThis ? "" : cls->Name()) + "." + field->name, value);
+	}
+	std::map<ILInstr*, std::vector<SsaValue*>> valuesReadByInstruction;
+	std::map<int, std::set<std::string>> fieldsOfRegister;
+	for (const auto& [field, stored] : valuesOfFields) {
+		std::set<SsaValue*> madeFrom{ nullptr };
+		for (std::vector<SsaValue*> pending{ stored }; !pending.empty();) {
+			SsaValue* value = pending.back() != nullptr ? finalReplacement(pending.back()) : nullptr;
+			pending.pop_back();
+			if (!madeFrom.insert(value).second)
+				continue;
+			if (const auto reg = code.ArgumentRegisterOf(*value); reg.IsSet())
+				fieldsOfRegister[(int)reg].insert(field);
+			std::ranges::copy(value->operands, std::back_inserter(pending));
+			std::ranges::copy(contentsOfObject[value], std::back_inserter(pending));
+			if (auto* definition = code.DefinitionOf(value)) {
+				const auto [known, isNew] = valuesReadByInstruction.try_emplace(definition);
+				if (isNew)
+					known->second = valuesReadBy(definition, code, analyzer);
+				std::ranges::copy(known->second, std::back_inserter(pending));
+			}
+		}
+	}
+	return fieldsOfRegister;
+}
+
+void recordFieldsReachedByArguments(DartApp& app, DecompilationContext& context)
+{
+	std::set<DartFunction*> functionsCalledInDartFolder;
+	for (auto* fn : app.AllFunctions())
+		if (fn->GetAnalyzedData() != nullptr)
+			for (const auto& il : fn->GetAnalyzedData()->il_insns)
+				if (auto* callee = calledFunction(il.get()))
+					functionsCalledInDartFolder.insert(callee);
+	CodeAnalyzer analyzer(app);
+	for (auto* fn : functionsCalledInDartFolder) {
+		if (sourceOfFunctionWithNamedParameters(*fn) == nullptr)
+			continue;
+		const bool isInDartFolder = fn->GetAnalyzedData() != nullptr;
+		analyzer.Analyze(*fn);
+		if (fn->GetAnalyzedData() == nullptr)
+			continue;
+		for (const auto& il : fn->GetAnalyzedData()->il_insns)
+			if (il->Kind() == ILInstr::GdtCall)
+				context.argumentsOfDispatchCall.try_emplace(il->Start());
+		fn->SetFieldsReachedByArguments(fieldsReachedByArguments(FunctionAnalysis(*fn->GetAnalyzedData(), context).code, analyzer));
+		if (!isInDartFolder)
+			fn->SetAnalyzedData(nullptr);
+	}
+}
+#endif // NO_CODE_ANALYSIS

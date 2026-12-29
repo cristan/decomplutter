@@ -19,6 +19,13 @@ BINARY_PRECEDENCE = {'??': 1, '||': 2, '&&': 3, '==': 4, '!=': 4, '<': 5, '>': 5
                      '|': 6, '^': 7, '&': 8, '<<': 9, '>>': 9, '+': 10, '-': 10, '*': 11, '/': 11, '~/': 11, '%': 11}
 
 
+# By parameter, the arguments and fields its value goes to,
+# such as `('ButtonStyle', 'padding')`, `('super', 0)` or, for one of `this`, `('', 'padding')`.
+Destinations = dict[str, set[tuple]]
+# Of a value that can go anywhere.
+UNKNOWN = {('?', '')}
+
+
 class UnsupportedSyntax(Exception):
     pass
 
@@ -59,6 +66,7 @@ class Constructor:
     is_external: bool = False
     native_name: str | None = None
     used_names: set[str] = field(default_factory=set)
+    destinations: Destinations = field(default_factory=dict)
     # What a factory returns when it does nothing else, or what body_testing_override returns.
     returned_expression: tuple | None = None
 
@@ -87,6 +95,7 @@ class Function:
     # The name by which the VM finds the function's native code, such as `DateTime_currentTimeMicros`, if it has any.
     native_name: str | None
     used_names: set[str]
+    destinations: Destinations
 
     @property
     def returns_with_null_check(self) -> bool:
@@ -119,6 +128,9 @@ class Declaration:
     def constructor_named(self, name: str) -> Constructor | None:
         return self.constructors.get('' if name == 'new' else name)
 
+    def creator_named(self, name: str) -> Constructor | None:
+        return next((creator for creator in [*self.constructors.values(), *self.factories] if creator.name == name), None)
+
 
 @dataclass
 class Import:
@@ -138,6 +150,8 @@ class Library:
     functions: list[Function] = field(default_factory=list)
     # The names of typedefs of function types, such as `VoidCallback`.
     function_types: set[str] = field(default_factory=set)
+    # The types that other typedefs name, such as `WidgetStatePropertyAll<T>` by `MaterialStatePropertyAll`.
+    named_types: dict[str, str] = field(default_factory=dict)
     names: set[str] = field(default_factory=set)
 
 
@@ -306,7 +320,7 @@ class Parser:
     def file(self) -> None:
         while self.token.kind != 'end':
             native_name = self.native_name()
-            if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(self.function_type_definition) \
+            if not self.try_parse(self.directive) and not self.try_parse(self.class_declaration) and not self.try_parse(self.type_definition) \
                     and not self.try_parse(lambda: self.constant_declaration(self.library)) and not self.try_parse(lambda: self.function(self.library, native_name)):
                 self.skip_body()
 
@@ -336,16 +350,18 @@ class Parser:
             (self.library.imports if keyword == 'import' else self.library.exports).append(directive)
         return True
 
-    def function_type_definition(self) -> bool:
+    def type_definition(self) -> bool:
         self.expect('typedef')
         name = self.name()
         if self.is_next('<'):
             self.type_arguments()
         self.expect('=')
-        if not is_function_type(self.type()):
-            raise UnsupportedSyntax('type')
+        named_type = self.type()
         self.expect(';')
-        self.library.function_types.add(name)
+        if is_function_type(named_type):
+            self.library.function_types.add(name)
+        else:
+            self.library.named_types[name] = named_type
         return True
 
     def class_declaration(self) -> bool:
@@ -437,23 +453,95 @@ class Parser:
         returned_expression = self.try_parse(self.body_returning_expression)
         if returned_expression is None:
             self.skip_body()
-        scope.functions.append(Function(name, accessor, is_static, is_abstract, is_generic, returned_type, parameters, returned_expression, native_name, self.names_since(body_start)))
+        destinations = self.destinations_since(body_start, parameters) if is_static or scope is self.library or any(parameter.is_named for parameter in parameters) else {}
+        scope.functions.append(Function(name, accessor, is_static, is_abstract, is_generic, returned_type, parameters, returned_expression, native_name, set(self.positions_since(body_start)), destinations))
         return True
 
-    def names_since(self, start: int) -> set[str]:
-        """Returns the names that the code since a token uses, except in asserts, which the compiler leaves out of an app."""
-        names = set()
+    def positions_since(self, start: int) -> dict[str, list[int]]:
+        """Returns where the code since a token uses each name, except in asserts, which the compiler leaves out of an app."""
+        positions = {}
         position = start
         while position < self.at:
             token = self.tokens[position]
             if token.text == 'assert':
                 position = self.tokens[position + 1].closing
-            elif token.kind == 'name':
-                names.add(token.text)
-            elif token.kind == 'string' and '$' in token.text:
-                names.update(re.findall(r'\w+', token.text))
+            for name in [token.text] if token.kind == 'name' else re.findall(r'\w+', token.text) if token.kind == 'string' and '$' in token.text else []:
+                positions.setdefault(name, []).append(position)
             position += 1
-        return names
+        return positions
+
+    def destinations_since(self, start: int, parameters: list[Parameter]) -> Destinations:
+        positions = self.positions_since(start)
+        destinations = {}
+        for parameter in parameters:
+            found = destinations[parameter.name] = set()
+            names = [parameter.name]
+            for name in names:
+                for position in positions.get(name, []):
+                    found |= self.destinations_at(position, start)
+                names += {target for callee, target in found if callee == ''}.difference(names)
+        return destinations
+
+    def destinations_at(self, position: int, start: int) -> set[tuple[str, str | int]]:
+        """Returns the destinations of the value at a token, where `('', name)` can also be a local variable."""
+        previous, following = self.tokens[position - 1].text, self.tokens[position + 1].text
+        if previous in ('.', '?.') or following == '=' or (following == ':' and previous in ('(', ',')):
+            return set()
+        destinations = set()
+        is_in_block = False
+        while True:
+            opening = next((before for before in range(position - 1, start - 1, -1) if self.tokens[before].closing > position), start - 1)
+            bracket = self.tokens[opening].text if opening >= start else '{'
+            statement = []
+            positional = 0
+            at = opening + 1
+            while at < position:
+                token = self.tokens[at]
+                if token.text == '<':
+                    end_of_function, self.at = self.at, at
+                    self.try_parse(self.type_arguments_of_expression)
+                    at, self.at = max(self.at, at + 1), end_of_function
+                    continue
+                if token.text in (',', ';') or (token.text == '{' and bracket == '{'):
+                    positional += token.text == ',' and [other.text for other in statement[1:2]] != [':']
+                    statement = []
+                else:
+                    statement.append(token)
+                at = max(token.closing, at) + 1
+            texts = [token.text for token in statement]
+            is_block = opening < start or (bracket == '{' and self.is_block(opening))
+            if is_in_block:
+                if not is_block or (texts and texts[0] not in ('if', 'else', 'for', 'while', 'switch', 'try', 'catch', 'finally', ':', 'async')):
+                    return UNKNOWN
+            elif '..' in texts or ('=' in texts and not is_block):
+                return UNKNOWN
+            elif is_block:
+                if '=' in texts:
+                    target = re.fullmatch(r'(?:.* )?(this \. |(?<!\. ))([\w$]+)( [^\w. ]+)*', ' '.join(texts[:texts.index('=')]))
+                    if target is None:
+                        return UNKNOWN
+                    destinations.add(('', target[2]))
+                elif not {'return', '=>', 'throw', 'super', 'this'}.intersection(texts) and texts not in (['if'], ['while']) and not (following == ';' and texts):
+                    # Any other statement, such as a call, can store the value anywhere.
+                    return UNKNOWN
+            elif bracket == '(':
+                callee = re.sub('<.*>', '', re.search(r'(?:[\w.]|<[\w<>,.? ]*>)*$', self.source[max(0, self.tokens[opening].start - 200):self.tokens[opening].start])[0])
+                if callee.startswith('.'):
+                    return UNKNOWN
+                if callee not in ('', 'if', 'for', 'while', 'switch', 'return'):
+                    destinations.add((callee, texts[0] if texts[1:2] == [':'] else positional))
+            if opening < start:
+                return destinations
+            is_in_block |= is_block
+            position = opening
+
+    def is_block(self, opening: int) -> bool:
+        at = opening + 1
+        while at < self.tokens[opening].closing:
+            if self.tokens[at].text == ';':
+                return True
+            at = max(self.tokens[at].closing, at) + 1
+        return False
 
     def operator_name(self) -> str:
         start = self.at
@@ -556,7 +644,10 @@ class Parser:
                 else self.try_parse(self.body_returning_expression) or self.try_parse(self.body_testing_override)
             if constructor.returned_expression is None:
                 self.skip_body()
-            constructor.used_names = {parameter.name for parameter in constructor.parameters} if redirects else self.names_since(body_start)
+            redirected = re.sub('<.*>', '', self.source[self.tokens[body_start + 1].start:self.tokens[self.at - 1].start])
+            constructor.used_names = {parameter.name for parameter in constructor.parameters} if redirects else set(self.positions_since(body_start))
+            constructor.destinations = {parameter.name: {(redirected, parameter.name if parameter.is_named else index)} for index, parameter in enumerate(constructor.parameters)} if redirects \
+                else self.destinations_since(body_start, constructor.parameters)
             declaration.factories.append(constructor)
             return True
         if self.take(':'):
@@ -568,7 +659,14 @@ class Parser:
             end = self.token.closing
             self.expect('{')
             self.at = end + 1
-        constructor.used_names = self.names_since(body_start) | {parameter.name for parameter in constructor.parameters if parameter.target}
+        constructor.used_names = set(self.positions_since(body_start)) | {parameter.name for parameter in constructor.parameters if parameter.target}
+        constructor.destinations = self.destinations_since(body_start, constructor.parameters)
+        superclass_constructor = f'super.{constructor.super_name}' if constructor.super_name else 'super'
+        passed_in_order = [parameter.name for parameter in constructor.parameters if parameter.target == 'super' and not parameter.is_named]
+        for parameter in constructor.parameters:
+            if parameter.target:
+                constructor.destinations[parameter.name].add(('', parameter.name) if parameter.target == 'this'
+                                                             else (superclass_constructor, parameter.name if parameter.is_named else passed_in_order.index(parameter.name)))
         declaration.constructors[constructor.name] = constructor
         return True
 

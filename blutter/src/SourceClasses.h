@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -67,6 +68,9 @@ struct SourceClass {
 		bool isNamed;
 		std::string libraryOfClass;
 		std::string className;
+		// The fields that its value ends up in, such as `ButtonStyle.padding`, or `.padding` for one of `this`.
+		// Has no value when not all are known.
+		std::optional<std::set<std::string>> reachedFields;
 	};
 	struct Method {
 		bool isStatic;

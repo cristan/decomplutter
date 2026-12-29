@@ -121,27 +121,27 @@ std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiver
 	if (members.size() < 2)
 		return members;
 	const auto& methods = table.TargetsAt(call->Offset()).methods;
-	const auto typesOfArguments = typesOfArgumentsAfterReceiver(call);
+	const auto arguments = argumentsAfterReceiver(call);
 	std::erase_if(members, [&](const DispatchedMember& member) {
 		return !member.isGetterOrTearOff && std::ranges::none_of(methods.at(member), [&](dart::FunctionPtr method) {
 			const auto* source = code.App().GetClass(dart::Function::Handle(method).Owner().untag()->id())->SourceMethod(member.name);
-			return source == nullptr || mayTake(*source, typesOfArguments);
+			return source == nullptr || mayTake(*source, arguments);
 		});
 	});
 	return members;
 }
 
-std::vector<std::set<const DartClass*>> ValueTypes::typesOfArgumentsAfterReceiver(const GdtCallInstr* call) {
-	std::vector<std::set<const DartClass*>> types;
+std::vector<PassedArgument> ValueTypes::argumentsAfterReceiver(const GdtCallInstr* call) {
+	std::vector<PassedArgument> arguments;
 	const auto passed = decompilationContext.argumentsOfDispatchCall.find(call->Start());
 	if (passed == decompilationContext.argumentsOfDispatchCall.end())
-		return types;
+		return arguments;
 	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(passed->second.MinInCpuRegisters()) | std::views::drop(1)) {
 		SsaValue* argument = code.ArgumentIn(call, A64::Register{ reg });
 		const auto* cls = argument != nullptr ? ClassOfArgument(argument) : nullptr;
-		types.push_back(cls != nullptr ? std::set{ cls } : std::set<const DartClass*>{});
+		arguments.push_back({ cls != nullptr ? std::set{ cls } : std::set<const DartClass*>{} });
 	}
-	return types;
+	return arguments;
 }
 
 const DartClass* ValueTypes::declaredClassOfResult(const GdtCallInstr* call) {

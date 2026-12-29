@@ -81,11 +81,9 @@ void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& 
 // Records whether the parameters hold ints or objects, and returns that by the value of each parameter.
 static std::map<const SsaValue*, IntEvidence*> recordEvidenceOfParameters(const FunctionInstructions& code)
 {
-	const auto& params = code.Params();
 	std::map<const SsaValue*, IntEvidence*> evidenceOfParameter;
 	for (const auto& value : code.Reaching().pool) {
-		const auto reg = value->kind == SsaValue::Param && value->paramIndex < params.NumParam() ? params.params[value->paramIndex].paramReg
-			: value->kind == SsaValue::LiveIn && !value->var.slot ? A64::Register{ (A64::Register::Value)value->var.reg } : A64::Register{};
+		const auto reg = code.ArgumentRegisterOf(*value);
 		if (!reg.IsSet())
 			continue;
 		auto& evidence = code.Function().ArgumentsFromCallers().intEvidence[(int)reg];

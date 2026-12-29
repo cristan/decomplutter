@@ -133,7 +133,8 @@ std::unique_ptr<ILInstr> FunctionAnalyzer::processCallLeafRuntime(AsmIterator& i
 		const A64::Register tmp_target_reg = insn.ops(0).reg;
 		++insn;
 
-		INSN_ASSERT(GetThreadLeafFunction(thr_offset));
+		if (!GetThreadLeafFunction(thr_offset))
+			return nullptr;
 
 		std::vector<std::unique_ptr<MoveRegInstr>> movesBeforeCall;
 		while (true) {

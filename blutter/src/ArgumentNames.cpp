@@ -22,30 +22,44 @@ std::vector<SourceClass::MethodParameter> parametersInPassedOrder(const SourceCl
 	return parameters;
 }
 
+std::string classOfField(const std::string& field) {
+	return field.substr(0, field.find('.'));
+}
+
 // The compiler drops parameters that are unused or always the same constant.
-std::vector<const SourceClass::MethodParameter*> firstFits(auto&& candidates, auto&& typesOfArguments) {
-	std::vector<const SourceClass::MethodParameter*> fits;
-	auto types = typesOfArguments.begin();
+std::vector<const SourceClass::MethodParameter*> firstFits(auto&& candidates, auto&& arguments) {
+	std::set<std::string> classesSetInSource;
 	for (const auto& parameter : candidates)
-		if (types != typesOfArguments.end() && std::ranges::all_of(*types, [&](const DartClass* type) { return parameter.MayHoldValueOf(*type); })) {
+		for (const auto& field : parameter.reachedFields.value_or(std::set<std::string>{}))
+			classesSetInSource.insert(classOfField(field));
+	const auto mayHold = [&](const SourceClass::MethodParameter& parameter, const PassedArgument& argument) {
+		return std::ranges::all_of(argument.types, [&](const DartClass* type) { return parameter.MayHoldValueOf(*type); })
+			&& (!parameter.reachedFields || std::ranges::all_of(argument.reachedFields, [&](const std::string& field) {
+				return parameter.reachedFields->contains(field) || !classesSetInSource.contains(classOfField(field));
+			}));
+	};
+	std::vector<const SourceClass::MethodParameter*> fits;
+	auto argument = arguments.begin();
+	for (const auto& parameter : candidates)
+		if (argument != arguments.end() && mayHold(parameter, *argument)) {
 			fits.push_back(&parameter);
-			++types;
+			++argument;
 		}
 	return fits;
 }
 
 }  // namespace
 
-bool mayTake(const SourceClass::Method& method, const std::vector<std::set<const DartClass*>>& typesOfArguments) {
-	return firstFits(parametersInPassedOrder(method), typesOfArguments).size() == typesOfArguments.size();
+bool mayTake(const SourceClass::Method& method, const std::vector<PassedArgument>& arguments) {
+	return firstFits(parametersInPassedOrder(method), arguments).size() == arguments.size();
 }
 
-std::optional<std::vector<std::string>> namesOfPositionalArguments(const SourceClass::Method& method, const std::vector<std::set<const DartClass*>>& typesOfArguments) {
+std::optional<std::vector<std::string>> namesOfPositionalArguments(const SourceClass::Method& method, const std::vector<PassedArgument>& arguments) {
 	const auto parameters = parametersInPassedOrder(method);
-	const auto first = firstFits(parameters, typesOfArguments);
-	auto last = firstFits(parameters | std::views::reverse, typesOfArguments | std::views::reverse);
+	const auto first = firstFits(parameters, arguments);
+	auto last = firstFits(parameters | std::views::reverse, arguments | std::views::reverse);
 	std::ranges::reverse(last);
-	if (first.size() != typesOfArguments.size() || first != last)
+	if (first.size() != arguments.size() || first != last)
 		return std::nullopt;
 	std::vector<std::string> names;
 	for (const auto* parameter : first)

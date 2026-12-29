@@ -165,6 +165,7 @@ class DartSource:
         self.sdk_files = vm_library_files(sdk_lib_dir)
         self.flutter_dir = flutter_dir
         self.libraries: dict[str, Library] = {}
+        self.known_fields_set_by: dict[tuple[str, str, str, str | int], frozenset[tuple[str, str]] | None] = {}
 
     def files_of(self, uri: str) -> list[str]:
         if uri in self.sdk_files:
@@ -210,7 +211,7 @@ class DartSource:
 
     @staticmethod
     def declared_in(library: Library, name: str):
-        return library.declarations.get(name) or library.constants.get(name) or name in library.function_types or any(function.name == name for function in library.functions)
+        return library.declarations.get(name) or library.constants.get(name) or name in library.function_types or library.named_types.get(name) or any(function.name == name for function in library.functions)
 
     def imported(self, library: Library, directives: list[Import], name: str, visited: set[str]):
         """Returns the declaration or constant that imports or exports of a library give a name, and its library."""
@@ -246,8 +247,8 @@ class DartSource:
     def resolve_type(self, library: Library, type_name: str):
         """Returns the declaration of the class that a type such as `ui.Image?` names in a library, True for a typedef of a function type, or None when Flutter and the Dart SDK lack it."""
         prefix, _, name = type_name.split('<')[0].removesuffix('?').rpartition('.')
-        declared, _ = self.resolve(library, name, prefix or None)
-        return declared
+        declared, declaring_library = self.resolve(library, name, prefix or None)
+        return self.resolve_type(declaring_library, declared) if isinstance(declared, str) else declared
 
     def class_named(self, library: Library, type_name: str) -> Declaration | None:
         declared = self.resolve_type(library, type_name)
@@ -311,6 +312,57 @@ class DartSource:
 
     def type_of_parameter(self, declaration: Declaration, constructor: Constructor, parameter: Parameter) -> str:
         return self.library_and_type_of_parameter(declaration, constructor, parameter)[1]
+
+    def fields_reached(self, library: Library, declaration: Declaration | None, destinations: set[tuple[str, str | int]]) -> frozenset[tuple[str, str]] | None:
+        """Returns the fields that a value with these destinations ends up in, by the object's class, which is empty for `this`, or None when unknown."""
+        reached = set()
+        for callee, target in destinations:
+            first_name, _, names_after = callee.partition('.')
+            class_name, _, name = callee.rpartition('.')
+            class_of_object = ''
+            is_setter = callee == '' and declaration and any(function.accessor == 'set' and function.name == target for cls in self.layers(declaration) or [declaration] for function in cls.functions)
+            if callee == '?' or is_setter:
+                return None
+            if callee == '':
+                reached.add(('', target))
+                continue
+            if first_name in ('super', 'this'):
+                owner = declaration if first_name == 'this' else self.class_named(library, declaration.superclass)
+                name = names_after
+            elif owner := self.class_named(library, callee):
+                name = ''
+                class_of_object = owner.name
+            elif owner := self.class_named(library, class_name):
+                class_of_object = owner.name
+            elif not class_name and declaration and any(function.name == name for function in declaration.functions):
+                owner = declaration
+            further = self.fields_set_by(owner.library.uri if owner else library.uri, owner.name if owner else '', name, target)
+            if further is None:
+                return None
+            reached |= {(cls or class_of_object, field_name) for cls, field_name in further}
+        return frozenset(reached)
+
+    def fields_set_by(self, uri: str, class_name: str, name: str, argument: str | int) -> frozenset[tuple[str, str]] | None:
+        key = (uri, class_name, name, argument)
+        if key not in self.known_fields_set_by:
+            # A function that calls itself finds this.
+            self.known_fields_set_by[key] = None
+            self.known_fields_set_by[key] = self.find_fields_set_by(*key)
+        return self.known_fields_set_by[key]
+
+    def find_fields_set_by(self, uri: str, class_name: str, name: str, argument: str | int) -> frozenset[tuple[str, str]] | None:
+        library = self.library(uri)
+        declaration = library.declarations[class_name] if class_name else None
+        called = (declaration.creator_named(name) if declaration else None) \
+            or next((function for function in (declaration or library).functions if function.name == name and (function.is_static or declaration is None)), None)
+        if called is None or (isinstance(called, Constructor) and called.is_external):
+            return None
+        positional = [parameter.name for parameter in called.parameters if not parameter.is_named]
+        # A call passes a parameter such as `{this._reviver}` as `reviver:`.
+        parameter = positional[argument] if isinstance(argument, int) else argument if argument in called.destinations else '_' + argument
+        reached = self.fields_reached(library, declaration, called.destinations[parameter])
+        # The fields without a class are local variables of a function.
+        return frozenset(field for field in reached if field[0]) if reached is not None and isinstance(called, Function) else reached
 
     def default_of(self, declaration: Declaration, constructor: Constructor, parameter: Parameter):
         declared_type = self.type_of_parameter(declaration, constructor, parameter)
@@ -519,23 +571,25 @@ def constructor_lines(source: DartSource, declaration: Declaration, constructor:
     return lines + [('value', text_of(value)) for value in created.values]
 
 
-def method_lines(source: DartSource, name: str, returned_type: str, modifier: str, has_fixed_parameters: bool, parameters: list[tuple[Parameter, Library, str]], used_names: set[str]) -> list[tuple]:
+def method_lines(source: DartSource, name: str, returned_type: str, modifier: str, has_fixed_parameters: bool, parameters: list[tuple[Parameter, Library, str]], used_names: set[str], fields_reached: dict[str, frozenset[tuple[str, str]] | None]) -> list[tuple]:
     used = [parameter for parameter, _, _ in parameters if parameter.name in used_names]
     lines = [('method', name, returned_type, modifier, 'fixed' if has_fixed_parameters else '', str(sum(parameter.is_required for parameter in used)), str(len(used)))]
     for parameter, library, declared_type in parameters:
         is_function = source.is_type_of_functions(library, declared_type)
         cls = source.class_named(library, declared_type) if not is_function else None
         lines.append(('argument', parameter.name.removeprefix('_') if parameter.is_named else parameter.name, declared_type, 'object' if source.is_never_null(library, declared_type) else '',
-                      'function' if is_function else '', 'named' if parameter.is_named else '', cls.library.uri if cls else '', cls.name if cls else ''))
+                      'function' if is_function else '', 'named' if parameter.is_named else '', cls.library.uri if cls else '', cls.name if cls else '',
+                      'unknown' if (fields := fields_reached.get(parameter.name)) is None else ' '.join(sorted(f'{class_name}.{field}' for class_name, field in fields))))
     return lines
 
 
-def function_lines(source: DartSource, library: Library, functions: list[Function]) -> list[tuple]:
+def function_lines(source: DartSource, library: Library, functions: list[Function], declaration: Declaration | None = None) -> list[tuple]:
     lines = []
     for function in functions:
         has_fixed_parameters = not function.is_generic and all(parameter.is_required and not parameter.is_named for parameter in function.parameters)
         parameters = [(parameter, library, parameter.type) for parameter in function.parameters]
-        lines += method_lines(source, function.name + ('=' if function.accessor == 'set' else ''), function.type, 'static' if function.is_static else 'abstract' if function.is_abstract else '', has_fixed_parameters, parameters, function.used_names)
+        fields_reached = {name: source.fields_reached(library, declaration, destinations) for name, destinations in function.destinations.items()}
+        lines += method_lines(source, function.name + ('=' if function.accessor == 'set' else ''), function.type, 'static' if function.is_static else 'abstract' if function.is_abstract else '', has_fixed_parameters, parameters, function.used_names, fields_reached)
     return lines
 
 
@@ -696,13 +750,14 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
                               'function' if source.is_type_of_functions(library, declared.type) else ''))
             for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
-            lines += function_lines(source, library, declaration.functions)
+            lines += function_lines(source, library, declaration.functions, declaration)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 parameters = [(parameter, *source.library_and_type_of_parameter(declaration, constructor, parameter)) for parameter in constructor.parameters]
-                lines += method_lines(source, declaration.name + ('.' + constructor.name if constructor.name else ''), '', '', False, parameters, constructor.used_names)
+                fields_reached = {name: source.fields_reached(library, declaration, destinations) for name, destinations in constructor.destinations.items()}
+                lines += method_lines(source, declaration.name + ('.' + constructor.name if constructor.name else ''), '', '', False, parameters, constructor.used_names, fields_reached)
             types = [declared.type for declared in declaration.fields] + [method.type for method in declaration.functions] \
                 + [parameter.type for method in declaration.functions for parameter in method.parameters]
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):

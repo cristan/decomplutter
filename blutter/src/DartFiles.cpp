@@ -11,6 +11,7 @@
 #include "DartSignature.h"
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
+#include "FieldTypes.h"
 #include "FunctionCode.h"
 #include "MixinMembers.h"
 #include "ParameterNames.h"
@@ -618,6 +619,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			!clues.closureName.empty() ? clues.closureName : closureName(dartFn, numberedNameOfClosure), overriddenSignature(dartFn, app, isObfuscated), *app.TypeDb());
 	};
 #ifndef NO_CODE_ANALYSIS
+	recordFieldsReachedByArguments(app, context);
 	auto codeOfFunction = codeWrittenByProcesses(functions, context, declarationOf);
 	rewriteCallersOfLostMethods(functions, codeOfFunction, context, declarationOf);
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);

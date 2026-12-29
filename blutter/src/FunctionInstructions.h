@@ -205,6 +205,8 @@ public:
 	bool CapturesContext(ILInstr* closureAllocation) const;
 	// Returns nothing when the instruction creates no closure or when the closure isn't known.
 	std::optional<CreatedClosure> ClosureCreatedBy(ILInstr* il) const;
+	// Returns the register in which the function gets the value from its callers, unset when it gets it in no register.
+	A64::Register ArgumentRegisterOf(const SsaValue& value) const;
 	// Returns the value that the register has when the function is called, or null when it isn't known.
 	SsaValue* ArgumentIn(const ILInstr* call, A64::Register reg) const { return ValueOf({ call->Start(), reg }); }
 	SsaValue* ValueOf(const RegisterRead& read) const;
