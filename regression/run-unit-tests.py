@@ -55,7 +55,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function adds 1 to the loop variable': ('collections.dart', re.compile(r'^\w+ fixedSizeCopyInLoop\((?:(?!^}| \+ 0x1  ; ssa r\d+=phi@)[\s\S])*^}', re.M)),
     'that the function writes 8080': ('collections.dart', re.compile(r'^\w+ byteDataWrite\((?:(?!^}|\b8080\b(?! /\*))[\s\S])*^}', re.M)),
     'that the constructor passes on both type arguments': ('type_system.dart', re.compile(r'^  factory DatedLabel\.withoutDate\((?:(?!^  }|<Y0, Y1> of <typeArguments>)[\s\S])*^  }', re.M)),
-    'that the function casts to the second type argument': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bX1\b)[\s\S])*^}', re.M)),
+    'that the function casts to an int': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bas int\b)[\s\S])*^}', re.M)),
     'that neither call passes an argument': ('type_system.dart', re.compile(r'^\w+ areaCalledTwice\((?:(?!^})[\s\S])*?(?:, r2: |maybe )', re.M)),
     'that a finally also runs when the listener of the stream cancels': ('async.dart', re.compile(r'^\S+ yieldInTryFinally\((?:(?!^}|YieldAsyncStar)[\s\S])*^}', re.M)),
     'which function holds the label of the search field': ('widgets.dart', re.compile(r'^\S+ openFileSearch\((?:(?!^}|FileSearch\(\) /\* constant arguments may be in fn_)[\s\S])*^}', re.M)),

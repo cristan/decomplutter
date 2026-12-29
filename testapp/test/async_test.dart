@@ -71,6 +71,14 @@ void main() {
     expect(received, [1.0]);
   });
 
+  test('await for over events of a generic type', () async {
+    final received = <List<String>>[];
+    await awaitForOverLists(Stream.value(['receive']), received);
+    expect(received, [
+      ['receive'],
+    ]);
+  });
+
   test('a closure that keeps the event of its own round of an await for', () async {
     final readers = <int Function()>[];
     await awaitForWithCapturedEvent(Stream.fromFutures([fetchNumber(443), fetchNumber(53317)]), readers);

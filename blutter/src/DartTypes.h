@@ -66,6 +66,7 @@ public:
 	virtual std::set<const DartClass*> NamedClasses() const = 0;
 
 	bool IsType() const { return kind == Kind::Type; }
+	bool IsTypeParameter() const { return kind == Kind::TypeParam; }
 	bool IsRecordType() const { return kind == Kind::RecordType; }
 
 	DartType* AsType() {
@@ -79,6 +80,10 @@ public:
 	DartTypeParameter* AsTypeParameter() {
 		ASSERT(kind == TypeParam);
 		return reinterpret_cast<DartTypeParameter*>(this);
+	}
+	const DartTypeParameter* AsTypeParameter() const {
+		ASSERT(kind == TypeParam);
+		return reinterpret_cast<const DartTypeParameter*>(this);
 	}
 	DartFunctionType* AsFunctionType() {
 		ASSERT(kind == FunctionType);
@@ -157,6 +162,9 @@ protected:
 class DartTypeParameter : public DartAbstractType {
 public:
 	DartTypeParameter() = delete;
+
+	bool IsOfClass() const { return isClassTypeParam; }
+	size_t Index() const { return index; }
 
 	virtual std::string ToString() const;
 	virtual std::optional<std::string> ToDartSyntax(const DartTypeScope& scope) const;

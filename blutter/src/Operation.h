@@ -87,20 +87,22 @@ public:
 	std::optional<DartText> WriteSupertype(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	std::vector<SsaValue*> ReadValues() const { return holder ? holder->ReadValues(code) : std::vector<SsaValue*>{}; }
 	const DartAbstractType& Type() const { return type; }
-	const LoadFieldInstr* TypeArgumentsLoad() const { return typeArgumentsLoad; }
+	// Returns null when the type arguments aren't read from a field, or when no comment must name where they come from.
+	const SsaValue* LoadedTypeArguments() const { return loadedTypeArguments; }
+	// Returns the instructions that are written as part of the type.
+	const std::set<uint64_t>& TypeArgumentAddrs() const { return typeArgumentAddrs; }
 	// Returns null when the type arguments are of the function or of `this`, or when they are only in a register.
 	const SsaValue* ObjectWithTypeArguments() const { return holder && holder->isObject ? code.ValueOf(holder->read) : nullptr; }
 
 private:
-	CheckedType(const FunctionInstructions& code, const DartAbstractType& type, DartTypeScope scope, std::set<uint64_t> functionTypeArgumentAddrs, const LoadFieldInstr* typeArgumentsLoad, std::optional<TypeArgumentsHolder> holder)
-		: code(code), type(type), scope(std::move(scope)), functionTypeArgumentAddrs(std::move(functionTypeArgumentAddrs)), typeArgumentsLoad(typeArgumentsLoad), holder(holder) {}
+	CheckedType(const FunctionInstructions& code, const DartAbstractType& type, DartTypeScope scope, std::set<uint64_t> typeArgumentAddrs, const SsaValue* loadedTypeArguments, std::optional<TypeArgumentsHolder> holder)
+		: code(code), type(type), scope(std::move(scope)), typeArgumentAddrs(std::move(typeArgumentAddrs)), loadedTypeArguments(loadedTypeArguments), holder(holder) {}
 
 	const FunctionInstructions& code;
 	const DartAbstractType& type;
 	DartTypeScope scope;
-	std::set<uint64_t> functionTypeArgumentAddrs;
-	// Null when the type arguments aren't read from a field, or when no comment must name where they come from.
-	const LoadFieldInstr* typeArgumentsLoad;
+	std::set<uint64_t> typeArgumentAddrs;
+	const SsaValue* loadedTypeArguments;
 	// Set when a comment must name where the type arguments come from.
 	std::optional<TypeArgumentsHolder> holder;
 

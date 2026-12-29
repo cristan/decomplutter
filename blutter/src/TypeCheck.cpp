@@ -10,6 +10,16 @@
 
 std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, FunctionContexts& contexts) {
 	SsaValue* typeArguments = code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg });
+	const auto* parameter = type.IsTypeParameter() ? type.AsTypeParameter() : nullptr;
+	// A nullable parameter such as `X0?` would lose its `?`.
+	if (parameter != nullptr && parameter->IsOfClass() && !parameter->IsNullable()) {
+		if (const auto argument = TypeArgumentInstantiatedAt(code, typeArguments, parameter->Index())) {
+			if (auto checked = At(code, argument->callAddr, argument->type, contexts)) {
+				checked->typeArgumentAddrs.insert(argument->instructionAddrs.begin(), argument->instructionAddrs.end());
+				return checked;
+			}
+		}
+	}
 	auto* typeArgumentsLoad = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr;
 	const auto* thisClass = contexts.ThisClass();
 	const bool usesTypeArgumentsOfThis = thisClass != nullptr && typeArgumentsLoad != nullptr && (int32_t)typeArgumentsLoad->offset + dart::kHeapObjectTag == thisClass->TypeArgumentsOffset()
@@ -29,7 +39,7 @@ std::optional<CheckedType> CheckedType::At(const FunctionInstructions& code, uin
 		return std::nullopt;
 	const TypeArgumentsHolder holder = typeArgumentsLoad != nullptr ? TypeArgumentsHolder{ { (uint64_t)typeArgumentsLoad->Start(), typeArgumentsLoad->objReg }, true }
 		: TypeArgumentsHolder{ { checkAddr, A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg } }, false };
-	return code.ValueOf(holder.read) != nullptr ? std::optional(CheckedType(code, type, scope, functionTypeArgumentAddrs, typeArgumentsLoad, holder)) : std::nullopt;
+	return code.ValueOf(holder.read) != nullptr ? std::optional(CheckedType(code, type, scope, functionTypeArgumentAddrs, typeArgumentsLoad != nullptr ? typeArguments : nullptr, holder)) : std::nullopt;
 }
 
 std::optional<DartText> CheckedType::Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
@@ -54,7 +64,7 @@ std::optional<DartText> CheckedType::WriteSupertype(const ValueWriter& writeValu
 }
 
 std::string CheckedType::textIn(DartTypeScope typeScope, const ClassNameWriter& writeClassName, Consumed& consumed) const {
-	consumed.instructions.insert(functionTypeArgumentAddrs.begin(), functionTypeArgumentAddrs.end());
+	consumed.instructions.insert(typeArgumentAddrs.begin(), typeArgumentAddrs.end());
 	typeScope.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
 	return type.ToDartSyntax(typeScope).value();
 }
@@ -89,7 +99,7 @@ bool TypeCheck::ChecksElementTypeOf(const SsaValue* list) const {
 bool TypeCheck::ChecksTypeArgumentOfCallThatReturned(const FunctionInstructions& code, const SsaValue* list) const {
 	auto* call = code.InstructionOfKindAt<CallInstr>(list->defAddr, ILInstr::Call);
 	const auto* callee = call != nullptr ? call->GetFunction() : nullptr;
-	if (callee == nullptr || type.Type().ToDartSyntax(DartTypeScope{ .namesByIndex = true, .positionsCountSuperclasses = true }) != "X0")
+	if (callee == nullptr || test->type.ToDartSyntax(DartTypeScope{ .namesByIndex = true, .positionsCountSuperclasses = true }) != "X0")
 		return false;
 	const auto read = callee->IsStub() ? RegisterRead{ list->defAddr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } } : code.ReadOfFactoryTypeArguments(call);
 	const auto* typeArguments = read ? code.ValueOf(*read) : nullptr;
@@ -176,9 +186,13 @@ static bool isReadOnlyBy(const FunctionInstructions& code, const SsaValue* value
 	return std::ranges::none_of(code.Reaching().useOf, isOtherRead) && std::ranges::none_of(code.Reaching().registerAtCall, isOtherRead) && value->users.empty();
 }
 
-static std::set<uint64_t> withLoadOfTypeArguments(const FunctionInstructions& code, std::set<uint64_t> instructionAddrs, uint64_t checkAddr, const CheckedType& type) {
-	if (type.TypeArgumentsLoad() != nullptr && isReadOnlyBy(code, code.ValueReadAt(checkAddr, A64::Register{ dart::TypeTestABI::kInstantiatorTypeArgumentsReg }), instructionAddrs))
-		instructionAddrs.insert(type.TypeArgumentsLoad()->Start());
+static std::set<uint64_t> withLoadOfTypeArguments(const FunctionInstructions& code, std::set<uint64_t> instructionAddrs, const CheckedType& type) {
+	if (const auto* loaded = type.LoadedTypeArguments()) {
+		auto readerAddrs = type.TypeArgumentAddrs();
+		readerAddrs.insert(instructionAddrs.begin(), instructionAddrs.end());
+		if (isReadOnlyBy(code, loaded, readerAddrs))
+			instructionAddrs.insert(loaded->defAddr);
+	}
 	return instructionAddrs;
 }
 
@@ -200,7 +214,7 @@ std::unique_ptr<TypeCheck> FindTypeCheck(const FunctionInstructions& code, const
 	if (const auto addrs = addrsOfNullTestBeforeCheck(code, value, *instructionAddrs, test))
 		instructionAddrs->insert(addrs->begin(), addrs->end());
 	const uint64_t statementAddr = *instructionAddrs->begin();
-	return std::make_unique<TypeCheck>(test, value, *type, withLoadOfTypeArguments(code, *instructionAddrs, test->Start(), *type), statementAddr);
+	return std::make_unique<TypeCheck>(test, value, *type, withLoadOfTypeArguments(code, *instructionAddrs, *type), statementAddr);
 }
 
 namespace {
@@ -255,10 +269,10 @@ std::unique_ptr<Operation> FindTypeValue(const FunctionInstructions& code, CallI
 	const bool isInstantiation = stub != nullptr && stub->IsStub() && stub->Name().starts_with("InstantiateType") && !stub->Name().starts_with("InstantiateTypeArguments");
 	const auto* constant = isInstantiation ? code.ConstantReadAt(call->Start(), A64::Register{ dart::InstantiationABI::kUninstantiatedTypeArgumentsReg }) : nullptr;
 	// As a value, a record type such as `(T, T)` would read as a record.
-	const auto type = constant != nullptr && !TypeIn(*constant)->IsRecordType() ? CheckedType::At(code, call->Start(), *TypeIn(*constant), contexts) : std::nullopt;
-	if (!type)
+	const auto type = constant != nullptr ? CheckedType::At(code, call->Start(), *TypeIn(*constant), contexts) : std::nullopt;
+	if (!type || type->Type().IsRecordType())
 		return nullptr;
-	return std::make_unique<TypeValue>(withLoadOfTypeArguments(code, { (uint64_t)call->Start() }, call->Start(), *type), call->Start(), *type, code.ResultOfCallAt(call->Start()));
+	return std::make_unique<TypeValue>(withLoadOfTypeArguments(code, { (uint64_t)call->Start() }, *type), call->Start(), *type, code.ResultOfCallAt(call->Start()));
 }
 
 std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, const InstanceOfInstr* test, FunctionContexts& contexts) {
@@ -266,5 +280,5 @@ std::unique_ptr<Operation> FindInstanceOf(const FunctionInstructions& code, cons
 	const auto type = CheckedType::At(code, test->Start(), test->type, contexts);
 	if (value == nullptr || !type)
 		return nullptr;
-	return std::make_unique<InstanceOfTest>(withLoadOfTypeArguments(code, { test->Start() }, test->Start(), *type), test->Start(), value, *type, code.ResultOfCallAt(test->Start()));
+	return std::make_unique<InstanceOfTest>(withLoadOfTypeArguments(code, { test->Start() }, *type), test->Start(), value, *type, code.ResultOfCallAt(test->Start()));
 }

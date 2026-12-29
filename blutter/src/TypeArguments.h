@@ -61,6 +61,15 @@ std::optional<AsyncReturnType> ReturnTypeSetUpByInitAsyncCall(const FunctionInst
 // Returns the instructions that make the type arguments at `read` from those of `object`, or nothing when they are made otherwise.
 std::optional<std::set<uint64_t>> InstructionsInstantiatingFromObject(const FunctionInstructions& code, const RegisterRead& read, const SsaValue* object);
 
+struct InstantiatedTypeArgument {
+	// The type before the code fills in its type parameters, such as `List<Y0>`.
+	const DartAbstractType& type;
+	uint64_t callAddr;
+	std::set<uint64_t> instructionAddrs;
+};
+// Returns nothing when the value doesn't hold type arguments made from constant ones.
+std::optional<InstantiatedTypeArgument> TypeArgumentInstantiatedAt(const FunctionInstructions& code, const SsaValue* value, size_t index);
+
 // Returns nothing when the object's class isn't generic.
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls);
 

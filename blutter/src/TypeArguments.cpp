@@ -374,6 +374,16 @@ std::optional<std::set<uint64_t>> InstructionsInstantiatingFromObject(const Func
 	return instantiated->instructionAddrs;
 }
 
+std::optional<InstantiatedTypeArgument> TypeArgumentInstantiatedAt(const FunctionInstructions& code, const SsaValue* value, size_t index) {
+	const auto instantiated = value != nullptr ? instantiatedTypeArguments(code, value) : std::nullopt;
+	if (!instantiated || instantiated->constant.RawTypeId() != dart::kTypeArgumentsCid)
+		return std::nullopt;
+	const auto& typeArguments = static_cast<const VarTypeArgument&>(instantiated->constant).typeArgs;
+	if (index >= typeArguments.Length())
+		return std::nullopt;
+	return InstantiatedTypeArgument{ typeArguments.At(index), instantiated->callAddr, instantiated->instructionAddrs };
+}
+
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
 	const RegisterRead read{ addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
 	return cls.NumTypeParameters() != 0 ? std::optional(PassedTypeArguments(code, contexts, read, cls.FirstTypeParameterIndex(), cls.NumTypeParameters())) : std::nullopt;

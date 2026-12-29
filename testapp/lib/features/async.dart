@@ -152,6 +152,13 @@ Future<void> awaitForOverDoubles(Stream<double> fractions, List<double> received
 }
 
 @neverInline
+Future<void> awaitForOverLists<T>(Stream<List<T>> lists, List<List<T>> received) async {
+  await for (final list in lists) {
+    received.add(list);
+  }
+}
+
+@neverInline
 Future<void> awaitForWithCapturedEvent(Stream<int> numbers, List<int Function()> readers) async {
   await for (final number in numbers) {
     readers.add(() => number);
@@ -302,6 +309,7 @@ void exerciseAsync() {
   use(breakFromAwaitForInInnerLoop(unknown(), unknown()));
   use(callAfterBreakFromAwaitFor(unknown(), unknown()));
   use(awaitForOverDoubles(unknown(), unknown()));
+  use(awaitForOverLists<String>(unknown(), unknown()));
   use(awaitForWithCapturedEvent(unknown(), unknown()));
   use(awaitForInTryCatch(unknown()));
   use(syncGenerator(unknown()));
