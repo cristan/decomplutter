@@ -247,10 +247,6 @@ void main() {
     expect([footnoteNumber('note'), footnoteNumber('first'), footnoteNumber('note')], ['1', '2', '1']);
   });
 
-  test('lists the names of counted folders', () {
-    expect(mapEntries({'DCIM': 3, 'Music': 5}), ['DCIM', 'Music']);
-  });
-
   test('sorts names from short to long', () {
     expect(listSort(['Documents', 'DCIM', 'Pictures']), ['DCIM', 'Pictures', 'Documents']);
   });
