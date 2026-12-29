@@ -483,6 +483,9 @@ void typedListParameterIndexAssignment(Uint8List bytes, int index, int byte) => 
 int typedListParameterOrAssignment(Int16List samples, int index, int bits) => samples[index] |= bits;
 
 @neverInline
+double constantListOfDoubles(int index) => const [0.015176349177441876, 0.045529047532325624, 0.07588174588720938][index] * 2;
+
+@neverInline
 int listElementAtLargeOffset(List<int> codes) => codes[62];
 
 @neverInline
@@ -673,6 +676,7 @@ void exerciseCollections() {
   use(packet.twoBytesReadAtIndex(unknown()));
   packet.fourBytesWritten(unknown());
   use(packet.fourBytesReadAtTwoOffsets());
+  use(constantListOfDoubles(unknown()));
   use(listElementAtLargeOffset(longListLiteral()));
   use(typedListElementsAtLargeOffset(unknown()));
   use(listIndexAfterHigherIndex(listFilledIndexAssignment(unknown()), unknown()));

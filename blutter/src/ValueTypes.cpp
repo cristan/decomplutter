@@ -11,6 +11,7 @@
 #include "FunctionInstructions.h"
 #include "IntCalculation.h"
 #include "LateFieldRead.h"
+#include "ListAccess.h"
 #include "Operation.h"
 #include "SourceClasses.h"
 #include "Ssa.h"
@@ -295,7 +296,7 @@ bool ValueTypes::UnboxesDouble(const LoadFieldInstr& load) {
 }
 
 bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
-	if (code.IsBoxedDouble(object))
+	if (code.IsBoxedDouble(object) || isElementOfConstantDoubleList(object))
 		return true;
 	if (auto* load = code.FieldLoadOf(object))
 		if (const auto captured = contexts.VariableAt(load))
@@ -325,4 +326,15 @@ bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
 	}
 	const auto* callee = calledFunction(definition);
 	return callee != nullptr && (callee->MayReturnBoxedDouble() || (!callee->CallableFunctionsWithItsCode().empty() && std::ranges::all_of(callee->CallableFunctionsWithItsCode(), returnsDouble)));
+}
+
+bool ValueTypes::isElementOfConstantDoubleList(SsaValue* object) const {
+	ILInstr* load = code.DefinitionOf(object);
+	const auto element = load != nullptr ? ElementAccessedBy(code, load) : std::nullopt;
+	const SsaValue* array = element ? code.ValueReadAt(load->Start(), element->arrReg) : nullptr;
+	const auto* constant = array != nullptr ? code.LoadedConstant(array) : nullptr;
+	if (constant == nullptr)
+		return false;
+	const auto& list = dart::Object::Handle(constant->Instance());
+	return list.IsArray() && dart::AbstractType::Handle(dart::TypeArguments::Handle(dart::Array::Cast(list).GetTypeArguments()).TypeAtNullSafe(0)).IsDoubleType();
 }

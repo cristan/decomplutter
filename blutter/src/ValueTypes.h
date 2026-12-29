@@ -68,4 +68,5 @@ private:
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	bool isDoubleInSomeCall(SsaValue* object);
+	bool isElementOfConstantDoubleList(SsaValue* object) const;
 };

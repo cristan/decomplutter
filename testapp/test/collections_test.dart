@@ -6,6 +6,10 @@ import 'package:testapp/features/collections.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('doubles read from a constant list', () {
+    expect([constantListOfDoubles(0), constantListOfDoubles(2)], [0.03035269835488375, 0.15176349177441875]);
+  });
+
   test('list element at an offset above 255', () {
     expect(listElementAtLargeOffset(longListLiteral()), 511);
   });
