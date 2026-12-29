@@ -367,12 +367,12 @@ std::vector<DartText> textsInside(const std::vector<DartStatement>& statements, 
 			break;
 		case DartStatement::Loop:
 			texts.push_back((haveJumpWithLabelOf(statement, statement.body, around.Inside(statement)) ? std::format("loop{}: ", statement.block) : "") + (statement.value.text != DartText() ? "await for (" + statement.text + " in " + statement.value.text : "while (" + (statement.condition ? statement.condition->text : "true"))
-				+ ") {\n" + indentedTexts(statement.body, around.Inside(statement)) + "}");
+				+ (statement.body.empty() ? DartText(") {}") : ") {\n" + indentedTexts(statement.body, around.Inside(statement)) + "}"));
 			break;
 		case DartStatement::Try:
 			texts.push_back("try {\n" + indentedTexts(statement.body, around) + "}");
 			for (const auto& catchClause : statement.elseBody)
-				texts.back() += " " + catchClause.text + " {\n" + indentedTexts(catchClause.body, around) + "}";
+				texts.back() += " " + catchClause.text + (catchClause.body.empty() ? DartText(" {}") : " {\n" + indentedTexts(catchClause.body, around) + "}");
 			break;
 		case DartStatement::Case:
 		case DartStatement::Catch:

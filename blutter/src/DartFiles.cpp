@@ -509,8 +509,11 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 		}
 		code.AddReferencesOf(*dartClass.header);
 		code.text += "\n" + dartClass.header->text;
+		// dart format writes an empty body as `{}`.
+		if (members.empty())
+			code.text.pop_back();
 		// dart format has no blank line after a `{`.
-		if (members.starts_with('\n'))
+		else if (members.starts_with('\n'))
 			members.erase(0, 1);
 		code.text += Util::IndentedByTwo(members) + "}\n";
 	}
