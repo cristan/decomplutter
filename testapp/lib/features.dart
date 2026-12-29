@@ -22,3 +22,4 @@ export 'features/widgets.dart';
 export 'features/large_map.dart';
 export 'features/leaf_runtime.dart';
 export 'features/protocol_effects.dart';
+export 'features/type_check_cast.dart';
