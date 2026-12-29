@@ -223,28 +223,53 @@ std::string nameOfArg(DartFunction& dartFn, int number)
 	return analyzed != nullptr ? analyzed->params.NameOfArg(number) : FnParams{}.NameOfArg(number);
 }
 
-std::string positionalParameters(int first, int end, bool areRequired, DartFunction& dartFn, const std::map<int, std::string>& fieldParameters)
+struct ParameterList {
+	std::vector<Parameter> parameters;
+	// Such as ` /* order unknown */`.
+	std::string comment;
+};
+
+// Returns the code between the parentheses, such as `int arg0, {String? name}`.
+DartCode codeOf(const ParameterList& list)
 {
-	const auto* analyzed = dartFn.GetAnalyzedData();
-	const auto parameterWithoutField = [&](int number) {
-		// Dart requires a default value for an optional `double`.
-		const bool isDouble = areRequired && analyzed != nullptr && analyzed->params.IsUnboxedDouble(number);
-		return (isDouble ? "double " : "dynamic ") + nameOfArg(dartFn, number);
-	};
-	std::string params;
-	for (int i = first; i < end; ++i)
-		params += (i == first ? "" : ", ") + (fieldParameters.contains(i) ? fieldParameters.at(i) : parameterWithoutField(i));
-	return params;
+	DartCode code;
+	std::string closingBracket;
+	for (const auto& [type, name, defaultValueSuffix, isRequired, isNamed] : list.parameters) {
+		code.text += code.text.empty() ? "" : ", ";
+		if (closingBracket.empty() && (isNamed || !isRequired)) {
+			code.text += isNamed ? "{" : "[";
+			closingBracket = isNamed ? "}" : "]";
+		}
+		code.text += std::format("{}{}{}{}{}", isNamed && isRequired ? "required " : "", type.text, type.text.empty() ? "" : " ", name, defaultValueSuffix.text);
+		code.AddReferencesOf(type);
+		code.AddReferencesOf(defaultValueSuffix);
+	}
+	code.text += closingBracket + list.comment;
+	return code;
 }
 
-DartCode inheritedParameters(const InheritedSignature& inherited, DartFunction& dartFn)
+std::vector<Parameter> positionalParameters(int count, int requiredCount, DartFunction& dartFn, const std::map<int, std::string>& fieldParameters)
 {
-	DartCode params;
-	for (size_t i = 0; i < inherited.parameters.size(); ++i) {
-		const auto type = inherited.parameters[i].type.value_or(DartCode{});
-		params = dartCodeOf(std::format("{}{}{}{}{}", params.text, i == 0 ? "" : ", ", type.text, type.text.empty() ? "" : " ", nameOfArg(dartFn, (int)i)), { params, type });
+	const auto* analyzed = dartFn.GetAnalyzedData();
+	std::vector<Parameter> parameters;
+	for (int i = 0; i < count; ++i) {
+		const bool isRequired = i < requiredCount;
+		// Dart requires a default value for an optional `double`.
+		const bool isDouble = isRequired && analyzed != nullptr && analyzed->params.IsUnboxedDouble(i);
+		if (fieldParameters.contains(i))
+			parameters.push_back({ .name = fieldParameters.at(i), .isRequired = isRequired });
+		else
+			parameters.push_back({ .type = { isDouble ? "double" : "dynamic" }, .name = nameOfArg(dartFn, i), .isRequired = isRequired });
 	}
-	return params;
+	return parameters;
+}
+
+std::vector<Parameter> inheritedParameters(const InheritedSignature& inherited, DartFunction& dartFn)
+{
+	std::vector<Parameter> parameters;
+	for (const auto& parameter : inherited.parameters)
+		parameters.push_back({ .type = parameter.type.value_or(DartCode{}), .name = nameOfArg(dartFn, (int)parameters.size()) });
+	return parameters;
 }
 
 std::string commentOnParameters(DartFunction& dartFn, bool mayHaveMoreParameters)
@@ -257,24 +282,24 @@ std::string commentOnParameters(DartFunction& dartFn, bool mayHaveMoreParameters
 }
 
 // Returns the parameters of a function whose type the app lost.
-std::string parametersWithoutType(DartFunction& dartFn, int implicitCount, const ParametersInRegisters& inRegisters, const SignatureClues& clues)
+ParameterList parametersWithoutType(DartFunction& dartFn, int implicitCount, const ParametersInRegisters& inRegisters, const SignatureClues& clues)
 {
-	if (clues.parameterCountFromCallers)
-		return positionalParameters(0, *clues.parameterCountFromCallers - implicitCount, true, dartFn, clues.fieldParameters) + commentOnParameters(dartFn, false);
+	if (clues.parameterCountFromCallers) {
+		const int count = *clues.parameterCountFromCallers - implicitCount;
+		return { positionalParameters(count, count, dartFn, clues.fieldParameters), commentOnParameters(dartFn, false) };
+	}
 	int paramCount = inRegisters.count;
 	if (!clues.namedArgNumbers.empty())
 		paramCount = std::max(paramCount, *clues.namedArgNumbers.rbegin() + 1);
 	if (paramCount == 0)
-		return inRegisters.mayHaveMore ? "/* unknown parameters */" : "";
+		return { {}, inRegisters.mayHaveMore ? "/* unknown parameters */" : "" };
 	const int fieldCount = clues.fieldParameters.empty() ? 0 : clues.fieldParameters.rbegin()->first + 1;
 	// The constructors of a subclass don't pass the arguments that a required parameter needs.
 	const int requiredCount = clues.isOfSuperclass ? 0 : inRegisters.mayHaveMore ? fieldCount : paramCount;
-	const auto required = positionalParameters(0, requiredCount, true, dartFn, clues.fieldParameters);
-	const auto optional = positionalParameters(requiredCount, paramCount, false, dartFn, clues.fieldParameters);
-	return required + (required.empty() || optional.empty() ? "" : ", ") + (optional.empty() ? "" : "[" + optional + "]") + commentOnParameters(dartFn, inRegisters.mayHaveMore);
+	return { positionalParameters(paramCount, requiredCount, dartFn, clues.fieldParameters), commentOnParameters(dartFn, inRegisters.mayHaveMore) };
 }
 
-std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const SignatureClues& clues)
+std::optional<ParameterList> parametersWithOptionalOnes(DartFunction& dartFn, const SignatureClues& clues)
 {
 	const auto* analyzed = dartFn.GetAnalyzedData();
 	if (analyzed == nullptr)
@@ -284,19 +309,19 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 	if (!declaredFixedCount && params.ParamsBeforeOptionalOnes().size() == params.params.size())
 		return std::nullopt;
 	auto fixedArgNumbers = clues.namedArgNumbers;
-	DartCode optional;
+	std::vector<Parameter> optional;
 	for (int i = params.numFixedParam; i < params.NumParam(); ++i) {
 		const auto& param = params.params[i];
 		if (param.name.empty())
 			fixedArgNumbers.erase(*params.ArgNumber(i));
-		optional = dartCodeOf(std::format("{}{}{}dynamic {}{}", optional.text, optional.text.empty() ? "" : ", ", param.isRequired ? "required " : "",
-			param.name.empty() ? params.ArgName(i) : param.name, clues.defaultValueSuffixes[i].text), { optional, clues.defaultValueSuffixes[i] });
+		optional.push_back({ .type = { "dynamic" }, .name = param.name.empty() ? params.ArgName(i) : param.name, .defaultValueSuffix = clues.defaultValueSuffixes[i],
+			.isRequired = param.isRequired, .isNamed = params.isNamedParam });
 	}
 	const int knownFixedCount = std::max(params.numFixedParam - (params.implicitParamName ? 1 : 0), fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1);
-	const auto fixed = positionalParameters(0, declaredFixedCount.value_or(knownFixedCount), true, dartFn, clues.fieldParameters);
-	const auto separator = fixed.empty() ? "" : ", ";
-	const auto comment = commentOnParameters(dartFn, !declaredFixedCount || params.mayHaveOtherNamedParams);
-	return dartCodeOf(std::format("{}{}{}{}{}{}", fixed, separator, params.isNamedParam ? "{" : "[", optional.text, params.isNamedParam ? "}" : "]", comment), { optional });
+	const int fixedCount = declaredFixedCount.value_or(knownFixedCount);
+	auto parameters = positionalParameters(fixedCount, fixedCount, dartFn, clues.fieldParameters);
+	std::ranges::move(optional, std::back_inserter(parameters));
+	return ParameterList{ parameters, commentOnParameters(dartFn, !declaredFixedCount || params.mayHaveOtherNamedParams) };
 }
 
 }  // namespace
@@ -442,7 +467,7 @@ DartCode namelessFunctionDeclaration(DartFunction& dartFn, const SignatureClues&
 {
 	const auto returnType = clues.inferredType.value_or(DartCode{ "dynamic" });
 	const int implicitCount = dartFn.ArgumentsFromCallers().typeArgumentCount ? 1 : 0;
-	const auto params = parametersWithOptionalOnes(dartFn, clues).value_or(DartCode{ parametersWithoutType(dartFn, implicitCount, explicitParameters(dartFn), clues) });
+	const auto params = codeOf(parametersWithOptionalOnes(dartFn, clues).value_or(parametersWithoutType(dartFn, implicitCount, explicitParameters(dartFn), clues)));
 	const auto typeParameters = namelessTypeParameters(clues);
 	return dartCodeOf(std::format("{} {}{}({})", returnType.text, dartFn.NameFromAddress(), typeParameters.text, params.text), { returnType, typeParameters, params });
 }
@@ -500,7 +525,7 @@ std::optional<DartCode> typeParametersOfFunction(const DartFunction& dartFn, con
 	return typeParamList;
 }
 
-DartCode parametersWithTypes(DartFunction& dartFn, const std::vector<DartCode>& defaultValueSuffixes, const DartTypeScope& scope, DartTypeDb& typeDb)
+std::vector<Parameter> parametersWithTypes(DartFunction& dartFn, const std::vector<DartCode>& defaultValueSuffixes, const DartTypeScope& scope, DartTypeDb& typeDb)
 {
 	const auto& signatureFunc = dart::Function::Handle(functionWithType(dart::Function::Handle(dartFn.Ptr())));
 	const auto& sig = dart::FunctionType::Handle(signatureFunc.signature());
@@ -521,31 +546,19 @@ DartCode parametersWithTypes(DartFunction& dartFn, const std::vector<DartCode>& 
 		}
 		return {};
 	};
-	std::string required, optional;
-	std::set<const DartClass*> paramClasses;
+	std::vector<Parameter> parameters;
 	for (intptr_t i = numImplicit; i < sig.NumParameters(); i++) {
 		const auto& paramType = dart::AbstractType::Handle(sig.ParameterTypeAt(i));
-		auto type = isInstanceTearOff && paramType.IsNullableObjectType() ? DartCode{ "dynamic" } : dartTypeOrDynamic(paramType.ptr(), typeDb, scope);
-		if (i < numFixed || sig.HasOptionalPositionalParameters()) {
-			auto& part = i < numFixed ? required : optional;
-			part += std::format("{}{} {}", part.empty() ? "" : ", ", type.text, names[i - numImplicit]);
-		}
-		else {
-			optional += std::format("{}{}{} {}", optional.empty() ? "" : ", ", sig.IsRequiredAt(i) ? "required " : "", type.text, names[i - numImplicit]);
-		}
-		paramClasses.merge(type.namedClasses);
-		if (i >= numFixed) {
-			auto suffix = defaultValueSuffixAt((int)(i - numImplicit));
-			optional += suffix.text;
-			paramClasses.merge(suffix.namedClasses);
-		}
+		const bool isFixed = i < numFixed;
+		parameters.push_back({
+			.type = isInstanceTearOff && paramType.IsNullableObjectType() ? DartCode{ "dynamic" } : dartTypeOrDynamic(paramType.ptr(), typeDb, scope),
+			.name = names[i - numImplicit],
+			.defaultValueSuffix = isFixed ? DartCode{} : defaultValueSuffixAt((int)(i - numImplicit)),
+			.isRequired = isFixed || (sig.HasOptionalNamedParameters() && sig.IsRequiredAt(i)),
+			.isNamed = !isFixed && sig.HasOptionalNamedParameters(),
+		});
 	}
-	DartCode params{ required, paramClasses };
-	if (!optional.empty()) {
-		const auto brackets = sig.HasOptionalPositionalParameters() ? "[]" : "{}";
-		params.text += std::format("{}{}{}{}", required.empty() ? "" : ", ", brackets[0], optional, brackets[1]);
-	}
-	return params;
+	return parameters;
 }
 
 // Dart fixes how many parameters setters and operators have. Returns nothing for other functions.
@@ -562,7 +575,7 @@ std::optional<int> parameterCountOfSetterOrOperator(const dart::Function& func, 
 
 struct ReturnTypeAndParameters {
 	DartCode returnType;
-	DartCode parameters;
+	ParameterList parameters;
 };
 
 // Returns the signature of a function whose type the app lost, with `dynamic` for what the clues don't show.
@@ -583,9 +596,9 @@ ReturnTypeAndParameters returnTypeAndParametersFromClues(DartFunction& dartFn, c
 		// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
 		const auto inheritedType = inherited->returnType.value_or(returnType);
 		const bool canReturnAnyType = inheritedType.text == "void" || inheritedType.text == "dynamic";
-		return { clues.inferredType && canReturnAnyType ? returnType : inheritedType, inheritedParameters(*inherited, dartFn) };
+		return { clues.inferredType && canReturnAnyType ? returnType : inheritedType, { inheritedParameters(*inherited, dartFn) } };
 	}
-	return { returnType, DartCode{ fixedCount ? positionalParameters(0, *fixedCount, true, dartFn, {}) : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) } };
+	return { returnType, fixedCount ? ParameterList{ positionalParameters(*fixedCount, *fixedCount, dartFn, {}) } : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) };
 }
 
 std::optional<DartCode> extensionTypeConstructorDeclaration(const ExtensionMember& member, const DartCode& params)
@@ -644,8 +657,9 @@ std::optional<DartCode> dartSignature(DartFunction& dartFn, bool onlyExistsAsTea
 	if (!typeParamList)
 		return std::nullopt;
 	const auto& sig = signatureOf(dartFn);
-	auto [returnType, params] = sig.IsNull() ? returnTypeAndParametersFromClues(dartFn, name, clues, parametersOfSelector, inherited)
-		: ReturnTypeAndParameters{ dartTypeOrDynamic(sig.result_type(), typeDb, scope), parametersWithTypes(dartFn, clues.defaultValueSuffixes, scope, typeDb) };
+	auto [returnType, parameterList] = sig.IsNull() ? returnTypeAndParametersFromClues(dartFn, name, clues, parametersOfSelector, inherited)
+		: ReturnTypeAndParameters{ dartTypeOrDynamic(sig.result_type(), typeDb, scope), { parametersWithTypes(dartFn, clues.defaultValueSuffixes, scope, typeDb) } };
+	const auto params = codeOf(parameterList);
 
 	if (member && isExtensionTypeConstructor(func))
 		return extensionTypeConstructorDeclaration(*member, params);

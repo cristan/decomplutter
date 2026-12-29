@@ -27,6 +27,15 @@ struct DartCode {
 	void AddReferencesOf(const DartCode& other);
 };
 
+struct Parameter {
+	DartCode type;
+	// Such as `this.name` for one that sets a field. The type is empty then.
+	std::string name;
+	DartCode defaultValueSuffix;
+	bool isRequired = true;
+	bool isNamed = false;
+};
+
 // A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
 	DartFunction* dartFn;
