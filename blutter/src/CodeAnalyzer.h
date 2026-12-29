@@ -133,6 +133,7 @@ struct ArgumentsInRegisters {
 
 	int MinInCpuRegisters() const { return writtenCpuRegisterIndexes.empty() ? 0 : *writtenCpuRegisterIndexes.rbegin() + 1; }
 	int MinInFpuRegisters() const { return writtenFpuRegisterIndexes.empty() ? 0 : *writtenFpuRegisterIndexes.rbegin() + 1; }
+	bool AreCountsKnown() const { return MinInCpuRegisters() == maxInCpuRegisters && MinInFpuRegisters() == maxInFpuRegisters; }
 	// Returns nothing when their number isn't known,
 	// or when both doubles and other arguments may follow the first one, whose order the registers don't show.
 	std::optional<std::vector<A64::Register>> KnownRegisters() const;

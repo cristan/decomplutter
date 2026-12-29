@@ -40,10 +40,11 @@ std::optional<PassedArgumentCounts> argumentsPassedBy(const GdtCallInstr* call, 
 
 // The tree shaker never removes the parameter of a setter or an operator.
 std::optional<int> argumentCountFromKind(const dart::Function& method) {
+	const int implicitCount = (int)method.NumImplicitParameters();
 	if (method.IsGetterFunction() || method.IsImplicitGetterFunction() || method.IsMethodExtractor())
-		return 1;
+		return implicitCount;
 	if (method.IsSetterFunction() || method.IsImplicitSetterFunction())
-		return 2;
+		return implicitCount + 1;
 	const auto known = kOperators.find(method.UserVisibleNameCString());
 	return known != kOperators.end() ? std::optional(1 + known->second.argumentCount) : std::nullopt;
 }
@@ -140,10 +141,11 @@ std::optional<int> HighestArgumentCount(dart::FunctionPtr methodPtr, const DartA
 	if (const auto count = argumentCountFromKind(method))
 		return count;
 	const auto& type = dart::FunctionType::Handle(dart::Function::Handle(functionWithType(method)).signature());
+	const int implicitCount = (int)method.NumImplicitParameters();
 	if (!type.IsNull())
-		return 1 + (int)(type.NumParameters() - type.num_implicit_parameters());
+		return implicitCount + (int)(type.NumParameters() - type.num_implicit_parameters());
 	const auto* source = app.GetClass(method.Owner().untag()->id())->SourceMethod(method.UserVisibleNameCString());
-	return source != nullptr ? std::optional(1 + (int)source->parameters.size()) : std::nullopt;
+	return source != nullptr ? std::optional(implicitCount + (int)source->parameters.size()) : std::nullopt;
 }
 
 std::set<DispatchedMember> DispatchedMembers::Of(const GdtCallInstr* call, const FunctionInstructions& code, const std::unordered_map<uint64_t, ArgumentsInRegisters>& argumentsInRegisters) const {

@@ -241,30 +241,32 @@ std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegiste
 		return std::nullopt;
 	if (sig.NumParameters() == sig.num_implicit_parameters())
 		return std::vector<A64::Register>{};
+	const auto& fromCallers = fn.ArgumentsFromCallers();
 	const int implicitCount = implicitArgumentCount(fn);
 	std::vector<bool> mayBeInFpuRegister(implicitCount, false);
 	for (int i = sig.num_implicit_parameters(); i < sig.NumParameters(); ++i)
-		mayBeInFpuRegister.push_back(fn.ArgumentsFromCallers().maxInFpuRegisters != 0 && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i))));
+		mayBeInFpuRegister.push_back(fromCallers.maxInFpuRegisters != 0 && mayHoldDouble(dart::AbstractType::Handle(sig.ParameterTypeAt(i))));
 	const auto countInFpuRegisters = std::ranges::count(mayBeInFpuRegister, true);
 	const int argumentCount = sig.NumParameters() - sig.num_implicit_parameters() + implicitCount;
 	std::vector<A64::Register> registers;
-	if (analyzed != nullptr) {
+	if (analyzed != nullptr)
 		registers = analyzed->params.ArgumentRegisters();
-		// The floating-point registers come last here, while the arguments are in the order of the declaration.
-		const auto fpuRegisters = std::ranges::find_if(registers, &A64::Register::IsDecimal);
-		if (fpuRegisters != registers.end()) {
-			if ((int)registers.size() != argumentCount || registers.end() - fpuRegisters != countInFpuRegisters)
-				return std::nullopt;
-			std::vector<A64::Register> inOrder;
-			auto nextCpu = registers.begin(), nextFpu = fpuRegisters;
-			for (const bool isInFpuRegister : mayBeInFpuRegister)
-				inOrder.push_back(isInFpuRegister ? *nextFpu++ : *nextCpu++);
-			registers = std::move(inOrder);
-		}
-	}
+	else if (fromCallers.AreCountsKnown())
+		registers = fromCallers.PossibleRegisters();
 	else if (countInFpuRegisters == 0 && !code.HasStackArguments(call))
 		for (int i = 0; i < argumentCount && i < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs); ++i)
 			registers.push_back(A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[i] });
+	// The floating-point registers come last here, while the arguments are in the order of the declaration.
+	const auto fpuRegisters = std::ranges::find_if(registers, &A64::Register::IsDecimal);
+	if (fpuRegisters != registers.end()) {
+		if ((int)registers.size() != argumentCount || registers.end() - fpuRegisters != countInFpuRegisters)
+			return std::nullopt;
+		std::vector<A64::Register> inOrder;
+		auto nextCpu = registers.begin(), nextFpu = fpuRegisters;
+		for (const bool isInFpuRegister : mayBeInFpuRegister)
+			inOrder.push_back(isInFpuRegister ? *nextFpu++ : *nextCpu++);
+		registers = std::move(inOrder);
+	}
 	if ((int)registers.size() != argumentCount || !std::ranges::all_of(registers, &A64::Register::IsSet))
 		return std::nullopt;
 	registers.erase(registers.begin(), registers.begin() + implicitCount);

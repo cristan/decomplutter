@@ -52,6 +52,17 @@ bool isConstObject(Object token) => identical(token, const Object());
 @neverInline
 int objectHashCode(Object value) => value.hashCode;
 
+class SharedFiles {
+  final List<String> names;
+  SharedFiles(this.names);
+
+  @override
+  bool operator ==(Object other) => other is SharedFiles && other.names == names;
+
+  @override
+  int get hashCode => Object.hashAll(names);
+}
+
 @neverInline
 int boolHashCode(int port, bool isHttps) => port ^ isHttps.hashCode;
 
@@ -69,5 +80,6 @@ void exerciseObjects() {
   use(tokenOfUnchanged());
   use(isConstObject(unknown()));
   use(objectHashCode(unknown()));
+  use(objectHashCode(SharedFiles(unknown())));
   use(boolHashCode(unknown(), unknown()));
 }

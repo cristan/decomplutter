@@ -145,16 +145,15 @@ std::vector<A64::Register> FnParams::ArgumentRegisters() const
 
 std::optional<std::vector<A64::Register>> ArgumentsInRegisters::KnownRegisters() const
 {
-	if (MinInCpuRegisters() != maxInCpuRegisters || MinInFpuRegisters() != maxInFpuRegisters || (maxInFpuRegisters != 0 && maxInCpuRegisters > 1))
+	if (!AreCountsKnown() || (maxInFpuRegisters != 0 && maxInCpuRegisters > 1))
 		return std::nullopt;
 	return PossibleRegisters();
 }
 
 int ArgumentsInRegisters::CountBeforeStack() const
 {
-	const bool areCountsKnown = MinInCpuRegisters() == maxInCpuRegisters && MinInFpuRegisters() == maxInFpuRegisters;
 	const bool fillRegisters = maxInCpuRegisters == (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) || maxInFpuRegisters == (int)std::size(dart::DartCallingConvention::kFpuRegistersForArgs);
-	return areCountsKnown && fillRegisters ? maxInCpuRegisters + maxInFpuRegisters : 0;
+	return AreCountsKnown() && fillRegisters ? maxInCpuRegisters + maxInFpuRegisters : 0;
 }
 
 std::vector<A64::Register> ArgumentsInRegisters::CpuRegistersWithPossibleLeftovers() const

@@ -49,4 +49,10 @@ void main() {
     expect(identicalCheck(0.1, 0.1), true);
     expect(identicalCheck(1, 1.0), false);
   });
+
+  test('field passed to a function of the Dart SDK', () {
+    final hashCode = objectHashCode(SharedFiles(['logo-32.png']));
+    expect(hashCode == objectHashCode(SharedFiles(['logo-32.png'])), true);
+    expect(hashCode == objectHashCode(SharedFiles(['LocalSend'])), false);
+  });
 }

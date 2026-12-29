@@ -27,6 +27,8 @@ public:
 	// Counts each register that a function reads, or passes on untouched in a direct call to one that reads it,
 	// and all registers before it.
 	void AddReadArguments();
+	// Lowers the highest possible counts to what the declared parameters leave room for.
+	void LimitToDeclaredParameters(const DartApp& app);
 	// Adds the arguments that a function ignores, which only the arguments descriptors of its calls count.
 	static void AddDescribedArguments(const std::map<DartFunction*, int>& registerCountsInDescriptors);
 	// Lowers the highest possible counts, for registers that no called code reads. Returns whether any changed.

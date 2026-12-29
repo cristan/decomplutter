@@ -1,8 +1,10 @@
 #include "pch.h"
 #include "ArgumentCountNarrower.h"
 #include "DartApp.h"
+#include "DispatchedMembers.h"
 #include "il.h"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -134,6 +136,24 @@ void ArgumentCountNarrower::AddReadArguments()
 			for (int index = 0; index <= use.index; ++index)
 				(use.fn->ArgumentsFromCallers().*use.order->indexesWithArgument).insert(index);
 		}
+	}
+}
+
+void ArgumentCountNarrower::LimitToDeclaredParameters(const DartApp& app)
+{
+	for (auto* fn : functions) {
+		if (fn->CallableFunctionsWithItsCode().size() != 1)
+			continue;
+		const int declaredCount = HighestArgumentCount(fn->CallableFunctionsWithItsCode().front()->Ptr(), app).value_or(std::numeric_limits<int>::max());
+		auto& arguments = fn->ArgumentsFromCallers();
+		for (const auto& order : argumentRegisterOrders())
+			std::erase_if(arguments.*order.indexesWithArgument, [&](int index) { return index >= declaredCount; });
+		const int minInCpuRegisters = std::max(arguments.MinInCpuRegisters(), fn->IsStatic() ? 0 : 1);
+		const int minInFpuRegisters = arguments.MinInFpuRegisters();
+		if (minInCpuRegisters + minInFpuRegisters > declaredCount)
+			continue;
+		arguments.maxInCpuRegisters = std::min(arguments.maxInCpuRegisters, declaredCount - minInFpuRegisters);
+		arguments.maxInFpuRegisters = std::min(arguments.maxInFpuRegisters, declaredCount - minInCpuRegisters);
 	}
 }
 

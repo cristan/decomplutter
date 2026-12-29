@@ -118,6 +118,12 @@ bool EvaluationOrder::IsUsedOnceInItsLoop(const SsaValue* value) const {
 	return useAddrs.size() + std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) == 1 && std::ranges::none_of(useAddrs, isInOtherLoop);
 }
 
+bool EvaluationOrder::isReceiverOfCall(const std::pair<uint64_t, int>& callAndRegister) const {
+	const auto& [addr, reg] = callAndRegister;
+	auto* call = code.InstructionOfKindAt<CallInstr>(addr, ILInstr::Call);
+	return call != nullptr && reg == A64::Register::R1 && !call->GetFunction()->AsFunction()->IsStatic() && ConstructedObject(code, call) == nullptr && !code.HasStackArguments(call);
+}
+
 size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 	size_t readCount = std::ranges::count(value->users, nullptr, &SsaValue::replacedBy);
 	std::vector<const Operation*> readingOperations;
@@ -145,7 +151,7 @@ size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 	for (const auto* operation : readingOperations)
 		readCount += timesInDartOf(*operation, value);
 	readCount += std::ranges::count(std::views::values(code.Reaching().returnOf), value);
-	readCount += std::ranges::count_if(code.Reaching().possibleLeftovers, [&](const auto& callAndRegister) { return code.Reaching().registerAtCall.at(callAndRegister) == value; });
+	readCount += std::ranges::count_if(code.Reaching().registerAtCall, [&](const auto& held) { return held.second == value && (code.Reaching().possibleLeftovers.contains(held.first) || isReceiverOfCall(held.first)); });
 	readCount += std::ranges::count_if(code.Reaching().possiblyReadRegisterAt, [&](const auto& held) { return held.second == value && shown.addrs.contains(held.first.first); });
 	for (const SsaValue* held : operations.ValuesHeldBy(value))
 		readCount += TimesRead(held);

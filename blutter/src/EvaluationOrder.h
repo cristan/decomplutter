@@ -5,6 +5,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 class FunctionContexts;
@@ -66,6 +67,7 @@ private:
 
 	// Returns the values that the instruction, or a select after it, computes from what it reads, and that Dart writes where they are used.
 	std::vector<const SsaValue*> valuesComputedFromReadAt(uint64_t readAddr) const;
+	bool isReceiverOfCall(const std::pair<uint64_t, int>& callAndRegister) const;
 	bool isWrittenAsOperand(const ILInstr* il) const;
 	bool mayChangeBetween(uint64_t from, uint64_t to, ILInstr* load) const;
 	bool mayChangeBetween(uint64_t from, uint64_t to, LoadFieldInstr* load) const;

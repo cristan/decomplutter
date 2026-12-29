@@ -357,13 +357,15 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		}
 	};
 	removeArgumentsCallersLack();
+	ArgumentCountNarrower narrower(app, calledFunctionsWithoutAnalysis, argumentsOfDispatchCall);
+	narrower.AddReadArguments();
+	narrower.LimitToDeclaredParameters(app);
+	removeArgumentsCallersLack();
 	for (auto* dartFn : app.AllFunctions()) {
 		auto& arguments = dartFn->ArgumentsFromCallers();
 		arguments.maxPassedInCpuRegisters = arguments.maxInCpuRegisters;
 		arguments.maxPassedInFpuRegisters = arguments.maxInFpuRegisters;
 	}
-	ArgumentCountNarrower narrower(app, calledFunctionsWithoutAnalysis, argumentsOfDispatchCall);
-	narrower.AddReadArguments();
 	narrower.AddDescribedArguments(registerCountsInDescriptors);
 	// Removing unread arguments also lowers the maximum of a call that does fill the registers, which would then seem to pass all its arguments on the stack.
 	std::erase_if(passingOnStackWithoutDescriptor, [](const auto* passed) { return passed->MinInCpuRegisters() > 0; });
