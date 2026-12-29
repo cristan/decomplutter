@@ -46,6 +46,12 @@ struct FunctionDeclaration : DartCode {
 	std::vector<Parameter> parameters;
 };
 
+struct EnumDeclarations {
+	// The last value has no `,` or `;` after it.
+	std::vector<DartCode> values;
+	std::vector<DartCode> fields;
+};
+
 // A function's Dart source without indentation, in the parts that sourceWithClosures puts together.
 struct DartFunctionSource {
 	DartFunction* dartFn;

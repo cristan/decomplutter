@@ -183,6 +183,8 @@ std::string commentedFunction(const DartFunction& dartFn, const std::string& asm
 struct DartClassSource {
 	std::optional<DartCode> header;
 	std::vector<DartCode> declarations;
+	// The last one has no `,` or `;` yet.
+	std::vector<DartCode> enumValues;
 	std::vector<DartFunction*> functions;
 	std::vector<DartFunction*> functionsWithoutDart;
 	// For a mixin: the functions of classes made for a `with` that have the same Dart as one in `functions`.
@@ -229,7 +231,7 @@ DartFunction* DartDumper::wrappedFunction(const DartFunction& dartFn)
 
 struct ClassHead {
 	bool isTopLevel;
-	std::vector<DartCode> enumDeclarations;
+	EnumDeclarations enumDeclarations;
 	// Empty for a top-level class, nothing when dart/ can't declare the class.
 	std::optional<DartCode> header;
 };
@@ -259,7 +261,7 @@ struct DartFile {
 std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& head, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
 	const auto& [isTopLevel, enumDeclarations, classHeader] = head;
-	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations };
+	DartClassSource dartClass{ isTopLevel ? std::nullopt : classHeader, enumDeclarations.fields, enumDeclarations.values };
 	std::vector<DartClassSource> extensions;
 	std::unordered_map<std::string, size_t> extensionIndex;
 	const auto extensionSource = [&](const std::string& header) -> DartClassSource& {
@@ -458,8 +460,9 @@ std::set<const DartClass*> classesNamedByTypedef(const std::vector<const Functio
 		for (const auto& dartClass : dartFile.classes) {
 			if (dartClass.header)
 				addClassesNamedIn(*dartClass.header, *dartFile.library);
-			for (const auto& declaration : dartClass.declarations)
-				addClassesNamedIn(declaration, *dartFile.library);
+			for (const auto* declarations : { &dartClass.enumValues, &dartClass.declarations })
+				for (const auto& declaration : *declarations)
+					addClassesNamedIn(declaration, *dartFile.library);
 		}
 	return aliasedClasses;
 }
@@ -492,6 +495,16 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 	DartCode code;
 	for (const auto& dartClass : dartClasses) {
 		std::string members;
+		for (const auto& value : dartClass.enumValues) {
+			members += value.text + "\n";
+			code.AddReferencesOf(value);
+		}
+		if (!dartClass.enumValues.empty()) {
+			const bool hasOnlyValues = dartClass.declarations.empty() && dartClass.functions.empty() && dartClass.functionsWithoutDart.empty();
+			members.insert(members.size() - 1, hasOnlyValues ? "," : ";");
+			if (!dartClass.declarations.empty())
+				members += "\n";
+		}
 		for (const auto& declaration : dartClass.declarations) {
 			members += declaration.text + "\n";
 			code.AddReferencesOf(declaration);
@@ -555,7 +568,7 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : isDeclared ? dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls)) : std::nullopt;
-			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
+			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : EnumDeclarations{}, std::move(header) });
 		}
 	}
 	return headOfClass;

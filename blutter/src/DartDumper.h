@@ -11,6 +11,7 @@ struct ArgumentCounts;
 struct ClassHead;
 struct ClassesWithFields;
 struct DartCode;
+struct EnumDeclarations;
 struct FieldsConstructor;
 struct FunctionCode;
 struct FunctionDeclaration;
@@ -75,7 +76,7 @@ private:
 	ContextWrites contextWrites(const DartFnBase* closure, DecompilationContext& context);
 #endif
 	DartCode enumFieldValue(const dart::Instance& enumValue, int32_t offset, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
-	std::vector<DartCode> enumDeclarations(const DartClass& dartCls, const std::vector<dart::InstancePtr>& constants, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
+	EnumDeclarations enumDeclarations(const DartClass& dartCls, const std::vector<dart::InstancePtr>& constants, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId);
 
 	std::string dumpInstance(dart::Object& obj, bool simpleForm, int depth);
 	std::string dumpInstanceFields(dart::Object& obj, DartClass& dartCls, intptr_t ptr, intptr_t offset, bool simpleForm, int depth);
