@@ -45,6 +45,8 @@ public:
 	bool KeepsRegisters() const {
 		return name.find("WriteBarrier") != std::string::npos || name.find("SharedWith") != std::string::npos;
 	}
+	// Returns `async`, `async*` or `sync*` when only functions with that marker call the stub at their start, or an empty text.
+	std::string MarkerOfCallers() const;
 	bool ThrowsError() const { return name.find("ErrorSharedWith") != std::string::npos; }
 	// Returns the general-purpose registers that the stub takes its arguments in, or nothing when they aren't known.
 	virtual std::optional<std::vector<A64::Register>> ArgumentRegisters() const;

@@ -70,6 +70,15 @@ std::optional<std::vector<A64::Register>> DartStub::ArgumentRegisters() const {
 	return known != registersOfStub.end() ? std::optional(known->second) : std::nullopt;
 }
 
+std::string DartStub::MarkerOfCallers() const {
+	switch (kind) {
+	case InitAsyncStub: return "async";
+	case InitAsyncStarStub: return "async*";
+	case InitSyncStarStub: return "sync*";
+	default: return "";
+	}
+}
+
 bool DartStub::TakesObjectIn(A64::Register reg) const {
 	const auto registers = ArgumentRegisters();
 	return registers && std::ranges::count(*registers, reg) != 0 && name != "AllocateContext" && !name.starts_with("RangeError");

@@ -224,9 +224,9 @@ void FunctionStatements::writeCalls() {
 			continue;
 		}
 		if (IsInitAsyncCall(call)) {
-			if (const auto future = FutureCreatedByInitAsyncCall(code, contexts, call)) {
-				consumed.instructions.insert(future->instructionAddrs.begin(), future->instructionAddrs.end());
-				addrsNeedingNoStatement.insert(future->instructionAddrs.begin(), future->instructionAddrs.end());
+			if (const auto returned = ReturnTypeSetUpByInitAsyncCall(code, contexts, call)) {
+				consumed.instructions.insert(returned->instructionAddrs.begin(), returned->instructionAddrs.end());
+				addrsNeedingNoStatement.insert(returned->instructionAddrs.begin(), returned->instructionAddrs.end());
 			}
 			continue;
 		}

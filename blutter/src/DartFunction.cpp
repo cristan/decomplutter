@@ -268,17 +268,9 @@ bool DartFunction::IsKnownToReturnNothing() const
 static std::string asyncMarkerShownBy(ILInstr* il)
 {
 	if (il->Kind() == ILInstr::InitAsync)
-		return "async";
-	// A call of InitAsync stays a Call when the type of the Future isn't a constant.
-	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
-	if (callee == nullptr || !callee->IsStub())
-		return "";
-	switch (callee->AsStub()->kind) {
-	case DartStub::InitAsyncStub: return "async";
-	case DartStub::InitAsyncStarStub: return "async*";
-	case DartStub::InitSyncStarStub: return "sync*";
-	default: return "";
-	}
+		return static_cast<InitAsyncInstr*>(il)->stub.MarkerOfCallers();
+	// It stays a Call when the type argument isn't a constant.
+	return IsInitAsyncCall(il) ? static_cast<CallInstr*>(il)->GetFunction()->AsStub()->MarkerOfCallers() : "";
 }
 
 std::string DartFunction::AsyncMarker() const

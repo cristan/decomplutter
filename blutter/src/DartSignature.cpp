@@ -296,26 +296,23 @@ std::optional<DartCode> parametersWithOptionalOnes(DartFunction& dartFn, const S
 }  // namespace
 
 // Returns the type of the values a function returns, nullable when one of them is null,
-// or for an async function, the Future type that its InitAsync sets up.
+// or for an async function or a generator, the type that its call of InitAsync, InitAsyncStar or InitSyncStar sets up.
 std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
 {
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::InitAsync) {
-			const auto& future = static_cast<InitAsyncInstr*>(il)->ReturnType();
-			const auto text = future.ToDartSyntax(DartTypeScope{});
-			return text ? std::optional(DartCode{ *text, future.NamedClasses() }) : std::nullopt;
+			const auto& type = static_cast<InitAsyncInstr*>(il)->ReturnType();
+			const auto text = type.ToDartSyntax(DartTypeScope{});
+			return text ? std::optional(DartCode{ *text, type.NamedClasses() }) : std::nullopt;
 		}
 		if (IsInitAsyncCall(il)) {
-			const auto future = FutureCreatedByInitAsyncCall(code, contexts, il);
-			return future ? std::optional(future->type) : std::nullopt;
+			const auto returned = ReturnTypeSetUpByInitAsyncCall(code, contexts, static_cast<CallInstr*>(il));
+			return returned ? std::optional(returned->type) : std::nullopt;
 		}
 		if (il->Kind() == ILInstr::Call)
 			callAddrs.insert(il->Start());
 	}
-	// An async or generator function's returns hand values to its suspension instead of its caller.
-	if (!code.Function().AsyncMarker().empty())
-		return std::nullopt;
 	// A call made by a jump returns the callee's result straight to this function's caller.
 	for (const auto& instr : machineInstrs)
 		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))

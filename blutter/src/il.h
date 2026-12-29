@@ -394,13 +394,15 @@ public:
 
 class InitAsyncInstr : public ILInstr {
 public:
-	InitAsyncInstr(AddrRange addrRange, DartType* retType) : ILInstr(InitAsync, addrRange), retType(retType) {}
+	InitAsyncInstr(AddrRange addrRange, const DartStub& stub, DartType* retType) : ILInstr(InitAsync, addrRange), stub(stub), retType(retType) {}
 
 	virtual std::string ToString() {
-		return "InitAsync() -> " + retType->ToString();
+		return stub.Name() + "() -> " + retType->ToString();
 	}
 
 	const DartType& ReturnType() const { return *retType; }
+
+	const DartStub& stub;
 
 protected:
 	DartType* retType;
@@ -466,7 +468,8 @@ inline bool IsAwait(ILInstr* il) {
 }
 
 inline bool IsInitAsyncCall(ILInstr* il) {
-	return IsCallTo(il, "InitAsyncStub");
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	return callee != nullptr && callee->IsStub() && !callee->AsStub()->MarkerOfCallers().empty();
 }
 
 inline bool IsConditionalBranch(const ILInstr* il) {

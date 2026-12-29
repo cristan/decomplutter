@@ -65,7 +65,8 @@ public:
 	const DartDispatchTable& DispatchTable() const { return dispatchTable; }
 
 	intptr_t DartIntCid() const { return dartIntCid; }
-	intptr_t DartFutureCid() const { return dartFutureCid; }
+	// Takes a stub that async functions or generators call at their start. Returns Future, Stream or Iterable.
+	const DartClass& ClassReturnedByCallersOf(const DartStub& stub) const;
 
 private:
 	void addFunctionsOf(const DartClass& dartCls);
@@ -123,7 +124,6 @@ private:
 
 	// the dart Bulit-in type class id
 	intptr_t dartIntCid;
-	intptr_t dartFutureCid;
 
 	friend class CodeAnalyzer;
 	friend class DartDumper;

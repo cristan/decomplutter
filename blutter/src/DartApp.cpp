@@ -26,7 +26,6 @@ DartApp::DartApp(const char* path) : ppool(NULL), nativeLib(0xdeadead)
 	DartFnBase::SetLibBase(base());
 
 	dartIntCid = 0;
-	dartFutureCid = 0;
 }
 
 DartApp::~DartApp()
@@ -233,7 +232,6 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 
 		// Dart create a new class for int, double, ... (do not know why built-in is not used)
 		if (dartCls->name == "int") dartIntCid = dartCls->id;
-		else if (dartCls->name == "Future") dartFutureCid = dartCls->id;
 	}
 
 	typeDb = std::unique_ptr<DartTypeDb>(new DartTypeDb(classes));
@@ -453,6 +451,14 @@ const DartClass* DartApp::FindClass(const std::string& libraryUrl, const std::st
 {
 	const auto found = classesNamed(libraryUrl, name);
 	return found.size() == 1 ? found.front() : nullptr;
+}
+
+const DartClass& DartApp::ClassReturnedByCallersOf(const DartStub& stub) const
+{
+	const auto marker = stub.MarkerOfCallers();
+	const auto* store = dart::IsolateGroup::Current()->object_store();
+	const auto returned = marker == "async" ? store->future_class() : marker == "async*" ? store->stream_class() : store->iterable_class();
+	return *GetClass(returned.untag()->id());
 }
 
 void DartApp::PickClassNames()

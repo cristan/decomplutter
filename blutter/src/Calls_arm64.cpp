@@ -344,25 +344,26 @@ std::unique_ptr<InitAsyncInstr> FunctionAnalyzer::processInitAsyncInstr(AsmItera
 		if (fn && fn->IsStub()) {
 			const auto stub = fn->AsStub();
 			auto il = fnInfo->LastIL();
-			if (stub->kind == DartStub::InitAsyncStub && il->Kind() == ILInstr::LoadValue) {
+			if (!stub->MarkerOfCallers().empty() && il->Kind() == ILInstr::LoadValue) {
 				auto ilLoad = reinterpret_cast<LoadValueInstr*>(il);
 				INSN_ASSERT(ilLoad->dstReg == A64::Register::R0);
 				auto& item = ilLoad->GetValue();
+				const auto returnedCid = app.ClassReturnedByCallersOf(*stub).Id();
 				DartType* returnType;
 				if (item.ValueTypeId() == dart::kNullCid) {
-					// Future<Null>
-					returnType = app.TypeDb()->FindOrAdd(app.DartFutureCid(), &DartTypeArguments::Null);
+					// Such as Future<Null>
+					returnType = app.TypeDb()->FindOrAdd(returnedCid, &DartTypeArguments::Null);
 				}
 				else {
 					INSN_ASSERT(item.ValueTypeId() == dart::kTypeArgumentsCid);
 					auto typeArg = &(item.Get<VarTypeArgument>()->typeArgs);
-					returnType = app.TypeDb()->FindOrAdd(app.DartFutureCid(), typeArg);
+					returnType = app.TypeDb()->FindOrAdd(returnedCid, typeArg);
 				}
 				const auto start = il->Start();
 				fnInfo->RemoveLastIL();
 				setCallTarget(insn.address(), (uint64_t)insn.ops(0).imm);
 				++insn;
-				return std::make_unique<InitAsyncInstr>(insn.Wrap(start), returnType);
+				return std::make_unique<InitAsyncInstr>(insn.Wrap(start), *stub, returnType);
 			}
 		}
 	}

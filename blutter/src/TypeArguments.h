@@ -52,11 +52,11 @@ private:
 	std::optional<UnnamedSources> unnamedSources() const;
 };
 
-struct CreatedFuture {
+struct AsyncReturnType {
 	DartCode type;
 	std::set<uint64_t> instructionAddrs;
 };
-std::optional<CreatedFuture> FutureCreatedByInitAsyncCall(const FunctionInstructions& code, FunctionContexts& contexts, const ILInstr* call);
+std::optional<AsyncReturnType> ReturnTypeSetUpByInitAsyncCall(const FunctionInstructions& code, FunctionContexts& contexts, CallInstr* call);
 
 // Returns nothing when the object's class isn't generic.
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls);
