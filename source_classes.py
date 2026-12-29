@@ -828,7 +828,7 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             for name in sorted({name for declared_type in types for name in re.findall(r'\w+', declared_type)}):
                 declared, declaring_library = source.resolve(library, name)
                 lines.append(('type', name, declaring_library.uri if isinstance(declared, Declaration) else ''))
-            if declaration.is_abstract or declaration.kind != 'class' or not source.layers(declaration):
+            if declaration.kind != 'class' or not source.layers(declaration):
                 continue
             names_called_by_public_factories = {name for name, *_ in public_factories_of_class.get(declaration.name, [])}
             for constructor in declaration.constructors.values():

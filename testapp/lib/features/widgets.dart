@@ -104,6 +104,18 @@ class DeleteButton extends StatelessWidget {
   );
 }
 
+class AccentColor extends InheritedWidget {
+  final Color color;
+
+  const AccentColor({super.key, required this.color, required super.child});
+
+  @override
+  bool updateShouldNotify(AccentColor oldWidget) => color != oldWidget.color;
+}
+
+@neverInline
+Widget inheritedWidgetConstructor(Color color, Widget child) => AccentColor(color: color, child: child);
+
 @neverInline
 Widget statelessBuild(String name, BuildContext context) => GreetingCard(name: name, onTap: () {}).build(context);
 
@@ -272,6 +284,7 @@ Future<int?> methodChannelCall(String unit) => _channel.invokeMethod<int>('getBa
 
 @entryPoint
 void exerciseWidgets() {
+  use(inheritedWidgetConstructor(unknown(), unknown()));
   use(statelessBuild(unknown(), unknown()));
   use(statefulWidgetConstructor(unknown()));
   use(closureTestingMountedAfterAwait(unknown()));

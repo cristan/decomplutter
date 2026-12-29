@@ -506,6 +506,13 @@ ImageUpload superConstructorCallOfInlinedConstructor(int number) => ImageUpload.
 @neverInline
 ImageUpload namedSuperConstructorCallOfInlinedConstructor(int number) => ImageUpload.scan(number, extension: 'png');
 
+class MissingFileError extends StateError {
+  MissingFileError(super.message);
+}
+
+@neverInline
+StateError superConstructorOfSdkClass(String file) => MissingFileError(file);
+
 class Mapper {
   final List<String> subtypes = [];
 
@@ -988,6 +995,7 @@ void exerciseClasses() {
   use(superConstructorCall(unknown()));
   use(superConstructorCallOfInlinedConstructor(unknown()));
   use(namedSuperConstructorCallOfInlinedConstructor(unknown()));
+  use(superConstructorOfSdkClass(unknown()).message);
   use(Upload.scan(unknown()));
   staticSetter(unknown());
   use(ScanNotifier.active?.scanCount);

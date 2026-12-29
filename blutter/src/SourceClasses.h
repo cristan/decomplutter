@@ -180,3 +180,7 @@ struct SourceConstructorCall {
 // Has `field_c: value` for a field that no parameter is known to set.
 // Returns nothing when no constructor fits the values.
 std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls, const std::map<int32_t, FieldValue>& valueOfField, bool isConstant);
+
+// Returns arguments such as `child: field_c` for the class's constructor without a name.
+// Returns nothing when that constructor can't be called with the fields.
+std::optional<std::string> superArgumentsFromFields(const DartClass& superclass, const std::map<int32_t, std::string>& valueOfField, bool isConst);

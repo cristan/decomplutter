@@ -137,7 +137,8 @@ struct FieldsConstructorDeclaration {
 		bool isPositional = false;
 	};
 	bool isConst;
-	bool callsSuperFromFields;
+	// Such as `super(child: field_c)`, or empty.
+	std::string superCall;
 	std::vector<Parameter> parameters;
 };
 
@@ -362,9 +363,10 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 	}
 	const bool callsItDirectly = calledSuperConstructor != nullptr && (superclass == nullptr || superclass == &calledSuperConstructor->Class());
 	FieldsConstructorDeclaration constructor{ lostConst && calledSuperConstructor == nullptr && (superclass == nullptr || (superConstructor && superConstructor->isConst)),
-		!callsItDirectly && superConstructor && !hasUnnamedFieldsConstructor(*superclass) };
+		!callsItDirectly && superConstructor && !hasUnnamedFieldsConstructor(*superclass) ? "super.fromFields()" : "" };
 	const auto superParameters = callsItDirectly ? parametersForSuperArguments(constructorCalls)
 		: superConstructor ? superConstructor->parameters : std::vector<FieldsConstructorDeclaration::Parameter>{};
+	std::map<int32_t, std::string> dynamicParameters;
 	for (const auto offset : offsets) {
 		const auto* dartField = dartCls.InstanceField(offset);
 		const bool isDroppedField = dartCls.HoldsDroppedField(offset);
@@ -375,9 +377,16 @@ std::optional<FieldsConstructorDeclaration> fieldsConstructorDeclaration(DartCla
 		const bool isSuperParameter = !isOwnField && std::ranges::find(superParameters, name, &FieldsConstructorDeclaration::Parameter::name) != superParameters.end();
 		if (!isSuperParameter)
 			constructor.parameters.push_back({ isOwnField ? "this." : "dynamic ", name, isRequired });
+		if (!isSuperParameter && !isOwnField)
+			dynamicParameters.emplace(offset, name);
 	}
 	for (const auto& parameter : superParameters)
 		constructor.parameters.push_back({ "super.", parameter.name, parameter.isRequired, parameter.isPositional });
+	// A superclass that dart/ doesn't declare, such as one of Flutter.
+	const auto writtenSuperclass = classes.superclassOfClass.find(&dartCls);
+	if (superclass == nullptr && calledSuperConstructor == nullptr && writtenSuperclass != classes.superclassOfClass.end())
+		if (const auto arguments = superArgumentsFromFields(*writtenSuperclass->second, dynamicParameters, constructor.isConst))
+			constructor.superCall = "super(" + *arguments + ")";
 	return constructor;
 }
 
@@ -566,7 +575,7 @@ std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const st
 	}
 	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
 		declarations.push_back({ DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parametersText(constructor->parameters),
-			constructor->callsSuperFromFields ? " : super.fromFields()" : "") }, std::nullopt });
+			constructor->superCall.empty() ? "" : " : " + constructor->superCall) }, std::nullopt });
 	}
 	std::map<std::string, std::vector<ClassesWithFields::ConstructorCall>> callsOfNamedConstructor;
 	for (const auto& call : constructorCalls | std::views::filter(callsNamedSuperConstructor))

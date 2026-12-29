@@ -194,6 +194,10 @@ void main() {
     expect(namedSuperConstructorCallOfInlinedConstructor(20180606).file, 'scan_20180606.png');
   });
 
+  test('passes a field to the constructor of an SDK superclass', () {
+    expect(superConstructorOfSdkClass('IMG_20180606.jpg').message, 'IMG_20180606.jpg');
+  });
+
   test('leaves out a super constructor call that creating the object implies', () {
     final mapper = implicitSuperConstructorCall('FileInfo');
     expect(mapper.id, 'FileInfo');

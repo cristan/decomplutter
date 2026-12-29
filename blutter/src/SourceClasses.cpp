@@ -397,3 +397,37 @@ std::optional<SourceConstructorCall> sourceConstructorCall(const DartClass& cls,
 	}
 	return best ? std::optional(std::move(best->call)) : std::nullopt;
 }
+
+std::optional<std::string> superArgumentsFromFields(const DartClass& superclass, const std::map<int32_t, std::string>& valueOfField, bool isConst) {
+	if (superclass.Source() == nullptr)
+		return std::nullopt;
+	const auto& constructors = superclass.Source()->constructors;
+	const auto constructor = std::ranges::find_if(constructors, [](const auto& candidate) { return candidate.name.empty(); });
+	if (constructor == constructors.end() || (isConst && !constructor->isConst))
+		return std::nullopt;
+	std::map<std::string, std::string> valueOfParameter;
+	size_t index = 0;
+	for (const auto* layer : withSuperclasses(superclass)) {
+		if (layer->Source() == nullptr)
+			return std::nullopt;
+		for (const auto offset : layer->OffsetsOfSourceFields()) {
+			if (index >= constructor->fieldValues.size())
+				return std::nullopt;
+			const auto& expected = constructor->fieldValues[index++];
+			if (offset && expected.starts_with(kArgumentPrefix) && valueOfField.contains(*offset))
+				valueOfParameter.try_emplace(expected.substr(kArgumentPrefix.size()), valueOfField.at(*offset));
+		}
+	}
+	std::string arguments;
+	bool isPositionKnown = true;
+	for (const auto& parameter : constructor->parameters) {
+		const auto value = valueOfParameter.find(parameter.name);
+		const bool isPassed = value != valueOfParameter.end() && (parameter.isNamed || isPositionKnown);
+		if (parameter.isRequired && !isPassed)
+			return std::nullopt;
+		isPositionKnown &= parameter.isNamed || isPassed;
+		if (isPassed)
+			arguments += (arguments.empty() ? "" : ", ") + (parameter.isNamed ? parameter.name + ": " : "") + value->second;
+	}
+	return arguments.empty() ? std::nullopt : std::optional(arguments);
+}
