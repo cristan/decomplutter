@@ -625,18 +625,14 @@ intptr_t FunctionAnalyzer::guardedClassId(AsmIterator& insn, uint64_t accessAddr
 			--it;
 			if (it.id() != ARM64_INS_LDUR || it.ops(1).mem.disp != -1 || ToCapstoneReg(it.ops(0).reg) != cidReg)
 				return dart::kIllegalCid;
-			if (A64::Register{ it.ops(1).mem.base } != objReg)
-				return dart::kIllegalCid;
-			return tagged ? (intptr_t)(cmpImm >> dart::kSmiTagSize) : (intptr_t)cmpImm;
 		}
-		if (it.id() == ARM64_INS_LDURH && it.ops(1).mem.disp == 1 && kUntaggedObjectClassIdTagPos == 16) {
-			if (A64::Register{ it.ops(1).mem.base } != objReg)
-				return dart::kIllegalCid;
-			return tagged ? (intptr_t)(cmpImm >> dart::kSmiTagSize) : (intptr_t)cmpImm;
+		else if (it.id() != ARM64_INS_LDURH || it.ops(1).mem.disp != 1 || kUntaggedObjectClassIdTagPos != 16) {
+			// Written by something else: the trail ends without an answer.
+			return dart::kIllegalCid;
 		}
-
-		// Written by something else: the trail ends without an answer.
-		return dart::kIllegalCid;
+		if (A64::Register{ it.ops(1).mem.base } != objReg)
+			return dart::kIllegalCid;
+		return tagged ? (intptr_t)(cmpImm >> dart::kSmiTagSize) : (intptr_t)cmpImm;
 	}
 
 	return dart::kIllegalCid;
