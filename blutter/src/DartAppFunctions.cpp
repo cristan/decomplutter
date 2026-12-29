@@ -331,6 +331,9 @@ void DartApp::findFunctionInHeap()
 		}
 	}
 
+	const auto restoredMethods = restoreLostMethods(funcPtrs);
+	funcPtrs.insert(funcPtrs.end(), restoredMethods.begin(), restoredMethods.end());
+
 	// Implicit field accessors and field initializers are reachable in the heap but
 	// absent from Class::functions(), and their instructions share image pages with no
 	// owning Code object, so neither the Code scan above nor the library walk reaches

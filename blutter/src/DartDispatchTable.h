@@ -45,6 +45,18 @@ struct MergedMember {
 	bool hasOwnEntry = false;
 };
 
+// A method that the app still has a tear-off or a dynamic invocation forwarder of, but no Function object.
+struct LostMethodOfClass {
+	const DartClass* cls;
+	dart::StringPtr name;
+	uint64_t addr;
+	// The tear-off or forwarder.
+	dart::FunctionPtr wrapper;
+	// Whether addr may be a function that the method calls, because the compiler inlined the method into its wrapper.
+	bool mayBeInlined;
+	int64_t offset = 0;
+};
+
 class DartDispatchTable {
 public:
 	DartDispatchTable(const DartApp& app, const std::vector<DartClass*>& classes) : app(app), classes(classes) {}
@@ -53,6 +65,9 @@ public:
 	void Load(const dart::DispatchTable& table);
 	// Has to come after Load and after finding all functions.
 	void FindSelectorOffsets();
+	// Returns the methods with an offset that fits at least three different implementations with the same name.
+	std::vector<LostMethodOfClass> LostMethodsWithOffset(const std::vector<LostMethodOfClass>& methods) const;
+	void RegisterRestoredMethod(const dart::Function& method, int64_t offset) { offsetOfRestoredMethod.emplace(method.ptr().untag(), offset); }
 	void AddSelectorOffset(const DartFunction& dartFn, int64_t offset) { selectorOffsets.emplace(&dartFn, offset); }
 
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
@@ -107,6 +122,7 @@ private:
 		std::map<int64_t, size_t> methodCountAtOffset;
 	};
 	const FittingOffsets& fittingOffsetsOf(const DispatchedMember& member) const;
+	std::set<int64_t> offsetsWithEntriesFor(const LostMethodOfClass& method) const;
 	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;
 	enum class Overrides { HaveItsName, MayHaveLostItsName, AreOtherMembers };
 	Overrides overridesAt(const dart::Function& method, int64_t offset) const;
@@ -116,6 +132,7 @@ private:
 	const DartApp& app;
 	const std::vector<DartClass*>& classes;
 	std::unordered_map<const DartFunction*, int64_t> selectorOffsets;
+	std::unordered_map<const dart::UntaggedFunction*, int64_t> offsetOfRestoredMethod;
 	std::unordered_map<uint64_t, std::vector<dart::FunctionPtr>> methodsOfCode;
 	std::map<DispatchedMember, std::vector<dart::FunctionPtr>> methodsOfMember;
 	std::unordered_map<const dart::UntaggedFunction*, DispatchedMember> memberOfMethod;

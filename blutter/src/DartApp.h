@@ -83,6 +83,8 @@ private:
 	void addFunction(uintptr_t ep_addr, const dart::Function& func);
 	const DartStub* stubMostLike(const dart::Code& code) const;
 	void findFunctionInHeap();
+	// Returns new Function objects for methods that the app only has tear-offs or dynamic invocation forwarders of.
+	std::vector<dart::FunctionPtr> restoreLostMethods(const std::vector<dart::FunctionPtr>& funcPtrs);
 	void loadFieldsFromHeap();
 	void addStaticFieldsWithoutFieldObject();
 	void linkParentFunctions();

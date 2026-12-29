@@ -46,6 +46,10 @@ void DartDispatchTable::FindSelectorOffsets()
 		if (auto* fn = app.FunctionStartingAt(addr); fn != nullptr && !fn->IsStub())
 			indexesOf.emplace(fn->AsFunction(), indexes);
 	for (const auto& [dartFn, indexes] : indexesOf) {
+		if (const auto restored = offsetOfRestoredMethod.find(dartFn->Ptr().untag()); restored != offsetOfRestoredMethod.end()) {
+			selectorOffsets.emplace(dartFn, restored->second);
+			continue;
+		}
 		const auto& cids = classAndSubclassIds[dartFn->Class().Id()];
 		const auto first = std::ranges::min(indexes);
 		std::vector<int64_t> offsets;
@@ -326,6 +330,8 @@ const DartDispatchTable::FittingOffsets& DartDispatchTable::fittingOffsetsOf(con
 
 std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& method) const
 {
+	if (const auto restored = offsetOfRestoredMethod.find(method.ptr().untag()); restored != offsetOfRestoredMethod.end())
+		return { restored->second };
 	std::vector<int64_t> offsets, offsetsWithUnnamedOverrides;
 	const auto indexes = dispatchIndexesOfCode.find(method.entry_point() - app.base());
 	if (indexes == dispatchIndexesOfCode.end())

@@ -154,6 +154,7 @@ set(SRCS
     LoadsAndStores_arm64.cpp
     Loops.cpp
     Loops.h
+    LostMethods.cpp
     MapLiteral.cpp
     MapLookup.cpp
     MemoryLimit.cpp

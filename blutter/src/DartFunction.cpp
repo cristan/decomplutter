@@ -279,7 +279,12 @@ std::string DartFunction::AsyncMarker() const
 		return mergedWith->AsyncMarker();
 	if (HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(ptr);
-		return func.IsAsyncFunction() ? "async" : func.IsAsyncGenerator() ? "async*" : func.IsSyncGenerator() ? "sync*" : "";
+		if (func.IsAsyncFunction())
+			return "async";
+		if (func.IsAsyncGenerator())
+			return "async*";
+		if (func.IsSyncGenerator())
+			return "sync*";
 	}
 	if (analyzedData != nullptr)
 		for (const auto& il : analyzedData->il_insns)

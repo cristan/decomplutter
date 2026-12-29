@@ -164,7 +164,7 @@ std::vector<MergedMember> DartDispatchTable::MergedMembers() const
 	for (const auto& [member, methods] : methodsOfMember) {
 		std::map<int64_t, std::vector<dart::FunctionPtr>> methodsAtOffset;
 		for (const auto method : methods)
-			if (const auto offset = likeliestOffset(dart::Function::Handle(method)))
+			if (const auto offset = likeliestOffset(dart::Function::Handle(method)); offset && !offsetOfRestoredMethod.contains(method.untag()))
 				methodsAtOffset[*offset].push_back(method);
 		for (const auto& [cls, offset] : likeliestOffsetOfClasses(member.name, methodsAtOffset))
 			if (const auto namesake = mostExplicitOf(methodsAtOffset.at(offset)); namesake != dart::Function::null())

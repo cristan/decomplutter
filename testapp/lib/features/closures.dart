@@ -251,6 +251,34 @@ String? Function(String) instanceTearOff() => Settings().valueOf;
 @neverInline
 Settings Function() constructorTearOff() => Settings.new;
 
+abstract class FileNamer {
+  String nameOf(String title);
+}
+
+class TextFileNamer extends FileNamer {
+  @override
+  @neverInline
+  String nameOf(String title) => '$title.txt';
+}
+
+class ImageFileNamer extends FileNamer {
+  @override
+  @neverInline
+  String nameOf(String title) => '$title.png';
+}
+
+class VideoFileNamer extends FileNamer {
+  @override
+  @neverInline
+  String nameOf(String title) => '$title.mp4';
+}
+
+@neverInline
+String overriddenMethodCall(FileNamer namer, String title) => namer.nameOf(title);
+
+@neverInline
+String Function(String) overriddenMethodTearOff(FileNamer namer) => namer.nameOf;
+
 class SettingsField {
   final String key;
   final String? Function(Settings, String) read;
@@ -310,6 +338,10 @@ void exerciseClosures() {
   use(genericFunctionTearOff());
   use(instanceTearOff());
   use(constructorTearOff());
+  for (final namer in [TextFileNamer(), ImageFileNamer(), VideoFileNamer()]) {
+    use(overriddenMethodCall(namer, unknown()));
+    use(overriddenMethodTearOff(namer));
+  }
   use(describeSetting(Settings(), unknown()));
   use(tearOffInConstObject(Settings()));
   use(untypedFunctionCall(unknown()));
