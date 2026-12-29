@@ -40,12 +40,32 @@ std::set<intptr_t> returnOffsetsIn(const dart::TypedData& map) {
 	return returnOffsets;
 }
 
+const dart::ExceptionHandlers& exceptionHandlersOf(const dart::Code& code) {
+	return dart::ExceptionHandlers::Handle(code.IsNull() ? dart::ExceptionHandlers::null() : code.exception_handlers());
+}
+
 } // namespace
+
+std::vector<uint64_t> CatchAddrsOfTriesWithoutCalls(const DartFunction& fn) {
+	const auto& code = dart::Code::Handle(fn.Code());
+	const auto& catchBlocks = exceptionHandlersOf(code);
+	if (catchBlocks.IsNull() || catchBlocks.num_entries() == 0)
+		return {};
+	std::set<intptr_t> triesWithCalls;
+	dart::PcDescriptors::Iterator descriptor(dart::PcDescriptors::Handle(code.pc_descriptors()), dart::UntaggedPcDescriptors::kAnyKind);
+	while (descriptor.MoveNext())
+		triesWithCalls.insert(descriptor.TryIndex());
+	std::vector<uint64_t> catchAddrs;
+	for (intptr_t tryIndex = 0; tryIndex < catchBlocks.num_entries(); ++tryIndex)
+		if (catchBlocks.HandlerPCOffset(tryIndex) != dart::ExceptionHandlers::kInvalidPcOffset && !triesWithCalls.contains(tryIndex))
+			catchAddrs.push_back(fn.PayloadAddress() + catchBlocks.HandlerPCOffset(tryIndex));
+	return catchAddrs;
+}
 
 std::vector<CallInTry> CallsInTry(const DartFunction& fn, DartApp& app) {
 	std::vector<CallInTry> calls;
 	const auto& code = dart::Code::Handle(fn.Code());
-	const auto& catchBlocks = dart::ExceptionHandlers::Handle(code.IsNull() ? dart::ExceptionHandlers::null() : code.exception_handlers());
+	const auto& catchBlocks = exceptionHandlersOf(code);
 	if (catchBlocks.IsNull() || catchBlocks.num_entries() == 0)
 		return calls;
 	const auto& map = dart::TypedData::Handle(code.catch_entry_moves_maps());

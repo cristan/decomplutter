@@ -84,7 +84,6 @@ public:
 	// only for reducible control flow.
 	bool IsIrreducible() const { return isIrreducible; }
 
-	// Whether the block is the slow path that a stack-overflow check or an inline allocation jumps to, or code that an `await for` or `yield` implies.
 	bool NeedsNoDart(int block) const { return blocksWithoutDart.contains(block); }
 
 	bool HasCatchBlock() const { return !reachableCallsInTry.empty(); }
@@ -128,6 +127,7 @@ private:
 	void ComputeIpdom();
 	bool hasIrreducibleCycle() const;
 	void hideEdges(const std::set<std::pair<int, int>>& edges);
+	void hideUnreachableFrom(int block);
 
 	std::vector<CfgBlock> blocks;
 	uint64_t end = 0;

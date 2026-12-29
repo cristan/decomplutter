@@ -297,6 +297,7 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	std::vector<uint64_t> leaders{ firstAddr };
 	std::ranges::copy(jumpToSlowPathAt | std::views::keys, std::back_inserter(leaders));
 	std::ranges::copy(fnData.callsInTry | std::views::transform(&CallInTry::catchAddr), std::back_inserter(leaders));
+	std::ranges::copy(fnData.catchAddrsOfTriesWithoutCalls, std::back_inserter(leaders));
 	for (const auto& targets : targetsOfJumpAt | std::views::values)
 		std::ranges::copy(targets, std::back_inserter(leaders));
 	for (size_t i = 0; i < n; ++i) {
@@ -376,6 +377,8 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 	std::ranges::sort(cfg.reachableCallsInTry, {}, &ReachableCallInTry::addr);
 
 	cfg.computeDominators();
+	for (const uint64_t catchAddr : fnData.catchAddrsOfTriesWithoutCalls)
+		cfg.hideUnreachableFrom(blockOfAddr.at(catchAddr));
 
 	std::unordered_map<uint64_t, ILInstr*> ilAtAddr;
 	for (const auto& ilp : fnData.il_insns)
@@ -403,6 +406,12 @@ void FunctionCfg::computeDominators() {
 	postorder = std::move(tree.postorder);
 	isIrreducible = hasIrreducibleCycle();
 	ComputeIpdom();
+}
+
+void FunctionCfg::hideUnreachableFrom(int block) {
+	if (idom[block] == -1 && blocksWithoutDart.insert(block).second)
+		for (const int succ : blocks[block].SuccsAndCatchBlocks())
+			hideUnreachableFrom(succ);
 }
 
 void FunctionCfg::hideEdges(const std::set<std::pair<int, int>>& edges) {

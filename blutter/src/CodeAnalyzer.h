@@ -361,6 +361,7 @@ public:
 	AsmTexts asmTexts;
 	std::vector<MachineInstr> machineInstrs;
 	std::vector<CallInTry> callsInTry;
+	std::vector<uint64_t> catchAddrsOfTriesWithoutCalls;
 	uint32_t stackSize{ 0 }; // for local variables (this includes space for call arguments)
 	bool useFramePointer{ false };
 	uint64_t firstCheckStackOverflowAddr{ 0 };

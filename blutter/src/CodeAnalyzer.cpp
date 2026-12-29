@@ -63,6 +63,7 @@ void CodeAnalyzer::Analyze(DartFunction& dartFn)
 	dartFn.SetAnalyzedData(std::make_unique<AnalyzedFnData>(app, dartFn, convertAsm(asm_insns), machineCodeOf(asm_insns)));
 
 	dartFn.GetAnalyzedData()->callsInTry = CallsInTry(dartFn, app);
+	dartFn.GetAnalyzedData()->catchAddrsOfTriesWithoutCalls = CatchAddrsOfTriesWithoutCalls(dartFn);
 
 	asm2il(&dartFn, asm_insns);
 }

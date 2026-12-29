@@ -47,6 +47,10 @@ void main() {
     expect(lengthAfterFinally(log, '1.18.1'), 2);
   });
 
+  test('a `catch` around a `try` where nothing throws', () async {
+    expect(await catchWhereNothingThrows(), false);
+  });
+
   test('finally', () {
     final log = <String>[];
     expect([returnInTryCatchFinally(log, '-1'), returnInTryCatchFinally(log, '53317'), returnInTryCatchFinally(log, '1.18.1')], ['negative', 'positive', 'invalid']);

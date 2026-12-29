@@ -209,6 +209,15 @@ int multipleCatches(List<int> numbers, int index) {
   }
 }
 
+@neverInline
+Future<bool> catchWhereNothingThrows() async {
+  try {
+    return false;
+  } catch (error) {
+    return false;
+  }
+}
+
 @entryPoint
 void exerciseExceptions() {
   use(throwException(unknown(), unknown()));
@@ -230,4 +239,5 @@ void exerciseExceptions() {
   use(tryInLoop(unknown()));
   use(logAfterTry(unknown(), unknown()));
   use(multipleCatches(unknown(), unknown()));
+  use(catchWhereNothingThrows());
 }

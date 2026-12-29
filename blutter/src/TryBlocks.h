@@ -25,3 +25,5 @@ struct CallInTry {
 
 // Returns the calls ordered by address.
 std::vector<CallInTry> CallsInTry(const DartFunction& fn, DartApp& app);
+
+std::vector<uint64_t> CatchAddrsOfTriesWithoutCalls(const DartFunction& fn);
