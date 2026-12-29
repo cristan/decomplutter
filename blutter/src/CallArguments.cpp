@@ -549,12 +549,6 @@ bool CallArguments::MayPassLeftoverForIgnoredArgument(DartFunction& fn, const IL
 	return registers && std::ranges::any_of(*registers, [&](A64::Register reg) { return !fn.ArgumentsFromCallers().registersMaybeRead.contains((int)reg) && !code.IsWrittenOnlyFor(call, reg); });
 }
 
-const DartClass* CallArguments::classOfArgument(SsaValue* value) const {
-	if (const auto* known = code.App().GetClass(classIdOf(code, value)))
-		return known;
-	return values.Types().IsKnownInt(value) ? code.App().GetClass(dart::kMintCid) : values.Types().ClassOf(value);
-}
-
 std::vector<std::string> CallArguments::sourceNamesOf(ILInstr* call, std::span<const A64::Register> registers, std::span<const int> stackSlots) const {
 	const auto* called = calledFunction(call);
 	const auto* method = called != nullptr ? sourceOfFunctionWithNamedParameters(*called) : nullptr;
@@ -562,7 +556,7 @@ std::vector<std::string> CallArguments::sourceNamesOf(ILInstr* call, std::span<c
 		return {};
 	std::vector<std::set<const DartClass*>> types;
 	const auto addArgument = [&](std::set<const DartClass*> knownTypes, SsaValue* value) {
-		if (const auto* cls = value != nullptr ? classOfArgument(value) : nullptr)
+		if (const auto* cls = value != nullptr ? values.Types().ClassOfArgument(value) : nullptr)
 			knownTypes.insert(cls);
 		types.push_back(std::move(knownTypes));
 	};

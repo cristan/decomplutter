@@ -13,21 +13,35 @@ const SourceClass::Method* sourceOfFunctionWithNamedParameters(const DartFunctio
 	return method != nullptr && std::ranges::any_of(method->parameters, &SourceClass::MethodParameter::isNamed) ? method : nullptr;
 }
 
-std::optional<std::vector<std::string>> namesOfPositionalArguments(const SourceClass::Method& method, const std::vector<std::set<const DartClass*>>& typesOfArguments) {
-	// When every call passes a named parameter, the compiler makes it positional: after the others, in alphabetical order.
-	// It drops parameters that are unused or always the same constant.
+namespace {
+
+// When every call passes a named parameter, the compiler makes it positional: after the others, in alphabetical order.
+std::vector<SourceClass::MethodParameter> parametersInPassedOrder(const SourceClass::Method& method) {
 	auto parameters = method.parameters;
 	std::ranges::sort(std::ranges::stable_partition(parameters, std::not_fn(&SourceClass::MethodParameter::isNamed)), {}, &SourceClass::MethodParameter::name);
-	const auto firstFits = [](auto&& candidates, auto&& arguments) {
-		std::vector<const SourceClass::MethodParameter*> fits;
-		auto types = arguments.begin();
-		for (const auto& parameter : candidates)
-			if (types != arguments.end() && std::ranges::all_of(*types, [&](const DartClass* type) { return parameter.MayHoldValueOf(*type); })) {
-				fits.push_back(&parameter);
-				++types;
-			}
-		return fits;
-	};
+	return parameters;
+}
+
+// The compiler drops parameters that are unused or always the same constant.
+std::vector<const SourceClass::MethodParameter*> firstFits(auto&& candidates, auto&& typesOfArguments) {
+	std::vector<const SourceClass::MethodParameter*> fits;
+	auto types = typesOfArguments.begin();
+	for (const auto& parameter : candidates)
+		if (types != typesOfArguments.end() && std::ranges::all_of(*types, [&](const DartClass* type) { return parameter.MayHoldValueOf(*type); })) {
+			fits.push_back(&parameter);
+			++types;
+		}
+	return fits;
+}
+
+}  // namespace
+
+bool mayTake(const SourceClass::Method& method, const std::vector<std::set<const DartClass*>>& typesOfArguments) {
+	return firstFits(parametersInPassedOrder(method), typesOfArguments).size() == typesOfArguments.size();
+}
+
+std::optional<std::vector<std::string>> namesOfPositionalArguments(const SourceClass::Method& method, const std::vector<std::set<const DartClass*>>& typesOfArguments) {
+	const auto parameters = parametersInPassedOrder(method);
 	const auto first = firstFits(parameters, typesOfArguments);
 	auto last = firstFits(parameters | std::views::reverse, typesOfArguments | std::views::reverse);
 	std::ranges::reverse(last);

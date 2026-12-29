@@ -6,6 +6,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 class DartClass;
 class EvaluationOrder;
@@ -27,7 +28,9 @@ public:
 	// Uses the types that the app kept and those in the source of Flutter and the Dart SDK.
 	const DartClass* DeclaredClassOf(SsaValue* value);
 	const DartClass* ClassWithFieldsOf(SsaValue* object);
-	// Leaves out the members that the receiver's class rules out.
+	// Like ClassOf, but also knows the class of ints and constants.
+	const DartClass* ClassOfArgument(SsaValue* value);
+	// Leaves out the members that the receiver's class or the arguments rule out.
 	std::set<DispatchedMember> MembersCalledBy(const GdtCallInstr* call);
 
 	bool HasSignature() const { return !signature.IsNull(); }
@@ -66,7 +69,8 @@ private:
 	const DartClass* classOfJoinedValue(SsaValue* joinedValue);
 	const DartClass* classWithFieldReadBy(const LoadFieldInstr& load);
 	const DartClass* classOfReceiver(const GdtCallInstr* call);
-	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const;
+	std::set<DispatchedMember> membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call);
+	std::vector<std::set<const DartClass*>> typesOfArgumentsAfterReceiver(const GdtCallInstr* call);
 	const DartClass* declaredClassOfResult(const GdtCallInstr* call);
 	const dart::AbstractType& declaredParameterType(int argNumber) const;
 	const dart::AbstractType& declaredTypeOfParameter(SsaValue* value) const;

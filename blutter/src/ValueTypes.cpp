@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "ValueTypes.h"
+#include "ArgumentNames.h"
 #include "DartApp.h"
 #include "DartClass.h"
 #include "DartField.h"
@@ -7,6 +8,7 @@
 #include "DartLiterals.h"
 #include "DecompilationContext.h"
 #include "EvaluationOrder.h"
+#include "FieldTypes.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
 #include "IntCalculation.h"
@@ -88,6 +90,12 @@ const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 	return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 }
 
+const DartClass* ValueTypes::ClassOfArgument(SsaValue* value) {
+	if (const auto* known = code.App().GetClass(classIdOf(code, value)))
+		return known;
+	return IsKnownInt(value) ? code.App().GetClass(dart::kMintCid) : ClassOf(value);
+}
+
 const DartClass* ValueTypes::classOfReceiver(const GdtCallInstr* call) {
 	const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0);
 	SsaValue* receiver = load != nullptr ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
@@ -101,16 +109,39 @@ std::set<DispatchedMember> ValueTypes::MembersCalledBy(const GdtCallInstr* call)
 	return membersCalledOn(classOfReceiver(call), call);
 }
 
-std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) const {
+std::set<DispatchedMember> ValueTypes::membersCalledOn(const DartClass* receiverClass, const GdtCallInstr* call) {
 	auto members = decompilationContext.MembersCalledBy(call, code);
-	if (receiverClass == nullptr)
-		return members;
 	const auto& table = code.App().DispatchTable();
-	std::erase_if(members, [&](const DispatchedMember& member) { return !table.ObjectsOfTypeMayHave(member, *receiverClass, call->Offset()); });
-	const auto isOnReceiver = [&](const DispatchedMember& member) { return !table.MethodsOnType(member, *receiverClass, call->Offset()).empty(); };
-	if (std::ranges::any_of(members, isOnReceiver))
-		std::erase_if(members, std::not_fn(isOnReceiver));
+	if (receiverClass != nullptr) {
+		std::erase_if(members, [&](const DispatchedMember& member) { return !table.ObjectsOfTypeMayHave(member, *receiverClass, call->Offset()); });
+		const auto isOnReceiver = [&](const DispatchedMember& member) { return !table.MethodsOnType(member, *receiverClass, call->Offset()).empty(); };
+		if (std::ranges::any_of(members, isOnReceiver))
+			std::erase_if(members, std::not_fn(isOnReceiver));
+	}
+	if (members.size() < 2)
+		return members;
+	const auto& methods = table.TargetsAt(call->Offset()).methods;
+	const auto typesOfArguments = typesOfArgumentsAfterReceiver(call);
+	std::erase_if(members, [&](const DispatchedMember& member) {
+		return !member.isGetterOrTearOff && std::ranges::none_of(methods.at(member), [&](dart::FunctionPtr method) {
+			const auto* source = code.App().GetClass(dart::Function::Handle(method).Owner().untag()->id())->SourceMethod(member.name);
+			return source == nullptr || mayTake(*source, typesOfArguments);
+		});
+	});
 	return members;
+}
+
+std::vector<std::set<const DartClass*>> ValueTypes::typesOfArgumentsAfterReceiver(const GdtCallInstr* call) {
+	std::vector<std::set<const DartClass*>> types;
+	const auto passed = decompilationContext.argumentsOfDispatchCall.find(call->Start());
+	if (passed == decompilationContext.argumentsOfDispatchCall.end())
+		return types;
+	for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs | std::views::take(passed->second.MinInCpuRegisters()) | std::views::drop(1)) {
+		SsaValue* argument = code.ArgumentIn(call, A64::Register{ reg });
+		const auto* cls = argument != nullptr ? ClassOfArgument(argument) : nullptr;
+		types.push_back(cls != nullptr ? std::set{ cls } : std::set<const DartClass*>{});
+	}
+	return types;
 }
 
 const DartClass* ValueTypes::declaredClassOfResult(const GdtCallInstr* call) {
