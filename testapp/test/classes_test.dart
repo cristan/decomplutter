@@ -189,6 +189,20 @@ void main() {
     expect(ScanNotifier.active?.scanCount, 1);
   });
 
+  test('initializer list', () {
+    final point = initializerList([443, 53317]);
+    expect([point.x, point.y], [443, 53317]);
+  });
+
+  test('final field that the constructor body reads', () {
+    final image = finalFieldReadInConstructorBody(5, 4, 4);
+    expect([image.rowStride, image.byteCount], [3, 12]);
+  });
+
+  test('super constructor call', () {
+    expect(superConstructorCall('IMG_20180606').file, 'IMG_20180606.png');
+  });
+
   test('creates an object whose inlined constructor calls the super constructor', () {
     expect(superConstructorCallOfInlinedConstructor(20180606).file, 'IMG_20180606.jpg');
     expect(namedSuperConstructorCallOfInlinedConstructor(20180606).file, 'scan_20180606.png');

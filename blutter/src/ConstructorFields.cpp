@@ -1,17 +1,21 @@
 #include "pch.h"
 #include "ConstructorFields.h"
+#include "ClassFields.h"
 #include "CodeAnalyzer.h"
+#include "DartFunction.h"
 #include "DartStatements.h"
 #include "FunctionInstructions.h"
 #include "FunctionStatements.h"
 #include "il.h"
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <ranges>
 
 namespace {
 
 const OwnFieldStore* ownFieldStoreOf(const DartStatement& statement, const FunctionStatements& functionStatements) {
-	const auto store = functionStatements.OwnFieldStoreAt().find(statement.addr.value());
+	const auto store = statement.addr ? functionStatements.OwnFieldStoreAt().find(*statement.addr) : functionStatements.OwnFieldStoreAt().end();
 	return store != functionStatements.OwnFieldStoreAt().end() ? &store->second : nullptr;
 }
 
@@ -24,12 +28,18 @@ bool isOptional(const FnParams& params, int argNumber) {
 	return std::ranges::any_of(std::views::iota((int)params.numFixedParam, params.NumParam()), [&](int index) { return params.ArgNumber(index) == argNumber; });
 }
 
-bool dependsOnOrder(const DartStatement& statement, const FunctionInstructions& code, const FunctionStatements& functionStatements) {
+bool readsFieldOrElement(const DartStatement& statement, const FunctionInstructions& code, FunctionStatements& functionStatements) {
 	return std::ranges::any_of(statement.instructionAddrs, [&](uint64_t addr) {
-		if (functionStatements.OwnFieldStoreAt().contains(addr))
-			return false;
-		ILInstr* il = code.InstructionAt(addr);
-		return callsOrStoresField(il) || il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
+		auto* il = code.InstructionAt(addr);
+		if (il->Kind() == ILInstr::LoadField)
+			return !functionStatements.Values().Types().UnboxesDouble(*static_cast<LoadFieldInstr*>(il));
+		return il->Kind() == ILInstr::LoadStaticField || il->Kind() == ILInstr::LoadArrayElement;
+	});
+}
+
+bool dependsOnOrder(const DartStatement& statement, const FunctionInstructions& code, FunctionStatements& functionStatements) {
+	return readsFieldOrElement(statement, code, functionStatements) || std::ranges::any_of(statement.instructionAddrs, [&](uint64_t addr) {
+		return !functionStatements.OwnFieldStoreAt().contains(addr) && callsOrStoresField(code.InstructionAt(addr));
 	});
 }
 
@@ -51,7 +61,7 @@ std::vector<FieldParameter> takeFieldParameters(std::vector<DartStatement>& stat
 	return parameters;
 }
 
-std::vector<FixedFieldValue> fixedFieldValues(const std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements, const std::vector<FieldParameter>& parameters) {
+std::vector<FixedFieldValue> fixedFieldValues(const std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements, const std::vector<FieldParameter>& parameters) {
 	std::vector<FixedFieldValue> fixedValues;
 	const auto end = statements.begin() + countBeforeUseOfThis(statements, functionStatements);
 	bool keepsOrder = true;
@@ -83,11 +93,104 @@ std::vector<FixedFieldValue> fixedFieldValues(const std::vector<DartStatement>& 
 	return fixedValues;
 }
 
+bool isSuperConstructorCall(const DartStatement& statement, const FunctionStatements& functionStatements) {
+	const auto call = statement.addr ? functionStatements.CallAt().find(*statement.addr) : functionStatements.CallAt().end();
+	return call != functionStatements.CallAt().end() && call->second.isSuperConstructorCall;
+}
+
+std::string nameOf(const OwnFieldStore& store) {
+	return store.assignment.field.WithoutPrefix("this.")->WithClosures({});
+}
+
+// Returns the number of statements until the last that Dart only accepts before the constructor's body: a `super(…)` or a value for a final field.
+size_t countBeforeBody(const std::vector<DartStatement>& statements, const FunctionStatements& functionStatements, DartClass& cls) {
+	size_t count = 0;
+	for (size_t i = 0; i < statements.size(); ++i) {
+		const auto* store = ownFieldStoreOf(statements[i], functionStatements);
+		if ((store != nullptr && isDeclaredFinal(cls, store->offset)) || isSuperConstructorCall(statements[i], functionStatements))
+			count = i + 1;
+	}
+	return count;
+}
+
+DartText valueOrSuperCall(const DartStatement& statement, const FunctionStatements& functionStatements) {
+	if (const auto* store = ownFieldStoreOf(statement, functionStatements))
+		return store->assignment.value;
+	return isSuperConstructorCall(statement, functionStatements) ? functionStatements.CallAt().at(*statement.addr).text : statement.value.text;
+}
+
+// Returns whether the statements only set fields and variables and call the super constructor, and Dart runs them in the same order as initializers.
+bool canBeInitializers(const std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements) {
+	std::vector<size_t> runOrder;
+	std::map<std::string, std::vector<size_t>> runOrderOfVariable;
+	for (size_t i = 0; i < statements.size(); ++i) {
+		const auto& statement = statements[i];
+		const bool isVariable = statement.kind == DartStatement::Assign && statement.text == DartText("final");
+		const bool isLastSuperCall = isSuperConstructorCall(statement, functionStatements) && i + 1 == statements.size();
+		const auto value = valueOrSuperCall(statement, functionStatements);
+		const auto variablesRead = value.VariablesRead();
+		if ((ownFieldStoreOf(statement, functionStatements) == nullptr && !isVariable && !isLastSuperCall) || value.UsesClosures() || std::ranges::count(variablesRead, "this") != 0)
+			return false;
+		std::vector<size_t> runOrderOfValue;
+		for (const auto& variable : variablesRead) {
+			const auto& indexes = runOrderOfVariable[variable];
+			if (!indexes.empty() && (value.ReadsConditionally(variable) || readsFieldOrElement(statement, code, functionStatements)))
+				return false;
+			std::ranges::copy(indexes, std::back_inserter(runOrderOfValue));
+		}
+		if (dependsOnOrder(statement, code, functionStatements))
+			runOrderOfValue.push_back(i);
+		std::ranges::copy(runOrderOfValue, std::back_inserter(isVariable ? runOrderOfVariable[statement.variables.front()] : runOrder));
+	}
+	return std::ranges::is_sorted(runOrder);
+}
+
+std::optional<InitializerList> initializerList(const std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements) {
+	auto& cls = code.Function().Class();
+	InitializerList list{ .replacedStatementCount = countBeforeBody(statements, functionStatements, cls) };
+	std::vector<DartStatement> before(statements.begin(), statements.begin() + list.replacedStatementCount);
+	std::vector<DartStatement> body(statements.begin() + list.replacedStatementCount, statements.end());
+	if (before.empty() || !canBeInitializers(before, code, functionStatements))
+		return std::nullopt;
+	for (auto& statement : before) {
+		statement.value.text = valueOrSuperCall(statement, functionStatements);
+		statement.text = {};
+	}
+	for (auto statement = before.begin(); statement != before.end(); ++statement) {
+		if (isSuperConstructorCall(*statement, functionStatements)) {
+			list.superCall = statement->value.text.WithClosures({});
+			continue;
+		}
+		if (const auto* store = ownFieldStoreOf(*statement, functionStatements)) {
+			list.fields.push_back({ store->offset, nameOf(*store) + " = " + statement->value.text.WithClosures({}), isDeclaredFinal(cls, store->offset) });
+			continue;
+		}
+		const auto& variable = statement->variables.front();
+		std::vector<DartStatement> later(std::next(statement), before.end());
+		const size_t readsInBody = CountReads(body, variable);
+		if (CountReads(later, variable) != 1 || 1 + readsInBody != statement->timesRead)
+			return std::nullopt;
+		if (readsInBody != 0) {
+			const auto finalField = std::ranges::find_if(later, [&](const DartStatement& other) {
+				const auto* store = ownFieldStoreOf(other, functionStatements);
+				return store != nullptr && isDeclaredFinal(cls, store->offset) && other.value.text == DartText(variable);
+			});
+			if (finalField == later.end())
+				return std::nullopt;
+			body = WithVariableReplaced(std::move(body), variable, { ownFieldStoreOf(*finalField, functionStatements)->assignment.field, kPrimaryPrecedence });
+		}
+		std::ranges::move(WithVariableReplaced(std::move(later), variable, statement->value), std::next(statement));
+	}
+	list.statementsOfBody = DartTexts(body);
+	return list;
+}
+
 }  // namespace
 
-FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, const FunctionStatements& functionStatements) {
+FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements) {
 	FieldsOfConstructor fields{ .parameters = takeFieldParameters(statements, functionStatements, code.Params()) };
 	fields.fixedValues = fixedFieldValues(statements, code, functionStatements, fields.parameters);
+	fields.initializerList = initializerList(statements, code, functionStatements);
 	for (const auto& store : std::views::values(functionStatements.OwnFieldStoreAt()))
 		fields.assignedOffsets.insert(store.offset);
 	return fields;

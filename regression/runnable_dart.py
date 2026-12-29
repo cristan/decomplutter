@@ -19,12 +19,14 @@ def functions(lines):
         is_closure = BODY_START.search(lines[index - 1])
         if not is_closure and lines[index + 1].lstrip().startswith('//'):
             continue
-        header = index - 1 if is_closure else index + 1
+        start = index - 1 if is_closure else index + 1
+        has_initializers_below = lines[start + 1].lstrip().startswith(': ')
+        header = next(i for i in range(start + 1, len(lines)) if BODY_START.search(lines[i]) or STATEMENT_END.search(lines[i])) if has_initializers_below else start
         has_body = BODY_START.search(lines[header])
-        end = re.match(r'\s*', lines[header])[0] + '}' if has_body else ''
+        end = re.match(r'\s*', lines[start])[0] + '}' if has_body else ''
         last = next((i for i in range(header, len(lines)) if (lines[i].startswith(end) and i > header if end else STATEMENT_END.search(lines[i]))), header)
         body = range(index + 1 if is_closure else header + 1, last if has_body else header + 1)
-        function = body if is_closure else range(header, last + 1)
+        function = body if is_closure else range(start, last + 1)
         yield function, body
 
 

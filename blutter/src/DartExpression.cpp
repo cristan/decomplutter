@@ -9,13 +9,17 @@
 #include <cctype>
 
 DartText operandText(const Expression& operand, int precedence) {
-	return operand.precedence >= precedence ? operand.text : "(" + operand.text + ")";
+	return operand.precedence >= precedence ? operand.text.AsOperand(precedence) : "(" + operand.text + ")";
 }
 
 Expression literal(std::string text) {
 	const int precedence = text.starts_with('-') ? kPrefixPrecedence : kPrimaryPrecedence;
 	const bool isBool = text == "true" || text == "false";
 	return { .text = std::move(text), .precedence = precedence, .isBool = isBool };
+}
+
+Expression variableRead(std::string name) {
+	return Expression{ DartText::Variable(std::move(name)), kPrimaryPrecedence };
 }
 
 Condition conditionThat(const Expression& value) {
@@ -31,8 +35,8 @@ Condition eitherOf(const Condition& first, const Condition& second) {
 	const auto operands = [](const Condition& condition, int precedence) { return operandText({ condition.text, condition.precedence }, precedence); };
 	const auto negatedFirst = first.Negated();
 	const auto negatedSecond = second.Negated();
-	return { operands(first, kLogicalOrPrecedence) + " || " + operands(second, kLogicalOrPrecedence),
-		operands(negatedFirst, kLogicalAndPrecedence) + " && " + operands(negatedSecond, kLogicalAndPrecedence), kLogicalOrPrecedence, kLogicalAndPrecedence };
+	return { operands(first, kLogicalOrPrecedence) + " || " + operands(second, kLogicalOrPrecedence).AsConditional(),
+		operands(negatedFirst, kLogicalAndPrecedence) + " && " + operands(negatedSecond, kLogicalAndPrecedence).AsConditional(), kLogicalOrPrecedence, kLogicalAndPrecedence };
 }
 
 Condition Condition::Negated() const {
@@ -61,9 +65,9 @@ std::optional<Expression> choiceForNull(const Condition::NullComparison& compari
 	const bool givesNull = whereNull.text == DartText("null");
 	const auto afterValue = whereNotNull.text.AfterDartOf(value);
 	if (afterValue == DartText())
-		return givesNull ? operand : Expression{ .text = operandText(operand, kIfNullPrecedence) + " ?? " + operandText(whereNull, kIfNullPrecedence), .precedence = kIfNullPrecedence, .isBool = operand.isBool && whereNull.isBool };
+		return givesNull ? operand : Expression{ .text = operandText(operand, kIfNullPrecedence) + " ?? " + operandText(whereNull, kIfNullPrecedence).AsConditional(), .precedence = kIfNullPrecedence, .isBool = operand.isBool && whereNull.isBool };
 	const bool readsMember = afterValue && whereNotNull.precedence == kPrimaryPrecedence && (afterValue->WithoutPrefix(".") || afterValue->WithoutPrefix("["));
-	return givesNull && readsMember ? std::optional(Expression{ operandText(operand, kPrimaryPrecedence) + "?" + *afterValue, kPrimaryPrecedence }) : std::nullopt;
+	return givesNull && readsMember ? std::optional(Expression{ operandText(operand, kPrimaryPrecedence) + "?" + afterValue->AsConditional(), kPrimaryPrecedence }) : std::nullopt;
 }
 
 Expression choice(const Condition& condition, const Expression& whereTrue, const Expression& whereFalse) {
@@ -83,7 +87,7 @@ Expression choice(const Condition& condition, const Expression& whereTrue, const
 		return valueOf(eitherOf(condition.Negated(), conditionThat(whereTrue)));
 	if (whereFalse.text == alwaysFalse && whereTrue.isBool)
 		return valueOf(eitherOf(condition.Negated(), conditionThat(whereTrue).Negated()).Negated());
-	return { operandText(valueOf(condition), kIfNullPrecedence) + " ? " + whereTrue.text + " : " + whereFalse.text, kConditionalPrecedence };
+	return { operandText(valueOf(condition), kIfNullPrecedence) + " ? " + whereTrue.text.AsConditional() + " : " + whereFalse.text.AsConditional(), kConditionalPrecedence };
 }
 
 Condition comparison(const DartText& lhs, const std::string& op, const DartText& rhs) {

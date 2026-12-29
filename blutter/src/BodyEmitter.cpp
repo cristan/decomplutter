@@ -340,7 +340,7 @@ std::optional<int> BodyEmitter::writeAwaitFor(const AwaitForLoop& loop, std::vec
 		allReturnsWritten = false;
 		return std::nullopt;
 	}
-	const auto& [text, namedClass, event, timesEventRead, precedence, condition, eventType] = stream->second;
+	const auto& [text, namedClass, event, timesEventRead, precedence, condition, eventType, isSuperConstructorCall] = stream->second;
 	auto statement = AwaitForOver({ text, precedence }, "final " + (eventType ? *eventType + " " : "") + event.value_or("_"), std::move(body), loop.header);
 	statement.instructionAddrs = instructionsOfStatement.at(loop.streamStoreAddr);
 	statement.variablesRead = variablesOf(valuesReadByStatement.at(loop.streamStoreAddr));

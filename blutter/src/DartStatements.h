@@ -52,6 +52,12 @@ struct DartStatement {
 
 std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statements);
 
+// Returns how many times the Dart of the statements reads the variable.
+size_t CountReads(const std::vector<DartStatement>& statements, const std::string& variable);
+
+// Puts the value where the statements read the variable.
+std::vector<DartStatement> WithVariableReplaced(std::vector<DartStatement> statements, const std::string& variable, const Expression& value);
+
 bool CanReachEnd(const std::vector<DartStatement>& statements);
 
 std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements);

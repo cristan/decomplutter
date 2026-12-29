@@ -45,6 +45,17 @@ public:
 	void MarkAsDartOf(const SsaValue* value);
 	// Returns what follows the Dart of the value, such as `.length` in `arg0.length`, or nothing when the text doesn't start with it.
 	std::optional<DartText> AfterDartOf(const SsaValue* value) const;
+	// Returns the variable's name as code that reads it.
+	static DartText Variable(std::string name);
+	// When the text is only a variable, a value that replaces it gets parentheses if its precedence is lower.
+	DartText AsOperand(int precedence) const;
+	// Marks what it reads as code that Dart doesn't always run, such as what follows `??`.
+	DartText AsConditional() const;
+	// Returns a name for each read, in the order of the text.
+	std::vector<std::string> VariablesRead() const;
+	bool ReadsConditionally(const std::string& variable) const;
+	// Returns the text with the value where it reads the variable.
+	DartText WithVariableReplaced(const std::string& name, const DartText& value, int precedenceOfValue) const;
 	int UseCount(const CreatedClosure& closure) const;
 	bool UsesClosures() const;
 	DartText IndentedByTwo() const;
@@ -59,6 +70,14 @@ private:
 		size_t sizeOfLastPiece;
 	};
 	std::vector<EndOfValue> valuesAtStart;
+	struct VariableRead {
+		std::string name;
+		size_t piece;
+		size_t position;
+		int precedence;
+		bool isConditional;
+	};
+	std::vector<VariableRead> variableReads;
 
-	friend auto membersOf(DartText& text) { auto& [pieces, valuesAtStart] = text; return std::tie(pieces); }
+	friend auto membersOf(DartText& text) { auto& [pieces, valuesAtStart, variableReads] = text; return std::tie(pieces); }
 };

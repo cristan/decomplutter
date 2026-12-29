@@ -497,6 +497,22 @@ class ImageUpload extends Upload {
   ImageUpload.scan(super.number, {super.extension}) : super.scan();
 }
 
+class PixelImage {
+  @pragma('vm:entry-point')
+  final int rowStride;
+  int byteCount = 0;
+
+  @neverInline
+  PixelImage(int width, int height, int bitsPerPixel)
+      : rowStride = (width * bitsPerPixel / 8).ceil() {
+    byteCount = rowStride * height;
+  }
+}
+
+@neverInline
+PixelImage finalFieldReadInConstructorBody(int width, int height, int bitsPerPixel) =>
+    PixelImage(width, height, bitsPerPixel);
+
 @neverInline
 ImageUpload superConstructorCall(String name) => ImageUpload(name);
 
@@ -992,6 +1008,7 @@ void exerciseClasses() {
   use(lateFieldSetOnOnePathOfConstructor(unknown()).folder);
   use(lateFinalFieldAssignment(Upload(unknown()), unknown()));
   lateFinalFieldAssignedTwice(Upload(unknown()), unknown(), unknown());
+  use(finalFieldReadInConstructorBody(unknown(), unknown(), unknown()).byteCount);
   use(superConstructorCall(unknown()));
   use(superConstructorCallOfInlinedConstructor(unknown()));
   use(namedSuperConstructorCallOfInlinedConstructor(unknown()));

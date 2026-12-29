@@ -55,7 +55,7 @@ std::optional<Expression> JoinedValues::VariableRead(SsaValue* value, Consumed& 
 	consumed.joinedValues.insert(value);
 	const auto& variable = variables.at(value);
 	const bool isBool = !variable.assignmentAfterBlock.empty() && std::ranges::all_of(std::views::values(variable.assignmentAfterBlock), [](const auto& assignment) { return assignment.value.text == DartText() || assignment.value.isBool; });
-	return Expression{ .text = variable.name, .precedence = kPrimaryPrecedence, .isBool = isBool };
+	return Expression{ .text = DartText::Variable(variable.name), .precedence = kPrimaryPrecedence, .isBool = isBool };
 }
 
 std::string JoinedValues::suggestedNameOfJoinedValue(SsaValue* value) const {

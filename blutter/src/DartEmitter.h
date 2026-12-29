@@ -101,6 +101,8 @@ struct DecompiledBody {
 	std::set<CreatedClosure> capturingClosures;
 	// For a generative constructor whose code is all written as Dart.
 	std::optional<FieldsOfConstructor> fieldsOfConstructor;
+	// What a constructor runs before its body, such as `$meta = arg1` and `super(arg0)`.
+	std::vector<std::string> initializers;
 };
 
 // Returns the Dart statements of one function's body,

@@ -377,7 +377,7 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 	}
 	if (const auto variable = ResultVariable(value)) {
 		consumed.results.insert(value);
-		return Expression{ WritesIntConversion(value) ? WithIntConversion(*code.DefinitionOf(value), *variable) : *variable, kPrimaryPrecedence };
+		return WritesIntConversion(value) ? Expression{ WithIntConversion(*code.DefinitionOf(value), *variable), kPrimaryPrecedence } : variableRead(*variable);
 	}
 	if (value->kind == SsaValue::SetByRuntime && !value->var.slot && !describesUnwritableValues) {
 		auto& name = nameOfCaughtObject[{ value->block, value->var.reg }];
@@ -388,11 +388,11 @@ std::optional<Expression> FunctionValues::valueBeforeNullCheck(SsaValue* value, 
 	}
 	if (const auto* operation = operations.CreatingObjectHolding(value)) {
 		const auto object = ObjectValue(operation->Result(), consumed);
-		return object ? std::optional(Expression{ object->text + "." + operation->FieldsOfResult().at(value), kPrimaryPrecedence }) : std::nullopt;
+		return object ? std::optional(Expression{ operandText(*object, kPrimaryPrecedence) + "." + operation->FieldsOfResult().at(value), kPrimaryPrecedence }) : std::nullopt;
 	}
 	if (value->kind == SsaValue::RecordField) {
 		const auto record = ObjectValue(value->operands[0], consumed);
-		return record ? std::optional(Expression{ record->text + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;
+		return record ? std::optional(Expression{ operandText(*record, kPrimaryPrecedence) + "." + value->operands[0]->fieldNames[value->var.reg], kPrimaryPrecedence }) : std::nullopt;
 	}
 	if (value->kind == SsaValue::Record)
 		return recordLiteral(*value, consumed);
@@ -515,7 +515,7 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 		if (load != nullptr)
 			consumed.instructions.insert(load->Start());
 		consumed.readsThis = true;
-		return literal("this");
+		return variableRead("this");
 	}
 	if (load == nullptr)
 		return std::nullopt;
@@ -577,7 +577,7 @@ std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_
 	const bool isOfThis = contexts.IsThis(object);
 	if (!describesUnwritableValues && (isOfThis ? offset == contexts.ThisClass()->TypeArgumentsOffset() : types.IsKnownClosure(object)))
 		return std::nullopt;
-	const auto objectText = isOfThis ? literal("this") : ObjectValue(object, consumed);
+	const auto objectText = isOfThis ? variableRead("this") : ObjectValue(object, consumed);
 	if (!objectText)
 		return std::nullopt;
 	if (const auto index = indexInCreatedList(object, offset, size))

@@ -56,6 +56,7 @@ struct Expression {
 DartText operandText(const Expression& operand, int precedence);
 
 Expression literal(std::string text);
+Expression variableRead(std::string name);
 
 // A Dart condition and its opposite, such as `arg0 < 0` and `arg0 >= 0`.
 struct Condition {
@@ -177,6 +178,7 @@ struct DartCall {
 	std::optional<Condition> condition;
 	// The type of the object it creates, when it calls a constructor or factory, such as `List<WindowListener>`.
 	std::optional<std::string> createdType;
+	bool isSuperConstructorCall = false;
 };
 
 Expression resultOf(const DartCall& call);

@@ -408,6 +408,29 @@ std::set<std::string> VariablesReadIn(const std::vector<DartStatement>& statemen
 	return variables;
 }
 
+size_t CountReads(const std::vector<DartStatement>& statements, const std::string& variable) {
+	const auto readsIn = [&](const DartText& text) { return (size_t)std::ranges::count(text.VariablesRead(), variable); };
+	size_t count = 0;
+	for (const auto& statement : statements)
+		count += readsIn(statement.text) + readsIn(statement.value.text) + (statement.condition ? readsIn(statement.condition->text) : 0) + CountReads(statement.body, variable) + CountReads(statement.elseBody, variable);
+	return count;
+}
+
+std::vector<DartStatement> WithVariableReplaced(std::vector<DartStatement> statements, const std::string& variable, const Expression& value) {
+	const auto putValueIn = [&](DartText& text) { text = text.WithVariableReplaced(variable, value.text, value.precedence); };
+	for (auto& statement : statements) {
+		putValueIn(statement.text);
+		putValueIn(statement.value.text);
+		if (statement.condition) {
+			putValueIn(statement.condition->text);
+			putValueIn(statement.condition->opposite);
+		}
+		statement.body = WithVariableReplaced(std::move(statement.body), variable, value);
+		statement.elseBody = WithVariableReplaced(std::move(statement.elseBody), variable, value);
+	}
+	return statements;
+}
+
 std::set<uint64_t> InstructionAddrsOf(const std::vector<DartStatement>& statements) {
 	std::set<uint64_t> addrs;
 	for (const auto& statement : statements) {
@@ -580,7 +603,7 @@ static std::optional<DartStatement> assignmentOfSwitch(const DartStatement& swit
 			pattern += (pattern == DartText() ? "" : " || ") + constant;
 		if (switchCase.isDefault)
 			pattern += pattern == DartText() ? "_" : " || _";
-		arms.push_back(pattern + " => " + switchCase.body.front().value.text + ",");
+		arms.push_back(pattern + " => " + switchCase.body.front().value.text.AsConditional() + ",");
 	}
 	auto assignment = cases.front().body.front();
 	assignment.value = { .text = "switch (" + switchStatement.value.text + ") {\n" + indented(arms) + "}", .precedence = kPrimaryPrecedence,
@@ -694,7 +717,7 @@ DartStatement AwaitForOver(const Expression& stream, const DartText& eventDeclar
 
 std::vector<DartText> DartTexts(const std::vector<DartStatement>& statements) {
 	auto texts = textsInside(statements, {});
-	if (texts.back() == ReturnWithoutValue)
+	if (!texts.empty() && texts.back() == ReturnWithoutValue)
 		texts.pop_back();
 	return texts;
 }

@@ -57,6 +57,8 @@ DartCode typeOfConstantValues(const DartField& dartField);
 std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructors(const std::vector<DartLibrary*>& libs);
 void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes);
 bool hasUnnamedFieldsConstructor(DartClass& dartCls);
+// Returns whether dart/ declares the class's own field at the offset as final.
+bool isDeclaredFinal(DartClass& dartCls, int32_t offset);
 // Returns the object or small int that a constant object holds in a field other than an unboxed int or double.
 dart::ObjectPtr constantFieldValue(const dart::Instance& obj, int32_t offset, uintptr_t heapBase);
 std::optional<std::string> constantFieldText(const dart::Instance& obj, int32_t offset, const DartApp& app, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId,

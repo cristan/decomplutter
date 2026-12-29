@@ -194,7 +194,7 @@ std::optional<DartCall> CallWriter::superConstructorCall(CallInstr* call, Consum
 	const auto name = constructor->ConstructorName();
 	const auto passed = arguments.ArgumentsOf(*constructor, call, callConsumed);
 	consumed.merge(callConsumed);
-	return DartCall{ "super" + (name.empty() ? "" : "." + name) + CallArguments::Text(passed) + MovedArgumentsComment(call) };
+	return DartCall{ .text = "super" + (name.empty() ? "" : "." + name) + CallArguments::Text(passed) + MovedArgumentsComment(call), .isSuperConstructorCall = true };
 }
 
 bool CallWriter::IsImplicitSuperConstructorCall(CallInstr* call) {

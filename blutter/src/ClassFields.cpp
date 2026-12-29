@@ -458,6 +458,12 @@ void moveInheritedFields(DartClass& dartCls, const ClassesWithFields& classes)
 		declaringClass(offset)->AddNullValue(offset);
 }
 
+bool isDeclaredFinal(DartClass& dartCls, int32_t offset)
+{
+	const auto* dartField = dartCls.InstanceField(offset);
+	return dartField != nullptr ? dartField->IsFinal() || isKnownOnlyFromConstants(dartField) : lostConstConstructor(dartCls);
+}
+
 // Returns whether a class's FieldsConstructor is the constructor without a name that its subclasses call.
 bool hasUnnamedFieldsConstructor(DartClass& dartCls)
 {

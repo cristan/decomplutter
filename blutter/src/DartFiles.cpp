@@ -98,7 +98,22 @@ std::string asmComments(const std::string& asmBody)
 	return comments;
 }
 
-// decompiledBody is that of the code, or a version of it with fewer statements.
+// Returns the initializers and the ending, such as ` {`, on new lines when one line would be longer than 80 characters.
+std::string openingWithInitializers(const std::string& declaration, const std::vector<std::string>& initializers, const std::string& ending)
+{
+	if (initializers.empty())
+		return ending;
+	const auto joined = [&](const std::string& separator) {
+		std::string text = initializers.front();
+		for (const auto& initializer : initializers | std::views::drop(1))
+			text += separator + initializer;
+		return text;
+	};
+	const auto line = "  " + declaration + " : " + joined(", ") + ending;
+	return (line.size() <= 80 ? " : " + joined(", ") : "\n  : " + joined(",\n    ")) + ending;
+}
+
+// decompiledBody is that of the code, or what withInitializerList made of it.
 DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optional<DecompiledBody>& decompiledBody)
 {
 	const auto& dartFn = *code.dartFn;
@@ -116,7 +131,8 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
-	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment : isConstructorWithoutBody ? ";" : " {";
+	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment
+		: openingWithInitializers(signature.text, decompiledBody ? decompiledBody->initializers : std::vector<std::string>{}, isConstructorWithoutBody ? ";" : " {");
 	const auto marker = dartFn.AsyncMarker();
 	DartFunctionSource source{
 		.dartFn = code.dartFn,
@@ -286,25 +302,45 @@ std::vector<DartClassSource> classSources(DartClass& dartCls, const ClassHead& h
 	return sources;
 }
 
+// Returns nothing when the constructor's Dart isn't complete.
+const FunctionCode* codeWithFields(const DartFunction* constructor, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
+{
+	const auto code = codeOfFunction.find(constructor);
+	return code != codeOfFunction.end() && code->second.declaration && code->second.decompiledBody && code->second.decompiledBody->fieldsOfConstructor ? &code->second : nullptr;
+}
+
 // Returns what the class's constructors set, or nothing when the Dart of one of them isn't complete.
 std::vector<FieldsOfConstructor> fieldsOfConstructors(const std::vector<DartFunction*>& constructors, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
 {
 	std::vector<FieldsOfConstructor> fields;
 	for (const auto* constructor : constructors) {
-		const auto code = codeOfFunction.find(constructor);
-		if (code == codeOfFunction.end() || !code->second.declaration || !code->second.decompiledBody || !code->second.decompiledBody->fieldsOfConstructor)
+		const auto* code = codeWithFields(constructor, codeOfFunction);
+		if (code == nullptr)
 			return {};
-		fields.push_back(*code->second.decompiledBody->fieldsOfConstructor);
+		fields.push_back(*code->decompiledBody->fieldsOfConstructor);
 	}
 	return fields;
 }
 
-DecompiledBody withoutFieldValues(DecompiledBody body, const std::map<int32_t, std::string>& valueOfField)
+// Moves what Dart doesn't accept in a constructor's body to its initializers,
+// and leaves out the values that valueOfField has.
+DecompiledBody withInitializerList(DecompiledBody body, const std::map<int32_t, std::string>& valueOfField)
 {
 	std::set<size_t> movedIndexes;
 	for (const auto& fixedValue : body.fieldsOfConstructor->fixedValues)
 		if (valueOfField.contains(fixedValue.offset))
 			movedIndexes.insert(fixedValue.statementIndexes.begin(), fixedValue.statementIndexes.end());
+	auto list = body.fieldsOfConstructor->initializerList.value_or(InitializerList{});
+	std::erase_if(list.fields, [&](const FieldInitializer& field) { return valueOfField.contains(field.offset); });
+	if (!list.superCall.empty() || std::ranges::any_of(list.fields, &FieldInitializer::isFinal)) {
+		for (const auto& field : list.fields)
+			body.initializers.push_back(field.text);
+		if (!list.superCall.empty())
+			body.initializers.push_back(list.superCall);
+		for (size_t i = 0; i < list.replacedStatementCount; ++i)
+			movedIndexes.insert(i);
+		std::ranges::copy(list.statementsOfBody, body.statements.begin() + list.replacedStatementCount);
+	}
 	for (const auto index : movedIndexes | std::views::reverse)
 		body.statements.erase(body.statements.begin() + index);
 	return body;
@@ -336,11 +372,9 @@ std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldDeclara
 			if (dartClass.classOfFields != nullptr) {
 				const auto constructors = generativeConstructors(*dartClass.classOfFields);
 				const auto valueOfField = fieldValuesOfAllConstructors(*dartClass.classOfFields, fieldsOfConstructors(constructors, codeOfFunction), classes);
-				if (!valueOfField.empty())
-					for (auto* constructor : constructors) {
-						const auto& code = codeOfFunction.at(constructor);
-						dartSources.insert_or_assign(constructor, dartFunctionSource(code, withoutFieldValues(*code.decompiledBody, valueOfField)));
-					}
+				for (auto* constructor : constructors)
+					if (const auto* code = codeWithFields(constructor, codeOfFunction))
+						dartSources.insert_or_assign(constructor, dartFunctionSource(*code, withInitializerList(*code->decompiledBody, valueOfField)));
 				fieldsOfClass.emplace(dartClass.classOfFields, dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes));
 			}
 	return fieldsOfClass;
