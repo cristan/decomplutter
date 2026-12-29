@@ -429,6 +429,9 @@ class Upload {
   Upload(this.file);
 
   @neverInline
+  Upload.scan(int number, {String extension = 'pdf'}) : file = 'scan_$number.$extension';
+
+  @neverInline
   void saveIn(String folder) => this.folder = folder;
 
   @neverInline
@@ -486,10 +489,22 @@ Download lateFieldSetOnOnePathOfConstructor(String? folder) => Download(folder);
 class ImageUpload extends Upload {
   @neverInline
   ImageUpload(String name) : super('$name.png');
+
+  @preferInline
+  ImageUpload.fromCamera(int number) : super('IMG_$number.jpg');
+
+  @preferInline
+  ImageUpload.scan(super.number, {super.extension}) : super.scan();
 }
 
 @neverInline
 ImageUpload superConstructorCall(String name) => ImageUpload(name);
+
+@neverInline
+ImageUpload superConstructorCallOfInlinedConstructor(int number) => ImageUpload.fromCamera(number);
+
+@neverInline
+ImageUpload namedSuperConstructorCallOfInlinedConstructor(int number) => ImageUpload.scan(number, extension: 'png');
 
 class Mapper {
   final List<String> subtypes = [];
@@ -971,6 +986,9 @@ void exerciseClasses() {
   use(lateFinalFieldAssignment(Upload(unknown()), unknown()));
   lateFinalFieldAssignedTwice(Upload(unknown()), unknown(), unknown());
   use(superConstructorCall(unknown()));
+  use(superConstructorCallOfInlinedConstructor(unknown()));
+  use(namedSuperConstructorCallOfInlinedConstructor(unknown()));
+  use(Upload.scan(unknown()));
   staticSetter(unknown());
   use(ScanNotifier.active?.scanCount);
   use(implicitSuperConstructorCall(unknown()).subtypes);

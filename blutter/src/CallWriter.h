@@ -40,6 +40,8 @@ public:
 
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);
+	// Those whose constructor is inlined, so that the code calls the constructor of a superclass.
+	const std::vector<FieldsConstructorCall>& FieldsConstructorCalls() const { return fieldsConstructorCalls; }
 	// Returns whether the call is to a constructor that Dart also runs without `super(…)` in the source: an unnamed one of a superclass, without arguments.
 	bool IsImplicitSuperConstructorCall(CallInstr* call);
 	// Such as ` /* constant arguments may be in fn_0xa84e3c */`.
@@ -65,6 +67,7 @@ private:
 	FunctionValues& values;
 	CallArguments& arguments;
 	const std::vector<DeferredLibraryCheck>& deferredLibraryChecks;
+	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 
 	bool receiverMayRun(CallInstr* call, DartFunction& fn) { return receiverClassWithoutMethod(call, fn) == nullptr; }
 	// Returns a class that the receiver has or can have and that can't run the function, or null when none is known.
@@ -78,6 +81,8 @@ private:
 	DartFunction* calledFunction(CallInstr* call);
 
 	std::optional<DartCall> superConstructorCall(CallInstr* call, Consumed& consumed);
+	// Such as `TranslationProvider(LocaleSettings.instance)`, when the compiler inlined that constructor but not that of a superclass.
+	std::optional<DartCall> constructorCallWithSuperArguments(const DartClass& cls, DartFunction& superConstructor, CallInstr* call, SsaValue* object, Consumed& consumed);
 
 	// Returns the Dart of a call to a top-level function, a static method, a factory or a function without a name,
 	// such as `TaskbarHelper.clearProgressBar()` or `fn_0x4c7068(arg0)`, with the class of a static method or factory, or the function of the others.

@@ -264,11 +264,40 @@ std::optional<DartCall> CallWriter::staticSetterCall(DartFunction& fn, CallInstr
 }
 
 std::optional<DartCall> CallWriter::GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed) {
-	auto& constructor = *call->GetFunction()->AsFunction();
-	auto dart = constructorCall(constructor, call, NamesUsedAt({ object->defAddr }), arguments.TypeArgumentsOfConstructedObject(object, constructor.Class(), consumed), consumed);
+	const auto& cls = *code.ClassOfObjectConstructedBy(call);
+	auto* superConstructor = SuperclassConstructor(call, cls);
+	auto dart = superConstructor != nullptr ? constructorCallWithSuperArguments(cls, *superConstructor, call, object, consumed)
+		: constructorCall(*call->GetFunction()->AsFunction(), call, NamesUsedAt({ object->defAddr }), arguments.TypeArgumentsOfConstructedObject(object, cls, consumed), consumed);
 	if (dart)
 		dart->text += MovedArgumentsComment(call);
 	return dart;
+}
+
+std::optional<DartCall> CallWriter::constructorCallWithSuperArguments(const DartClass& cls, DartFunction& superConstructor, CallInstr* call, SsaValue* object, Consumed& consumed) {
+	const auto constructorName = superConstructor.ConstructorName();
+	if (!IsNameableConstructor(cls, constructorName))
+		return std::nullopt;
+	consumed.instructions.merge(code.ObjectAllocatedBy(static_cast<CallInstr*>(code.DefinitionOf(object))).instructionAddrs);
+	const auto passed = arguments.ArgumentsOf(superConstructor, call, consumed);
+	const auto classNames = NamesUsedAt({ object->defAddr });
+	const auto type = classNames.ClassName(cls, consumed) + arguments.TypeArgumentsOfConstructedObject(object, cls, consumed);
+	auto constructorSuffix = constructorName.empty() ? "" : "." + constructorName;
+	if (!cls.IsInternal()) {
+		SuperArguments superArguments{ &superConstructor };
+		for (const auto& argument : passed ? passed->arguments : std::vector<Expression>{})
+			if (argument.argumentName.empty())
+				++superArguments.positionalCount;
+			else
+				superArguments.names.insert(argument.argumentName);
+		const auto* source = superConstructor.Class().SourceMethod(superConstructor.Name());
+		if (source != nullptr && superArguments.positionalCount > std::ranges::count(source->parameters, false, &SourceClass::MethodParameter::isNamed))
+			return std::nullopt;
+		if (constructorName.empty())
+			constructorSuffix = decompilationContext.fieldsConstructorOfClassId.at(cls.Id()).WithTypeArguments("", "");
+		const bool passesNothing = constructorName.empty() && passed && passed->arguments.empty();
+		fieldsConstructorCalls.push_back({ &cls, {}, passesNothing ? std::nullopt : std::optional(std::move(superArguments)) });
+	}
+	return DartCall{ .text = type + constructorSuffix + CallArguments::Text(passed), .namedClass = &cls, .createdType = classNames.UsesDeferredImport() ? std::nullopt : std::optional(type.String()) };
 }
 
 std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {

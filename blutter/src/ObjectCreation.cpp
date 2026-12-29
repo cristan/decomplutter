@@ -149,15 +149,46 @@ const DartClass* classOfCalledConstructor(CallInstr* call) {
 	return fn->IsGenerativeConstructor() ? &fn->Class() : nullptr;
 }
 
+// Whether the class can have a constructor that only passes its arguments on to the superclass's constructor, such as `LogicalKeySet(super.key1, …)`.
+bool canPassArgumentsTo(const DartFunction& superConstructor, const DartClass& cls) {
+	const auto constructorName = superConstructor.ConstructorName();
+	const auto name = cls.Name() + (constructorName.empty() ? "" : "." + constructorName);
+	if (!cls.IsInternal())
+		return constructorName.empty() || (std::ranges::find(cls.Functions(), name, &DartFunction::Name) == cls.Functions().end()
+			&& (!constructorName.starts_with('_') || &cls.Library() == &superConstructor.Class().Library()));
+	const auto* source = cls.SourceMethod(name);
+	const auto* superSource = superConstructor.Class().SourceMethod(superConstructor.Name());
+	return source != nullptr && superSource != nullptr && std::ranges::equal(source->parameters, superSource->parameters, [](const auto& parameter, const auto& superParameter) {
+		return parameter.name == superParameter.name && parameter.type == superParameter.type && parameter.reachedFields == superParameter.reachedFields;
+	});
+}
+
 }  // namespace
 
-SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
-	const auto* constructedClass = classOfCalledConstructor(call);
-	SsaValue* object = constructedClass != nullptr ? code.FirstArgument(call) : nullptr;
-	ILInstr* allocation = object != nullptr ? code.DefinitionOf(object) : nullptr;
-	if (allocation == nullptr || !allocatesObject(allocation) || static_cast<CallInstr*>(allocation)->GetFunction()->ReturnType() != constructedClass->Id())
+DartFunction* SuperclassConstructor(CallInstr* call, const DartClass& cls) {
+	const auto& callable = call->GetFunction()->AsFunction()->CallableFunctionsWithItsCode();
+	if (std::ranges::any_of(callable, [&](const DartFunction* fn) { return &fn->Class() == &cls || (!fn->IsGenerativeConstructor() && cls.MayRun(*fn)); }))
 		return nullptr;
-	return object;
+	for (const auto* superclass = cls.Parent(); superclass != nullptr; superclass = superclass->Parent()) {
+		const auto constructor = std::ranges::find_if(callable, [&](const DartFunction* fn) { return &fn->Class() == superclass && fn->IsGenerativeConstructor(); });
+		if (constructor != callable.end())
+			return *constructor;
+	}
+	return nullptr;
+}
+
+SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call) {
+	const auto* cls = call->GetFunction() != nullptr && !call->GetFunction()->IsStub() ? code.ClassOfObjectConstructedBy(call) : nullptr;
+	if (cls == nullptr)
+		return nullptr;
+	SsaValue* object = code.FirstArgument(call);
+	if (classOfCalledConstructor(call) == cls)
+		return object;
+	const auto* superConstructor = SuperclassConstructor(call, *cls);
+	if (superConstructor == nullptr || !canPassArgumentsTo(*superConstructor, *cls))
+		return nullptr;
+	const auto stores = code.ObjectAllocatedBy(static_cast<CallInstr*>(code.DefinitionOf(object))).storeOfField | std::views::values;
+	return std::ranges::all_of(stores, [&](const StoreFieldInstr* store) { return cls->IsInternal() && code.MarksLateFieldAsNotSet(*store); }) ? object : nullptr;
 }
 
 std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts) {

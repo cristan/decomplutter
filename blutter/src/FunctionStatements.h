@@ -56,6 +56,7 @@ public:
 	// If the instruction is part of the check of a `late final` field, returns the store that the check is for, otherwise null.
 	ILInstr* LateFinalStoreCheckedBy(const ILInstr* il) const;
 	AsmWriter& Assembly() { return asmWriter; }
+	const CallWriter& Calls() const { return calls; }
 
 	// Declares a variable for every call result that consumed has.
 	void DeclareResults();

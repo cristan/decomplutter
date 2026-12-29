@@ -322,10 +322,12 @@ std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldDeclara
 				// A call of a class's FieldsConstructor passes on the fields of its superclass to that one's.
 				if (const auto calls = directConstructorCalls.find(dartCls); calls != directConstructorCalls.end())
 					for (; superclass != nullptr; superclass = classes.DeclaredSuperclass(*superclass))
-						for (const auto& [passedFields, isInComment] : calls->second) {
+						for (const auto& [passedFields, isInComment, superArguments] : calls->second) {
+							if (superArguments && !superclass->IsSubclassOf(superArguments->constructor->Class()))
+								continue;
 							std::set<int32_t> superclassFields{ passedFields.begin(), passedFields.lower_bound(superclass->Size()) };
 							if (!superclassFields.empty() || hasUnnamedFieldsConstructor(*superclass))
-								classes.constructorCallsOfClass[superclass].push_back({ std::move(superclassFields), isInComment });
+								classes.constructorCallsOfClass[superclass].push_back({ std::move(superclassFields), isInComment, superArguments });
 						}
 			}
 	std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldsOfClass;
@@ -524,7 +526,7 @@ ClassesWithFields DartDumper::classesWithFields(const std::vector<const Function
 	for (const auto* code : codes) {
 		const bool isWrittenAsDart = code->declaration && code->decompiledBody;
 		for (const auto& call : code->fieldsConstructorCalls)
-			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
+			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart, .superArguments = call.superArguments });
 		classes.classesWithInlinedConstructor.insert(code->classesWithInlinedConstructor.begin(), code->classesWithInlinedConstructor.end());
 		if (isWrittenAsDart) {
 			const auto& body = *code->decompiledBody;

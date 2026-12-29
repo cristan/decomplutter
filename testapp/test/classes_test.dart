@@ -189,6 +189,11 @@ void main() {
     expect(ScanNotifier.active?.scanCount, 1);
   });
 
+  test('creates an object whose inlined constructor calls the super constructor', () {
+    expect(superConstructorCallOfInlinedConstructor(20180606).file, 'IMG_20180606.jpg');
+    expect(namedSuperConstructorCallOfInlinedConstructor(20180606).file, 'scan_20180606.png');
+  });
+
   test('leaves out a super constructor call that creating the object implies', () {
     final mapper = implicitSuperConstructorCall('FileInfo');
     expect(mapper.id, 'FileInfo');

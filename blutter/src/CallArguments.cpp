@@ -27,8 +27,10 @@ int implicitArgumentCount(DartFunction& fn) {
 }
 
 std::optional<Expression> withName(const std::string& name, std::optional<Expression> argument) {
-	if (argument && !name.empty())
+	if (argument && !name.empty()) {
 		argument->text = name + ": " + argument->text;
+		argument->argumentName = name;
+	}
 	return argument;
 }
 

@@ -212,8 +212,10 @@ std::unique_ptr<Operation> FindStreamOf(const AwaitForLoop& loop, const Function
 
 Operations FindOperations(const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
-// Returns the object that the call initializes, when the function allocated it as an object of the constructor's class.
-// The classes differ when the compiler inlined the constructor of a subclass, which leaves the call of the superclass's constructor.
+// Returns the constructor of a superclass that the call runs on an object of the class, or null.
+DartFunction* SuperclassConstructor(CallInstr* call, const DartClass& cls);
+
+// Returns the object that the call initializes, when Dart can create it by passing the call's arguments to a constructor of the object's class.
 SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the classes whose constructor the compiler inlined in the function,

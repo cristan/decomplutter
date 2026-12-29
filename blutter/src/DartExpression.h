@@ -48,6 +48,8 @@ struct Expression {
 	bool isBool = false;
 	// Set when it only tests a type.
 	std::optional<TypeTest> typeTest = {};
+	// Set for a named argument, whose text starts with it.
+	std::string argumentName = {};
 };
 
 // Returns the operand, in parentheses when it binds less tightly than the precedence.

@@ -19,6 +19,7 @@ struct ClassesWithFields {
 	struct ConstructorCall {
 		std::set<int32_t> passedFields;
 		bool isInComment;
+		std::optional<SuperArguments> superArguments = {};
 	};
 	std::unordered_map<const DartClass*, std::vector<ConstructorCall>> constructorCallsOfClass;
 	std::set<FieldAccessor> fieldAccessors;

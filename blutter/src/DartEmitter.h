@@ -45,10 +45,18 @@ struct FieldsConstructor {
 	std::string WithTypeArguments(const std::string& className, const std::string& typeArguments) const;
 };
 
-// A call of a class's FieldsConstructor, with the offsets of the fields it passes.
+// The arguments that a class's constructor passes on to the constructor of a superclass.
+struct SuperArguments {
+	const DartFunction* constructor;
+	int positionalCount;
+	std::set<std::string> names;
+};
+
+// A call of a class's FieldsConstructor, with the offsets of the fields it passes and the arguments for the superclass.
 struct FieldsConstructorCall {
 	const DartClass* cls;
 	std::set<int32_t> passedFields;
+	std::optional<SuperArguments> superArguments = {};
 };
 
 // A getter or setter that dart/ declares for a private field, because code of another library reads or sets the field.

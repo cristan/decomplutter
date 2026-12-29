@@ -14,7 +14,7 @@ MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions,
 MEMBERS_OF(DeferredImport, prefix, library)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)
-MEMBERS_OF(FieldsConstructorCall, cls, passedFields)
+MEMBERS_OF(FieldsConstructorCall, cls, passedFields, superArguments)
 MEMBERS_OF(FieldValueClass, cls, offset, valueClass, isComparedWithNull)
 MEMBERS_OF(FieldReadOnType, type, offset)
 MEMBERS_OF(FieldParameter, argNumber, offset, text)
@@ -24,6 +24,7 @@ MEMBERS_OF(LostMethod, functionWithItsCode, receiverClass)
 MEMBERS_OF(FunctionCode, dartFn, creationNumber, name, asmComments, classesAliasedInComments, staticFieldsInComments, addrsOfFunctionsToAdd, privateFunctionsOfOtherLibraries, declaration, declarationWithoutReturnType, decompiledBody, declarationsAboveClosures, fieldsConstructorCalls, classesWithInlinedConstructor, calledMembers, fieldsReadOnTypes, fieldsOfThis, lostMethods, offsetsOfUnknownMethods, stats, closures)
 MEMBERS_OF(Parameter, type, name, defaultValueSuffix, isRequired, isNamed)
 static auto membersOf(FunctionDeclaration& value) { return std::tie(static_cast<DartCode&>(value), value.returnType, value.typeParameters, value.parameters); }
+MEMBERS_OF(SuperArguments, constructor, positionalCount, names)
 
 std::map<CreatedClosure, std::string> FunctionCode::NameOfClosure() const {
 	std::map<CreatedClosure, std::string> nameOfClosure;
