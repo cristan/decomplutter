@@ -87,8 +87,14 @@ private:
 	void addStaticFieldsWithoutFieldObject();
 	void linkParentFunctions();
 	void linkFunctionsThatShareCode();
+	std::vector<uint64_t> directlyCalledAddrs(uint64_t callerAddr, int64_t callerSize) const;
 	void findDirectCalls();
 	static void loadParameters(const std::vector<DartFunction*>& dartFunctions);
+	struct InstructionsTableEntries {
+		std::unordered_map<uint64_t, int64_t> sizeByEntryPoint;
+		std::vector<std::pair<uint64_t, int64_t>> discardedEntries;
+	};
+	InstructionsTableEntries instructionsTableEntries() const;
 	void loadCodeSizesFromInstructionsTable();
 	// Returns the library for code that no Function object owns and static fields without a Field object, creating it on first use.
 	DartLibrary& recoveredLibrary();

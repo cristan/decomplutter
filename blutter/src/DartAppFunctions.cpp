@@ -405,22 +405,29 @@ void DartApp::linkFunctionsThatShareCode()
 	}
 }
 
-void DartApp::findDirectCalls()
+std::vector<uint64_t> DartApp::directlyCalledAddrs(uint64_t callerAddr, int64_t callerSize) const
 {
 	constexpr uint32_t branchWithLink = 0x25;
+	const auto* instructions = reinterpret_cast<const uint32_t*>(base() + callerAddr);
+	std::vector<uint64_t> addrs;
+	for (int64_t i = 0; i < callerSize / 4; ++i)
+		if (instructions[i] >> 26 == branchWithLink) {
+			const int64_t offset = (int32_t)(instructions[i] << 6) >> 4;
+			addrs.push_back(callerAddr + i * 4 + offset);
+		}
+	return addrs;
+}
+
+void DartApp::findDirectCalls()
+{
 	for (auto* dartFn : functions | std::views::values) {
-		const auto* instructions = reinterpret_cast<const uint32_t*>(dartFn->MemAddress());
-		for (int64_t i = 0; i < dartFn->Size() / 4; ++i)
-			if (instructions[i] >> 26 == branchWithLink) {
-				const int64_t offset = (int32_t)(instructions[i] << 6) >> 4;
-				const auto calledAddr = dartFn->Address() + i * 4 + offset;
-				if (const auto called = functions.find(calledAddr); called != functions.end()) {
-					++called->second->directCallCount;
-					dartFn->makesDirectCallOrCreatesObject = true;
-				}
-				else if (const auto stub = stubs.find(calledAddr); stub != stubs.end() && stub->second->kind == DartStub::AllocateUserObjectStub)
-					dartFn->makesDirectCallOrCreatesObject = true;
+		for (const auto calledAddr : directlyCalledAddrs(dartFn->Address(), dartFn->Size()))
+			if (const auto called = functions.find(calledAddr); called != functions.end()) {
+				++called->second->directCallCount;
+				dartFn->makesDirectCallOrCreatesObject = true;
 			}
+			else if (const auto stub = stubs.find(calledAddr); stub != stubs.end() && stub->second->kind == DartStub::AllocateUserObjectStub)
+				dartFn->makesDirectCallOrCreatesObject = true;
 		for (auto* sharingFn : dartFn->callableFunctionsWithItsCode)
 			sharingFn->makesDirectCallOrCreatesObject = dartFn->makesDirectCallOrCreatesObject;
 	}
@@ -469,15 +476,14 @@ void DartApp::loadParameters(const std::vector<DartFunction*>& dartFunctions)
 	}
 }
 
-void DartApp::loadCodeSizesFromInstructionsTable()
+DartApp::InstructionsTableEntries DartApp::instructionsTableEntries() const
 {
 	auto store = dart::Isolate::Current()->group()->object_store();
 	const auto& tables = dart::GrowableObjectArray::Handle(store->instructions_tables());
+	InstructionsTableEntries entries;
 	if (tables.IsNull())
-		return;
+		return entries;
 
-	std::unordered_map<uint64_t, int64_t> sizeByEntryPoint;
-	std::vector<std::pair<uint64_t, int64_t>> discardedEntries;
 	auto& table = dart::InstructionsTable::Handle();
 	for (intptr_t i = 0; i < tables.Length(); i++) {
 		table = dart::InstructionsTable::RawCast(tables.At(i));
@@ -485,12 +491,17 @@ void DartApp::loadCodeSizesFromInstructionsTable()
 		for (uint32_t entryIndex = 0; entryIndex + 1 < rodata->length; entryIndex++) {
 			const auto epOffset = table.EntryPointAt(entryIndex) - base();
 			const auto size = (int64_t)(table.EntryPointAt(entryIndex + 1) - table.EntryPointAt(entryIndex));
-			sizeByEntryPoint[epOffset] = size;
+			entries.sizeByEntryPoint[epOffset] = size;
 			if (entryIndex < rodata->first_entry_with_code)
-				discardedEntries.emplace_back(epOffset, size);
+				entries.discardedEntries.emplace_back(epOffset, size);
 		}
 	}
+	return entries;
+}
 
+void DartApp::loadCodeSizesFromInstructionsTable()
+{
+	auto [sizeByEntryPoint, discardedEntries] = instructionsTableEntries();
 	for (auto* dartFn : AllFunctions()) {
 		if (dartFn->Size() > 0)
 			continue;
