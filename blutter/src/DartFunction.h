@@ -129,6 +129,10 @@ public:
 	// Returns the name that dart/ gives a function without one, such as `fn_0x451e94`.
 	std::string NameFromAddress() const;
 
+	// Returns the public name that dart/ adds when another library uses a private function, or its own name when it can't have one.
+	const std::string& NameInOtherLibraries() const { return publicName.empty() ? name : publicName; }
+	void SetNameInOtherLibraries(const std::string& newName) { publicName = newName; }
+
 	// Returns `null`, `true` or `false` when that is all the function does.
 	std::optional<std::string> OnlyReturnedLiteral() const;
 	const std::vector<const DartClass*>& OverridingClasses() const { return overridingClasses; }
@@ -167,6 +171,7 @@ private:
 	const DartFunction* namedFunction = nullptr;
 	const DartFunction* mergedWith = nullptr;
 	bool isNameCertain = true;
+	std::string publicName;
 
 	friend class DartApp;
 	friend class DartClass;

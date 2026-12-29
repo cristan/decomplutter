@@ -137,6 +137,14 @@ std::optional<std::string> DartNames::StaticFieldName(const DartField& field, bo
 	return field.cls.IsTopClass() ? name : std::format("{}.{}", ClassName(field.cls, consumed), name);
 }
 
+std::string DartNames::FunctionName(const DartFunction& fn, Consumed& consumed) const {
+	const bool isHidden = fn.Class().IsTopClass() && params.KnownNames().contains(fn.NameInOtherLibraries());
+	if (&fn.Class().Library() == libraryOfPrivateNames || isHidden || fn.NameInOtherLibraries() == fn.Name())
+		return fn.Name();
+	consumed.privateFunctionsOfOtherLibraries.insert(&fn);
+	return fn.NameInOtherLibraries();
+}
+
 std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consumed& consumed) const {
 	const auto& cls = fn.Class();
 	if (!fn.HasFunctionObject()) {
@@ -146,12 +154,13 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 	if (!Util::IsDartIdentifier(fn.Name()) || (!cls.IsTopClass() && !Util::IsDartIdentifier(cls.Name())))
 		return std::nullopt;
 	if (cls.IsTopClass()) {
-		if (const auto prefix = prefixOf(fn.Name(), cls.Library(), consumed); !prefix.empty())
-			return prefix + fn.Name();
+		const auto name = FunctionName(fn, consumed);
+		if (const auto prefix = prefixOf(name, cls.Library(), consumed); !prefix.empty())
+			return prefix + name;
 		consumed.namedFunctions.insert(&fn);
-		return fn.Name();
+		return name;
 	}
-	return ClassName(cls, consumed) + "." + fn.Name();
+	return ClassName(cls, consumed) + "." + FunctionName(fn, consumed);
 }
 
 const SourceClass::PublicMember* DartNames::PublicMemberFor(const std::string& name, const DartClass& cls) const {

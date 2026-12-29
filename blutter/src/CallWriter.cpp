@@ -277,7 +277,8 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	const auto& calleeClass = fn.Class();
 	if (field && !mayRunFunctionWithLostName(call, fn) && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &contexts.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
 		consumed.fieldValueClasses.insert({ contexts.ThisClass(), *field, &calleeClass, isComparedWithNull(code, receiver->value) });
-	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + fn.Name() } : memberCall(receiver->expression, fn.Name(), passed);
+	const auto name = mayRunFunctionWithLostName(call, fn) ? fn.Name() : names.FunctionName(fn, consumed);
+	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + name } : memberCall(receiver->expression, name, passed);
 	if (dart)
 		consumed.merge(receiverConsumed);
 	return dart;

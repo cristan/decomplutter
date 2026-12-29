@@ -1,3 +1,4 @@
+import 'classes.dart';
 import 'enums.dart';
 import 'objects.dart';
 import 'support.dart';
@@ -332,6 +333,22 @@ String describeVolume(double volume) => 'volume $volume';
 @neverInline
 String conditionalDoubleAsArgument(bool isInverted, double volume) => describeVolume(isInverted ? -volume : volume);
 
+@neverInline
+int privateMethodOfOtherLibrary(bool isScanning) {
+  final notifier = ScanNotifier();
+  notifier.isScanning = isScanning;
+  notifier.isScanning = isScanning;
+  notifier.isScanning = !isScanning;
+  notifier.isScanning = isScanning;
+  return notifier.scanCount;
+}
+
+@neverInline
+String privateFunctionOfOtherLibrary(String app, String page) => windowTitle(app, page);
+
+@neverInline
+bool tearOffOfPrivateFunctionOfOtherLibrary() => isTitleFormatter(titleFormatter);
+
 @entryPoint
 void exerciseFunctions() {
   use(callFunction(unknown()));
@@ -386,4 +403,8 @@ void exerciseFunctions() {
   use(cascade(unknown(), unknown()));
   use(comesBefore(unknown(), unknown()));
   use(intPassedAsObject(unknown(), unknown()));
+  use(privateMethodOfOtherLibrary(unknown()));
+  use(privateFunctionOfOtherLibrary(unknown(), unknown()));
+  use(tearOffOfPrivateFunctionOfOtherLibrary());
+  use(isTitleFormatter(unknown()));
 }

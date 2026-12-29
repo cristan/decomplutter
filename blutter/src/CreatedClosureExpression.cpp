@@ -79,7 +79,7 @@ DartText classTypeArgumentsComment(const FunctionInstructions& code, FunctionCon
 	return " /* of " + cls.Name() + *types + " */";
 }
 
-std::optional<Expression> tearOff(const FunctionInstructions& code, FunctionContexts& contexts, FunctionValues& values, ILInstr* allocation, const DartFunction& method, Consumed& consumed) {
+std::optional<Expression> tearOff(const FunctionInstructions& code, FunctionContexts& contexts, const DartNames& names, FunctionValues& values, ILInstr* allocation, const DartFunction& method, Consumed& consumed) {
 	const A64::Register receiverReg{ dart::AllocateClosureABI::kContextReg };
 	auto receiver = Util::IsDartIdentifier(method.Name()) ? values.ObjectAt(allocation->Start(), receiverReg, consumed) : std::nullopt;
 	if (!receiver)
@@ -90,7 +90,7 @@ std::optional<Expression> tearOff(const FunctionInstructions& code, FunctionCont
 	if (const auto typeArguments = readOfClassTypeArguments(code, allocation))
 		objectWithTypeArguments(code, *typeArguments, consumed);
 	const auto classComment = !code.Function().HasFunctionObject() ? " /* " + nameWithClass(method) + " */" : values.OverriddenMethodComment(code.ValueReadAt(allocation->Start(), receiverReg), method);
-	return Expression{ operandText(*receiver, kPrimaryPrecedence) + "." + method.Name() + classComment, kPrimaryPrecedence };
+	return Expression{ operandText(*receiver, kPrimaryPrecedence) + "." + names.FunctionName(method, consumed) + classComment, kPrimaryPrecedence };
 }
 
 }  // namespace
@@ -101,7 +101,7 @@ std::optional<Expression> CreatedClosureExpression(const FunctionInstructions& c
 	if (allocation == nullptr || !allocatesClosure(allocation) || value != code.ResultOfCallAt(allocation->Start()))
 		return std::nullopt;
 	if (const auto* method = code.MethodTornOffBy(allocation))
-		return tearOff(code, contexts, values, allocation, *method, consumed);
+		return tearOff(code, contexts, names, values, allocation, *method, consumed);
 	const auto closure = code.ClosureCreatedBy(allocation);
 	if (!closure || !nameOfClosure.contains(*closure))
 		return std::nullopt;

@@ -69,6 +69,15 @@ std::string lostNameComment(const DartFunction& dartFn)
 	return dartFn.IsNameCertain() ? "" : "// The app lacks this member's name: the one below is a guess, rarely wrong\n";
 }
 
+// Returns `const joined = _joined;` or `get setState2 => _setState;`. Both equal a tear-off of the private function, unlike a function that calls it.
+std::string publicNameDeclaration(const DartFunction& dartFn)
+{
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	const auto prefix = func.is_static() && !dartFn.Class().IsTopClass() ? "static " : "";
+	const auto& name = dartFn.NameInOtherLibraries();
+	return prefix + (func.is_static() && !func.IsGetterFunction() ? "const " + name + " = " : "get " + name + " => ") + dartFn.Name() + ";";
+}
+
 std::string dedentedByTwo(const std::string& text)
 {
 	std::istringstream lines(text);
@@ -472,6 +481,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	std::unordered_map<const DartLibrary*, std::filesystem::path> fileOfLibrary;
 	ClassesWithFields classes{ .typeDb = *app.TypeDb() };
 	std::set<const DartClass*> aliasedClasses;
+	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	const bool isObfuscated = app.IsObfuscated();
 
 #ifndef NO_CODE_ANALYSIS
@@ -566,6 +576,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 			classes.constructorCallsOfClass[call.cls].push_back({ .passedFields = call.passedFields, .isInComment = !isWrittenAsDart });
 		classes.classesWithInlinedConstructor.insert(code.classesWithInlinedConstructor.begin(), code.classesWithInlinedConstructor.end());
 		aliasedClasses.insert(code.classesAliasedInComments.begin(), code.classesAliasedInComments.end());
+		privateFunctionsOfOtherLibraries.insert(code.privateFunctionsOfOtherLibraries.begin(), code.privateFunctionsOfOtherLibraries.end());
 		declareVariablesWithoutFieldObject(code.staticFieldsInComments);
 		if (code.declaration) {
 			addAliasedClassesOf(*code.declaration, code.dartFn->Class().Library());
@@ -641,7 +652,12 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (auto& dartClass : dartFile.classes)
 			std::erase_if(dartClass.functionsWithoutDart, [&](DartFunction* dartFn) { return writtenFunctions.contains(wrappedFunction(*dartFn)); });
 
-	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) { return sourceWithClosures(dartSources.at(dartFn), surroundingLibrary); };
+	const auto sourceOf = [&](DartFunction* dartFn, const DartLibrary& surroundingLibrary) {
+		auto source = sourceWithClosures(dartSources.at(dartFn), surroundingLibrary);
+		if (privateFunctionsOfOtherLibraries.contains(dartFn))
+			source.text += "\n// Added because code outside this library names this private function\n" + publicNameDeclaration(*dartFn) + "\n";
+		return source;
+	};
 	const auto commentsAndClosuresOf = [&](DartFunction* dartFn) {
 		const auto& code = *firstCopyOfFunction.at(dartFn);
 		DartCode comments{ commentedFunction(*dartFn, code.asmComments) };

@@ -449,6 +449,7 @@ std::unordered_map<uint64_t, std::string> FunctionStatements::AssemblyComments()
 		consumed.results.merge(valueConsumed.results);
 		consumed.aliasedClasses.merge(valueConsumed.aliasedClasses);
 		consumed.staticFields.merge(valueConsumed.staticFields);
+		consumed.privateFunctionsOfOtherLibraries.merge(valueConsumed.privateFunctionsOfOtherLibraries);
 	}
 	DeclareResults();
 	for (const auto& [addr, call] : callAt) {

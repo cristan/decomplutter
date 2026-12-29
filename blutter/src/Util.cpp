@@ -88,7 +88,10 @@ bool Util::IsKeyword(const std::string& name)
 
 std::string Util::FreePublicName(const std::string& name, const std::function<bool(const std::string&)>& isTaken)
 {
-	const auto publicName = name.substr(name.find_first_not_of('_'));
+	const auto start = name.find_first_not_of("_0123456789");
+	if (start == std::string::npos)
+		return name;
+	const auto publicName = name.substr(start);
 	auto freeName = publicName;
 	for (int number = 2; isTaken(freeName) || IsKeyword(freeName); ++number)
 		freeName = publicName + std::to_string(number);

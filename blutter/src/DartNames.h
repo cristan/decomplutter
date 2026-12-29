@@ -50,6 +50,7 @@ public:
 	// Returns how Dart names a static field, such as `WindowManager.instance`, or a top-level variable, such as `trayManager`.
 	std::optional<std::string> StaticFieldName(const DartField& field, bool isSetter, Consumed& consumed) const;
 
+	std::string FunctionName(const DartFunction& fn, Consumed& consumed) const;
 	// Returns how Dart names a static method or top-level function, such as `Uri.parse` or `runApp`.
 	std::optional<std::string> StaticFunctionName(DartFunction& fn, Consumed& consumed) const;
 

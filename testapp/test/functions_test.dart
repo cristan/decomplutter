@@ -132,4 +132,16 @@ void main() {
     expect(positionalDefaults('Aves'), 'Aves, 2, 5');
     expect(positionalDefaults('Aves', 3), 'Aves, 3, 5');
   });
+
+  test('private method of another library', () {
+    expect(privateMethodOfOtherLibrary(neverConstant(true)), 2);
+  });
+
+  test('private function of another library', () {
+    expect(privateFunctionOfOtherLibrary('LocalSend', 'Settings'), 'LocalSend - Settings');
+  });
+
+  test('tear-off of a private function of another library', () {
+    expect(tearOffOfPrivateFunctionOfOtherLibrary(), true);
+  });
 }

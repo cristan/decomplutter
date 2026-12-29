@@ -44,6 +44,7 @@ int main(int argc, char** argv)
 		}
 		app.PickClassNames();
 		app.AddMergedMembers();
+		app.PickPublicNamesOfFunctions();
 		app.FindOverridingClasses();
 		app.ExitScope();
 

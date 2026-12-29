@@ -5,8 +5,10 @@
 #include "DartField.h"
 #include "DartFunction.h"
 #include "DartLibrary.h"
+#include "DartSignature.h"
 #include "Util.h"
 #include <algorithm>
+#include <unordered_map>
 #include <unordered_set>
 
 // Obfuscated classes can share a name or be called `is`.
@@ -69,4 +71,82 @@ void pickClassNames(const std::vector<DartClass*>& classes, const std::vector<Da
 {
 	renameClassesWithUnusableNames(classes, libs, isObfuscated);
 	pickTypeAliasNames(libs, isObfuscated);
+}
+
+namespace {
+
+void addMemberNames(const DartClass& dartCls, std::unordered_set<std::string>& names)
+{
+	for (const auto* field : dartCls.Fields())
+		names.insert({ field->Name(), field->NameInOtherLibraries() });
+	for (const auto* fn : dartCls.Functions())
+		names.insert({ fn->Name().substr(0, fn->Name().find('=')), fn->NameInOtherLibraries() });
+	if (dartCls.Source() == nullptr)
+		return;
+	for (const auto& field : dartCls.Source()->fields)
+		names.insert(field.name);
+	for (const auto& [name, _] : dartCls.Source()->methods)
+		names.insert(name);
+}
+
+// Returns the names in the class, its supertypes and its subtypes: an added member with such a name would override one or be overridden.
+std::unordered_set<std::string> memberNamesOfObjects(const DartClass& dartCls)
+{
+	std::unordered_set<const DartClass*> types;
+	for (const auto* type : dartCls.TypesOfObjects())
+		types.insert(type);
+	for (const auto* subtype : dartCls.ConcreteSubtypes())
+		for (const auto* type : subtype->TypesOfObjects())
+			types.insert(type);
+	std::unordered_set<std::string> names;
+	for (const auto* type : types)
+		addMemberNames(*type, names);
+	return names;
+}
+
+bool canHavePublicName(const DartFunction& dartFn)
+{
+	if (!dartFn.Name().starts_with('_') || !Util::IsDartIdentifier(dartFn.Name()) || !dartFn.HasFunctionObject() || dartFn.Size() <= 0)
+		return false;
+	const auto& func = dart::Function::Handle(dartFn.Ptr());
+	const bool isStaticTearOff = func.IsImplicitStaticClosureFunction() && !isNamedAfterItsClass(dartFn);
+	// A class that implements this one would no longer compile, because it needs all public members.
+	const bool isMissingInSubtype = !func.is_static() && std::ranges::any_of(dartFn.Class().ConcreteSubtypes(), [&](const DartClass* subtype) { return !subtype->HasOrInherits(dartFn); });
+	return (func.IsRegularFunction() || func.IsGetterFunction() || isStaticTearOff) && !func.is_extension_member() && !isMissingInSubtype;
+}
+
+} // namespace
+
+void pickPublicNamesOfFunctions(const std::vector<DartLibrary*>& libs, bool isObfuscated)
+{
+	// A new top-level name must differ from all members too, because those hide it in the code of their class.
+	std::unordered_set<std::string> topLevelNames, allNames;
+	for (const auto* dartLib : libs)
+		for (const auto* dartCls : dartLib->classes) {
+			topLevelNames.insert(dartCls->Name());
+			topLevelNames.insert(dartCls->NameInOtherLibraries());
+			addMemberNames(*dartCls, dartCls->IsTopClass() ? topLevelNames : allNames);
+		}
+	allNames.insert(topLevelNames.begin(), topLevelNames.end());
+	for (const auto* dartLib : libs)
+		for (auto* dartCls : dartLib->classes) {
+			// Nothing in dart/ extends a class made for a mixin, so nothing would have the added member.
+			if (!isDeclaredInDartFolder(*dartCls, isObfuscated) || dartCls->IsMadeForMixin() || std::ranges::none_of(dartCls->Functions(), [](const DartFunction* fn) { return canHavePublicName(*fn); }))
+				continue;
+			auto namesOfObjects = dartCls->IsTopClass() ? std::unordered_set<std::string>{} : memberNamesOfObjects(*dartCls);
+			const auto isTaken = [&](const std::string& name) { return dartCls->IsTopClass() ? allNames.contains(name) : topLevelNames.contains(name) || namesOfObjects.contains(name); };
+			// The functions include tear-offs, which are named after what they tear off.
+			std::unordered_map<std::string, std::string> publicNameOf;
+			for (auto* fn : dartCls->Functions()) {
+				if (!canHavePublicName(*fn))
+					continue;
+				const auto [publicName, isNew] = publicNameOf.try_emplace(fn->Name());
+				if (isNew) {
+					publicName->second = Util::FreePublicName(fn->Name(), isTaken);
+					allNames.insert(publicName->second);
+					(dartCls->IsTopClass() ? topLevelNames : namesOfObjects).insert(publicName->second);
+				}
+				fn->SetNameInOtherLibraries(publicName->second);
+			}
+		}
 }

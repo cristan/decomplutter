@@ -789,6 +789,31 @@ class Notifier {
   set state(String value) => _state = value;
 }
 
+class ScanNotifier {
+  bool _isScanning = false;
+  int scanCount = 0;
+
+  set isScanning(bool value) => _setScanning(value);
+
+  @neverInline
+  void _setScanning(bool value) {
+    if (value && !_isScanning) {
+      scanCount++;
+    }
+    _isScanning = value;
+  }
+}
+
+String windowTitle(String app, String page) => _joined(app, page);
+
+String Function(String, String) get titleFormatter => _joined;
+
+@neverInline
+bool isTitleFormatter(Object formatter) => formatter == _joined;
+
+@neverInline
+String _joined(String app, String page) => '$app - $page';
+
 class UnparsedFrame {
   @pragma('vm:entry-point')
   final Uri uri = Uri(path: 'unparsed');

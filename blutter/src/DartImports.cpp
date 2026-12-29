@@ -44,11 +44,11 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	const std::set<const DartField*>& namedTopLevelVariables, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary,
 	const std::unordered_set<const DartClass*>& declaredClasses, const std::unordered_map<DartFunction*, DartFunctionSource>& dartSources, bool isObfuscated)
 {
-	const auto functionName = [](const DartFunction& fn) {
+	const auto functionName = [&](const DartFunction& fn) {
 		if (!fn.HasFunctionObject())
 			return fn.NameFromAddress();
 		const auto member = dart::Function::Handle(fn.Ptr()).is_extension_member() ? extensionMember(fn.Name()) : std::nullopt;
-		return member ? member->extension : fn.Name();
+		return member ? member->extension : &fn.Class().Library() == &library ? fn.Name() : fn.NameInOtherLibraries();
 	};
 	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) && &dartCls.Library() != &library ? dartCls.NameInOtherLibraries() : dartCls.Name(); };
 	std::unordered_map<std::string, int> declarationsWithName;

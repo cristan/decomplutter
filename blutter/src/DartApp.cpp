@@ -466,6 +466,11 @@ void DartApp::PickClassNames()
 	pickClassNames(classes, libs, IsObfuscated());
 }
 
+void DartApp::PickPublicNamesOfFunctions()
+{
+	pickPublicNamesOfFunctions(libs, IsObfuscated());
+}
+
 // The obfuscator renames most library URLs to names without a scheme, like LocalSend's `AJk`.
 // The library of recovered functions has none either.
 bool DartApp::IsObfuscated() const

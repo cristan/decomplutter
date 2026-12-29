@@ -107,6 +107,8 @@ struct Consumed {
 	// The private classes of other libraries that the expressions name by their typedef.
 	std::set<const DartClass*> aliasedClasses;
 	std::set<CreatedClosure> capturingClosures;
+	// Those that the expressions name by the public name that dart/ adds.
+	std::set<const DartFunction*> privateFunctionsOfOtherLibraries;
 	std::set<DartFunction*> namedFunctions;
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::set<LostMethod> lostMethods;
@@ -134,6 +136,7 @@ struct Consumed {
 		fieldValueClasses.merge(other.fieldValueClasses);
 		aliasedClasses.merge(other.aliasedClasses);
 		capturingClosures.merge(other.capturingClosures);
+		privateFunctionsOfOtherLibraries.merge(other.privateFunctionsOfOtherLibraries);
 		namedFunctions.merge(other.namedFunctions);
 		addrsOfFunctionsToAdd.merge(other.addrsOfFunctionsToAdd);
 		lostMethods.merge(other.lostMethods);

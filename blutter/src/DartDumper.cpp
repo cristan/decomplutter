@@ -222,6 +222,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		else {
 			result.decompiledBody = EmitFunctionDart(code, operations, statements, result.stats);
 			result.addrsOfFunctionsToAdd = statements.ConsumedByStatements().addrsOfFunctionsToAdd;
+			result.privateFunctionsOfOtherLibraries = statements.ConsumedByStatements().privateFunctionsOfOtherLibraries;
 			result.lostMethods = statements.ConsumedByStatements().lostMethods;
 			result.calledMembers = MembersCalledOnTypes(code, contexts, statements.Values().Types(), context);
 		}
@@ -252,6 +253,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.classesAliasedInComments = consumedByComments.aliasedClasses;
 			result.staticFieldsInComments = consumedByComments.staticFields;
 			result.addrsOfFunctionsToAdd.merge(consumedByComments.addrsOfFunctionsToAdd);
+			result.privateFunctionsOfOtherLibraries.merge(consumedByComments.privateFunctionsOfOtherLibraries);
 			result.lostMethods.merge(consumedByComments.lostMethods);
 			if (dartFn->IsClosure())
 				for (const auto& il : il_insns | std::views::filter([](const auto& il) { return il->Kind() == ILInstr::InitAsync; }))
@@ -288,6 +290,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.classesAliasedInComments = statements.ConsumedByStatements().aliasedClasses;
 			result.staticFieldsInComments = statements.ConsumedByStatements().staticFields;
 			result.addrsOfFunctionsToAdd.merge(statements.ConsumedByStatements().addrsOfFunctionsToAdd);
+			result.privateFunctionsOfOtherLibraries.merge(statements.ConsumedByStatements().privateFunctionsOfOtherLibraries);
 			result.lostMethods.merge(statements.ConsumedByStatements().lostMethods);
 		}
 		result.asmComments = assembly.Listing(analysis.cfg, analysis.ssa, comments, context.anchorsByAddress);

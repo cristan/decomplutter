@@ -32,6 +32,8 @@ public:
 	void LoadInlinedMembers(const std::filesystem::path& path);
 	// Has to come after those above, which find classes by their name in the source.
 	void PickClassNames();
+	// Call it after AddMergedMembers, as the members added there need a name too.
+	void PickPublicNamesOfFunctions();
 	// Has to come after LoadSourceClasses, because the source shows which classes have a member.
 	void AddMergedMembers();
 	// Has to come after AddMergedMembers, because those can override members too.
