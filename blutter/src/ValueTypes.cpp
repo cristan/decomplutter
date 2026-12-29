@@ -292,7 +292,7 @@ bool ValueTypes::IsKnownInt(SsaValue* value) const {
 	if (auto* load = code.FieldLoadOf(value))
 		return load->size != dart::kCompressedWordSize || load->isKnownSmi;
 	const ILInstr* definition = code.DefinitionOf(value);
-	if (definition != nullptr && (definition->Kind() == ILInstr::DoubleToInt || SelectedSmiFrom(code, definition) || order.WritableCalculatedInt(definition) != nullptr))
+	if (definition != nullptr && (definition->Kind() == ILInstr::ToInt || SelectedSmiFrom(code, definition) || order.WritableCalculatedInt(definition) != nullptr))
 		return true;
 	const auto argNumber = RenderReturnValue(code, value).argNumber;
 	return code.WithoutIntConversion(value) != value || (argNumber && declaredParameterType(*argNumber).IsIntType());

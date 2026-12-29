@@ -16,7 +16,7 @@ bool IsPartOfDoubleExpression(const FunctionInstructions& code, ILInstr* il) {
 	switch (il->Kind()) {
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::CallMathFunction:
-	case ILInstr::DoubleToInt:
+	case ILInstr::ToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::ConvertFloat32:
@@ -54,8 +54,8 @@ std::optional<Expression> DoubleWriter::DoubleExpression(SsaValue* value, Consum
 	case ILInstr::CallMathFunction:
 		written = mathCall(*static_cast<CallMathFunctionInstr*>(il), consumed);
 		break;
-	case ILInstr::DoubleToInt:
-		written = convertedToInt(*static_cast<DoubleToIntInstr*>(il), consumed);
+	case ILInstr::ToInt:
+		written = convertedToInt(*static_cast<ToIntInstr*>(il), consumed);
 		break;
 	case ILInstr::NegateDouble:
 		if (const auto negated = operand(static_cast<NegateDoubleInstr*>(il)->srcReg))
@@ -96,7 +96,7 @@ std::optional<Expression> DoubleWriter::numberBeforeConversion(uint64_t addr, A6
 }
 
 // Dart defines `x.round()` as `x.roundToDouble().toInt()`.
-std::optional<Expression> DoubleWriter::convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed) {
+std::optional<Expression> DoubleWriter::convertedToInt(const ToIntInstr& convert, Consumed& consumed) {
 	SsaValue* number = code.ValueReadAt(convert.Start(), convert.srcReg);
 	auto* rounding = number != nullptr && number->kind == SsaValue::Def ? code.InstructionOfKindAt<CallMathFunctionInstr>(number->defAddr, ILInstr::CallMathFunction) : nullptr;
 	const bool isRound = rounding != nullptr && rounding->function.name == "roundToDouble" && convert.method == "toInt" && order.IsReadOnce(number) && !shown.addrs.contains(rounding->Start());

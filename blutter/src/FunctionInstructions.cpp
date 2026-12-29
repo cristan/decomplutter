@@ -129,7 +129,7 @@ bool FunctionInstructions::MayThrow(ILInstr* il) const {
 	case ILInstr::StoreField:
 	case ILInstr::WriteBarrier:
 		return false;
-	case ILInstr::DoubleToInt:
+	case ILInstr::ToInt:
 		return true;
 	case ILInstr::Call:
 		if (allocatesObject(il) || allocatesClosure(il) || allocatesContext(il) || clonesContext(il) || allocatesRecord(il) || classIdOfListCreatedBy(il) != dart::kIllegalCid)

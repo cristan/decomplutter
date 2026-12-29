@@ -90,6 +90,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processMoveValueInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processFfiCallInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processDoubleToIntInstr,
+	(AsmMatcherFn) &FunctionAnalyzer::processBigIntToIntInstr,
 	&FunctionAnalyzer::processDoubleInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processStoreConstantInListInstr,
 	&FunctionAnalyzer::processLoadStore,
@@ -268,7 +269,7 @@ std::unique_ptr<CallMathFunctionInstr> FunctionAnalyzer::processPowInstr(AsmIter
 		A64::Register::V0, std::vector<A64::Register>{ A64::Register::V0, A64::Register::V1 }, true);
 }
 
-std::unique_ptr<DoubleToIntInstr> FunctionAnalyzer::processDoubleToIntInstr(AsmIterator& insn)
+std::unique_ptr<ToIntInstr> FunctionAnalyzer::processDoubleToIntInstr(AsmIterator& insn)
 {
 	// From DoubleToIntegerInstr::EmitNativeCode()
 	// fcmp d0, d0
@@ -301,7 +302,7 @@ std::unique_ptr<DoubleToIntInstr> FunctionAnalyzer::processDoubleToIntInstr(AsmI
 	++insn;
 	INSN_ASSERT(insn.id() == ARM64_INS_LSL && insn.ops(0).reg == dstReg && insn.ops(1).reg == dstReg && insn.ops(2).imm == dart::kSmiTagSize);
 	++insn;
-	return std::make_unique<DoubleToIntInstr>(insn.Wrap(marker.Take()), method->second, A64::Register{ dstReg }, A64::Register{ srcReg });
+	return std::make_unique<ToIntInstr>(insn.Wrap(marker.Take()), method->second, A64::Register{ dstReg }, A64::Register{ srcReg });
 }
 
 std::unique_ptr<Int64ToDoubleInstr> FunctionAnalyzer::processSmiToDoubleInstr(AsmIterator& insn)

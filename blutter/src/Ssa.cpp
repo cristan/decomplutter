@@ -849,8 +849,8 @@ private:
 			defineRegister((int)call->dstReg, block, addr);
 			break;
 		}
-		case ILInstr::DoubleToInt: {
-			auto* convert = static_cast<DoubleToIntInstr*>(il);
+		case ILInstr::ToInt: {
+			auto* convert = static_cast<ToIntInstr*>(il);
 			useRegister((int)convert->srcReg, block, addr);
 			defineRegister((int)convert->dstReg, block, addr);
 			break;

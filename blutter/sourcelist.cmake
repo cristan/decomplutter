@@ -7,6 +7,7 @@ set(SRCS
     AsmWriter.h
     AwaitForLoop.cpp
     AwaitForLoop.h
+    BigIntToInt_arm64.cpp
     BodyEmitter.cpp
     BodyEmitter.h
     BoxedDoubles.cpp

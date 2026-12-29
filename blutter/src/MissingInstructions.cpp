@@ -297,7 +297,7 @@ bool MissingInstructions::isPartOfOtherStatement(ILInstr* il) {
 	case ILInstr::CompareDouble:
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::CallMathFunction:
-	case ILInstr::DoubleToInt:
+	case ILInstr::ToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::ConvertFloat32:

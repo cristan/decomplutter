@@ -105,7 +105,8 @@ public:
 	std::unique_ptr<MoveRegInstr> processMoveValueInstr(AsmIterator& insn);
 	std::unique_ptr<FfiCallInstr> processFfiCallInstr(AsmIterator& insn);
 	std::unique_ptr<CallMathFunctionInstr> processPowInstr(AsmIterator& insn);
-	std::unique_ptr<DoubleToIntInstr> processDoubleToIntInstr(AsmIterator& insn);
+	std::unique_ptr<ToIntInstr> processDoubleToIntInstr(AsmIterator& insn);
+	std::unique_ptr<ToIntInstr> processBigIntToIntInstr(AsmIterator& insn);
 	std::unique_ptr<Int64ToDoubleInstr> processSmiToDoubleInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processDoubleInstr(AsmIterator& insn);
 	std::unique_ptr<InitAsyncInstr> processInitAsyncInstr(AsmIterator& insn);

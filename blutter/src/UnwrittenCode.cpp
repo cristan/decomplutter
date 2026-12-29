@@ -136,10 +136,10 @@ std::string UnwrittenCode::kindOf(ILInstr* il) const {
 	case ILInstr::UnaryOp: return "int arithmetic";
 	case ILInstr::BinaryDoubleOp:
 	case ILInstr::CallMathFunction:
-	case ILInstr::DoubleToInt:
 	case ILInstr::NegateDouble:
 	case ILInstr::Int64ToDouble:
 	case ILInstr::ConvertFloat32: return "double arithmetic";
+	case ILInstr::ToInt: return "conversion to an int";
 	default: return "unrecognized assembly";
 	}
 }

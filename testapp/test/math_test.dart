@@ -229,4 +229,8 @@ void main() {
   test('even int argument of an SDK function', () {
     expect(bigIntFromEvenNumbers().toString(), '260000');
   });
+
+  test('toInt of a BigInt', () {
+    expect(bigIntToInt(neverConstant(BigInt.from(53317))), 53317);
+  });
 }

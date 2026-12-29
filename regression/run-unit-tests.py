@@ -69,6 +69,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the sliver delegate leaves its other parameters as they are': ('widgets.dart', re.compile(r'^\S+ sliverChildDelegate\((?:(?!^}|\}, childCount: \w+\);)[\s\S])*^}', re.M)),
     'which parameter the item builder is passed as': ('widgets.dart', re.compile(r'^\S+ listViewBuilder\((?:(?!^}|\bitemBuilder: )[\s\S])*^}', re.M)),
     'that the operator returns nothing': ('classes.dart', re.compile(r'^  void operator \[\]=\((?:(?!^  })[\s\S])*?\breturn\b.*', re.M)),
+    'that the function reads the length of the BigInt after toInt': ('math.dart', re.compile(r'^\w+ bigIntToIntPlusSign\((?:(?!^}|\.field_10 == 0)[\s\S])*^}', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
     'which registers the calls may pass on': ('type_system.dart', re.compile(r'^abstract class Transfer (?:(?!^}|\.advance\(/\* maybe caller.*\n.*\.label\(/\* maybe returnedD0 \*/\))[\s\S])*^}', re.M)),
 }

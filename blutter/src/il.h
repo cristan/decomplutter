@@ -86,7 +86,7 @@ public:
 		ConvertFloat32,
 		CompareDouble,
 		CallMathFunction,
-		DoubleToInt,
+		ToInt,
 		ThrowRuntimeError,
 	};
 
@@ -1131,10 +1131,10 @@ public:
 	bool clobbersRegisters;
 };
 
-class DoubleToIntInstr : public ILInstr {
+class ToIntInstr : public ILInstr {
 public:
-	DoubleToIntInstr(AddrRange addrRange, std::string method, A64::Register dstReg, A64::Register srcReg)
-		: ILInstr(DoubleToInt, addrRange), method(std::move(method)), dstReg(dstReg), srcReg(srcReg) {}
+	ToIntInstr(AddrRange addrRange, std::string method, A64::Register dstReg, A64::Register srcReg)
+		: ILInstr(ToInt, addrRange), method(std::move(method)), dstReg(dstReg), srcReg(srcReg) {}
 
 	virtual std::string ToString() {
 		return std::format("{} = {}.{}()", dstReg.Name(), srcReg.Name(), method);

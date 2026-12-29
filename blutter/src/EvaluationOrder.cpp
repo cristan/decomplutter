@@ -33,8 +33,8 @@ SsaValue* EvaluationOrder::CalculationResult(const ILInstr* il) const {
 	case ILInstr::CallMathFunction:
 		dstReg = static_cast<const CallMathFunctionInstr*>(il)->dstReg;
 		break;
-	case ILInstr::DoubleToInt:
-		dstReg = static_cast<const DoubleToIntInstr*>(il)->dstReg;
+	case ILInstr::ToInt:
+		dstReg = static_cast<const ToIntInstr*>(il)->dstReg;
 		break;
 	default:
 		return isWrittenAsOperand(il) ? nullptr : WritableCalculatedInt(il);
@@ -162,7 +162,7 @@ size_t EvaluationOrder::TimesRead(const SsaValue* value) const {
 // Calls and stores can change the length of a map or set, so it doesn't move past them.
 bool EvaluationOrder::IsWrittenWhereRead(ILInstr* calculation) const {
 	const auto* result = CalculationResult(calculation);
-	const bool staysInPlace = calculation->Kind() == ILInstr::DoubleToInt || MapOrSetWithLengthFrom(code, calculation) != nullptr;
+	const bool staysInPlace = calculation->Kind() == ILInstr::ToInt || MapOrSetWithLengthFrom(code, calculation) != nullptr;
 	return result != nullptr && IsReadOnce(result) && (!staysInPlace || ReachesAnyBeforeFieldChange(calculation->Start(), UseAddrs(result)));
 }
 

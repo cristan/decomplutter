@@ -31,6 +31,6 @@ private:
 	const ValueWriter writeObject;
 
 	std::optional<Expression> numberBeforeConversion(uint64_t addr, A64::Register reg, Consumed& consumed);
-	std::optional<Expression> convertedToInt(const DoubleToIntInstr& convert, Consumed& consumed);
+	std::optional<Expression> convertedToInt(const ToIntInstr& convert, Consumed& consumed);
 	std::optional<Expression> mathCall(const CallMathFunctionInstr& call, Consumed& consumed);
 };
