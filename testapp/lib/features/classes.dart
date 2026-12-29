@@ -230,6 +230,40 @@ double indexOperators(int index, double value) {
   return matrix[index];
 }
 
+class NetworkStatus {
+  final String peerName;
+
+  NetworkStatus(this.peerName);
+
+  @neverInline
+  String get summary => 'Connected to $peerName';
+
+  @neverInline
+  String callOfGetterWithEqualOverride() => 'Status: $summary';
+}
+
+class OfflineStatus extends NetworkStatus {
+  OfflineStatus() : super('');
+
+  @override
+  @neverInline
+  String get summary => 'Not connected';
+}
+
+class Notice {
+  @neverInline
+  String get title => 'Update available';
+
+  @neverInline
+  String callOfGetterWithEqualOverride() => 'Notice: $title';
+}
+
+class OfflineNotice extends Notice {
+  @override
+  @neverInline
+  String get title => 'Not connected';
+}
+
 class Animal {
   final String name;
 
@@ -924,6 +958,10 @@ void exerciseClasses() {
   use(gettersWithEqualCode);
   use(overridesWithEqualCode(SelectedFiles(unknown())));
   use(overridesWithEqualCode(ReceivedFiles(unknown())));
+  use(NetworkStatus(unknown()).callOfGetterWithEqualOverride());
+  use(OfflineStatus().callOfGetterWithEqualOverride());
+  use(Notice().callOfGetterWithEqualOverride());
+  use(OfflineNotice().callOfGetterWithEqualOverride());
   use(copyWith(unknown(), unknown()));
   use(singletonFactory());
   use(factoryOfSuperclass(unknown()));

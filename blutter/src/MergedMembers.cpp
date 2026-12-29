@@ -123,7 +123,7 @@ std::optional<MergedMember> DartDispatchTable::mergedMember(const DartClass& cls
 		return merged;
 	for (const auto method : methodsWithCode->second) {
 		if (memberOf(method) != member) {
-			if (likeliestOffset(dart::Function::Handle(method)) == offset)
+			if (isSubtypeOfOwner(cls, method) && likeliestOffset(dart::Function::Handle(method)) == offset)
 				return std::nullopt;
 			continue;
 		}
@@ -168,15 +168,19 @@ std::vector<MergedMember> DartDispatchTable::MergedMembers() const
 				methodsAtOffset[*offset].push_back(method);
 		for (const auto& [cls, offset] : likeliestOffsetOfClasses(member.name, methodsAtOffset))
 			if (const auto namesake = mostExplicitOf(methodsAtOffset.at(offset)); namesake != dart::Function::null())
-				if (const auto merged = mergedMember(*cls, member, namesake, offset))
+				if (auto merged = mergedMember(*cls, member, namesake, offset)) {
+					merged->hasOwnEntry = std::ranges::any_of(methodsAtOffset.at(offset), [&](dart::FunctionPtr method) { return isSubtypeOfOwner(*cls, method); });
 					membersAtIndex[offset + cls->Id()].push_back({ member, *merged });
+				}
 	}
 
 	std::map<std::tuple<DispatchedMember, int64_t, uint64_t>, std::vector<MergedMember>> membersWithSameCode;
-	const auto isNameCertain = [](const auto& memberAndMerged) { return memberAndMerged.second.isNameCertain; };
 	for (auto& members : membersAtIndex | std::views::values) {
-		if (std::ranges::any_of(members, isNameCertain))
-			std::erase_if(members, std::not_fn(isNameCertain));
+		for (const auto evidence : { &MergedMember::isNameCertain, &MergedMember::hasOwnEntry }) {
+			const auto hasEvidence = [&](const auto& memberAndMerged) { return memberAndMerged.second.*evidence; };
+			if (std::ranges::any_of(members, hasEvidence))
+				std::erase_if(members, std::not_fn(hasEvidence));
+		}
 		const auto& [member, merged] = members.front();
 		if (members.size() == 1 && !merged.cls->IsInternal() && !isInherited(merged, member.name))
 			membersWithSameCode[{ member, merged.offset, merged.addr }].push_back(merged);

@@ -85,7 +85,10 @@ const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 		for (const auto methodPtr : methods->second) {
 			const auto& method = dart::Function::Handle(methodPtr);
 			const auto* declaring = classes[method.Owner().untag()->id()];
-			if ((receiverClass != declaring && !receiverClass->IsSubclassOf(*declaring)) || !checked.insert(methodPtr.untag()).second || !selectorFitsOffset(method, offset))
+			if ((receiverClass != declaring && !receiverClass->IsSubclassOf(*declaring)) || !checked.insert(methodPtr.untag()).second)
+				continue;
+			const auto& fittingOffsets = fittingOffsetsOf(memberOf(methodPtr)).offsetsOfMethod.at(methodPtr.untag());
+			if (std::ranges::find(fittingOffsets, offset) == fittingOffsets.end())
 				continue;
 			targets.methods[memberOf(methodPtr)].push_back(methodPtr);
 		}
@@ -298,7 +301,15 @@ bool DartDispatchTable::isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr
 // The offset of their own selector is most likely the one that fits most methods with their name.
 std::optional<int64_t> DartDispatchTable::likeliestOffset(const dart::Function& method) const
 {
-	const auto& member = memberOf(method.ptr());
+	const auto& [offsetsOfMethod, methodCountAtOffset] = fittingOffsetsOf(memberOf(method.ptr()));
+	const auto& offsets = offsetsOfMethod.at(method.ptr().untag());
+	const auto methodCount = [&](int64_t offset) { return methodCountAtOffset.at(offset); };
+	const auto likeliest = std::ranges::max_element(offsets, {}, methodCount);
+	return likeliest != offsets.end() && std::ranges::count(offsets, methodCount(*likeliest), methodCount) == 1 ? std::optional(*likeliest) : std::nullopt;
+}
+
+const DartDispatchTable::FittingOffsets& DartDispatchTable::fittingOffsetsOf(const DispatchedMember& member) const
+{
 	const auto [known, isNew] = fittingOffsetsOfMember.try_emplace(member);
 	auto& [offsetsOfMethod, methodCountAtOffset] = known->second;
 	if (isNew)
@@ -308,15 +319,12 @@ std::optional<int64_t> DartDispatchTable::likeliestOffset(const dart::Function& 
 				++methodCountAtOffset[fitting];
 			offsetsOfMethod.emplace(methodPtr.untag(), std::move(offsets));
 		}
-	const auto& offsets = offsetsOfMethod.at(method.ptr().untag());
-	const auto methodCount = [&](int64_t offset) { return methodCountAtOffset.at(offset); };
-	const auto likeliest = std::ranges::max_element(offsets, {}, methodCount);
-	return likeliest != offsets.end() && std::ranges::count(offsets, methodCount(*likeliest), methodCount) == 1 ? std::optional(*likeliest) : std::nullopt;
+	return known->second;
 }
 
 std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& method) const
 {
-	std::vector<int64_t> offsets;
+	std::vector<int64_t> offsets, offsetsWithUnnamedOverrides;
 	const auto indexes = dispatchIndexesOfCode.find(method.entry_point() - app.base());
 	if (indexes == dispatchIndexesOfCode.end())
 		return offsets;
@@ -329,33 +337,43 @@ std::vector<int64_t> DartDispatchTable::offsetsThatFit(const dart::Function& met
 				if (isChecked[offset - lowestOffset])
 					continue;
 				isChecked[offset - lowestOffset] = true;
-				if (selectorFitsOffset(method, offset))
+				const auto overrides = overridesAt(method, offset);
+				if (overrides == Overrides::HaveItsName)
 					offsets.push_back(offset);
+				else if (overrides == Overrides::MayHaveLostItsName)
+					offsetsWithUnnamedOverrides.push_back(offset);
 			}
-	return offsets;
+	return !offsets.empty() ? offsets : offsetsWithUnnamedOverrides;
 }
 
 // A selector's offset puts a method of its name at the entry of each concrete class that inherits the method:
-// the method itself, or one that overrides it, which can be a method that blutter has no Function object of.
-bool DartDispatchTable::selectorFitsOffset(const dart::Function& method, int64_t offset) const
+// the method itself, or one that overrides it, which can have lost its name.
+DartDispatchTable::Overrides DartDispatchTable::overridesAt(const dart::Function& method, int64_t offset) const
 {
+	auto overrides = Overrides::HaveItsName;
 	const std::string& name = memberOf(method.ptr()).name;
-	for (const int64_t cid : classAndSubclassIds.at(method.Owner().untag()->id())) {
+	const int64_t declaringId = method.Owner().untag()->id();
+	for (const int64_t cid : classAndSubclassIds.at(declaringId)) {
 		if (classes[cid]->IsAbstract())
 			continue;
 		const auto addr = dispatchEntryAddress(offset, cid);
 		if (!addr)
-			return false;
+			return Overrides::AreOtherMembers;
 		const auto methods = methodsOfCode.find(*addr);
 		if (methods == methodsOfCode.end()) {
 			if (isDispatchTableNullError(*addr))
-				return false;
+				return Overrides::AreOtherMembers;
 			continue;
 		}
-		if (std::ranges::none_of(methods->second, [&](dart::FunctionPtr atEntry) { return memberOf(atEntry).name == name; }))
-			return false;
+		const auto hasName = [&](dart::FunctionPtr atEntry) { return memberOf(atEntry).name == name; };
+		const auto isInherited = [&](dart::FunctionPtr atEntry) { return isSubtypeOfOwner(*classes[cid], atEntry); };
+		if (std::ranges::any_of(methods->second, hasName))
+			continue;
+		if (cid == declaringId || std::ranges::any_of(methods->second, isInherited))
+			return Overrides::AreOtherMembers;
+		overrides = Overrides::MayHaveLostItsName;
 	}
-	return true;
+	return overrides;
 }
 
 std::optional<uint64_t> DartDispatchTable::dispatchEntryAddress(int64_t offset, int64_t cid) const

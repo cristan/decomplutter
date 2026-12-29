@@ -41,6 +41,8 @@ struct MergedMember {
 	int64_t offset;
 	// Whether a function that the app still knows has both the code and the name.
 	bool isNameCertain = false;
+	// Whether the class inherits a known method with the name and offset, so the table has an entry for it.
+	bool hasOwnEntry = false;
 };
 
 class DartDispatchTable {
@@ -97,9 +99,15 @@ private:
 	std::set<const DartClass*> typesThatMayDeclare(const std::string& memberName, const std::vector<dart::FunctionPtr>& methods) const;
 	bool entryBelongsToOtherClass(int64_t offset, const DartClass& cls, const std::function<bool(const dart::Function& method, const DartClass& other, int64_t ownOffset)>& mayRun) const;
 	bool isSubtypeOfOwner(const DartClass& cls, dart::FunctionPtr method) const;
-	bool selectorFitsOffset(const dart::Function& method, int64_t offset) const;
-	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;
 	std::optional<int64_t> likeliestOffset(const dart::Function& method) const;
+	struct FittingOffsets {
+		std::unordered_map<const dart::UntaggedFunction*, std::vector<int64_t>> offsetsOfMethod;
+		std::map<int64_t, size_t> methodCountAtOffset;
+	};
+	const FittingOffsets& fittingOffsetsOf(const DispatchedMember& member) const;
+	std::vector<int64_t> offsetsThatFit(const dart::Function& method) const;
+	enum class Overrides { HaveItsName, MayHaveLostItsName, AreOtherMembers };
+	Overrides overridesAt(const dart::Function& method, int64_t offset) const;
 	std::optional<uint64_t> dispatchEntryAddress(int64_t offset, int64_t cid) const;
 	bool isDispatchTableNullError(uint64_t addr) const;
 
@@ -113,10 +121,6 @@ private:
 	std::span<const uintptr_t> dispatchEntries;
 	std::unordered_map<uint64_t, std::vector<int64_t>> dispatchIndexesOfCode;
 	std::unordered_map<uint32_t, std::set<int64_t>> classAndSubclassIds;
-	struct FittingOffsets {
-		std::unordered_map<const dart::UntaggedFunction*, std::vector<int64_t>> offsetsOfMethod;
-		std::map<int64_t, size_t> methodCountAtOffset;
-	};
 	mutable std::map<DispatchedMember, FittingOffsets> fittingOffsetsOfMember;
 	mutable std::unordered_map<int64_t, DispatchTargets> dispatchTargetsAtOffset;
 	mutable std::map<std::pair<const DartClass*, int64_t>, std::map<DispatchedMember, std::vector<dart::FunctionPtr>>> membersOnTypeAtOffset;

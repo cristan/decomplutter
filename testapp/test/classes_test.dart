@@ -110,6 +110,13 @@ void main() {
     expect(overridesWithEqualCode(ReceivedFiles(neverConstant(['DCIM', 'Music']))), 'DCIM, Music');
   });
 
+  test('writes a call of a getter by its name when the compiler merged its override with a getter of another class', () {
+    expect(NetworkStatus(neverConstant('LocalSend')).callOfGetterWithEqualOverride(), 'Status: Connected to LocalSend');
+    expect(OfflineStatus().callOfGetterWithEqualOverride(), 'Status: Not connected');
+    expect(Notice().callOfGetterWithEqualOverride(), 'Notice: Update available');
+    expect(OfflineNotice().callOfGetterWithEqualOverride(), 'Notice: Not connected');
+  });
+
   test('gives back the temperature in Fahrenheit that it was set to', () {
     expect(instanceSetter(212.0), 212.0);
   });
