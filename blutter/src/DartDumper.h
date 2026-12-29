@@ -52,6 +52,7 @@ private:
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	std::unordered_map<intptr_t, std::map<int64_t, std::string>> enumValueNames();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
+	std::vector<DartFunction*> outermostFunctions(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 	std::unordered_map<const DartClass*, ClassHead> classHeads(const std::unordered_set<const DartClass*>& mixins);
 	void declareVariablesWithoutFieldObject(const std::set<const DartField*>& variables);
 #ifndef NO_CODE_ANALYSIS

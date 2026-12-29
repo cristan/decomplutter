@@ -396,6 +396,22 @@ DartCode codeOfClasses(const std::vector<DartClassSource>& dartClasses, const st
 
 } // namespace
 
+std::vector<DartFunction*> DartDumper::outermostFunctions(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
+{
+	const bool isObfuscated = app.IsObfuscated();
+	std::vector<DartFunction*> functions;
+	for (const auto* dartLib : app.libs)
+		for (auto* dartCls : dartLib->classes)
+			std::ranges::copy_if(dartCls->Functions(), std::back_inserter(functions), [&](const DartFunction* dartFn) { return isWrittenInDartFolder(*dartFn, isObfuscated); });
+
+	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [&](DartFunction* dartFn) { return !isWrittenInDartFolder(*dartFn, isObfuscated) && dartFn->GetAnalyzedData() != nullptr; });
+	std::unordered_set<const DartFunction*> functionsInsideOthers;
+	for (const auto& closuresInside : std::views::values(closures))
+		functionsInsideOthers.insert(closuresInside.begin(), closuresInside.end());
+	std::erase_if(functions, [&](const DartFunction* dartFn) { return functionsInsideOthers.contains(dartFn); });
+	return functions;
+}
+
 std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std::unordered_set<const DartClass*>& mixins)
 {
 	auto enumConstantsByCid = enumConstants();
@@ -501,16 +517,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 				classes.classesWithInlinedConstructor.insert(dartCls);
 
 	const auto headOfClass = classHeads(mixins);
-	std::vector<DartFunction*> functions;
-	for (const auto* dartLib : app.libs)
-		for (auto* dartCls : dartLib->classes)
-			std::ranges::copy_if(dartCls->Functions(), std::back_inserter(functions), [&](const DartFunction* dartFn) { return isWrittenInDartFolder(*dartFn, isObfuscated); });
-
-	std::ranges::copy_if(app.AllFunctions(), std::back_inserter(functions), [&](DartFunction* dartFn) { return !isWrittenInDartFolder(*dartFn, isObfuscated) && dartFn->GetAnalyzedData() != nullptr; });
-	std::unordered_set<const DartFunction*> functionsInsideOthers;
-	for (const auto& closuresInside : std::views::values(closures))
-		functionsInsideOthers.insert(closuresInside.begin(), closuresInside.end());
-	std::erase_if(functions, [&](const DartFunction* dartFn) { return functionsInsideOthers.contains(dartFn); });
+	auto functions = outermostFunctions(closures);
 
 	const auto declarationOf = [&](DartFunction& dartFn, const SignatureClues& clues) -> std::optional<DartCode> {
 		const bool isClosure = isNonImplicitClosure(dartFn);
