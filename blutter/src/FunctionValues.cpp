@@ -551,20 +551,13 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 
 std::optional<Expression> FunctionValues::staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const {
 	const auto* field = code.App().StaticFieldAt(load->fieldOffset);
-	if (field == nullptr || isComparedWithSentinel(value) || order.MayChangeBeforeRead(value, load, readAddr))
+	if (field == nullptr || order.IsComparedWithSentinel(value) || order.MayChangeBeforeRead(value, load, readAddr))
 		return std::nullopt;
 	const auto name = names.StaticFieldName(*field, false, consumed);
 	if (!name)
 		return std::nullopt;
 	consumed.instructions.insert(load->Start());
 	return literal(*name);
-}
-
-bool FunctionValues::isComparedWithSentinel(const SsaValue* value) const {
-	return std::ranges::any_of(order.ReadAddrs(value), [&](uint64_t addr) {
-		const auto* compare = code.InstructionOfKindAt<CompareInstr>(addr, ILInstr::Compare);
-		return compare != nullptr && code.ComparesWithSentinel(*compare);
-	});
 }
 
 std::optional<int64_t> FunctionValues::indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const {

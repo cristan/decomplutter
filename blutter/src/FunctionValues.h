@@ -146,7 +146,6 @@ private:
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
 	std::optional<Expression> staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const;
-	bool isComparedWithSentinel(const SsaValue* value) const;
 	std::optional<int64_t> indexInCreatedList(const SsaValue* object, int32_t offset, uint32_t size) const;
 	std::optional<std::string> recordFieldName(SsaValue* object, int32_t offset) const;
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);

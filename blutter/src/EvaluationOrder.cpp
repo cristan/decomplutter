@@ -305,22 +305,44 @@ bool EvaluationOrder::MayChangeBeforeRead(const SsaValue* value, ILInstr* load, 
 	return std::ranges::any_of(readAddrs, [&](uint64_t addr) { return mayChangeBetween(value->defAddr, addr, load); });
 }
 
+bool EvaluationOrder::IsComparedWithSentinel(const SsaValue* value) const {
+	return std::ranges::any_of(ReadAddrs(value), [&](uint64_t addr) {
+		const auto* compare = code.InstructionOfKindAt<CompareInstr>(addr, ILInstr::Compare);
+		return compare != nullptr && code.ComparesWithSentinel(*compare);
+	});
+}
+
 bool EvaluationOrder::IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const {
 	return std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0 || std::ranges::any_of(UseAddrs(value), [&](uint64_t use) { return use >= addr; });
 }
 
-bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const {
+bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, const SsaValue* value, const std::set<uint64_t>& loadsOfValue) const {
 	const auto wouldChangeOrderAt = [&](uint64_t use) {
 		const auto* operation = operations.WrittenAt(use);
 		return std::ranges::any_of(code.InstructionsBetween(read.end, use), [&](const auto& il) {
-			const bool isFieldLoad = il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField;
-			return (isFieldLoad && !isEvaluatedFirst(value, use))
-				|| (callsOrStoresField(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
+			const bool isOtherFieldLoad = (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) && !loadsOfValue.contains(il->Start());
+			return (isOtherFieldLoad && !isEvaluatedFirst(value, use))
+				|| (mayChangeFields(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
 		});
 	};
-	const int blockAfterRead = code.BlockOf(read.end);
-	return std::ranges::none_of(UseAddrs(value), [&](uint64_t use) {
-		return use >= read.end && (code.BlockOf(use) != blockAfterRead || wouldChangeOrderAt(use));
+	const auto checksFieldForNull = [&](int block) {
+		const auto check = code.NullCheckAtEndOf(block);
+		return check && loadsOfValue.contains(check->value->defAddr);
+	};
+	int lastBlock = code.BlockOf(read.end);
+	while (checksFieldForNull(lastBlock))
+		++lastBlock;
+	const bool keepsOrderAtUses = std::ranges::none_of(UseAddrs(value), [&](uint64_t use) {
+		return use >= read.end && (code.BlockOf(use) > lastBlock || wouldChangeOrderAt(use));
+	});
+	return keepsOrderAtUses && std::ranges::all_of(ReadAddrs(value), [&](uint64_t readAddr) {
+		auto* load = code.InstructionOfKindAt<LoadFieldInstr>(readAddr, ILInstr::LoadField);
+		const auto field = load != nullptr ? code.Reaching().defOf.find({ readAddr, (int)load->dstReg }) : code.Reaching().defOf.end();
+		if (field == code.Reaching().defOf.end() || operations.Containing(readAddr) != nullptr || IsComparedWithSentinel(field->second) || MayChangeBeforeRead(field->second, load, std::nullopt))
+			return true;
+		auto loadsOfField = loadsOfValue;
+		loadsOfField.insert(readAddr);
+		return KeepsOrderWhereUsed(read, field->second, loadsOfField);
 	});
 }
 

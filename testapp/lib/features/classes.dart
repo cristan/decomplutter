@@ -451,6 +451,13 @@ String lateFieldLeftUnsetByConstructor(String folder, String file) {
 }
 
 @neverInline
+int? fieldOfLateFieldReadBeforeCondition(Upload upload, bool isNeeded) {
+  final length = upload.folder.length;
+  if (!isNeeded) return null;
+  return length;
+}
+
+@neverInline
 String lateFieldAsFallback(String? folder, Upload upload) => folder ?? upload.folder;
 
 @neverInline
@@ -945,6 +952,7 @@ void exerciseClasses() {
   use(lateFieldWithUnusedValue());
   use(lateFieldWithoutInitializer(unknown()));
   use(lateFieldLeftUnsetByConstructor(unknown(), unknown()));
+  use(fieldOfLateFieldReadBeforeCondition(Upload(unknown()), unknown()));
   use(lateFieldAsFallback(unknown(), Upload(unknown())));
   use(lateFieldSetOnOnePathOfConstructor(unknown()).folder);
   use(lateFinalFieldAssignment(Upload(unknown()), unknown()));

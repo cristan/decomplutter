@@ -49,11 +49,11 @@ public:
 	bool MayChangeBefore(uint64_t addr, ILInstr* load) const;
 	bool MayChangeBeforeRead(const SsaValue* value, ILInstr* load, std::optional<uint64_t> readAddr) const;
 
-	// Reading the field can run its initializer or throw, so the order changes when its value is used after a later call or field store,
-	// after a later field read, unless it is the first value of a list or object or the first argument of a call,
-	// or in a later block than the one that starts where the read ends, as a branch may skip that later block.
-	bool KeepsOrderWhereUsed(const LateFieldRead& read, SsaValue* value) const;
+	// Late field reads can throw or run initializers, so they must not move past branches,
+	// reads of other fields, or anything that may change fields.
+	bool KeepsOrderWhereUsed(const LateFieldRead& read, const SsaValue* value, const std::set<uint64_t>& loadsOfValue = {}) const;
 	bool KeepsOrderAtEndOf(int block, const LateFieldRead& read) const;
+	bool IsComparedWithSentinel(const SsaValue* value) const;
 	bool IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) const;
 
 private:

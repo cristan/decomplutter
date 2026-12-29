@@ -52,6 +52,11 @@ void main() {
     expect(lateFieldLeftUnsetByConstructor('Download', 'photo.jpg'), 'Download/photo.jpg');
   });
 
+  test('field of a late field, read before a condition', () {
+    expect(() => fieldOfLateFieldReadBeforeCondition(Upload('photo.jpg'), neverConstant(false)), throwsA(isA<Error>()));
+    expect(fieldOfLateFieldReadBeforeCondition(Upload('photo.jpg')..saveIn('Download'), neverConstant(true)), 8);
+  });
+
   test('uses the folder of the upload when no other folder is given', () {
     final upload = Upload('photo.jpg')..saveIn('Download');
     expect(lateFieldAsFallback(neverConstant('Pictures'), upload), 'Pictures');
