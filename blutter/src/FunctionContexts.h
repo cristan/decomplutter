@@ -54,6 +54,9 @@ public:
 	// Also returns false for a `this` whose class isn't known, so ThisClass isn't null when this returns true.
 	bool IsThis(SsaValue* value);
 
+	// Returns the offsets of the fields of `this` that the code reads or sets, except the one with its type arguments.
+	std::set<int32_t> FieldsOfThis();
+
 	bool IsContext(SsaValue* value) { return contextOf(value).has_value(); }
 
 	std::optional<std::string> TextOf(SsaValue* value);

@@ -179,6 +179,30 @@ String getterCalledByTwoMixins(String app) {
   return '${folder.describe()}, ${folder.describeHidden()}';
 }
 
+abstract class PageState<W> {
+  final String route;
+
+  PageState(this.route);
+}
+
+mixin RouteTitle<W> on PageState<W> {
+  late final String title = 'Page $route';
+
+  @neverInline
+  String get heading => '# $title';
+}
+
+class ChatPageState extends PageState<String> with RouteTitle<String> {
+  ChatPageState(super.route);
+}
+
+class YearPageState extends PageState<int> with RouteTitle<int> {
+  YearPageState(super.route);
+}
+
+@neverInline
+List<String> mixinOfTwoClasses(String route) => [ChatPageState(route).heading, YearPageState(route).heading];
+
 extension SettingsWithFallbacks on Settings {
   @neverInline
   String get theme => valueOf('theme') ?? 'light';
@@ -554,6 +578,7 @@ void exerciseTypeSystem() {
   use(getterOfSdkInterface(unknown())(unknown()));
   use(mixinMethod(unknown()));
   use(mixinOnMixin(unknown()));
+  use(mixinOfTwoClasses(unknown()));
   use(getterCalledByTwoMixins(unknown()));
   use(extensionGetter());
   use(secondExtensionGetter());

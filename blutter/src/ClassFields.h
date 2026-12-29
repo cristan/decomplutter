@@ -66,4 +66,9 @@ std::optional<Expression> ConstantExpression(const VarValue& constant, const Dar
 std::vector<DartFunction*> generativeConstructors(DartClass& dartCls);
 // Returns the Dart of the value that every constructor of the class sets a field to, by the field's offset.
 std::map<int32_t, std::string> fieldValuesOfAllConstructors(DartClass& dartCls, const std::vector<FieldsOfConstructor>& constructors, const ClassesWithFields& classes);
-std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes);
+struct FieldDeclaration {
+	DartCode code;
+	// Of the instance field that the code declares or gives other libraries access to.
+	std::optional<int32_t> offset;
+};
+std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes);

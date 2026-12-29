@@ -104,6 +104,11 @@ std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::ve
 	return names;
 }
 
+std::string addressComment(const DartFunction& dartFn)
+{
+	return std::format("// {:#x} bytes at {:#x}\n", dartFn.PayloadSize(), dartFn.Address());
+}
+
 // Returns the Dart source with the source of its closures inside it, and theirs inside them.
 // An anonymous or capturing closure that the function's Dart uses once is written where it is used, as a function expression.
 // A field initializer whose closures are all written that way, and that only returns a value, is written as the declaration of its field with that value.

@@ -14,6 +14,7 @@ class FunctionInstructions;
 class ValueTypes;
 struct DecompilationContext;
 struct FunctionCode;
+struct MixinMembers;
 
 // A method, getter or setter that code calls on a value declared as the type, such as LocalSend's `Ref` and `redux`.
 struct CalledMember {
@@ -26,4 +27,4 @@ struct CalledMember {
 std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, ValueTypes& types, const DecompilationContext& decompilationContext);
 
 // Returns declarations, such as `redux<TypeArg0, TypeArg1>(dynamic arg0);`, of members that code calls on a type while dart/ has them only in classes below it.
-std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes);
+std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes, const MixinMembers& mixinMembers);

@@ -451,19 +451,20 @@ std::map<int32_t, std::string> fieldValuesOfAllConstructors(DartClass& dartCls, 
 }
 
 // Returns the declarations of a class's fields and of the FieldsConstructor it may need, but for an enum only those of its static fields.
-std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes)
+std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes)
 {
 	const auto valueSuffix = [&](int32_t offset) { return valueOfField.contains(offset) ? " = " + valueOfField.at(offset) : ""; };
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
 	const bool isEnum = isEnumClass(dartCls);
-	std::vector<DartCode> declarations;
+	std::vector<FieldDeclaration> declarations;
+	const auto offsetOf = [](const DartField& field) { return field.IsStatic() ? std::nullopt : std::optional((int32_t)field.Offset()); };
 	for (auto dartField : dartCls.Fields()) {
 		if (isEnum && !dartField->IsStatic())
 			continue;
 		// A field whose initializer is written is already declared by it.
 		if (std::ranges::find(initializedFields, dartField->Ptr()) == initializedFields.end())
 			if (const auto declaration = dartFieldDeclaration(*dartField, dartFieldType(*dartField, constructorCalls, classes.typeDb), dartField->IsStatic() ? "" : valueSuffix((int32_t)dartField->Offset())))
-				declarations.push_back(*declaration);
+				declarations.push_back({ *declaration, offsetOf(*dartField) });
 	}
 	for (auto dartField : dartCls.Fields()) {
 		const bool hasGetter = classes.fieldAccessors.contains({ dartField, false });
@@ -474,12 +475,12 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 		const auto prefix = dartField->IsStatic() && !dartCls.IsTopClass() ? "static " : "";
 		const auto name = dartField->NameInOtherLibraries();
 		if (hasGetter) {
-			declarations.push_back(DartCode{ "// Added because code outside this library reads this private field directly" });
-			declarations.push_back(dartCodeOf(std::format("{}{} get {} => {};", prefix, type.text, name, dartField->Name()), { type }));
+			declarations.push_back({ DartCode{ "// Added because code outside this library reads this private field directly" }, offsetOf(*dartField) });
+			declarations.push_back({ dartCodeOf(std::format("{}{} get {} => {};", prefix, type.text, name, dartField->Name()), { type }), offsetOf(*dartField) });
 		}
 		if (hasSetter) {
-			declarations.push_back(DartCode{ "// Added because code outside this library sets this private field directly" });
-			declarations.push_back(dartCodeOf(std::format("{}set {}({} value) => {} = value;", prefix, name, type.text, dartField->Name()), { type }));
+			declarations.push_back({ DartCode{ "// Added because code outside this library sets this private field directly" }, offsetOf(*dartField) });
+			declarations.push_back({ dartCodeOf(std::format("{}set {}({} value) => {} = value;", prefix, name, type.text, dartField->Name()), { type }), offsetOf(*dartField) });
 		}
 	}
 	if (isEnum)
@@ -487,14 +488,14 @@ std::vector<DartCode> dartFieldDeclarations(DartClass& dartCls, const std::vecto
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets()) {
 		const auto type = droppedFieldType(dartCls, offset, classes);
-		declarations.push_back(dartCodeOf(std::format("{}{} field_{:x}{};", fieldsAreFinal ? "final " : "", type.text, offset, valueSuffix(offset)), { type }));
+		declarations.push_back({ dartCodeOf(std::format("{}{} field_{:x}{};", fieldsAreFinal ? "final " : "", type.text, offset, valueSuffix(offset)), { type }), offset });
 	}
 	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
 		std::string parameters;
 		for (const auto& [prefix, name, isRequired] : constructor->parameters)
 			parameters += std::format("{}{}{}{}", parameters.empty() ? "" : ", ", isRequired ? "required " : "", prefix, name);
-		declarations.push_back(DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}",
-			constructor->callsSuperFromFields ? " : super.fromFields()" : "") });
+		declarations.push_back({ DartCode{ std::format("{}{}({}){};", constructor->isConst ? "const " : "", fieldsConstructorName(dartCls), parameters.empty() ? "" : "{" + parameters + "}",
+			constructor->callsSuperFromFields ? " : super.fromFields()" : "") }, std::nullopt });
 	}
 	return declarations;
 }

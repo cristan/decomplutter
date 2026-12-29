@@ -130,7 +130,7 @@ void pickPublicNamesOfFunctions(const std::vector<DartLibrary*>& libs, bool isOb
 	allNames.insert(topLevelNames.begin(), topLevelNames.end());
 	for (const auto* dartLib : libs)
 		for (auto* dartCls : dartLib->classes) {
-			// Nothing in dart/ extends a class made for a mixin, so nothing would have the added member.
+			// A copy of a mixin's method has no public name yet: dart/ writes it in the mixin or in a class that nothing in dart/ extends.
 			if (!isDeclaredInDartFolder(*dartCls, isObfuscated) || dartCls->IsMadeForMixin() || std::ranges::none_of(dartCls->Functions(), [](const DartFunction* fn) { return canHavePublicName(*fn); }))
 				continue;
 			auto namesOfObjects = dartCls->IsTopClass() ? std::unordered_set<std::string>{} : memberNamesOfObjects(*dartCls);

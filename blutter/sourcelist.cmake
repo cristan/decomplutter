@@ -162,6 +162,8 @@ set(SRCS
     MissingInstructions.h
     MixedBody.cpp
     MixedBody.h
+    MixinMembers.cpp
+    MixinMembers.h
     NullChecks.cpp
     NullChecks.h
     ObfuscatedNames.cpp

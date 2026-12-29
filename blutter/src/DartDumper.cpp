@@ -234,6 +234,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.declarationsAboveClosures = contexts.DeclarationsOfNewVariables();
 		result.fieldsConstructorCalls = operations.FieldsConstructorCalls();
 		result.classesWithInlinedConstructor = ClassesWithInlinedConstructor(code, contexts);
+		result.fieldsOfThis = contexts.FieldsOfThis();
 		if (result.decompiledBody) {
 			clues.namedArgNumbers.insert(result.decompiledBody->argNumbers.begin(), result.decompiledBody->argNumbers.end());
 			if (const auto& fields = result.decompiledBody->fieldsOfConstructor; fields && !fields->parameters.empty()) {

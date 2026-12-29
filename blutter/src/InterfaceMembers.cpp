@@ -8,6 +8,7 @@
 #include "FunctionCode.h"
 #include "FunctionContexts.h"
 #include "FunctionInstructions.h"
+#include "MixinMembers.h"
 #include "ValueTypes.h"
 #include "il.h"
 #include <algorithm>
@@ -81,7 +82,7 @@ bool hasMember(const DartClass& cls, const std::string& name) {
 
 bool hasOrInheritsMember(const DartClass& cls, const std::string& name) {
 	for (const auto* declaring = &cls; declaring != nullptr; declaring = declaring->Parent())
-		if (hasMember(declaring->IsMadeForMixin() ? *declaring->Mixin() : *declaring, name))
+		if (hasMember(*declaring, name) || (declaring->IsMadeForMixin() && hasMember(*declaring->Mixin(), name)))
 			return true;
 	return false;
 }
@@ -128,16 +129,18 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 
 }  // namespace
 
-std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes) {
+std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes, const MixinMembers& mixinMembers) {
 	std::map<CalledMember, int> callerCounts;
-	const std::function<void(const FunctionCode&)> addCaller = [&](const FunctionCode& code) {
-		for (const auto& member : code.calledMembers)
-			++callerCounts[member];
-		std::ranges::for_each(code.closures, addCaller);
+	const std::function<void(const FunctionCode&, const DartClass*)> addCaller = [&](const FunctionCode& code, const DartClass* classWithoutCode) {
+		for (const auto& [type, name] : code.calledMembers)
+			++callerCounts[{ type == classWithoutCode ? type->Mixin() : type, name }];
+		for (const auto& closure : code.closures)
+			addCaller(closure, classWithoutCode);
 	};
-	std::ranges::for_each(codeOfFunction | std::views::values, addCaller);
+	for (const auto& [dartFn, code] : codeOfFunction)
+		addCaller(code, mixinMembers.replacedFunctions.contains(dartFn) ? &dartFn->Class() : nullptr);
+	auto declared = mixinMembers.declaredMembers;
 	std::map<const DartClass*, std::vector<DartCode>> membersOfClass;
-	std::set<CalledMember> declared;
 	std::vector<std::pair<std::vector<const DartClass*>, std::string>> typesAndNames;
 	for (const auto& [type, name] : callerCounts | std::views::keys | std::views::filter([](const auto& member) { return member.type->IsAbstract(); }))
 		typesAndNames.emplace_back(type->TypesOfObjects(), name);

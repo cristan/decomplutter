@@ -12,6 +12,7 @@
 #include "DecompilationContext.h"
 #include "DispatchTableText.h"
 #include "FunctionCode.h"
+#include "MixinMembers.h"
 #include "ParameterNames.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
@@ -117,7 +118,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	DartFunctionSource source{
 		.dartFn = code.dartFn,
 		.creationNumber = code.creationNumber,
-		.comments = std::format("\n{}{}// {:#x} bytes at {:#x}\n", sourceComment(dartFn.NamedFunction()), lostNameComment(dartFn), dartFn.PayloadSize(), dartFn.Address()),
+		.comments = "\n" + sourceComment(dartFn.NamedFunction()) + lostNameComment(dartFn) + addressComment(dartFn),
 		.declaration = signature.text,
 		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
 		.opening = (marker.empty() ? "" : " " + marker) + opening,
@@ -146,7 +147,7 @@ std::string commentedFunction(const DartFunction& dartFn, const std::string& asm
 {
 	std::ostringstream head;
 	dartFn.PrintHead(head);
-	return std::format("\n{}// {:#x} bytes at {:#x}\n// {}\n{}", lostNameComment(dartFn), dartFn.PayloadSize(), dartFn.Address(), head.str(), dedentedByTwo(asmComments(asmBody)));
+	return std::format("\n{}{}// {}\n{}", lostNameComment(dartFn), addressComment(dartFn), head.str(), dedentedByTwo(asmComments(asmBody)));
 }
 
 // What to write of a class, enum or extension to its library's Dart file: the lines that declare its fields, constructor or enum values,
@@ -161,6 +162,8 @@ struct DartClassSource {
 	std::vector<DartCode> declarations;
 	std::vector<DartFunction*> functions;
 	std::vector<DartFunction*> functionsWithoutDart;
+	// For a mixin: the functions of classes made for a `with` that have the same Dart as one in `functions`.
+	std::vector<DartFunction*> equalFunctions;
 	// The class whose fields it declares, or null when it declares none.
 	DartClass* classOfFields = nullptr;
 	// The fields that a written initializer already declares.
@@ -304,7 +307,7 @@ DecompiledBody withoutFieldValues(DecompiledBody body, const std::map<int32_t, s
 	return body;
 }
 
-void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& classes, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction,
+std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldDeclarations(const std::vector<DartFile>& dartFiles, ClassesWithFields& classes, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction,
 	std::unordered_map<DartFunction*, DartFunctionSource>& dartSources)
 {
 	const auto directConstructorCalls = classes.constructorCallsOfClass;
@@ -322,8 +325,9 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 								classes.constructorCallsOfClass[superclass].push_back({ std::move(superclassFields), isInComment });
 						}
 			}
-	for (auto& dartFile : dartFiles)
-		for (auto& dartClass : dartFile.classes)
+	std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldsOfClass;
+	for (const auto& dartFile : dartFiles)
+		for (const auto& dartClass : dartFile.classes)
 			if (dartClass.classOfFields != nullptr) {
 				const auto constructors = generativeConstructors(*dartClass.classOfFields);
 				const auto valueOfField = fieldValuesOfAllConstructors(*dartClass.classOfFields, fieldsOfConstructors(constructors, codeOfFunction), classes);
@@ -332,9 +336,23 @@ void addFieldDeclarations(std::vector<DartFile>& dartFiles, ClassesWithFields& c
 						const auto& code = codeOfFunction.at(constructor);
 						dartSources.insert_or_assign(constructor, dartFunctionSource(code, withoutFieldValues(*code.decompiledBody, valueOfField)));
 					}
-				std::ranges::move(dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes),
-					std::back_inserter(dartClass.declarations));
+				fieldsOfClass.emplace(dartClass.classOfFields, dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes));
 			}
+	return fieldsOfClass;
+}
+
+void addFieldsAndMixinMembers(DartClassSource& dartClass, const std::vector<FieldDeclaration>& fields, const MixinMembers& mixinMembers)
+{
+	for (const auto& [code, offset] : fields)
+		if (!offset || !mixinMembers.replacedFields.contains({ dartClass.classOfFields, *offset }))
+			dartClass.declarations.push_back(code);
+	std::erase_if(dartClass.functions, [&](const DartFunction* dartFn) { return mixinMembers.replacedFunctions.contains(dartFn); });
+	const auto added = mixinMembers.addedToMixin.find(dartClass.classOfFields);
+	if (added == mixinMembers.addedToMixin.end())
+		return;
+	std::ranges::copy(added->second.declarations, std::back_inserter(dartClass.declarations));
+	std::ranges::copy(added->second.functions, std::back_inserter(dartClass.functions));
+	dartClass.equalFunctions = added->second.equalFunctions;
 }
 
 std::vector<const FunctionCode*> codeWithClosures(const std::vector<DartFunction*>& functions, const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction)
@@ -418,9 +436,10 @@ std::unordered_set<const DartFunction*> functionsWrittenInClasses(const std::vec
 	std::unordered_set<const DartFunction*> written;
 	for (const auto& dartFile : dartFiles)
 		for (const auto& dartClass : dartFile.classes)
-			for (const auto* dartFn : dartClass.functions)
-				for (const auto* code : withWrittenClosures(*codeOfFunction.at(dartFn)))
-					written.insert(code->dartFn);
+			for (const auto& functions : { dartClass.functions, dartClass.equalFunctions })
+				for (const auto* dartFn : functions)
+					for (const auto* code : withWrittenClosures(*codeOfFunction.at(dartFn)))
+						written.insert(code->dartFn);
 	return written;
 }
 
@@ -478,12 +497,6 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 	std::unordered_map<const DartClass*, ClassHead> headOfClass;
 	const bool isObfuscated = app.IsObfuscated();
 	const auto fieldsConstructorOfClassId = fieldsConstructors(app.libs);
-	std::map<const DartClass*, std::string> namesOfClassesWithMethodsOf;
-	for (const auto* dartCls : app.classes)
-		if (dartCls != nullptr && dartCls->Mixin() != nullptr && !dartCls->IsInternal() && std::ranges::any_of(dartCls->Functions(), [](const DartFunction* dartFn) { return dartFn->Size() > 0; })) {
-			auto& names = namesOfClassesWithMethodsOf[dartCls->Mixin()];
-			names += (names.empty() ? "" : ", ") + dartCls->Name();
-		}
 	for (auto dartLib : app.libs) {
 		for (auto dartCls : dartLib->classes) {
 			const bool isDeclared = isDeclaredInDartFolder(*dartCls, isObfuscated);
@@ -492,8 +505,6 @@ std::unordered_map<const DartClass*, ClassHead> DartDumper::classHeads(const std
 			const bool isTopLevel = dartCls->IsTopClass() || dartCls->Ptr() == dart::Class::null();
 			const bool isEnum = dartCls->Ptr() != dart::Class::null() && dart::Class::Handle(dartCls->Ptr()).is_enum_class();
 			auto header = isTopLevel ? std::optional<DartCode>(DartCode{}) : isDeclared ? dartClassHeader(*dartCls, *app.TypeDb(), mixins.contains(dartCls)) : std::nullopt;
-			if (const auto names = namesOfClassesWithMethodsOf.find(dartCls); header && names != namesOfClassesWithMethodsOf.end())
-				header->text = std::format("// The compiler put copies of its methods in: {}\n{}", names->second, header->text);
 			headOfClass.emplace(dartCls, ClassHead{ isTopLevel, isDeclared && isEnum ? enumDeclarations(*dartCls, enumConstantsByCid[dartCls->Id()], fieldsConstructorOfClassId) : std::vector<DartCode>{}, std::move(header) });
 		}
 	}
@@ -612,7 +623,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	writeAddedFunctions(functions, codeOfFunction, context, declarationOf);
 #else
 	const std::function<FunctionCode(DartFunction*, std::vector<DartFunction*>)> codeWithoutAnalysis = [&](DartFunction* dartFn, std::vector<DartFunction*> enclosing) {
-		FunctionCode code{ .dartFn = dartFn, .declaration = declarationOf(*dartFn, {}) };
+		FunctionCode code{ .dartFn = dartFn, .declaration = declarationOf(*dartFn, {}), .declarationWithoutReturnType = declarationOf(*dartFn, { .omitsReturnType = true }) };
 		enclosing.push_back(dartFn);
 		if (const auto closuresInside = closures.find(dartFn); closuresInside != closures.end())
 			for (auto* closure : closuresInside->second)
@@ -642,8 +653,13 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 
 	auto dartFiles = filesOfLibraries(app.libs, dartDir, headOfClass, dartSources, isObfuscated);
 
-	addFieldDeclarations(dartFiles, classes, codeOfFunction, dartSources);
-	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes);
+	const auto fieldsOfClass = fieldDeclarations(dartFiles, classes, codeOfFunction, dartSources);
+	const auto mixinMembers = FindMixinMembers(app.classes, fieldsOfClass, codeOfFunction, *app.TypeDb(), dartSources);
+	for (auto& dartFile : dartFiles)
+		for (auto& dartClass : dartFile.classes)
+			if (dartClass.classOfFields != nullptr)
+				addFieldsAndMixinMembers(dartClass, fieldsOfClass.at(dartClass.classOfFields), mixinMembers);
+	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes, mixinMembers);
 	for (auto& dartFile : dartFiles)
 		for (auto& dartClass : dartFile.classes)
 			if (const auto members = abstractMembers.find(dartClass.classOfFields); members != abstractMembers.end())
@@ -690,7 +706,7 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	for (const auto& [path, library, dartClasses] : dartFiles) {
 		std::set<int64_t> offsetsInFile;
 		for (const auto& dartClass : dartClasses)
-			for (const auto& functionsOfClass : { dartClass.functions, dartClass.functionsWithoutDart })
+			for (const auto& functionsOfClass : { dartClass.functions, dartClass.functionsWithoutDart, dartClass.equalFunctions })
 				for (const auto* dartFn : functionsOfClass)
 					for (const auto* code : withWrittenClosures(*firstCopyOfFunction.at(dartFn))) {
 						writtenAddrs.insert(code->dartFn->Address());

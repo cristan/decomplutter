@@ -209,4 +209,8 @@ void main() {
   test('inherited method', () {
     expect(inheritedMethodCall(0.5), 'A shape with area 0.25');
   });
+
+  test('mixin of two classes', () {
+    expect(mixinOfTwoClasses(neverConstant('/chats')), ['# Page /chats', '# Page /chats']);
+  });
 }

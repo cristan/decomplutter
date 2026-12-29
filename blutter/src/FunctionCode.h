@@ -28,6 +28,7 @@ struct FunctionCode {
 	std::vector<FieldsConstructorCall> fieldsConstructorCalls;
 	std::set<const DartClass*> classesWithInlinedConstructor;
 	std::set<CalledMember> calledMembers;
+	std::set<int32_t> fieldsOfThis;
 	std::set<LostMethod> lostMethods;
 	// The dispatch table offsets of calls that don't have exactly one possible name.
 	std::set<int64_t> offsetsOfUnknownMethods;

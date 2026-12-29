@@ -94,6 +94,22 @@ bool FunctionContexts::IsThis(SsaValue* value) {
 	return thisClass != nullptr && pathsToThis(value).contains(FieldPath{});
 }
 
+std::set<int32_t> FunctionContexts::FieldsOfThis() {
+	std::set<int32_t> offsets;
+	const auto add = [&](const auto* access) {
+		const int32_t offset = (int32_t)access->offset + dart::kHeapObjectTag;
+		if (SsaValue* object = code.ValueReadAt(access->Start(), access->objReg); object != nullptr && IsThis(object) && offset != thisClass->TypeArgumentsOffset())
+			offsets.insert(offset);
+	};
+	for (const auto& il : code.All()) {
+		if (il->Kind() == ILInstr::LoadField)
+			add(static_cast<const LoadFieldInstr*>(il));
+		else if (il->Kind() == ILInstr::StoreField)
+			add(static_cast<const StoreFieldInstr*>(il));
+	}
+	return offsets;
+}
+
 Captures FunctionContexts::CapturesIn(SsaValue* context) {
 	return { thisClass, thisClass != nullptr ? pathsToThis(context) : std::set<FieldPath>{}, variablesIn(context) };
 }
