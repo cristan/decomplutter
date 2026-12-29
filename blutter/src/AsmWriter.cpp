@@ -197,6 +197,17 @@ bool AsmWriter::isUnboxedParameter(const SsaValue* value) const {
 	return value->var.slot ? unboxed.any() : unboxed[value->var.reg];
 }
 
+std::optional<DartText> AsmWriter::classIdText(SsaValue* value, Consumed& consumed) {
+	ILInstr* definition = code.DefinitionOf(value);
+	if (definition != nullptr && definition->Kind() == ILInstr::LoadClassId) {
+		const auto object = values.ObjectAt(definition->Start(), static_cast<LoadClassIdInstr*>(definition)->objReg, consumed);
+		return object ? std::optional("classId(" + object->text + ")") : std::nullopt;
+	}
+	SsaValue* unconverted = code.WithoutIntConversion(value);
+	const auto classId = unconverted != value ? classIdText(unconverted, consumed) : std::nullopt;
+	return classId ? std::optional(WithIntConversion(*definition, *classId)) : std::nullopt;
+}
+
 std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consumed) {
 	if (input.reg == A64::NULL_REG)
 		return "null";
@@ -219,10 +230,8 @@ std::optional<DartText> AsmWriter::textOf(const AsmInput& input, Consumed& consu
 	if (input.value != nullptr && (JoinsConvertedInt(input.value) || isUnboxedParameter(input.value)))
 		return std::nullopt;
 	ILInstr* definition = input.value != nullptr ? code.DefinitionOf(input.value) : nullptr;
-	if (definition != nullptr && definition->Kind() == ILInstr::LoadClassId) {
-		const auto object = values.ObjectAt(definition->Start(), static_cast<LoadClassIdInstr*>(definition)->objReg, consumed);
-		return object ? std::optional("classId(" + object->text + ")") : std::nullopt;
-	}
+	if (const auto classId = input.value != nullptr ? classIdText(input.value, consumed) : std::nullopt)
+		return *classId;
 	const auto* constant = input.value != nullptr ? code.LoadedConstant(input.value) : code.ConstantReadAt(input.readAddr, input.reg);
 	if (const auto number = Immediate(constant))
 		return values.Types().ConstantIntAt(input.readAddr, input.reg, input.value, *number);
@@ -272,12 +281,30 @@ std::string AsmWriter::callWhenEqual(ILInstr* compare) const {
 	return "";
 }
 
+std::string AsmWriter::comparedNumberOrClass(ILInstr* il) {
+	const auto* compare = il->Kind() == ILInstr::Compare ? static_cast<const CompareInstr*>(il) : nullptr;
+	if (compare == nullptr || compare->op == CompareInstr::Op::Tst || compare->rhs.kind != CompareInstr::Operand::Imm)
+		return "";
+	const int64_t immediate = compare->op == CompareInstr::Op::Cmn ? -compare->rhs.imm : compare->rhs.imm;
+	SsaValue* value = code.ValueReadAt(il->Start(), compare->lhs.reg);
+	SsaValue* unconverted = value != nullptr ? code.WithoutIntConversion(value) : nullptr;
+	const ILInstr* definition = unconverted != nullptr ? code.DefinitionOf(unconverted) : nullptr;
+	const bool isTaggedClassId = definition != nullptr && definition->Kind() == ILInstr::LoadTaggedClassIdMayBeSmi;
+	if (isTaggedClassId || (definition != nullptr && definition->Kind() == ILInstr::LoadClassId)) {
+		const int64_t classId = isTaggedClassId == (unconverted == value) ? immediate >> dart::kSmiTagSize : immediate;
+		if (const auto* dartClass = code.App().ClassesWithIds({ { classId, classId } }).onlyClass)
+			return "  // compares with class " + dartClass->Name();
+	}
+	const auto number = values.Types().ConstantIntAt(il->Start(), compare->lhs.reg, value, immediate);
+	return number == std::to_string(immediate) ? "" : "  // compares with " + number;
+}
+
 std::optional<DartText> AsmWriter::Write(ILInstr* il, Consumed& consumed) {
 	const auto load = il->GetRegisterLoad();
 	const auto number = Immediate(load.value);
 	if (SsaValue* loaded = number ? valueLeftIn(load.reg, il) : nullptr)
 		return values.Types().ConstantIntAt(il->Start(), load.reg, loaded, *number);
-	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + callWhenEqual(il));
+	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + comparedNumberOrClass(il) + callWhenEqual(il));
 	const bool readsUnwrittenRegisters = takesArgumentsInRegisters(il) || il->Kind() == ILInstr::Return;
 	for (const auto& input : inputsOf(il)) {
 		const auto held = textOf(input, consumed);

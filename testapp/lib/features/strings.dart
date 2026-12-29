@@ -96,6 +96,16 @@ String repeat(String text, int times) => text * times;
 int codeUnitAt(String text) => text.codeUnitAt(0);
 
 @neverInline
+bool startsWithBullet(String text) {
+  switch (text.codeUnitAt(0)) {
+    case 0x2a:
+    case 0x2022:
+      return true;
+  }
+  return false;
+}
+
+@neverInline
 String fromCharCode(int code) => String.fromCharCode(code);
 
 @neverInline
@@ -174,6 +184,7 @@ void exerciseStrings() {
   use(padLeft(unknown()));
   use(repeat(unknown(), unknown()));
   use(codeUnitAt(unknown()));
+  use(startsWithBullet(unknown()));
   use(fromCharCode(unknown()));
   use(stringBuffer(unknown()));
   use(joinList(unknown()));

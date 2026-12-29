@@ -39,6 +39,12 @@ int durationInSeconds(Duration duration) => duration.inSeconds;
 @neverInline
 bool durationComparison(Duration a, Duration b) => a > b;
 
+@neverInline
+bool isLeapYear(DateTime date) {
+  final feb29 = DateTime(date.year, 2, 29);
+  return feb29.month == 2;
+}
+
 @entryPoint
 void exerciseDateTime() {
   use(now());
@@ -54,4 +60,5 @@ void exerciseDateTime() {
   use(durationFromParts(unknown(), unknown()));
   use(durationInSeconds(unknown()));
   use(durationComparison(unknown(), unknown()));
+  use(isLeapYear(unknown()));
 }

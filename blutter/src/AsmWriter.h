@@ -60,7 +60,10 @@ private:
 	std::set<ILInstr*> writersOf(const AsmInput& input) const;
 	// Returns a comment such as `  // calls NullCastErrorSharedWithoutFPURegsStub when equal`, when the branch after the comparison throws or sets a late field.
 	std::string callWhenEqual(ILInstr* compare) const;
+	// Returns a comment such as `  // compares with 47`, when the immediate is twice that, or `  // compares with class _OneByteString`.
+	std::string comparedNumberOrClass(ILInstr* il);
 	std::string inputOfFunction(A64::Register reg, Consumed& consumed) const;
+	std::optional<DartText> classIdText(SsaValue* value, Consumed& consumed);
 	std::optional<DartText> textOf(const AsmInput& input, Consumed& consumed);
 	// Returns what each path leaves in the register, like `callerD0 /* or returnedD0 */`, when that can be a leftover.
 	std::optional<DartText> possibleTextsOf(const AsmInput& input, Consumed& consumed);
