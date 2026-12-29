@@ -376,15 +376,6 @@ public:
 
 	std::string ZeroIn(const SsaValue* typedData) const { return holdsDoubles.at(typedData) ? "0.0" : "0"; }
 
-	// Returns whether the instruction loads the length of a list or the array of a growable one.
-	bool LoadsPartOfList(ILInstr* il) const {
-		auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
-		if (load == nullptr)
-			return false;
-		const auto offset = offsetInObject(load->offset);
-		return offset == dart::GrowableObjectArray::data_offset() || isDataPointerLoad(*load) || ((offset == dart::Array::length_offset() || offset == dart::TypedDataBase::length_offset()) && code.ReadsLength(*load));
-	}
-
 private:
 	const FunctionInstructions& code;
 	std::unordered_set<const SsaValue*> objectsWithLength;
@@ -581,10 +572,6 @@ private:
 			return ListAccess{ il, array, arrayItself, index, {} };
 		const auto isUnchanged = [&](intptr_t fieldOffset) { return isUnchangedBetween(list, fieldOffset, dataLoad->Start(), il->Start()); };
 		return isUnchanged(dart::GrowableObjectArray::length_offset()) && isUnchanged(dart::GrowableObjectArray::data_offset()) ? std::optional(ListAccess{ il, array, list, index, checkOfList }) : std::nullopt;
-	}
-
-	static bool isDataPointerLoad(const LoadFieldInstr& load) {
-		return load.size == dart::kWordSize && offsetInObject(load.offset) == dart::PointerBase::data_offset();
 	}
 
 	// Returns whether code calculates with the loaded 32 bits as they are, so they aren't those of a small int, which are twice its value.
@@ -797,6 +784,78 @@ bool leadsToWithoutEffect(const FunctionInstructions& code, uint64_t from, uint6
 	return false;
 }
 
+bool isDataPointerLoad(const LoadFieldInstr& load) {
+	return load.size == dart::kWordSize && offsetInObject(load.offset) == dart::PointerBase::data_offset();
+}
+
+// Returns whether the instruction loads the length of a list or the array of a growable one.
+bool loadsPartOfList(const FunctionInstructions& code, ILInstr* il) {
+	auto* load = il->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(il) : nullptr;
+	if (load == nullptr)
+		return false;
+	const auto offset = offsetInObject(load->offset);
+	return offset == dart::GrowableObjectArray::data_offset() || isDataPointerLoad(*load) || ((offset == dart::Array::length_offset() || offset == dart::TypedDataBase::length_offset()) && code.ReadsLength(*load));
+}
+
+void addLoadsAndCalculations(const FunctionInstructions& code, std::vector<FoundOperation>& foundOperations) {
+	if (foundOperations.empty())
+		return;
+
+	std::set<uint64_t> addrsOfOperations;
+	for (const auto& operation : foundOperations)
+		addrsOfOperations.insert(operation.instructionAddrs.begin(), operation.instructionAddrs.end());
+	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOf;
+	for (const auto* reads : { &code.Reaching().useOf, &code.Reaching().registerAtCall })
+		for (const auto& [read, value] : *reads)
+			readAddrsOf[value].push_back(read.first);
+	for (const auto& [addr, value] : code.Reaching().returnOf)
+		readAddrsOf[value].push_back(addr);
+	const auto sourcesAndPhis = [&](SsaValue* value) {
+		std::vector<SsaValue*> found;
+		if (SsaValue* source = code.WithoutIntConversion(value); source != value)
+			found.push_back(source);
+		std::ranges::transform(value->operands, std::back_inserter(found), finalReplacement);
+		std::ranges::copy_if(value->users, std::back_inserter(found), [](const SsaValue* user) { return user->replacedBy == nullptr; });
+		return found;
+	};
+	std::unordered_set<const SsaValue*> hideableValues;
+	for (const auto& operation : foundOperations)
+		hideableValues.insert(operation.computedValues.begin(), operation.computedValues.end());
+	for (auto& operation : foundOperations)
+		// The loop also visits the values that it adds.
+		for (size_t i = 0; i < operation.computedValues.size(); ++i)
+			for (SsaValue* value : sourcesAndPhis(operation.computedValues[i]))
+				if (hideableValues.insert(value).second)
+					operation.computedValues.push_back(value);
+	const auto canBePartOfOperation = [&](const SsaValue* value) {
+		ILInstr* definition = code.DefinitionOf(value);
+		return value->kind == SsaValue::Phi || (definition != nullptr
+			&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::BinaryOp || loadsPartOfList(code, definition)));
+	};
+	std::erase_if(hideableValues, [&](const SsaValue* value) { return !canBePartOfOperation(value); });
+	for (const auto& operation : foundOperations)
+		for (const SsaValue* value : operation.create({})->ReadValues())
+			hideableValues.erase(value);
+	std::vector<const SsaValue*> readElsewhere;
+	do {
+		std::set<uint64_t> addrs = addrsOfOperations;
+		for (const auto* value : hideableValues)
+			if (value->kind != SsaValue::Phi)
+				addrs.insert(value->defAddr);
+		readElsewhere.clear();
+		std::ranges::copy_if(hideableValues, std::back_inserter(readElsewhere), [&](const SsaValue* value) {
+			return !std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrs.contains(addr); })
+				|| std::ranges::any_of(value->users, [&](const SsaValue* user) { return user->replacedBy == nullptr && !hideableValues.contains(user); });
+		});
+		for (const auto* value : readElsewhere)
+			hideableValues.erase(value);
+	} while (!readElsewhere.empty());
+	for (auto& operation : foundOperations)
+		for (const SsaValue* value : operation.computedValues)
+			if (hideableValues.contains(value) && value->kind != SsaValue::Phi)
+				operation.instructionAddrs.insert(value->defAddr);
+}
+
 }  // namespace
 
 void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
@@ -878,62 +937,7 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 		operation.create = [checkAddr, list, index = check.index](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, checkAddr, nullptr, list, index); };
 		foundOperations.push_back(std::move(operation));
 	}
-	if (foundOperations.empty())
-		return;
-
-	std::set<uint64_t> addrsOfOperations;
-	for (const auto& operation : foundOperations)
-		addrsOfOperations.insert(operation.instructionAddrs.begin(), operation.instructionAddrs.end());
-	std::unordered_map<const SsaValue*, std::vector<uint64_t>> readAddrsOf;
-	for (const auto* reads : { &code.Reaching().useOf, &code.Reaching().registerAtCall })
-		for (const auto& [read, value] : *reads)
-			readAddrsOf[value].push_back(read.first);
-	for (const auto& [addr, value] : code.Reaching().returnOf)
-		readAddrsOf[value].push_back(addr);
-	const auto sourcesAndPhis = [&](SsaValue* value) {
-		std::vector<SsaValue*> found;
-		if (SsaValue* source = code.WithoutIntConversion(value); source != value)
-			found.push_back(source);
-		std::ranges::transform(value->operands, std::back_inserter(found), finalReplacement);
-		std::ranges::copy_if(value->users, std::back_inserter(found), [](const SsaValue* user) { return user->replacedBy == nullptr; });
-		return found;
-	};
-	std::unordered_set<const SsaValue*> hideableValues;
-	for (const auto& operation : foundOperations)
-		hideableValues.insert(operation.computedValues.begin(), operation.computedValues.end());
-	for (auto& operation : foundOperations)
-		// The loop also visits the values that it adds.
-		for (size_t i = 0; i < operation.computedValues.size(); ++i)
-			for (SsaValue* value : sourcesAndPhis(operation.computedValues[i]))
-				if (hideableValues.insert(value).second)
-					operation.computedValues.push_back(value);
-	const auto canBePartOfOperation = [&](const SsaValue* value) {
-		ILInstr* definition = code.DefinitionOf(value);
-		return value->kind == SsaValue::Phi || (definition != nullptr
-			&& (definition->Kind() == ILInstr::LoadInt32 || definition->Kind() == ILInstr::BoxInt64 || definition->Kind() == ILInstr::BinaryOp || accesses.LoadsPartOfList(definition)));
-	};
-	std::erase_if(hideableValues, [&](const SsaValue* value) { return !canBePartOfOperation(value); });
-	for (const auto& operation : foundOperations)
-		for (const SsaValue* value : operation.create({})->ReadValues())
-			hideableValues.erase(value);
-	std::vector<const SsaValue*> readElsewhere;
-	do {
-		std::set<uint64_t> addrs = addrsOfOperations;
-		for (const auto* value : hideableValues)
-			if (value->kind != SsaValue::Phi)
-				addrs.insert(value->defAddr);
-		readElsewhere.clear();
-		std::ranges::copy_if(hideableValues, std::back_inserter(readElsewhere), [&](const SsaValue* value) {
-			return !std::ranges::all_of(readAddrsOf[value], [&](uint64_t addr) { return addrs.contains(addr); })
-				|| std::ranges::any_of(value->users, [&](const SsaValue* user) { return user->replacedBy == nullptr && !hideableValues.contains(user); });
-		});
-		for (const auto* value : readElsewhere)
-			hideableValues.erase(value);
-	} while (!readElsewhere.empty());
-	for (auto& operation : foundOperations)
-		for (const SsaValue* value : operation.computedValues)
-			if (hideableValues.contains(value) && value->kind != SsaValue::Phi)
-				operation.instructionAddrs.insert(value->defAddr);
+	addLoadsAndCalculations(code, foundOperations);
 	for (const auto& operation : foundOperations)
 		operations.Add(operation.create(operation.instructionAddrs));
 }
