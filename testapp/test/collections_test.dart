@@ -329,4 +329,18 @@ void main() {
   test('Set.add with a result in a loop', () {
     expect(setAddInLoop(['DCIM', 'Music', 'DCIM']), ['DCIM']);
   });
+
+  test('List.unmodifiable', () {
+    final names = ['DCIM', 'Music'];
+    final copy = listUnmodifiable(names);
+    names.removeLast();
+    expect(copy, ['DCIM', 'Music']);
+    expect(() => copy.add('Music'), throwsA(isA<UnsupportedError>()));
+  });
+
+  test('List.unmodifiable of a set', () {
+    final copy = listUnmodifiableOfSet({'DCIM', 'Music'});
+    expect(copy, ['DCIM', 'Music']);
+    expect(() => copy.add('Music'), throwsA(isA<UnsupportedError>()));
+  });
 }

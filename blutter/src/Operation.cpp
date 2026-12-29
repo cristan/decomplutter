@@ -99,7 +99,7 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(inlined));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
-			if (auto inlined = FindInlinedSdkCall(code, call))
+			if (auto inlined = FindInlinedSdkCall(code, call, contexts))
 				operations.Add(std::move(inlined));
 	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) && operations.Containing(il->Start()) == nullptr ? FindObjectCreation(code, il, fieldsConstructorOfClassId, contexts) : nullptr)

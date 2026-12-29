@@ -398,6 +398,13 @@ List<String> setAddInLoop(List<String> names) {
 }
 
 @neverInline
+List<String> listUnmodifiable(Iterable<String> names) => List.unmodifiable(names);
+
+// The compiler inlines the constructor in `listUnmodifiable`, but not here.
+@neverInline
+List<String> listUnmodifiableOfSet(Set<String> names) => List.unmodifiable(names);
+
+@neverInline
 bool setContains(Set<String> names, String name) => names.contains(name);
 
 @neverInline
@@ -720,4 +727,6 @@ void exerciseCollections() {
   use(mapAssignmentInLoop(unknown()));
   use(mapAssignmentOfConstantInLoop(unknown()));
   use(setAddInLoop(unknown()));
+  use(listUnmodifiable(unknown()));
+  use(listUnmodifiableOfSet(unknown()));
 }

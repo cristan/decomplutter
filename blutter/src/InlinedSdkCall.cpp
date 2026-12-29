@@ -4,6 +4,7 @@
 #include "DartFunction.h"
 #include "FunctionInstructions.h"
 #include "Operation.h"
+#include "TypeArguments.h"
 #include "VarValue.h"
 #include "il.h"
 
@@ -45,6 +46,36 @@ private:
 	std::optional<RegisterRead> value;
 };
 
+// Such as `List<String>.unmodifiable(names)`.
+class FactoryCall : public Operation {
+public:
+	FactoryCall(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* object, const DartClass& cls, const char* constructorName, const PassedTypeArguments& typeArguments, const RegisterRead& argument, const std::set<uint64_t>& instructionAddrs)
+		: Operation(instructionAddrs, statementAddr, object, newObjectName(cls.Name())), code(code), cls(cls), constructorName(constructorName), typeArguments(typeArguments), argument(argument) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
+		const auto typesText = typeArguments.WriteForNewObject(writeValue, writeClassName, consumed);
+		const auto argumentText = objectText(code, argument, writeValue, consumed);
+		if (!typesText || !argumentText)
+			return std::nullopt;
+		const auto type = writeClassName(cls, consumed) + *typesText;
+		return DartCall{ .text = type + "." + constructorName + "(" + argumentText->text + ")", .namedClass = &cls, .createdType = type };
+	}
+
+	std::vector<SsaValue*> ReadValues() const override {
+		auto values = typeArguments.ReadValues();
+		if (SsaValue* value = code.ValueOf(argument))
+			values.push_back(value);
+		return values;
+	}
+
+private:
+	const FunctionInstructions& code;
+	const DartClass& cls;
+	const char* constructorName;
+	PassedTypeArguments typeArguments;
+	RegisterRead argument;
+};
+
 std::optional<RegisterRead> readOfArgument(const FunctionInstructions& code, const ILInstr* call, int index) {
 	if (const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(call)); !descriptor.IsNull()) {
 		const dart::ArgumentsDescriptor arguments(descriptor);
@@ -83,9 +114,24 @@ std::unique_ptr<Operation> findHashedKeyInsertion(const FunctionInstructions& co
 	return std::make_unique<HashedKeyInsertion>(code, call, *collection, *key, value, instructionAddrs);
 }
 
+std::unique_ptr<Operation> findUnmodifiableList(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
+	const auto list = readOfArgument(code, call, 0);
+	SsaValue* fixedLengthList = list ? code.ValueOf(*list) : nullptr;
+	ILInstr* copy = fixedLengthList != nullptr ? code.DefinitionOf(fixedLengthList) : nullptr;
+	const auto* cls = code.App().FindClass("dart:core", "List");
+	if (cls == nullptr || copy == nullptr || !IsCallTo(copy, "[dart:core] List::List.from"))
+		return nullptr;
+	const auto elements = readOfArgument(code, copy, code.SlotOfTypeArguments(copy) ? 0 : 1);
+	const auto typesOfCopy = code.ReadOfFactoryTypeArguments(copy), types = code.ReadOfFactoryTypeArguments(call);
+	const std::set<uint64_t> instructionAddrs{ copy->Start(), list->addr, call->Start() };
+	if (!elements || !readSameValue(code, typesOfCopy, types) || !code.IsOnlyUsedBy(fixedLengthList, instructionAddrs) || !code.RunsNothingElseBetween(instructionAddrs))
+		return nullptr;
+	return std::make_unique<FactoryCall>(code, call->Start(), code.ResultOfCallAt(call->Start()), *cls, "unmodifiable", PassedTypeArguments(code, contexts, *types, 0, 1), *elements, instructionAddrs);
+}
+
 }  // namespace
 
-std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call) {
+std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
 	const auto* callee = calledFunction(call);
 	if (callee == nullptr || !callee->HasFunctionObject())
 		return nullptr;
@@ -93,5 +139,7 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 	const auto name = callee->Name();
 	if (library == "dart:_compact_hash" && (name == "_set" || name == "_add"))
 		return findHashedKeyInsertion(code, call, name == "_set");
+	if (library == "dart:_internal" && name == "makeFixedListUnmodifiable")
+		return findUnmodifiableList(code, call, contexts);
 	return nullptr;
 }
