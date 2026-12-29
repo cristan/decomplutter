@@ -61,7 +61,7 @@ sudo apt install git cmake ninja-build build-essential libicu-dev python3-pyelft
 winget install Git.Git Python.Python.3.13
 winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
-Always run decomplutter in the "x64 Native Tools Command Prompt" from the start menu. The first time, run these there, in decomplutter's folder:
+Then open a new terminal and run these in decomplutter's folder:
 ```
 pip install pyelftools requests
 python scripts\init_env_win.py

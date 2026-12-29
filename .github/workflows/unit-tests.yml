@@ -23,13 +23,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libicu-dev ninja-build
       - if: runner.os == 'Windows'
         run: pip install requests && python scripts/init_env_win.py
-      - if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          set PATH>> "%GITHUB_ENV%"
-          set INCLUDE>> "%GITHUB_ENV%"
-          set LIB>> "%GITHUB_ENV%"
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
