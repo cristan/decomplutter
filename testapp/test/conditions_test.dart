@@ -103,4 +103,8 @@ void main() {
     expect(conditionalExpression(neverConstant(true), 500, 53317), 500);
     expect(conditionalExpression(neverConstant(false), 500, 53317), 53317);
   });
+
+  test('comparison with a shifted number', () {
+    expect([isLargeFile(511999), isLargeFile(512000)], [false, true]);
+  });
 }

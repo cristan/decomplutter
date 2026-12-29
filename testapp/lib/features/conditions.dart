@@ -12,6 +12,10 @@ bool logicalNot(bool a) => !a;
 @neverInline
 bool isInRange(int value, int min, int max) => value >= min && value <= max;
 
+// The compiler writes 512000 as a number shifted left.
+@neverInline
+bool isLargeFile(int bytes) => bytes >= 512000;
+
 @neverInline
 int conditionalExpression(bool condition, int a, int b) => condition ? a : b;
 
@@ -237,6 +241,7 @@ void exerciseConditions() {
   use(logicalNot(unknown()));
   use(isInRange(unknown(), unknown(), unknown()));
   use(conditionalExpression(unknown(), unknown(), unknown()));
+  use(isLargeFile(unknown()));
   use(ifElse(unknown()));
   use(ifElseChain(unknown()));
   use(ifWithoutElse(unknown()));

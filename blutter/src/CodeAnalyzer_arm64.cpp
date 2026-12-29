@@ -829,7 +829,7 @@ std::unique_ptr<CompareInstr> FunctionAnalyzer::processIdenticalInstr(AsmIterato
 }
 
 // A flag-setting compare (cmp/cmn/tst) left over after the guard matchers above. A
-// shifted or extended operand is left unmatched because dropping the shift would read a
+// shifted or extended register is left unmatched because dropping the shift would read a
 // different value than the machine compares.
 std::unique_ptr<CompareInstr> FunctionAnalyzer::processCompareInstr(AsmIterator& insn)
 {
@@ -847,7 +847,7 @@ std::unique_ptr<CompareInstr> FunctionAnalyzer::processCompareInstr(AsmIterator&
 		return nullptr;
 
 	const auto& rop = insn.ops(1);
-	if (rop.shift.type != ARM64_SFT_INVALID || rop.ext != ARM64_EXT_INVALID)
+	if ((rop.shift.type != ARM64_SFT_INVALID && (rop.type != ARM64_OP_IMM || rop.shift.type != ARM64_SFT_LSL)) || rop.ext != ARM64_EXT_INVALID)
 		return nullptr;
 	CompareInstr::Operand rhs;
 	if (rop.type == ARM64_OP_REG) {
@@ -857,7 +857,7 @@ std::unique_ptr<CompareInstr> FunctionAnalyzer::processCompareInstr(AsmIterator&
 		rhs = CompareInstr::Operand::FromReg(rhsReg);
 	}
 	else if (rop.type == ARM64_OP_IMM) {
-		rhs = CompareInstr::Operand::FromImm(rop.imm);
+		rhs = CompareInstr::Operand::FromImm(rop.shift.type == ARM64_SFT_LSL ? rop.imm << rop.shift.value : rop.imm);
 	}
 	else {
 		return nullptr;
