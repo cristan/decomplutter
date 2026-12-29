@@ -65,6 +65,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function reads `_element` instead of `context`, which throws': ('widgets.dart', re.compile(r'^  \S+ showCount\((?:(?!^  }|= this\._element;)[\s\S])*^  }', re.M)),
     'that the closure tests whether its context is still mounted': ('widgets.dart', re.compile(r'^class DeleteButton .*(?:(?!^}|\bcontext\.mounted\b)[\s\S])*^}', re.M)),
     'which field the constructor of an InheritedWidget passes on as its child': ('widgets.dart', re.compile(r'^class AccentColor (?:(?!^}|: super\(child: )[\s\S])*^}', re.M)),
+    'that a static method of Flutter gets its double': ('widgets.dart', re.compile(r'^\S+ tintedSurface\((?:(?!^}|applySurfaceTint\(arg0, arg1, 3\.0\))[\s\S])*^}', re.M)),
     'which parameter the item builder is passed as': ('widgets.dart', re.compile(r'^\S+ listViewBuilder\((?:(?!^}|\bitemBuilder: )[\s\S])*^}', re.M)),
     'that the operator returns nothing': ('classes.dart', re.compile(r'^  void operator \[\]=\((?:(?!^  })[\s\S])*?\breturn\b.*', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),

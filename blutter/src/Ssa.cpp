@@ -712,8 +712,12 @@ private:
 			else if (registerArgumentCountOfNextCall)
 				for (const int reg : firstCpuArgumentRegisters(*registerArgumentCountOfNextCall))
 					reaching.registerAtCall[{ addr, reg }] = readVariable(RegVar(reg), block);
-			else
+			else {
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
+				if (fn->ArgumentsFromCallers().AreCountsKnown())
+					for (const auto reg : fn->ArgumentsFromCallers().FpuRegisters())
+						reaching.registerAtCall[{ addr, (int)reg }] = readVariable(RegVar((int)reg), block);
+			}
 			if (fn->OnlyReturnedLiteral()) {
 				recordRegistersAtCall(reaching.registerAtCall, (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs), block, addr);
 				addPossibleLeftovers(addr);

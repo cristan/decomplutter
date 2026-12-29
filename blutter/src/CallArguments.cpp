@@ -248,6 +248,23 @@ std::optional<std::vector<A64::Register>> CallArguments::argumentRegisters(DartF
 	return mayTakeUnreadArguments ? std::nullopt : registers;
 }
 
+std::optional<std::vector<A64::Register>> CallArguments::registersOfSourceParameters(DartFunction& fn, const ILInstr* call, const SourceClass::Method& method) const {
+	const auto& fromCallers = fn.ArgumentsFromCallers();
+	const int implicitCount = implicitArgumentCount(fn);
+	const auto doubleCount = (int)std::ranges::count(method.parameters, "double", &SourceClass::MethodParameter::type);
+	if (!method.hasFixedParameters || doubleCount == 0 || !fromCallers.AreCountsKnown() || fromCallers.maxInFpuRegisters != doubleCount
+		|| fromCallers.maxInCpuRegisters != implicitCount + (int)method.parameters.size() - doubleCount || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())
+		return std::nullopt;
+	const auto inCpuRegisters = fromCallers.CpuRegistersWithPossibleLeftovers();
+	const auto inFpuRegisters = fromCallers.FpuRegisters();
+	auto nextCpu = inCpuRegisters.begin() + implicitCount;
+	auto nextFpu = inFpuRegisters.begin();
+	std::vector<A64::Register> registers;
+	for (const auto& parameter : method.parameters)
+		registers.push_back(parameter.type == "double" ? *nextFpu++ : *nextCpu++);
+	return registers;
+}
+
 // Returns the registers of the explicit arguments of a call to the function, or nothing when they aren't known:
 // when it has optional or type parameters, when a parameter may hold an unboxed double and the function doesn't show which register it comes in,
 // or when the app lost the function's type and the function may take more arguments than it is known to.
@@ -259,7 +276,9 @@ std::optional<std::vector<A64::Register>> CallArguments::explicitArgumentRegiste
 		const auto* sourceMethod = fn.Class().SourceMethod(fn.Name());
 		if (sourceMethod != nullptr && sourceMethod->hasFixedParameters && sourceMethod->parameters.empty())
 			return std::vector<A64::Register>{};
-		return argumentRegisters(fn, call) ? ExplicitParameterRegisters(fn) : std::nullopt;
+		if (argumentRegisters(fn, call))
+			return ExplicitParameterRegisters(fn);
+		return sourceMethod != nullptr ? registersOfSourceParameters(fn, call, *sourceMethod) : std::nullopt;
 	}
 	if (sig.IsGeneric() || sig.NumOptionalParameters() != 0)
 		return std::nullopt;

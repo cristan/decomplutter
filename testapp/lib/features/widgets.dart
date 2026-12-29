@@ -200,6 +200,11 @@ Widget listViewBuilder(List<String> items) => ListView.builder(
 );
 
 @neverInline
+Color tintedSurface(Color color, Color? tint, {required bool isRaised}) => isRaised
+    ? ElevationOverlay.applySurfaceTint(color, tint, 3.0)
+    : ElevationOverlay.applySurfaceTint(color, tint, 1.0);
+
+@neverInline
 Future<void> navigatorPush(BuildContext context, String name) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => GreetingCard(name: name, onTap: () {})));
 
@@ -301,6 +306,7 @@ void exerciseWidgets() {
   use(futureBuilder(unknown()));
   use(streamBuilder(unknown()));
   use(listViewBuilder(unknown()));
+  use(tintedSurface(unknown(), unknown(), isRaised: unknown()));
   use(navigatorPush(unknown(), unknown()));
   use(showConfirmationDialog(unknown(), unknown()));
   use(textFieldWithController());

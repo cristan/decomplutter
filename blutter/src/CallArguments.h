@@ -97,6 +97,7 @@ private:
 	bool mayPassDouble(const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> argumentRegisters(DartFunction& fn, const ILInstr* call) const;
 	std::optional<std::vector<A64::Register>> explicitArgumentRegisters(DartFunction& fn, const ILInstr* call) const;
+	std::optional<std::vector<A64::Register>> registersOfSourceParameters(DartFunction& fn, const ILInstr* call, const SourceClass::Method& method) const;
 	std::optional<int> explicitStackArgumentCount(DartFunction& fn, const ILInstr* call) const;
 	std::optional<DescribedArguments> argumentsInDescriptor(const ILInstr* call) const;
 	std::optional<DescribedArguments> writableDescribedArguments(DartFunction& fn, const ILInstr* call) const;
