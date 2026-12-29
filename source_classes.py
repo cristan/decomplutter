@@ -630,7 +630,7 @@ def public_factories(library: Library) -> dict[str, list[tuple[str, str, str, st
                     continue
                 callee = call[1]
                 class_name, name = (callee[1], '') if callee[0] == 'name' else (callee[1][1], callee[2]) if callee[0] == 'member' and callee[1][0] == 'name' else ('', '')
-                if class_name.startswith('_'):
+                if class_name.startswith('_') or (class_name == declaration.name and name.startswith('_')):
                     argument = '' if chooser is None or chooser.default == ('value', choice) else f'{chooser.name}: {str(choice).lower()}'
                     factories[class_name].append((name, declaration.name, factory.name, argument))
     return factories
@@ -765,8 +765,9 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
                 lines.append(('type', name, declaring_library.uri if isinstance(declared, Declaration) else ''))
             if declaration.is_abstract or declaration.kind != 'class' or not source.layers(declaration):
                 continue
+            names_called_by_public_factories = {name for name, *_ in public_factories_of_class.get(declaration.name, [])}
             for constructor in declaration.constructors.values():
-                if constructor.name.startswith('_'):
+                if constructor.name.startswith('_') and constructor.name not in names_called_by_public_factories:
                     continue
                 lines_of_constructor = constructor_lines(source, declaration, constructor, constructor.parameters)
                 lines += lines_of_constructor

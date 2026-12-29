@@ -338,6 +338,9 @@ List<int> listTakeSkip(List<int> numbers) => numbers.skip(1).take(2).toList();
 @neverInline
 Map<int, String> mapMap(Map<String, int> counts) => counts.map((key, value) => MapEntry(value, key));
 
+@neverInline
+List<MapEntry<String, int>> listOfConstMapEntry() => [const MapEntry('DCIM', 599)];
+
 final _sizes = <String, int>{};
 
 @neverInline
@@ -641,6 +644,7 @@ void exerciseCollections() {
   use(listExpand(unknown()));
   use(listTakeSkip(unknown()));
   use(mapMap(unknown()));
+  use(listOfConstMapEntry());
   use(mapValues(unknown(), unknown()));
   use(mapEntries(unknown()));
   use(setLiteral(unknown()));

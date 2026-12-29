@@ -212,7 +212,9 @@ std::optional<std::string> constantObjectCreation(const dart::Instance& obj, con
 		}
 		if (const auto comment = sourceCall->UnknownArgumentsComment(); !comment.empty())
 			arguments += (arguments.empty() ? "" : " ") + comment;
-		return std::format("{}{}{}{}({})", className, typesText, sourceCall->constructorName.empty() ? "" : ".", sourceCall->constructorName, arguments);
+		const auto* publicFactory = dartCls->PublicFactoryFor(sourceCall->constructorName);
+		const auto& constructorName = publicFactory != nullptr && publicFactory->cls == dartCls ? publicFactory->name : sourceCall->constructorName;
+		return std::format("{}{}{}{}({})", className, typesText, constructorName.empty() ? "" : ".", constructorName, arguments);
 	}
 	for (int32_t offset = (int32_t)dart::Instance::NextFieldOffset(); offset < dartCls->Size(); offset += dart::kCompressedWordSize) {
 		if (offset == dartCls->TypeArgumentsOffset())
