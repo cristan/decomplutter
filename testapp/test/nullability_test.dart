@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/fields.dart';
 import 'package:testapp/features/nullability.dart';
 
@@ -50,5 +51,10 @@ void main() {
   test('a path can be taken only once, and a file without a path gives "none"', () {
     expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', '/Music')), null);
     expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', null)), 'none');
+  });
+
+  test('null assertion on a field that was read before', () {
+    expect(nullAssertionAfterNullAwareAccess(objectWithDefaultInField('light', 'The theme is light')), 'light: The theme is light');
+    expect(nullAssertionAfterNullAwareAccess(ThemeDescription()..name = 'dark'), 'dark');
   });
 }

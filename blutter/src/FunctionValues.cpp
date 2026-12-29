@@ -299,12 +299,18 @@ std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(IL
 	auto* objectFieldLoad = load->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(load) : nullptr;
 	if (def == reaching.defOf.end() || (objectFieldLoad != nullptr && types.UnboxesDouble(*objectFieldLoad)))
 		return std::nullopt;
-	Consumed ignored;
 	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !(objectFieldLoad != nullptr && contexts.VariableAt(objectFieldLoad));
-	if (!isTypeChecked && (nullChecks.IsChecked(def->second) || fieldRead(def->second, std::nullopt, ignored)))
+	if (!isTypeChecked && canBeWrittenWhereRead(def->second))
 		return std::nullopt;
 	auto field = fieldRead(def->second, load->Start(), consumed);
 	return field ? std::optional(CheckedReadStatement{ std::move(field->text), def->second, variableNameForFieldValue(def->second) }) : std::nullopt;
+}
+
+bool FunctionValues::canBeWrittenWhereRead(SsaValue* fieldValue) {
+	if (nullChecks.IsChecked(fieldValue))
+		return isInPromotableVariable(fieldValue) || nullChecks.IsCheckedWhereRead(fieldValue) || nullChecks.HasOneCheckBeforeAllReads(fieldValue);
+	Consumed ignored;
+	return fieldRead(fieldValue, std::nullopt, ignored).has_value();
 }
 
 std::optional<std::string> FunctionValues::ResultVariable(SsaValue* value) {

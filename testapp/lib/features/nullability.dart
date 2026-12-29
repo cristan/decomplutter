@@ -1,3 +1,4 @@
+import 'classes.dart';
 import 'collections.dart';
 import 'fields.dart';
 import 'support.dart';
@@ -87,6 +88,10 @@ Object? takePath(ReceivedFile file) {
 @neverInline
 Object? sameCallAfterNullCheck(ReceivedFile file) => takePath(file) == null ? 'none' : takePath(file);
 
+@neverInline
+String? nullAssertionAfterNullAwareAccess(ThemeDescription description) =>
+    description.sentence?.isNotEmpty ?? false ? '${description.name}: ${description.sentence!}' : description.name;
+
 @entryPoint
 void exerciseNullability() {
   use(nullableReturn(unknown()));
@@ -109,4 +114,5 @@ void exerciseNullability() {
   use(nullAwareElements(unknown(), unknown()));
   use(ifNullInConditionalExpression(unknown(), unknown()));
   use(sameCallAfterNullCheck(unknown()));
+  use(nullAssertionAfterNullAwareAccess(unknown()));
 }

@@ -141,6 +141,7 @@ private:
 	std::optional<Expression> expressionOf(const ReturnValueRender& render, Consumed& consumed) const;
 	std::optional<Expression> tearOffOrObject(const VarValue* constant, Consumed& consumed) const;
 	bool isInPromotableVariable(SsaValue* value);
+	bool canBeWrittenWhereRead(SsaValue* fieldValue);
 	std::optional<Expression> recordLiteral(const SsaValue& record, Consumed& consumed);
 	std::optional<std::string> capturedVariableRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed) const;
 	std::optional<Expression> fieldRead(SsaValue* value, std::optional<uint64_t> readAddr, Consumed& consumed);
