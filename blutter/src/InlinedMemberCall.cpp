@@ -180,15 +180,20 @@ private:
 		return part.kind == InlinedMember::Part::Object ? isObject(argument.readValue, part) : isResultOfCall(argument.readValue, part);
 	}
 
-	bool isResultOfCall(const SsaValue* value, const InlinedMember::Part& part) {
-		ILInstr* call = code.DefinitionOf(value);
+	bool isResultOfCall(SsaValue* value, const InlinedMember::Part& part) {
+		SsaValue* result = code.WithoutIntConversion(value);
+		ILInstr* call = code.DefinitionOf(result);
 		auto* callee = calledFunction(call);
 		if (callee == nullptr || &callee->Class() != part.cls || callee->Name() != part.member.name)
 			return false;
+		instructionAddrs.insert({ call->Start(), value->defAddr });
+		if (result != value)
+			valuesUsedOnlyByMember.push_back(result);
+		if (part.parts.empty())
+			return true;
 		const auto read = readOfOnlyArgument(call, *callee);
 		if (!read)
 			return false;
-		instructionAddrs.insert(call->Start());
 		const auto [addr, reg] = *read;
 		SsaValue* passed = kPassesArgumentsInRegisters ? code.ArgumentIn(call, reg) : code.ValueReadAt(addr, reg);
 		const auto write = [addr, reg](const ValueWriter& writeValue, Consumed& consumed) { return writeValue(addr, reg, consumed); };

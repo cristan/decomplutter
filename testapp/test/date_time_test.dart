@@ -18,4 +18,15 @@ void main() {
   test('counts the days from one date to another', () {
     expect(daysBetween(DateTime.parse('2026-12-04'), DateTime.parse('2026-12-26')), 22);
   });
+
+  test('DateTime.now', () {
+    final before = DateTime.now();
+    final time = now();
+    expect([time.isUtc, isBefore(time, before)], [false, false]);
+  });
+
+  test('DateTime.now().microsecondsSinceEpoch', () {
+    final before = microsecondsNow();
+    expect([before > DateTime.parse('2026-12-04').microsecondsSinceEpoch, now().microsecondsSinceEpoch >= before], [true, true]);
+  });
 }

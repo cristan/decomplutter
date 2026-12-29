@@ -4,6 +4,9 @@ import 'support.dart';
 DateTime now() => DateTime.now();
 
 @neverInline
+int microsecondsNow() => DateTime.now().microsecondsSinceEpoch;
+
+@neverInline
 DateTime dateFromParts(int year, int month, int day) => DateTime(year, month, day);
 
 @neverInline
@@ -48,6 +51,7 @@ bool isLeapYear(DateTime date) {
 @entryPoint
 void exerciseDateTime() {
   use(now());
+  use(microsecondsNow());
   use(dateFromParts(unknown(), unknown(), unknown()));
   use(parseDate(unknown()));
   use(formatDate(unknown()));

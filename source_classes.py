@@ -71,7 +71,8 @@ class StaticMember:
 @dataclass(frozen=True)
 class Call:
     function: StaticMember
-    argument: object
+    # Empty or the only argument.
+    arguments: tuple
 
 
 @dataclass(frozen=True)
@@ -517,7 +518,7 @@ class DartSource:
         _, callee, positional, named = expression
         arguments = [self.evaluate(value, scope) for value in positional]
         if function := self.static_function(callee, scope):
-            return Call(function, arguments[0]) if len(arguments) == 1 and not named and UNKNOWN not in arguments else UNKNOWN
+            return Call(function, tuple(arguments)) if len(arguments) <= 1 and not named and UNKNOWN not in arguments else UNKNOWN
         constructor_name = ''
         if callee[0] == 'shorthand':
             declaration, constructor_name = self.class_named(scope.library, declared_type), callee[1]
@@ -668,8 +669,8 @@ def part_lines(source: DartSource, value, depth: int = 0, field_name: str = '') 
     if isinstance(value, StaticMember):
         return [('part', str(depth), 'static field', value.library, value.class_name, value.name)]
     if isinstance(value, Call):
-        line, parts = ('part', str(depth), 'call', value.function.library, value.function.class_name, value.function.name), [value.argument]
-        field_names = ['']
+        line, parts = ('part', str(depth), 'call', value.function.library, value.function.class_name, value.function.name), value.arguments
+        field_names = [''] * len(parts)
     elif isinstance(value, Instance):
         line, parts = ('part', str(depth), 'object', value.declaration.library.uri, value.declaration.name, field_name), value.values
         field_names = [declared.name if depth == 0 and declared.is_final and not declared.name.startswith('_') else '' for _, declared in source.fields(value.declaration)]
@@ -814,6 +815,8 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
                       if function.accessor == 'get' and function.variable_tested_for_null is not None and not function.name.startswith('_')]
             lines += function_lines(source, library, declaration.functions, declaration)
             lines += [('public', name, class_name, public_name, accessor, str(count)) for name, class_name, public_name, accessor, count in public_members_of_class.get(declaration.name, [])]
+            if (library.uri, declaration.name) == ('dart:core', 'DateTime'):
+                lines.append(('public', '_getCurrentMicros', 'DateTime', 'now().microsecondsSinceEpoch', 'get', '0'))
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
             lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
