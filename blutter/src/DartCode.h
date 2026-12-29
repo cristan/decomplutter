@@ -52,6 +52,8 @@ struct DartFunctionSource {
 	int creationNumber;
 	// Starts with a newline, such as `\n// 0x40 bytes at 0x1234\n`.
 	std::string comments;
+	// For a field initializer, such as `offset: 0xbb8`.
+	std::string fieldComment;
 	std::string declaration;
 	// For a closure, such as `(int arg0)`.
 	std::string declarationWithoutReturnType;

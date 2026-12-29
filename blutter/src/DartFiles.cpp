@@ -83,8 +83,10 @@ std::string dedentedByTwo(const std::string& text)
 {
 	std::istringstream lines(text);
 	std::string result;
-	for (std::string line; std::getline(lines, line);)
-		result += line.substr(2) + "\n";
+	for (std::string line; std::getline(lines, line);) {
+		line.erase(line.find_last_not_of(' ') + 1);
+		result += line.substr(std::min<size_t>(line.size(), 2)) + "\n";
+	}
 	return result;
 }
 
@@ -131,13 +133,14 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 	const bool isFieldInitializer = !func.IsNull() && func.kind() == dart::UntaggedFunction::kFieldInitializer;
 	const auto fieldComment = isFieldInitializer ? dartFieldComment(dart::Field::Handle(func.accessor_field())) : "";
 	const bool isConstructorWithoutBody = decompiledBody && decompiledBody->statements.empty() && !func.IsNull() && func.IsGenerativeConstructor();
-	const auto opening = isFieldInitializer ? " = (() { // " + fieldComment
+	const auto opening = isFieldInitializer ? " = (() {"
 		: openingWithInitializers(signature.text, decompiledBody ? decompiledBody->initializers : std::vector<std::string>{}, isConstructorWithoutBody ? ";" : " {");
 	const auto marker = dartFn.AsyncMarker();
 	DartFunctionSource source{
 		.dartFn = code.dartFn,
 		.creationNumber = code.creationNumber,
 		.comments = "\n" + sourceComment(dartFn.NamedFunction()) + lostNameComment(dartFn) + addressComment(dartFn),
+		.fieldComment = fieldComment,
 		.declaration = signature.text,
 		.declarationWithoutReturnType = code.declarationWithoutReturnType.value_or(DartCode{}).text,
 		.opening = (marker.empty() ? "" : " " + marker) + opening,

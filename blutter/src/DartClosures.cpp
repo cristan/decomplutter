@@ -127,7 +127,7 @@ DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary&
 	}
 	const bool isEmptyBlock = source.opening.ends_with('{') && !source.hasBodyStatements && source.declarationsAboveClosures.empty() && closuresText.empty();
 	result.text = source.declarationWithValue && closuresText.empty() ? comments + source.declarationWithValue->WithClosures(dartOfClosure)
-		: comments + source.declaration + source.opening + (isEmptyBlock ? "" : "\n") + body;
+		: (source.fieldComment.empty() ? "" : "\n// " + source.fieldComment) + comments + source.declaration + source.opening + (isEmptyBlock ? "" : "\n") + body;
 	return result;
 }
 

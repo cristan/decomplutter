@@ -318,7 +318,7 @@ std::optional<DartText> PassedTypeArguments::Origin(const ValueWriter& writeValu
 
 std::optional<DartText> PassedTypeArguments::Comment(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
 	const auto origin = Origin(writeValue, writeClassName, consumed);
-	return origin ? std::optional("/* " + *origin + " */") : std::nullopt;
+	return origin ? std::optional(" /* " + *origin + " */ ") : std::nullopt;
 }
 
 std::optional<std::string> PassedTypeArguments::WriteForNewObject(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {

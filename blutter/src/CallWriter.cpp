@@ -158,7 +158,8 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 	const auto passed = arguments.ArgumentsWithReceiver(*target, call, consumed);
 	if (target->OnlyReturnedLiteral() != "null" && !mayRunFunctionInDartFolder(call))
 		consumed.addrsOfFunctionsToAdd.insert(target->Address());
-	return DirectCallText{ DartCall{ name + sharedCodeComment(*target) + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
+	const auto comment = sharedCodeComment(*target);
+	return DirectCallText{ DartCall{ name + (comment.empty() ? "" : " " + comment + " ") + CallArguments::Text(passed) }, callResultName(name), kPrimaryPrecedence };
 }
 
 DartFunction* CallWriter::FunctionThatMayHoldArguments(CallInstr* call) {
