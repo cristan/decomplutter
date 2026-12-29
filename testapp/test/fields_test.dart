@@ -40,6 +40,18 @@ void main() {
     expect(topLevelFinalDouble(53317.0), 4);
   });
 
+  test('late final variables in both branches of a condition', () {
+    expect(shadesOfTheme(true), ['black', 'grey']);
+    expect(shadesOfTheme(false), ['white', 'silver']);
+  });
+
+  test('late final variable read only when a field is null', () {
+    buildCustomShades('blue');
+    expect(builtShadeCount, 0);
+    buildCustomShades(null);
+    expect(builtShadeCount, 1);
+  });
+
   test('remembers the flavor of the environment', () {
     AppConfig.setEnvironment('dark');
     expect(staticFieldRead(), Flavor.production);

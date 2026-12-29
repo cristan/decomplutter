@@ -284,10 +284,12 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 	const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
 	if (def == reaching.defOf.end())
 		return std::nullopt;
-	SsaValue* loaded = def->second;
-	const auto readWithInitializer = std::ranges::find_if(loaded->users, [&](SsaValue* user) { return FindLateFieldRead(code, user).has_value(); });
-	SsaValue* value = readWithInitializer != loaded->users.end() ? *readWithInitializer : loaded;
-	const auto read = FindLateFieldRead(code, value);
+	SsaValue* value = def->second;
+	auto read = FindLateFieldRead(code, value);
+	if (read && RunsLateFieldInitializer(read->stubCall)) {
+		value = code.ResultOfCallAt(read->stubCall->Start());
+		read = FindLateFieldRead(code, value);
+	}
 	if (!read || (order.IsJoinedOrUsedAfter(read->end, value) && order.KeepsOrderWhereUsed(*read, value)))
 		return std::nullopt;
 	auto text = lateFieldText(*read, consumed);
@@ -297,7 +299,7 @@ std::optional<CheckedReadStatement> FunctionValues::LateFieldReadStatement(ILIns
 std::optional<CheckedReadStatement> FunctionValues::ChangedFieldReadStatement(ILInstr* load, Consumed& consumed) {
 	const auto def = reaching.defOf.find({ load->Start(), (int)load->ForwardingEffect().written });
 	auto* objectFieldLoad = load->Kind() == ILInstr::LoadField ? static_cast<LoadFieldInstr*>(load) : nullptr;
-	if (def == reaching.defOf.end() || (objectFieldLoad != nullptr && types.UnboxesDouble(*objectFieldLoad)))
+	if (def == reaching.defOf.end() || FindLateFieldRead(code, def->second) || (objectFieldLoad != nullptr && types.UnboxesDouble(*objectFieldLoad)))
 		return std::nullopt;
 	const bool isTypeChecked = operations.TypeCheckOf(def->second) != nullptr && !(objectFieldLoad != nullptr && contexts.VariableAt(objectFieldLoad));
 	if (!isTypeChecked && canBeWrittenWhereRead(def->second))

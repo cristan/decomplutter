@@ -192,7 +192,9 @@ bool MissingInstructions::isHarmless(ILInstr* il) const {
 	case ILInstr::BinaryOp:
 		return std::ranges::all_of(code.MachineInstructionsOf(il), onlySetsStackPointer);
 	case ILInstr::ConditionalBranch:
-		return static_cast<ConditionalBranchInstr*>(il)->trueTarget == static_cast<ConditionalBranchInstr*>(il)->falseTarget;
+		// A branch within a block skips a late field's initializer call.
+		return static_cast<ConditionalBranchInstr*>(il)->trueTarget == static_cast<ConditionalBranchInstr*>(il)->falseTarget
+			|| code.InstructionsIn(code.BlockOf(il->Start())).back().get() != il;
 	case ILInstr::Unknown: {
 		const auto& instr = static_cast<UnknownInstr*>(il)->machineInstr;
 		return instr.id == ARM64_INS_DMB || onlySetsStackPointer(instr) || (instr.id == ARM64_INS_B && code.Cfg().Blocks()[code.BlockOf(il->Start())].succs.size() == 1);

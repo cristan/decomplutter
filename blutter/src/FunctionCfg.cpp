@@ -2,6 +2,7 @@
 #include "FunctionCfg.h"
 #include "CodeAnalyzer.h"
 #include "DartApp.h"
+#include "LateFieldRead.h"
 #include "LateFinalAssignment.h"
 #include "il.h"
 #include <algorithm>
@@ -266,6 +267,13 @@ FunctionCfg FunctionCfg::Build(AnalyzedFnData& fnData) {
 			addrsOfTrapsAfterThrow.insert(fnData.il_insns[i]->Start());
 
 	std::unordered_set<uint64_t> addrsOfBranchesWithoutEdge;
+	// A jump around a late field's initializer call doesn't end a block.
+	const ILInstr* lastBranch = nullptr;
+	for (const auto& il : fnData.il_insns)
+		if (il->Kind() == ILInstr::ConditionalBranch)
+			lastBranch = il.get();
+		else if (lastBranch != nullptr && static_cast<const ConditionalBranchInstr*>(lastBranch)->trueTarget == il->End() && RunsLateFieldInitializer(il.get()))
+			addrsOfBranchesWithoutEdge.insert(lastBranch->End() - dart::Instr::kInstrSize);
 	std::map<uint64_t, uint64_t> jumpToSlowPathAt;
 	for (const auto& il : fnData.il_insns) {
 		const auto range = il->Range();

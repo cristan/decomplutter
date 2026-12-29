@@ -269,7 +269,7 @@ std::string AsmWriter::callWhenEqual(ILInstr* compare) const {
 		return "";
 	for (const auto& il : code.InstructionsIn(code.BlockOf(branch->targetWhereEqual)))
 		if (auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr; callee != nullptr && callee->IsStub())
-			return callee->AsStub()->ThrowsError() || RunsLateFieldInitializer(il.get()) ? "  // calls " + callee->FullName() + " when equal" : "";
+			return callee->AsStub()->ThrowsError() ? "  // calls " + callee->FullName() + " when equal" : "";
 	return "";
 }
 
@@ -296,7 +296,8 @@ std::optional<DartText> AsmWriter::Write(ILInstr* il, Consumed& consumed) {
 	const auto number = Immediate(load.value);
 	if (SsaValue* loaded = number ? valueLeftIn(load.reg, il) : nullptr)
 		return values.Types().ConstantIntAt(il->Start(), load.reg, loaded, *number);
-	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + comparedNumberOrClass(il) + callWhenEqual(il));
+	DartText text = "asm(" + Util::UnescapeWithQuote(shown.textOf(il) + comparedNumberOrClass(il) + callWhenEqual(il)
+		+ (RunsLateFieldInitializer(il) ? "  // only when the field isn't set" : ""));
 	const bool readsUnwrittenRegisters = takesArgumentsInRegisters(il) || il->Kind() == ILInstr::Return;
 	for (const auto& input : inputsOf(il)) {
 		const auto held = textOf(input, consumed);

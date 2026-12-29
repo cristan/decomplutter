@@ -25,6 +25,31 @@ int topLevelFinalDouble(double number) => (log(number) / logarithmOf10).floor();
 @neverInline
 int topLevelVariableIncrement() => ++counter;
 
+final darkShades = ['black', 'grey'];
+
+final lightShades = ['white', 'silver'];
+
+@neverInline
+List<String> shadesOfTheme(bool isDark) => isDark ? darkShades : lightShades;
+
+var builtShadeCount = 0;
+
+final customShades = buildShades();
+
+List<String> buildShades() {
+  builtShadeCount++;
+  return ['red'];
+}
+
+String? chosenShade;
+
+@neverInline
+void buildCustomShades(String? shade) {
+  chosenShade = shade;
+  use(chosenShade);
+  if (chosenShade == null) customShades;
+}
+
 const builtFlavor = Flavor.production;
 
 class AppConfig {
@@ -321,6 +346,9 @@ void exerciseFields() {
   use(themeService.methodCallOnObjectInField());
   use(topLevelFinalWithInitializer());
   use(topLevelFinalWithCallInInitializer());
+  use(shadesOfTheme(unknown()));
+  buildCustomShades(unknown());
+  use(builtShadeCount);
   use(topLevelFinalDouble(unknown()));
   use(topLevelVariableIncrement());
   use(staticFieldAssignment(unknown()));

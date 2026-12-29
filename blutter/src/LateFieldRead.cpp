@@ -8,29 +8,27 @@
 namespace {
 
 // Returns the read that the value comes from, when it reads a late field with an initializer.
-// The stub sets the field and returns its value, which meets the loaded value in a phi.
+// The stub sets the field and returns its value.
 std::optional<LateFieldRead> lateFieldReadWithInitializer(const FunctionInstructions& code, SsaValue* value) {
-	if (value->kind != SsaValue::Phi || value->operands.size() != 2)
+	ILInstr* stubCall = code.DefinitionOf(value);
+	if (stubCall == nullptr || !RunsLateFieldInitializer(stubCall))
 		return std::nullopt;
-	ILInstr* load = nullptr;
-	ILInstr* stubCall = nullptr;
-	for (SsaValue* operand : value->operands) {
-		ILInstr* il = code.DefinitionOf(finalReplacement(operand));
-		if (il == nullptr)
-			return std::nullopt;
-		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField)
-			load = il;
-		else if (RunsLateFieldInitializer(il))
-			stubCall = il;
-	}
-	if (load == nullptr || stubCall == nullptr)
+	const auto block = code.InstructionsIn(code.BlockOf(stubCall->Start()));
+	auto branchIt = std::ranges::find(block, stubCall, [](const auto& il) { return il.get(); });
+	while (branchIt != block.begin() && (*branchIt)->Kind() != ILInstr::ConditionalBranch)
+		--branchIt;
+	if (branchIt == block.begin() || (*std::prev(branchIt))->Kind() != ILInstr::Compare)
 		return std::nullopt;
-	return LateFieldRead{ load, stubCall, value->defAddr };
+	auto* compare = static_cast<CompareInstr*>(std::prev(branchIt)->get());
+	ILInstr* load = code.DefinitionOf(code.ValueReadAt(compare->Start(), compare->lhs.reg));
+	if (load == nullptr || (load->Kind() != ILInstr::LoadField && load->Kind() != ILInstr::LoadStaticField))
+		return std::nullopt;
+	return LateFieldRead{ load, stubCall, stubCall->End() };
 }
 
-// Returns the read that loads the value, when the field has no initializer or nothing uses the value.
+// Returns the read that loads the value, which the code then compares with the sentinel.
 // The stub runs when the field isn't set.
-std::optional<LateFieldRead> lateFieldReadWithoutPhi(const FunctionInstructions& code, SsaValue* value) {
+std::optional<LateFieldRead> lateFieldReadByLoad(const FunctionInstructions& code, SsaValue* value) {
 	ILInstr* load = code.DefinitionOf(value);
 	if (load == nullptr)
 		return std::nullopt;
@@ -41,7 +39,7 @@ std::optional<LateFieldRead> lateFieldReadWithoutPhi(const FunctionInstructions&
 	if (branchIt == fromLoad.end() || (*std::prev(branchIt))->Kind() != ILInstr::Compare)
 		return std::nullopt;
 	auto* compare = static_cast<CompareInstr*>(std::prev(branchIt)->get());
-	if (code.ValueReadAt(compare->Start(), compare->lhs.reg) != value)
+	if (!code.ComparesWithSentinel(*compare) || code.ValueReadAt(compare->Start(), compare->lhs.reg) != value)
 		return std::nullopt;
 	auto* branch = static_cast<ConditionalBranchInstr*>(branchIt->get());
 	const auto errorInstructions = code.InstructionsIn(code.BlockOf(branch->trueTarget));
@@ -50,23 +48,27 @@ std::optional<LateFieldRead> lateFieldReadWithoutPhi(const FunctionInstructions&
 	});
 	if (errorCall != errorInstructions.end())
 		return LateFieldRead{ load, errorCall->get(), branch->falseTarget };
-	const auto initializerCall = code.InstructionsIn(code.BlockOf(branch->falseTarget)).back().get();
-	if (!RunsLateFieldInitializer(initializerCall) || initializerCall->End() != branch->trueTarget || std::ranges::count(value->users, nullptr, &SsaValue::replacedBy) != 0)
+	const auto skipped = code.InstructionsBetween(branch->falseTarget, branch->trueTarget);
+	if (skipped.empty() || !RunsLateFieldInitializer(skipped.back().get()))
 		return std::nullopt;
-	return LateFieldRead{ load, initializerCall, branch->trueTarget };
+	return LateFieldRead{ load, skipped.back().get(), branch->trueTarget };
 }
 
 }  // namespace
 
 bool RunsLateFieldInitializer(ILInstr* il) {
-	return IsCallTo(il, "InitLateFinalInstanceFieldStub") || IsCallTo(il, "InitLateInstanceFieldStub")
-		|| IsCallTo(il, "InitLateFinalStaticFieldStub") || IsCallTo(il, "InitLateStaticFieldStub") || IsCallTo(il, "InitSharedLateStaticFieldStub");
+	auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il)->GetFunction() : nullptr;
+	if (callee == nullptr || !callee->IsStub())
+		return false;
+	const auto name = callee->FullName();
+	return name == "InitLateFinalInstanceFieldStub" || name == "InitLateInstanceFieldStub"
+		|| name == "InitLateFinalStaticFieldStub" || name == "InitLateStaticFieldStub" || name == "InitSharedLateStaticFieldStub";
 }
 
 std::optional<LateFieldRead> FindLateFieldRead(const FunctionInstructions& code, SsaValue* value) {
 	if (auto read = lateFieldReadWithInitializer(code, value))
 		return read;
-	return lateFieldReadWithoutPhi(code, value);
+	return lateFieldReadByLoad(code, value);
 }
 
 std::optional<StaticFieldRead> FindStaticFieldRead(const FunctionInstructions& code, SsaValue* value) {
