@@ -83,6 +83,8 @@ public:
 	static std::optional<CheckedType> At(const FunctionInstructions& code, uint64_t checkAddr, const DartAbstractType& type, FunctionContexts& contexts);
 
 	std::optional<DartText> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
+	// Returns for example `List<dynamic> /* List<X0> of arg0 */`, since Dart has no name for the type parameter of another object.
+	std::optional<DartText> WriteSupertype(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	std::vector<SsaValue*> ReadValues() const { return holder ? holder->ReadValues(code) : std::vector<SsaValue*>{}; }
 	const DartAbstractType& Type() const { return type; }
 	const LoadFieldInstr* TypeArgumentsLoad() const { return typeArgumentsLoad; }
@@ -101,6 +103,8 @@ private:
 	const LoadFieldInstr* typeArgumentsLoad;
 	// Set when a comment must name where the type arguments come from.
 	std::optional<TypeArgumentsHolder> holder;
+
+	std::string textIn(DartTypeScope typeScope, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 };
 
 // A type check of an `as`, or one that Dart does itself for a covariant parameter or a `dynamic` value.
@@ -118,7 +122,7 @@ public:
 	bool ChecksTypeArgumentOfCallThatReturned(const FunctionInstructions& code, const SsaValue* list) const;
 	// Returns the name that the check gives the value, or otherName when that isn't a name Dart can use.
 	std::string NameOr(const std::string& otherName) const;
-	std::optional<DartText> TypeText(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const { return type.Write(writeValue, writeClassName, consumed); }
+	std::optional<DartText> TypeText(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const { return type.WriteSupertype(writeValue, writeClassName, consumed); }
 	std::optional<DartText> Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const;
 	bool IsForDouble() const;
 

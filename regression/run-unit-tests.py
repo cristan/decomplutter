@@ -35,7 +35,7 @@ DECLARATION_WITHOUT_ITS_OPTIONAL_PARAMETER = re.compile(r'^  (?:\w+ )?describeBr
 READ_OF_UNDECLARED_STACK_PARAMETER = re.compile(r'^.*\bcallerSp\d.*', re.M)
 REGISTER_WITHOUT_ITS_VALUE = re.compile(r'^ *// (.*asm\(.*\b((?:r|d|sp)\d+): \2\b.*)', re.M)
 COPIED_REGISTER_WITHOUT_ITS_VALUE = re.compile(r'(asm\("mov x\d+, (x(?!1[67]")\d+)"\))')
-CAST_BEFORE_ADD = re.compile(r'^ *final (\w+) = .* as X0 .*\n *\w+\.add\(\1\);', re.M)
+CAST_BEFORE_ADD = re.compile(r'^ *final (\w+) = .* as dynamic /\* X0 .*\n *\w+\.add\(\1\);', re.M)
 CALL_ON_ITERATOR_WITH_ARGUMENT = re.compile(r'^ *// (.*asm\("r0 = GDT.*, r1: iteratorResult\d*, r2: .*)', re.M)
 CHECKS_OF_DECOMPILED_TEXT = {
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),

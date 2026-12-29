@@ -425,6 +425,15 @@ class LabelCheck<T> {
   LabelCheck(T label) : isLabel = ((other) => other == label);
 }
 
+class LabelReader<T> {
+  final LabelCheck<T> check;
+
+  LabelReader(this.check);
+
+  @preferInline
+  bool reads(T label) => check.isLabel(label);
+}
+
 class LabelPair<A, B> {
   final A first;
   final B second;
@@ -446,6 +455,12 @@ List<Object?> listWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.
 
 @neverInline
 List<Object?> addToNewListWithTypeArgumentOfObject(Labeled<Object?> labeled) => labeled.addToNewList();
+
+@neverInline
+Object? castToTypeArgumentOfObject(Labeled<Object?> labeled, Object? value) => labeled.castToLabel(value);
+
+@neverInline
+bool castToFunctionTakingTypeArgumentOfObject(LabelReader<Object?> reader, Object? label) => reader.reads(label);
 
 @neverInline
 Object? castToTypeArgumentOfNewObject<T>(T label, Object? value) => DatedLabel<int, T>(label, 3).castToDate(value);
@@ -559,7 +574,7 @@ bool isCheckOfNullableError(Object? error) => error is Error?;
 
 /// Creates the objects that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
-List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box(''), Labeled(''), SavedPreferences({})];
+List<Object> createTypeSystemArguments() => [Success(''), Failure(''), Cat(''), Box(''), Labeled(''), LabelReader(LabelCheck('')), SavedPreferences({})];
 
 @entryPoint
 void exerciseTypeSystem() {
@@ -615,6 +630,8 @@ void exerciseTypeSystem() {
   use(addToNewListWithTypeArgumentOfObject(unknown()));
   use(DatedLabel<int, String>.withoutDate(unknown()));
   use(DatedLabel<String, int>.withoutDate(unknown()));
+  use(castToTypeArgumentOfObject(unknown(), unknown()));
+  use(castToFunctionTakingTypeArgumentOfObject(unknown(), unknown()));
   use(castToTypeArgumentOfNewObject<int>(unknown(), unknown()));
   use(castToTypeArgumentOfNewObject<String>(unknown(), unknown()));
   use(genericClassWithBound(unknown()));

@@ -36,11 +36,27 @@ std::optional<DartText> CheckedType::Write(const ValueWriter& writeValue, const 
 	const auto holderText = holder ? holder->Text(code, writeValue, consumed) : std::nullopt;
 	if (holder && !holderText)
 		return std::nullopt;
-	consumed.instructions.insert(functionTypeArgumentAddrs.begin(), functionTypeArgumentAddrs.end());
-	auto scopeWithClassNames = scope;
-	scopeWithClassNames.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
-	const DartText text = type.ToDartSyntax(scopeWithClassNames).value();
+	const DartText text = textIn(scope, writeClassName, consumed);
 	return holderText ? text + " /* of " + *holderText + " */" : text;
+}
+
+std::optional<DartText> CheckedType::WriteSupertype(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	if (!holder)
+		return Write(writeValue, writeClassName, consumed);
+	const auto holderText = holder->Text(code, writeValue, consumed);
+	if (!holderText)
+		return std::nullopt;
+	const DartText checkedText = textIn(scope, writeClassName, consumed);
+	auto supertypeScope = scope;
+	supertypeScope.writesSupertype = true;
+	supertypeScope.namesByIndex = false;
+	return textIn(supertypeScope, writeClassName, consumed) + " /* " + checkedText + " of " + *holderText + " */";
+}
+
+std::string CheckedType::textIn(DartTypeScope typeScope, const ClassNameWriter& writeClassName, Consumed& consumed) const {
+	consumed.instructions.insert(functionTypeArgumentAddrs.begin(), functionTypeArgumentAddrs.end());
+	typeScope.className = [&](const DartClass& cls) { return writeClassName(cls, consumed); };
+	return type.ToDartSyntax(typeScope).value();
 }
 
 static std::vector<SsaValue*> valueAndReadsOf(SsaValue* value, const CheckedType& type) {
@@ -83,7 +99,7 @@ bool TypeCheck::ChecksTypeArgumentOfCallThatReturned(const FunctionInstructions&
 }
 
 std::optional<DartText> TypeCheck::Cast(const Expression& valueText, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const {
-	const auto typeText = type.Write(writeValue, writeClassName, consumed);
+	const auto typeText = TypeText(writeValue, writeClassName, consumed);
 	return typeText ? std::optional(operandText(valueText, kRelationalPrecedence + 1) + " as " + *typeText) : std::nullopt;
 }
 

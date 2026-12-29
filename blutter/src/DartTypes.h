@@ -33,6 +33,8 @@ struct DartTypeScope {
 	std::function<std::string(const DartClass&)> className{};
 	// Whether functionTypeParams can't be written, but still hide type parameters of cls with the same name.
 	bool functionTypeParamsOnlyHide{ false };
+	// Whether to write a supertype without the type parameters of classes, such as `List<dynamic>` for `List<T>`.
+	bool writesSupertype{ false };
 
 	std::string NameOf(const DartClass& named) const;
 };

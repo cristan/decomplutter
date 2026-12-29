@@ -182,6 +182,8 @@ std::optional<std::string> DartTypeParameter::ToDartSyntax(const DartTypeScope& 
 			return std::nullopt;
 		return functionNames[index] + suffix;
 	}
+	if (scope.writesSupertype)
+		return "dynamic";
 	if (scope.classTypeArguments != nullptr) {
 		if (scope.classTypeArguments == &DartTypeArguments::Null)
 			return "dynamic";
@@ -286,8 +288,11 @@ std::string DartFunctionType::ToString() const
 
 std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& scope) const
 {
+	// A `void Function(int)` is a `Function`, but not a `void Function(dynamic)`.
+	const auto bareFunction = scope.writesSupertype ? std::optional(IsNullable() ? "Function?" : "Function") : std::nullopt;
 	// The function type's own type parameters are in scope in it, after those of the functions around it.
 	auto inner = scope;
+	inner.writesSupertype = false;
 	std::vector<std::string> declared;
 	if (!typeParams.empty()) {
 		inner.functionTypeParams.resize(std::max<size_t>(inner.functionTypeParams.size(), typeParams.back()->index + 1));
@@ -296,11 +301,13 @@ std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& s
 		for (size_t i = 0; i < typeParams.size(); i++) {
 			const auto bound = typeParams[i]->bound->ToDartSyntax(inner);
 			if (!bound)
-				return std::nullopt;
+				return bareFunction;
 			declared.push_back(typeParamNames[i] + (*bound == "Object?" ? "" : " extends " + *bound));
 		}
 	}
-	const auto result = resultType->ToDartSyntax(inner);
+	auto resultScope = inner;
+	resultScope.writesSupertype = scope.writesSupertype;
+	const auto result = resultType->ToDartSyntax(resultScope);
 	if (!result)
 		return std::nullopt;
 	std::vector<std::string> fixed, optional;
@@ -308,13 +315,13 @@ std::optional<std::string> DartFunctionType::ToDartSyntax(const DartTypeScope& s
 	for (size_t i = hasImplicitParam ? 1 : 0; i < params.size(); i++) {
 		const auto param = params[i].type->ToDartSyntax(inner);
 		if (!param)
-			return std::nullopt;
+			return bareFunction;
 		fixed.push_back(*param);
 	}
 	for (const auto& optionalParam : optionalParams) {
 		const auto param = optionalParam.type->ToDartSyntax(inner);
 		if (!param)
-			return std::nullopt;
+			return bareFunction;
 		optional.push_back(hasNamedParam ? std::string(optionalParam.isRequired ? "required " : "") + *param + " " + optionalParam.name : *param);
 	}
 	std::string paramList = joined(fixed);

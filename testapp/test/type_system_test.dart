@@ -154,6 +154,13 @@ void main() {
     expect(() => folders.castByInlinedSuperclassMethod('Pictures'), throwsA(isA<TypeError>()));
   });
 
+  test('casts to type arguments of another object', () {
+    expect(castToTypeArgumentOfObject(Labeled<String>('DCIM'), neverConstant('Music')), 'Music');
+    final reader = LabelReader(LabelPair('DCIM', 599).checkOfFirst());
+    expect(castToFunctionTakingTypeArgumentOfObject(reader, 'DCIM'), true);
+    expect(castToFunctionTakingTypeArgumentOfObject(reader, 'Music'), false);
+  });
+
   test('recognizes the label in a pair of a label and a number when asked later', () {
     final isLabel = neverConstant<Function>(LabelPair('DCIM', 599).checkOfFirst().isLabel);
     expect(isLabel('DCIM'), true);
