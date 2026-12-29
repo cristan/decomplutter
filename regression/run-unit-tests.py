@@ -40,6 +40,7 @@ CALL_ON_ITERATOR_WITH_ARGUMENT = re.compile(r'^ *// (.*asm\("r0 = GDT.*, r1: ite
 CHECKS_OF_DECOMPILED_TEXT = {
     'that a zero can also be a double': ('fields.dart', re.compile(r'^\w+ \w+FieldOfUnknownType\((?:(?!}|0 /\* or 0\.0 \*/)[\s\S])*}', re.M)),
     'that either register can hold its result': ('fields.dart', re.compile(r'^  (?:\w+ )?doubleForwardedByOnlyCaller\((?:(?!^  }|asm\("ret", r0: )[\s\S])*^  }', re.M)),
+    'that an element can be a double instead of an object with a double in field_8': ('loops.dart', re.compile(r'^\w+ forLoopAddingDoubles\((?:(?!^})[\s\S])*?(?<!without )\.field_8(?! /\* without).*', re.M)),
     'that the function reads at offset 303': ('collections.dart', re.compile(r'^\w+ elementOfUint32ListWithoutIndexCheck\((?:(?!^}|\b303\b)[\s\S])*^}', re.M)),
     'that the function reads 2 bytes at once': ('collections.dart', re.compile(r'^  (?:\w+ )?typedListReadWithTwoSizes\((?:(?!^  }|ldurh)[\s\S])*^  }', re.M)),
     'that the function accesses several bytes instead of an element': ('collections.dart', re.compile(r'^  (?:\w+ )?(?:twoBytesReadAtIndex|fourBytesReadAtTwoOffsets|fourBytesWritten)\((?:(?!^  })[\s\S])*?field_8\[', re.M)),

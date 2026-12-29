@@ -544,6 +544,8 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	consumed.merge(fieldConsumed);
 	consumed.instructions.insert(load->Start());
 	consumed.readsThis |= contexts.IsThis(object);
+	if (!CreatedOrLiteralType(object) && types.ReadsFieldOrDouble(*load))
+		*field += " /* without .field_8 if it's a double */";
 	return Expression{ std::move(*field), kPrimaryPrecedence };
 }
 

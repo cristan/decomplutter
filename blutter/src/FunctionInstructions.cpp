@@ -1066,17 +1066,21 @@ std::optional<RangeCheck> FunctionInstructions::RangeCheckAtEndOf(int block, int
 	}
 }
 
-bool FunctionInstructions::IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const {
-	return std::ranges::any_of(All(), [&](const auto& il) {
+std::optional<bool> FunctionInstructions::IsCheckedToBeNumber(const SsaValue* object, uint64_t addr) const {
+	for (const auto& il : All()) {
 		if (il->Kind() != ILInstr::ConditionalBranch)
-			return false;
+			continue;
 		const auto* branch = static_cast<const ConditionalBranchInstr*>(il);
 		const auto test = ClassIdTestReadBy(branch, branch->cc);
-		if (!test || test->firstId < dart::kSmiCid || test->lastId != dart::kDoubleCid || ValueReadAt(test->load->Start(), test->load->objReg) != object)
-			return false;
-		const int blockWithNumber = BlockOf(test->holdsOutsideRange ? branch->falseTarget : branch->trueTarget);
-		return blocks[blockWithNumber].preds.size() == 1 && cfg.Dominates(blockWithNumber, BlockOf(addr));
-	});
+		if (!test || ValueReadAt(test->load->Start(), test->load->objReg) != object)
+			continue;
+		const bool isForNumber = test->firstId >= dart::kSmiCid && test->lastId == dart::kDoubleCid;
+		const bool isForOtherClass = test->lastId < dart::kSmiCid || test->firstId > dart::kDoubleCid;
+		const int blockAfterCheck = BlockOf(test->holdsOutsideRange ? branch->falseTarget : branch->trueTarget);
+		if ((isForNumber || isForOtherClass) && blocks[blockAfterCheck].preds.size() == 1 && cfg.Dominates(blockAfterCheck, BlockOf(addr)))
+			return isForNumber;
+	}
+	return std::nullopt;
 }
 
 bool FunctionInstructions::IsNestedSelect(const SelectInstr* select) const {

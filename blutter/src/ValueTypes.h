@@ -48,6 +48,8 @@ public:
 	// Writes `4 /* or 2 */` when it isn't known whether the register holds the int itself or an object, which holds twice the int.
 	std::string ConstantIntAt(uint64_t addr, A64::Register reg, SsaValue* value, int64_t constant);
 	bool UnboxesDouble(const LoadFieldInstr& load);
+	// Returns whether it isn't known if this reads a field or the number of a double.
+	bool ReadsFieldOrDouble(const LoadFieldInstr& load);
 
 private:
 	const FunctionInstructions& code;

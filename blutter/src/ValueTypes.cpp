@@ -294,10 +294,24 @@ bool ValueTypes::UnboxesDouble(const LoadFieldInstr& load) {
 	if (object == nullptr)
 		return false;
 	const auto* typeCheck = operations.TypeCheckOf(object);
-	if (code.IsCheckedToBeNumber(object, load.Start()) || (typeCheck != nullptr && typeCheck->IsForDouble() && code.AlwaysRunsBefore(typeCheck->StatementAddr(), load.Start())))
+	if (code.IsCheckedToBeNumber(object, load.Start()) == true || (typeCheck != nullptr && typeCheck->IsForDouble() && code.AlwaysRunsBefore(typeCheck->StatementAddr(), load.Start())))
 		return true;
 	// This reads a number without checking the class, so the object is a double here when it is one in any call.
 	return !code.ReadsClassOf(object) && std::ranges::any_of(PossibleValuesOf({ object }), [&](SsaValue* possible) { return isDoubleInSomeCall(possible); });
+}
+
+bool ValueTypes::ReadsFieldOrDouble(const LoadFieldInstr& load) {
+	SsaValue* object = FunctionInstructions::MayUnboxDouble(load) ? code.ValueReadAt(load.Start(), load.objReg) : nullptr;
+	if (object == nullptr || operations.TypeCheckOf(object) != nullptr || UnboxesDouble(load) || code.IsCheckedToBeNumber(object, load.Start()) == false)
+		return false;
+	const auto* cls = ClassOf(object);
+	const auto showsOtherClass = [&](const auto& il) {
+		if (il->Kind() == ILInstr::StoreField)
+			return code.ValueReadAt(il->Start(), static_cast<const StoreFieldInstr*>(il)->objReg) == object;
+		const auto* read = il->Kind() == ILInstr::LoadField ? static_cast<const LoadFieldInstr*>(il) : nullptr;
+		return read != nullptr && read->offset != load.offset && code.ValueReadAt(read->Start(), read->objReg) == object;
+	};
+	return (cls == nullptr || code.App().GetClass(dart::kDoubleCid)->IsSubtypeOf(*cls)) && std::ranges::none_of(code.All(), showsOtherClass);
 }
 
 bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
