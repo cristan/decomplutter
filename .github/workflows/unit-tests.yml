@@ -22,7 +22,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libicu-dev ninja-build
       - if: runner.os == 'Windows'
-        run: pip install requests && python scripts/init_env_win.py
+        run: pip install requests
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: packages
-          key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'scripts/**') }}
+          key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'windows_build.py', 'scripts/**') }}
       - run: python3 regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
       - name: Show each test file as a check
         uses: actions/github-script@v9

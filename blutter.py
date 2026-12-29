@@ -173,8 +173,9 @@ def build_and_run(input: BlutterInput):
         input.rebuild_blutter = True
 
     if os.name == 'nt' and (not os.path.isfile(input.blutter_file) or input.rebuild_blutter or input.create_vs_sln):
-        from windows_build import load_compiler_settings
+        from windows_build import install_icu, load_compiler_settings
         load_compiler_settings()
+        install_icu()
 
     if not os.path.isfile(input.blutter_file) or input.rebuild_blutter:
         # before fetch and build, check the existence of compiled library first
