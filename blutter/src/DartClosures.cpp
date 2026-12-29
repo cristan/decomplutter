@@ -40,7 +40,8 @@ VarClosure constantClosure(const DartApp& app, const dart::Closure& closure)
 	const auto& function = dart::Function::Handle(closure.function());
 	const auto typeArguments = closure.delayed_type_arguments();
 	const size_t typeArgumentCount = typeArguments == dart::Object::empty_type_arguments().ptr() ? 0 : function.NumTypeParameters();
-	return VarClosure(codeOfTearOff(app, function), typeArgumentCount, typeArgumentsValue(app, typeArguments), closure.ToCString());
+	const bool isTopLevel = function.IsImplicitStaticClosureFunction() && dart::Class::Handle(function.Owner()).IsTopLevel();
+	return VarClosure(codeOfTearOff(app, function), isTopLevel ? function.UserVisibleNameCString() : "", typeArgumentCount, typeArgumentsValue(app, typeArguments), closure.ToCString());
 }
 
 // Returns whether the compiler made the function to get the tear-off of an instance method through the dispatch table.

@@ -363,8 +363,11 @@ std::string sourceConstantText(const VarValue* value, const std::unordered_map<u
 	case dart::kStringCid: return constantText(static_cast<const VarString*>(value)->str);
 	case dart::kClosureCid: {
 		const auto* closure = static_cast<const VarClosure*>(value);
-		if (closure->declaration == nullptr || closure->typeArgumentCount != 0)
+		if (closure->typeArgumentCount != 0)
 			return "";
+		// The compiler can merge the function with another one that has the same code.
+		if (closure->declaration == nullptr)
+			return closure->topLevelName.empty() ? "" : "function " + closure->topLevelName;
 		const auto& owner = closure->declaration->Class();
 		return "function " + (owner.IsTopClass() ? "" : owner.Name() + ".") + closure->declaration->Name();
 	}
