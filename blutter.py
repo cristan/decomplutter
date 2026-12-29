@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import argparse
+import ctypes
 import glob
 import mmap
 import os
@@ -24,10 +25,12 @@ BUILD_DIR = os.path.join(SCRIPT_DIR, 'build')
 
 
 class BlutterInput:
-    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
+    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str], best_effort: bool = False, external_api_map: str | None = None):
         self.libapp_path = libapp_path
         # The hashes in libflutter.so, one of which is a commit of Flutter.
         self.flutter_commits = flutter_commits
+        self.best_effort = best_effort and not no_analysis
+        self.external_api_map = external_api_map
         self.dart_info = dart_info
         self.outdir = outdir
         self.rebuild_blutter = rebuild_blutter
@@ -140,6 +143,30 @@ def cmake_blutter(input: BlutterInput):
     subprocess.run([NINJA_CMD], cwd=builddir, check=True)
     subprocess.run([CMAKE_CMD, '--install', '.'], cwd=builddir, check=True)
 
+# Includes compressed and swapped memory, which `ps` leaves out.
+def memory_footprint(pid: int) -> int:
+    rusage_info_v0 = (ctypes.c_uint64 * 12)()
+    ctypes.CDLL(None).proc_pid_rusage(pid, 0, rusage_info_v0)
+    ri_phys_footprint = rusage_info_v0[9]
+    return ri_phys_footprint
+
+# macOS crashes when a process uses far too much memory, and doesn't enforce the memory limits of setrlimit.
+def run_within_half_of_memory(command: list[str]):
+    limit = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') // 2
+    with subprocess.Popen(command) as running:
+        while running.poll() is None:
+            children = subprocess.run(['pgrep', '-P', str(running.pid)], capture_output=True, text=True).stdout.split()
+            pids = [running.pid, *map(int, children)]
+            if sum(map(memory_footprint, pids)) > limit:
+                subprocess.run(['kill', '-9', *map(str, pids)])
+                sys.exit(f"Stopped decomplutter, because it used more than {limit / 2**30:.0f} GB, half of this computer's memory")
+            try:
+                running.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+    if running.returncode != 0:
+        raise subprocess.CalledProcessError(running.returncode, command)
+
 def get_dart_lib_info(libapp_path: str, libflutter_path: str) -> DartLibInfo:
     # getting dart version
     from extract_dart_info import extract_dart_info
@@ -216,29 +243,43 @@ def build_and_run(input: BlutterInput):
         classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
 
         # execute blutter    
-        subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
-                       + (['--source-classes', classes_file] if classes_file else []), check=True)
+        command = [input.blutter_file, '-i', input.libapp_path, '-o', input.outdir] + (['--source-classes', classes_file] if classes_file else [])
+        if platform.system() == 'Darwin':
+            run_within_half_of_memory(command)
+        else:
+            subprocess.run(command, check=True)
 
-def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
+def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str] | None = None, best_effort: bool = False, external_api_map: str | None = None):
     version, os_name, arch = dart_version.split('_')
     dart_info = DartLibInfo(version, os_name, arch)
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits)
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits or [], best_effort, external_api_map)
     build_and_run(input)
     
-def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str] | None = None, best_effort: bool = False, external_api_map: str | None = None):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
     from extract_dart_info import extract_libflutter_info
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0])
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis,
+                         flutter_commits or extract_libflutter_info(libflutter_path)[0], best_effort, external_api_map)
     build_and_run(input)
 
-def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str] | None = None, best_effort: bool = False, external_api_map: str | None = None):
     if indir.endswith(".apk"):
         with tempfile.TemporaryDirectory() as tmp_dir:
             libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
-            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+            main2(
+                libapp_file,
+                libflutter_file,
+                outdir,
+                rebuild_blutter,
+                create_vs_sln,
+                no_analysis,
+                flutter_commits,
+                best_effort,
+                external_api_map,
+            )
     else:
         libapp_file, libflutter_file = find_lib_files(indir)
-        main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+        main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits, best_effort, external_api_map)
 
 
 if __name__ == "__main__":
@@ -251,12 +292,15 @@ if __name__ == "__main__":
     parser.add_argument('--rebuild', action='store_true', default=False, help='Force rebuild the Blutter executable')
     parser.add_argument('--vs-sln', action='store_true', default=False, help='Generate Visual Studio solution at <outdir>')
     parser.add_argument('--no-analysis', action='store_true', default=False, help='Do not build with code analysis')
+    parser.add_argument('--best-effort', action='store_true', default=False, help='Keep partially recovered bodies after strict gates, for static migration only')
+    parser.add_argument('--external-api-map', help='Normalized version-bound public dependency API mapping')
     # rare usage scenario
     parser.add_argument('--dart-version', help='Run without libflutter (indir become libapp.so) by specify dart version such as "3.4.2_android_arm64"')
-    parser.add_argument('--flutter-commit', help="With --dart-version: the commit of the app's Flutter, whose source gives names and types")
+    parser.add_argument('--flutter-commit', action='append', help="Override the Flutter framework commit or local checkout used for source names and types; may be repeated for candidates")
     args = parser.parse_args()
 
     if args.dart_version is None:
-        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis)
+        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, args.flutter_commit, args.best_effort, args.external_api_map)
     else:
-        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [])
+        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis,
+                        args.flutter_commit or [], args.best_effort, args.external_api_map)

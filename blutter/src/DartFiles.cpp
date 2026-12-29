@@ -15,6 +15,7 @@
 #include "FieldTypes.h"
 #include "FunctionAnalysis.h"
 #include "FunctionCode.h"
+#include "FunctionInstructions.h"
 #include "ParameterNames.h"
 #include "UnboxedInts.h"
 #include "UnwrittenCode.h"
@@ -48,6 +49,22 @@ static std::string casePattern(const std::string& text)
 			pattern.push_back('l');
 	}
 	return pattern;
+}
+
+static std::string jsonQuote(std::string_view text)
+{
+	std::string result = "\"";
+	for (const unsigned char ch : text) {
+		switch (ch) {
+		case '\\': result += "\\\\"; break;
+		case '"': result += "\\\""; break;
+		case '\n': result += "\\n"; break;
+		case '\r': result += "\\r"; break;
+		case '\t': result += "\\t"; break;
+		default: result += (ch < 0x20 ? '?' : (char)ch); break;
+		}
+	}
+	return result + '"';
 }
 
 namespace {
@@ -689,6 +706,82 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 	}
 	const std::string_view version = dart::Version::String();
 	std::ofstream(dartDir / "pubspec.yaml") << pubspec(version.substr(0, version.find(' ')), importedUris);
+
+	// Keep a compact protocol-neutral effect inventory for callers that need to
+	// inspect binary protocol paths. Product meanings such as command IDs,
+	// status enums and byte order remain outside the native emitter.
+	{
+		const auto allFunctions = app.AllFunctions();
+		std::ostringstream facts;
+		facts << "{\n  \"format\": \"decomplutter-function-facts-v2\",\n"
+			<< "  \"retained_function_count\": " << allFunctions.size() << ",\n  \"functions\": [\n";
+		for (size_t index = 0; index < allFunctions.size(); ++index) {
+			const auto* dartFn = allFunctions[index];
+			const auto* analyzed = dartFn != nullptr ? const_cast<DartFunction*>(dartFn)->GetAnalyzedData() : nullptr;
+			std::vector<std::string> effects;
+			if (analyzed != nullptr) {
+				const auto add = [&](std::string effect) { effects.push_back(std::move(effect)); };
+				const auto compareOp = [](CompareInstr::Op op) -> std::string_view {
+					switch (op) {
+					case CompareInstr::Op::Cmp: return "cmp";
+					case CompareInstr::Op::Cmn: return "cmn";
+					case CompareInstr::Op::Tst: return "tst";
+					case CompareInstr::Op::CompareNullableInts: return "nullable_ints";
+					case CompareInstr::Op::Identical: return "identical";
+					}
+					return "unknown";
+				};
+				for (const auto& instruction : analyzed->il_insns) {
+					const auto address = instruction->Start();
+					const auto common = [&](std::string_view kind) {
+						return std::format("{{\"kind\":{},\"address\":{},\"end\":{},", jsonQuote(kind), address, instruction->End());
+					};
+					switch (instruction->Kind()) {
+					case ILInstr::Call: {
+						auto* target = static_cast<CallInstr*>(instruction.get())->GetFunction();
+						if (target != nullptr)
+							add(common("direct_call") + "\"target_name\":" + jsonQuote(target->Name()) + "}");
+						break;
+					}
+					case ILInstr::GdtCall:
+						add(common("dispatch_call") + std::format("\"selector_offset\":{}}}", static_cast<GdtCallInstr*>(instruction.get())->Offset()));
+						break;
+					case ILInstr::LoadField: {
+						auto* load = static_cast<LoadFieldInstr*>(instruction.get());
+						add(common("field_read") + std::format("\"offset\":{},\"size\":{},\"known_smi\":{}}}", load->offset, load->size, load->isKnownSmi ? "true" : "false"));
+						break;
+					}
+					case ILInstr::StoreField: {
+						auto* store = static_cast<StoreFieldInstr*>(instruction.get());
+						add(common("field_write") + std::format("\"offset\":{},\"size\":{}}}", store->offset, store->size));
+						break;
+					}
+					case ILInstr::Compare: {
+						auto* compare = static_cast<CompareInstr*>(instruction.get());
+						add(common("compare") + std::format("\"operator\":{},\"width\":{},\"lhs\":{},\"rhs\":{}}}", jsonQuote(compareOp(compare->op)), compare->width, jsonQuote(compare->lhs.Name()), jsonQuote(compare->rhs.Name())));
+						break;
+					}
+					case ILInstr::ConditionalBranch: {
+						auto* branch = static_cast<ConditionalBranchInstr*>(instruction.get());
+						add(common("conditional_branch") + std::format("\"form\":{},\"true_target\":{},\"false_target\":{}}}", jsonQuote(branch->ToString()), branch->trueTarget, branch->falseTarget));
+						break;
+					}
+					default: break;
+					}
+				}
+			}
+			std::sort(effects.begin(), effects.end());
+			facts << (index == 0 ? "    {\n" : ",\n    {" )
+				<< "\"id\": " << jsonQuote(dartFn == nullptr ? "" : std::format("fn:{:#x}:{}:{}", dartFn->Address(), dartFn->Size(), dartFn->Name()))
+				<< ", \"library_url\": " << jsonQuote(dartFn == nullptr ? "" : dartFn->Class().Library().url)
+				<< ", \"name\": " << jsonQuote(dartFn == nullptr ? "" : dartFn->Name()) << ", \"protocol_effects\": [";
+			for (size_t effect = 0; effect < effects.size(); ++effect)
+				facts << (effect == 0 ? "" : ",") << effects[effect];
+			facts << "]\n    }";
+		}
+		facts << "\n  ]\n}\n";
+		std::ofstream(dartDir.parent_path() / "aot_function_facts.json") << facts.str();
+	}
 
 #ifndef NO_CODE_ANALYSIS
 	std::map<EmitterOutcome, int> countOfOutcome;

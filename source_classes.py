@@ -20,6 +20,7 @@ from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
 FLUTTER_GIT_URL = 'https://github.com/flutter/flutter.git'
 PACKAGE_DIR = 'packages/flutter/lib'
 DART_UI_DIR = 'engine/src/flutter/lib/ui'
+SKY_ENGINE_UI_DIR = 'bin/cache/pkg/sky_engine/lib/ui'
 
 UNKNOWN = object()
 OPERATIONS = {'+': operator.add, '-': operator.sub, '*': operator.mul, '/': operator.truediv, '&': operator.and_, '|': operator.or_, '>>': operator.rshift, '<<': operator.lshift}
@@ -81,8 +82,41 @@ class Scope:
     arguments: dict | None = None
 
 
+def flutter_ui_dir(checkout: str) -> str:
+    """Use the legacy sky_engine path when a Flutter checkout has no engine source tree."""
+    if os.path.isfile(os.path.join(checkout, DART_UI_DIR, 'ui.dart')):
+        return DART_UI_DIR
+    return SKY_ENGINE_UI_DIR
+
+
+def flutter_cache_name(value: str) -> str:
+    """Return a stable cache component for a Flutter commit or checkout path."""
+    local_dir = os.path.abspath(os.path.expanduser(value))
+    if os.path.isdir(local_dir):
+        digest = hashlib.sha256()
+        for relative_root in (PACKAGE_DIR, flutter_ui_dir(local_dir)):
+            root = os.path.join(local_dir, relative_root)
+            if not os.path.isdir(root):
+                continue
+            for directory, subdirs, files in os.walk(root):
+                subdirs.sort()
+                for filename in sorted(files):
+                    if not filename.endswith('.dart'):
+                        continue
+                    path = os.path.join(directory, filename)
+                    digest.update(os.path.relpath(path, local_dir).replace(os.sep, '/').encode())
+                    with open(path, 'rb') as stream:
+                        digest.update(stream.read())
+        return 'local-' + digest.hexdigest()[:16]
+    return value
+
+
 def checkout_flutter(commit: str) -> str | None:
-    """Returns the directory with Flutter's source at the commit, or nothing when it can't be downloaded."""
+    """Use an existing Flutter checkout directly, otherwise fetch a pinned commit."""
+    local = os.path.abspath(os.path.expanduser(commit))
+    if os.path.isdir(local):
+        if os.path.isdir(os.path.join(local, PACKAGE_DIR)) or os.path.isfile(os.path.join(local, flutter_ui_dir(local), 'ui.dart')):
+            return local
     checkout_dir = os.path.join(SDK_DIR, 'flutter-' + commit)
     if os.path.exists(checkout_dir):
         return checkout_dir
@@ -170,7 +204,7 @@ class DartSource:
         if uri in self.sdk_files:
             return self.sdk_files[uri]
         if self.flutter_dir is not None and uri == 'dart:ui':
-            return [os.path.join(self.flutter_dir, DART_UI_DIR, 'ui.dart')]
+            return [os.path.join(self.flutter_dir, flutter_ui_dir(self.flutter_dir), 'ui.dart')]
         if self.flutter_dir is not None and uri.startswith('package:flutter/'):
             return [os.path.join(self.flutter_dir, PACKAGE_DIR, *uri.split('/')[1:])]
         return []
@@ -182,6 +216,12 @@ class DartSource:
         if uri not in self.libraries:
             library = self.libraries[uri] = Library(uri)
             for file in files:
+                if (uri == 'dart:ui' and self.flutter_dir
+                        and file == os.path.join(self.flutter_dir, SKY_ENGINE_UI_DIR, 'setup_hooks.dart')
+                        and not os.path.exists(file)):
+                    import warnings
+                    warnings.warn('sky_engine omits setup_hooks.dart; no source facts for that part')
+                    continue
                 with open(file, encoding='utf-8') as f:
                     parser = Parser(f.read(), library)
                 parser.file()
@@ -539,6 +579,21 @@ def function_lines(source: DartSource, library: Library, functions: list[Functio
     return lines
 
 
+def getter_chains(declaration: Declaration) -> list[tuple]:
+    """Return unique public instance getter chains rooted at a private field."""
+    fields = {field.name for field in declaration.fields if field.name.startswith('_')}
+    chains = collections.defaultdict(list)
+    for function in declaration.functions:
+        if function.accessor != 'get' or function.is_static or function.name.startswith('_'):
+            continue
+        match function.returned_expression:
+            case ('member', ('name', root), member) if root in fields and isinstance(member, str):
+                if re.fullmatch(r'[A-Za-z$][A-Za-z0-9_$]*', member):
+                    chains[root, member].append(function.name)
+    return [('getter-chain', root, member, names[0])
+            for (root, member), names in sorted(chains.items()) if len(names) == 1]
+
+
 def public_members(library: Library) -> dict[str, list[tuple[str, str, str, str, int]]]:
     """Returns, by class, the static members that a single public one only forwards to, such as `('_of', 'MediaQuery', 'of', '', 1)` of MediaQuery."""
     members = collections.defaultdict(list)
@@ -733,6 +788,13 @@ def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -
 
 def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
     """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
+    for candidate in flutter_commits or []:
+        sdk_version = os.path.join(os.path.expanduser(candidate), 'bin/cache/dart-sdk/version')
+        if os.path.isfile(sdk_version):
+            with open(sdk_version, encoding='utf-8') as stream:
+                actual_version = stream.read().strip()
+            if actual_version != dart_info.version:
+                raise ValueError(f'Flutter checkout uses Dart {actual_version}, snapshot requires {dart_info.version}')
     version = hashlib.sha256()
     for path in (__file__, dart_declarations.__file__):
         with open(path, 'rb') as f:

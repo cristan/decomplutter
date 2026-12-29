@@ -117,6 +117,33 @@ class CartModel extends ChangeNotifier {
   }
 }
 
+// Keeps an inherited ChangeNotifier initialization in the AOT constructor
+// while requiring the emitter to preserve app-owned field initializers.
+class MixinConstructorFixture with ChangeNotifier {
+  final List<int> values = <int>[];
+  final ScrollController controller = ScrollController();
+
+  @neverInline
+  MixinConstructorFixture() {
+    notifyListeners();
+  }
+
+  @neverInline
+  int length() => values.length + (controller.hasClients ? 1 : 0);
+}
+
+// A same-library private static initializer is not an inherited SDK bootstrap
+// and must remain visible to the recovery logic.
+class PrivateStaticConstructorFixture {
+  static final List<int> _privateValues = <int>[];
+  final List<int> values = <int>[];
+
+  @neverInline
+  PrivateStaticConstructorFixture() {
+    values.addAll(_privateValues);
+  }
+}
+
 @neverInline
 int changeNotifier(String item) {
   final cart = CartModel();
@@ -124,6 +151,14 @@ int changeNotifier(String item) {
   cart.addListener(() => notifications++);
   cart.add(item);
   return cart.count + notifications;
+}
+
+@entryPoint
+@neverInline
+int exerciseMixinConstructor() {
+  final fixture = MixinConstructorFixture();
+  final privateFixture = PrivateStaticConstructorFixture();
+  return fixture.length() + privateFixture.values.length;
 }
 
 @neverInline
