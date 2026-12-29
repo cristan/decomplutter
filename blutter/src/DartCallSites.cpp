@@ -267,6 +267,61 @@ static void intersectArgumentCounts(const std::vector<ArgumentsInRegisters*>& ca
 	}
 }
 
+namespace {
+
+struct DispatchCall {
+	int64_t offset;
+	ArgumentsInRegisters* passed;
+	std::optional<int> firstPossibleLeftoverIndex;
+};
+
+} // namespace
+
+static bool lowerMaxArguments(ArgumentsInRegisters& arguments, int ArgumentsInRegisters::* maxArguments, int count)
+{
+	return std::exchange(arguments.*maxArguments, std::min(arguments.*maxArguments, count)) > count;
+}
+
+static DartFunction* analyzedFunctionOf(dart::FunctionPtr method, const DartApp& app)
+{
+	auto* fn = app.FunctionOf(dart::Function::Handle(method));
+	return fn != nullptr && !fn->IsStub() && fn->AsFunction()->GetAnalyzedData() != nullptr ? fn->AsFunction() : nullptr;
+}
+
+static bool methodAtOffsetMayTakeArgument(const DartApp& app, int64_t offset, int index)
+{
+	const auto& members = app.DispatchTable().MembersAt(offset);
+	return members.empty() || std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
+		const auto highestCount = HighestArgumentCount(method, app);
+		auto* analyzed = analyzedFunctionOf(method, app);
+		return (!highestCount || index < *highestCount)
+			&& (analyzed == nullptr || analyzed->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
+	});
+}
+
+static void combineArgumentCountsAtOffsets(const std::vector<DispatchCall>& dispatchCalls, const DartApp& app)
+{
+	std::map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
+	for (const auto& call : dispatchCalls)
+		callsAtOffset[call.offset].push_back(call.passed);
+	const auto shareCountsAtOffsets = [&] {
+		for (const auto& [offset, calls] : callsAtOffset)
+			if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
+				shareArgumentCounts(calls);
+	};
+	shareCountsAtOffsets();
+	for (const auto& [offset, passed, firstPossibleLeftoverIndex] : dispatchCalls)
+		if (firstPossibleLeftoverIndex && passed->MinInCpuRegisters() <= *firstPossibleLeftoverIndex && !methodAtOffsetMayTakeArgument(app, offset, *firstPossibleLeftoverIndex))
+			lowerMaxArguments(*passed, &ArgumentsInRegisters::maxInCpuRegisters, *firstPossibleLeftoverIndex);
+	shareCountsAtOffsets();
+	for (const auto& [_, passed, firstPossibleLeftoverIndex] : dispatchCalls)
+		if (firstPossibleLeftoverIndex && passed->MinInCpuRegisters() == *firstPossibleLeftoverIndex && passed->maxInCpuRegisters > *firstPossibleLeftoverIndex && passed->maxInFpuRegisters == 0)
+			passed->possibleLeftoverCount = std::exchange(passed->maxInCpuRegisters, *firstPossibleLeftoverIndex) - *firstPossibleLeftoverIndex;
+	for (const auto& [offset, calls] : callsAtOffset)
+		if (!app.DispatchTable().UnrelatedMethodsOftenShare(offset))
+			intersectArgumentCounts(calls);
+}
+
 // A call sets the register of each parameter that comes in one, even if the function doesn't read it.
 std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParametersFromCalls()
 {
@@ -276,21 +331,13 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		int index;
 		int ArgumentsInRegisters::* maxArguments;
 	};
-	const auto lowerMaxArguments = [](ArgumentsInRegisters& arguments, int ArgumentsInRegisters::* maxArguments, int count) {
-		return std::exchange(arguments.*maxArguments, std::min(arguments.*maxArguments, count)) > count;
-	};
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
-	std::unordered_map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
+	std::vector<DispatchCall> dispatchCalls;
 	std::vector<std::vector<ArgumentsInRegisters*>> callsOfSameMethod;
 	std::vector<HeldArgument> heldSinceEntry;
 	std::set<ArgumentsInRegisters*> passingOnStackWithoutDescriptor;
 	std::set<DartFunction*> calledFunctionsWithoutAnalysis;
 	std::map<DartFunction*, int> registerCountsInDescriptors;
-	struct Leftovers {
-		int firstIndex;
-		int64_t dispatchOffset;
-	};
-	std::unordered_map<ArgumentsInRegisters*, Leftovers> leftoversOfCall;
 	for (auto* dartFn : app.AllFunctions()) {
 		auto* data = dartFn->GetAnalyzedData();
 		if (data == nullptr)
@@ -325,7 +372,6 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			}
 			std::set<int> registersWithoutArgument;
 			if (callee == nullptr) {
-				callsAtOffset[static_cast<GdtCallInstr*>(il.get())->Offset()].push_back(&passed);
 				passed.writtenCpuRegisterIndexes.insert(0);
 				if (code.HasStackArguments(il.get()))
 					passed.maxInCpuRegisters = 0;
@@ -361,19 +407,19 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 				const auto isReadByMember = [&](A64::Register reg) {
 					return std::ranges::any_of(members | std::views::values, [&](const auto& methods) {
 						return std::ranges::any_of(methods, [&](dart::FunctionPtr method) {
-							auto* fn = app.FunctionOf(dart::Function::Handle(method));
-							if (fn == nullptr || fn->IsStub() || fn->AsFunction()->GetAnalyzedData() == nullptr)
+							auto* analyzed = analyzedFunctionOf(method, app);
+							if (analyzed == nullptr)
 								return false;
-							const auto readRegisters = ArgumentRegistersReadBy(*fn->AsFunction());
+							const auto readRegisters = ArgumentRegistersReadBy(*analyzed);
 							return std::ranges::find(readRegisters, reg) != readRegisters.end();
 						});
 					});
 				};
-				for (int index = passed.MinInCpuRegisters(); index < passed.maxInCpuRegisters; ++index)
-					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }; code.IsLeftoverOfCopiedArgument(il.get(), reg) && !isReadByMember(reg)) {
-						leftoversOfCall.emplace(&passed, Leftovers{ index, dispatchOffset });
-						break;
-					}
+				std::optional<int> firstPossibleLeftoverIndex;
+				for (int index = passed.MinInCpuRegisters(); index < passed.maxInCpuRegisters && !firstPossibleLeftoverIndex; ++index)
+					if (const A64::Register reg{ dart::DartCallingConvention::kCpuRegistersForArgs[index] }; code.IsLeftoverOfCopiedArgument(il.get(), reg) && !isReadByMember(reg))
+						firstPossibleLeftoverIndex = index;
+				dispatchCalls.push_back({ dispatchOffset, &passed, firstPossibleLeftoverIndex });
 			}
 			else if (kPassesArgumentsInRegisters && !callee->AsFunction()->HasFunctionObject())
 				if (const auto* constant = code.ConstantReadAt(il->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[0] }); constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid) {
@@ -422,36 +468,8 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			addRegisterParameters(*dartFn);
 			findTypeArgumentsParameter(*dartFn);
 		}
-	const auto mayTakeArgument = [&](dart::FunctionPtr method, int index) {
-		const auto highestCount = HighestArgumentCount(method, app);
-		auto* fn = app.FunctionOf(dart::Function::Handle(method));
-		const bool isAnalyzed = fn != nullptr && !fn->IsStub() && fn->AsFunction()->GetAnalyzedData() != nullptr;
-		return (!highestCount || index < *highestCount)
-			&& (!isAnalyzed || fn->AsFunction()->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
-	};
-	const auto areCertain = [&](const Leftovers& leftovers) {
-		const auto& members = app.DispatchTable().MembersAt(leftovers.dispatchOffset);
-		return !members.empty() && std::ranges::none_of(members | std::views::values, [&](const auto& methods) {
-			return std::ranges::any_of(methods, [&](dart::FunctionPtr method) { return mayTakeArgument(method, leftovers.firstIndex); });
-		});
-	};
-	const auto shareCountsAtOffsets = [&] {
-		for (const auto& [offset, calls] : callsAtOffset)
-			if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
-				shareArgumentCounts(calls);
-	};
 	std::ranges::for_each(callsOfSameMethod, shareArgumentCountsOnReceiver);
-	shareCountsAtOffsets();
-	for (const auto& [passed, leftovers] : leftoversOfCall)
-		if (passed->MinInCpuRegisters() <= leftovers.firstIndex && areCertain(leftovers))
-			lowerMaxArguments(*passed, &ArgumentsInRegisters::maxInCpuRegisters, leftovers.firstIndex);
-	shareCountsAtOffsets();
-	for (const auto& [passed, leftovers] : leftoversOfCall)
-		if (passed->MinInCpuRegisters() == leftovers.firstIndex && passed->maxInCpuRegisters > leftovers.firstIndex && passed->maxInFpuRegisters == 0)
-			passed->possibleLeftoverCount = std::exchange(passed->maxInCpuRegisters, leftovers.firstIndex) - leftovers.firstIndex;
-	for (const auto& [offset, calls] : callsAtOffset)
-		if (!app.DispatchTable().UnrelatedMethodsOftenShare(offset))
-			intersectArgumentCounts(calls);
+	combineArgumentCountsAtOffsets(dispatchCalls, app);
 	return argumentsOfDispatchCall;
 }
 
