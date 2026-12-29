@@ -125,8 +125,11 @@ public:
 	std::unique_ptr<AllocateObjectInstr> processTryAllocateObject(AsmIterator& insn);
 	std::unique_ptr<WriteBarrierInstr> processWriteBarrierInstr(AsmIterator& insn);
 	std::unique_ptr<StoreArrayElementInstr> processStoreConstantInListInstr(AsmIterator& insn);
-	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
+	std::unique_ptr<StoreArrayElementInstr> processStoreInListInstr(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processElementAtRegisterIndex(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processAccessAtFixedOffset(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processElementAtDataPointer(AsmIterator& insn);
+	std::unique_ptr<ILInstr> processLoadStore(AsmIterator& insn);
 	bool isDataPointer(AsmIterator& insn, uint64_t accessAddr, A64::Register reg);
 	std::unique_ptr<CompareInstr> processNullableIntComparison(AsmIterator& insn);
 	std::unique_ptr<CompareInstr> processIdenticalInstr(AsmIterator& insn);
