@@ -8,6 +8,7 @@
 #include "LateFieldRead.h"
 #include "Operation.h"
 #include "SourceClasses.h"
+#include "TypeArguments.h"
 #include "VarValue.h"
 #include "il.h"
 #include <ranges>
@@ -100,10 +101,14 @@ public:
 	std::unique_ptr<Operation> CallCreating(SsaValue* object) {
 		if (!isObject(object, member.object) || !std::ranges::all_of(valuesUsedOnlyByMember, [&](const SsaValue* value) { return code.IsOnlyUsedBy(value, instructionAddrs); }))
 			return nullptr;
+		// Those of each generic object, which are null when they aren't constant.
+		auto typeArguments = genericAllocationAddrs | std::views::transform([&](uint64_t addr) { return code.ConstantReadAt(addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }); });
 		if (!member.isGetter && !std::ranges::all_of(typeArguments, [&](const VarValue* types) { return types != nullptr && types->ToString() == typeArguments.front()->ToString(); }))
 			return nullptr;
 		if (member.isGetter && isGetterItself())
 			return nullptr;
+		if (member.isGetter)
+			addInstantiationsFromReceiver();
 		if (member.nullMember)
 			addReadOfNullMember();
 		if (!code.RunsNothingElseBetween(instructionAddrs))
@@ -121,8 +126,7 @@ private:
 	std::set<uint64_t> instructionAddrs;
 	std::vector<const SsaValue*> valuesUsedOnlyByMember;
 	std::map<const SsaValue*, std::string> fieldsOfResult;
-	// Those of each generic object, which are null when they aren't constant.
-	std::vector<const VarValue*> typeArguments;
+	std::vector<uint64_t> genericAllocationAddrs;
 	std::map<std::string, InlinedMemberCall::Argument> argumentOfParameter;
 
 	bool isObject(const SsaValue* value, const InlinedMember::Part& part) {
@@ -134,7 +138,7 @@ private:
 		if (initialized.HasFieldOnlySetLater() || !offsets || offsets->size() != part.parts.size())
 			return false;
 		if (part.cls->NumTypeParameters() != 0)
-			typeArguments.push_back(code.ConstantReadAt(allocation->Start(), A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg }));
+			genericAllocationAddrs.push_back(allocation->Start());
 		instructionAddrs.insert(initialized.instructionAddrs.begin(), initialized.instructionAddrs.end());
 		std::map<int32_t, FieldStore> storeOfField;
 		for (const auto& [offset, store] : initialized.storeOfField)
@@ -229,6 +233,14 @@ private:
 	bool isGetterItself() const {
 		SsaValue* receiver = argumentOfParameter.at("this").readValue;
 		return code.Function().Name() == member.name && receiver != nullptr && contexts.IsThis(receiver);
+	}
+
+	// A getter such as `values` gives its result type arguments made from the receiver's, which calling it implies.
+	void addInstantiationsFromReceiver() {
+		const SsaValue* receiver = argumentOfParameter.at("this").readValue;
+		for (const uint64_t addr : genericAllocationAddrs)
+			if (auto addrs = InstructionsInstantiatingFromObject(code, { addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } }, receiver))
+				instructionAddrs.merge(*addrs);
 	}
 
 	// There is no such call when the compiler inlined the read or left it out.

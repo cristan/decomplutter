@@ -173,6 +173,10 @@ void main() {
     expect(mapValues('DCIM', 599), [599]);
   });
 
+  test('Map.values of a map literal', () {
+    expect(mapLiteralValues('Music', 137), [599, 137]);
+  });
+
   test('MapEntry', () {
     expect(mapMap({'DCIM': 599}), {599: 'DCIM'});
   });

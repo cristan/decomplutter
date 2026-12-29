@@ -357,6 +357,23 @@ std::optional<AsyncReturnType> ReturnTypeSetUpByInitAsyncCall(const FunctionInst
 	return AsyncReturnType{ { className + *typeArgument, consumed.namedClasses }, consumed.instructions };
 }
 
+std::optional<std::set<uint64_t>> InstructionsInstantiatingFromObject(const FunctionInstructions& code, const RegisterRead& read, const SsaValue* object) {
+	const auto* value = code.ValueOf(read);
+	auto instantiated = value != nullptr ? instantiatedTypeArguments(code, value) : std::nullopt;
+	if (!instantiated || instantiated->loadFromObject == nullptr)
+		return std::nullopt;
+	// The compiled code can load a constant object twice.
+	const auto* constant = instantiated->ConstantObject(code);
+	const auto* constantObject = constant != nullptr && object != nullptr ? code.LoadedConstant(object) : nullptr;
+	const bool isSameConstant = constantObject != nullptr && constantObject->Instance() == constant->Instance();
+	if (!isSameConstant && code.ValueReadAt(instantiated->loadFromObject->Start(), instantiated->loadFromObject->objReg) != object)
+		return std::nullopt;
+	// The compiled code can keep the loaded type arguments for a second instantiation.
+	if (code.IsOnlyUsedBy(instantiated->ofObject, instantiated->instructionAddrs))
+		instantiated->instructionAddrs.insert(instantiated->loadFromObject->Start());
+	return instantiated->instructionAddrs;
+}
+
 std::optional<PassedTypeArguments> TypeArgumentsOfObjectAllocatedAt(const FunctionInstructions& code, FunctionContexts& contexts, uint64_t addr, const DartClass& cls) {
 	const RegisterRead read{ addr, A64::Register{ dart::AllocateObjectABI::kTypeArgumentsReg } };
 	return cls.NumTypeParameters() != 0 ? std::optional(PassedTypeArguments(code, contexts, read, cls.FirstTypeParameterIndex(), cls.NumTypeParameters())) : std::nullopt;

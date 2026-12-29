@@ -371,6 +371,13 @@ Iterable<int> mapValues(String name, int size) {
 List<String> mapEntries(Map<String, int> counts) => counts.entries.map((entry) => entry.key).toList();
 
 @neverInline
+Iterable<int> mapLiteralValues(String folder, int size) {
+  final sizes = <String, int>{'DCIM': 599};
+  sizes[folder] = size;
+  return sizes.values;
+}
+
+@neverInline
 Set<String> setLiteral(String item) => {item, 'b'};
 
 @neverInline
@@ -696,6 +703,7 @@ void exerciseCollections() {
   use(listOfConstMapEntry());
   use(mapValues(unknown(), unknown()));
   use(mapEntries(unknown()));
+  use(mapLiteralValues(unknown(), unknown()));
   use(setLiteral(unknown()));
   use(listLiteralWithTypeArgument<String>(unknown(), unknown()));
   use(setLiteralWithTypeArgument<String>(unknown()));
