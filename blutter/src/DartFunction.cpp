@@ -260,7 +260,7 @@ bool DartFunction::HasOnlyReturnsWithoutValue() const
 {
 	const auto hasOnlyReturnsWithoutValue = [](const DartFunction* fn) {
 		const auto& signature = signatureOf(*fn);
-		return fn->IsGenerativeConstructor() || fn->kind == SETTER || fn->AsyncMarker().ends_with('*') || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
+		return fn->IsGenerativeConstructor() || fn->kind == SETTER || fn->Name() == "[]=" || fn->AsyncMarker().ends_with('*') || (!signature.IsNull() && dart::AbstractType::Handle(signature.result_type()).IsVoidType());
 	};
 	return hasOnlyReturnsWithoutValue(this) && std::ranges::all_of(callableFunctionsWithItsCode, hasOnlyReturnsWithoutValue);
 }
