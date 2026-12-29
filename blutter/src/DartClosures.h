@@ -2,7 +2,6 @@
 #include "DartCode.h"
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 class DartApp;
@@ -18,7 +17,6 @@ std::vector<DartFunction*> closuresLoadedBy(const DartApp& app, const AnalyzedFn
 // Returns the line that dart/ has above each function, such as `// 0x5c bytes at 0x77d944`.
 std::string addressComment(const DartFunction& dartFn);
 bool isMethodExtractor(const DartFunction& dartFn);
-std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 std::unordered_map<const DartFunction*, std::string> numberedClosureNames(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures);
 std::unordered_map<const DartFnBase*, std::string> namesOfClosures(const std::vector<DartFunction*>& closures, const std::unordered_map<const DartFunction*, std::string>& numberedNameOfClosure);
 DartCode sourceWithClosures(const DartFunctionSource& source, const DartLibrary& surroundingLibrary, bool isFunctionExpression = false);

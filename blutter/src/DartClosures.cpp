@@ -9,7 +9,6 @@
 #include <ranges>
 #include <map>
 #include <set>
-#include <unordered_set>
 #include <functional>
 
 bool isNonImplicitClosure(const DartFunction& dartFn)
@@ -48,27 +47,6 @@ VarClosure constantClosure(const DartApp& app, const dart::Closure& closure)
 bool isMethodExtractor(const DartFunction& dartFn)
 {
 	return dartFn.HasFunctionObject() && dart::Function::Handle(dartFn.Ptr()).IsMethodExtractor();
-}
-
-// Returns the closures that dart/ writes in the file of another library than their own.
-// closures has the closures to write inside each function, which puts them in that function's file.
-std::unordered_set<const DartFunction*> closuresInFilesOfOtherLibraries(const std::unordered_map<DartFunction*, std::vector<DartFunction*>>& closures)
-{
-	std::unordered_set<const DartFunction*> inOtherFiles;
-	std::set<std::pair<const DartLibrary*, DartFunction*>> visited;
-	const std::function<void(const DartLibrary*, DartFunction*)> visit = [&](const DartLibrary* fileLibrary, DartFunction* dartFn) {
-		if (!visited.emplace(fileLibrary, dartFn).second)
-			return;
-		if (&dartFn->Class().Library() != fileLibrary)
-			inOtherFiles.insert(dartFn);
-		if (const auto it = closures.find(dartFn); it != closures.end())
-			for (auto closure : it->second)
-				visit(fileLibrary, closure);
-	};
-	for (auto parent : std::views::keys(closures))
-		if (!isNonImplicitClosure(*parent))
-			visit(&parent->Class().Library(), parent);
-	return inOtherFiles;
 }
 
 // Returns the names of closures that aren't the first one in their function, numbered when an earlier one has the same name, such as `closure_0xda3a00_2`.
@@ -175,9 +153,8 @@ std::unordered_map<DartFunction*, std::set<DartFunction*>> DartDumper::closureLo
 	return loaders;
 }
 
-// Returns the closures to write inside each function, in address order: the closures whose parent function it is.
-// When the parent function isn't known or isn't written, the closure goes inside every other function whose code loads its Function object.
-std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders)
+// Returns, in address order, the closures to write inside each function: its own and any whose Function object its code loads.
+std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closuresInsideFunctions(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders)
 {
 	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closures;
 	for (auto* dartFn : app.AllFunctions()) {
@@ -185,9 +162,9 @@ std::unordered_map<DartFunction*, std::vector<DartFunction*>> DartDumper::closur
 			continue;
 		if (dartFn->ParentFunction() != nullptr)
 			closures[dartFn->ParentFunction()].push_back(dartFn);
-		if (const auto it = loaders.find(dartFn); it != loaders.end() && (dartFn->ParentFunction() == nullptr || dartFn->ParentFunction()->GetAnalyzedData() == nullptr))
+		if (const auto it = loaders.find(dartFn); it != loaders.end())
 			for (auto loader : it->second)
-				if (loader != dartFn)
+				if (loader != dartFn && loader != dartFn->ParentFunction())
 					closures[loader].push_back(dartFn);
 	}
 	for (auto& [_, parentClosures] : closures)

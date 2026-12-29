@@ -169,6 +169,26 @@ bool Function(String) closureCapturingInlinedText(String theme) => _isTheme('$th
 @neverInline
 List<bool Function(String)> closuresCapturingInlinedParameters(String theme, String otherTheme) => [_isTheme(theme), _isTheme(otherTheme)];
 
+@entryPoint
+@preferInline
+bool Function(String) _isLanguage(String language) => (String name) => name == language;
+
+@neverInline
+bool Function(String) closureOfInlinedFunctionWithItsOwnCode(String language) => _isLanguage(language);
+
+class Language {
+  Language(this.code);
+
+  final String code;
+
+  @entryPoint
+  @preferInline
+  bool Function(String) matcher() => (String name) => name == code;
+
+  @neverInline
+  bool Function(String) closureOfInlinedMethodOfAnotherObject(Language other) => other.matcher();
+}
+
 class Counter {
   int count = 0;
 
@@ -323,6 +343,8 @@ void exerciseClosures() {
   use(closureCapturingInlinedParameter(unknown()));
   use(closureCapturingInlinedText(unknown()));
   use(closuresCapturingInlinedParameters(unknown(), unknown()));
+  use(closureOfInlinedFunctionWithItsOwnCode(unknown()));
+  use(Language(unknown()).closureOfInlinedMethodOfAnotherObject(Language(unknown())));
   use(closureCapturingThis());
   use(unknown<Counter>().distanceToLargest(unknown()));
   use(localFunctionTornOffTwice());

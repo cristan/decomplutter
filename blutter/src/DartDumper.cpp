@@ -199,7 +199,9 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
 		clues.typeArgumentCountFromCallers = context.TypeArgumentCountFromCallers(*dartFn);
 		clues.defaultTypeArguments = DefaultTypeArguments(code);
-		const DartLibrary* libraryOfPrivateNames = context.closuresInFilesOfOtherLibraries.contains(dartFn) ? nullptr : &dartFn->Class().Library();
+		const auto& library = dartFn->Class().Library();
+		const bool isInFileOfItsLibrary = enclosing.empty() || &enclosing.front()->Class().Library() == &library;
+		const DartLibrary* libraryOfPrivateNames = isInFileOfItsLibrary ? &library : nullptr;
 		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(code.Params(), [&](const DartClass& dartCls) { return names.IsNameable(dartCls); }, writeConstant);
@@ -375,7 +377,6 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 			context.argumentCountsOfFunction[dartFn].onStack = 1 + (int)inherited->parameters.size() - dartFn->ArgumentsFromCallers().CountBeforeStack();
 	}
 	context.fieldsConstructorOfClassId = fieldsConstructors(app.libs);
-	context.closuresInFilesOfOtherLibraries = closuresInFilesOfOtherLibraries(closures);
 	for (const auto& [dartFn, closuresInside] : closures)
 		context.closureNamesOfFunction.emplace(dartFn, namesOfClosures(closuresInside, numberedNameOfClosure));
 

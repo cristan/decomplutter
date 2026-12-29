@@ -51,6 +51,16 @@ void main() {
     expect(isLight('dark'), false);
   });
 
+  test('closure of an inlined function that has its own code', () {
+    final isGerman = neverConstant(closureOfInlinedFunctionWithItsOwnCode('de'));
+    expect([isGerman('de'), isGerman('fi')], [true, false]);
+  });
+
+  test('closure of an inlined method of another object', () {
+    final isFinnish = neverConstant(Language('de').closureOfInlinedMethodOfAnotherObject(Language('fi')));
+    expect([isFinnish('de'), isFinnish('fi')], [false, true]);
+  });
+
   test('recognizes every theme but the given one when asked to', () {
     final isDark = neverConstant(localFunctionsWithTheSameName('dark', false));
     final isNotDark = neverConstant(localFunctionsWithTheSameName('dark', true));

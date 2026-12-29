@@ -623,7 +623,7 @@ void DartDumper::writeAddedFunctions(std::vector<DartFunction*>& functions, std:
 
 void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 {
-	const auto closures = closuresByParent(closureLoaders());
+	const auto closures = closuresInsideFunctions(closureLoaders());
 	const auto numberedNameOfClosure = numberedClosureNames(closures);
 	const bool isObfuscated = app.IsObfuscated();
 

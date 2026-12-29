@@ -50,7 +50,7 @@ private:
 	std::unordered_map<const DartFunction*, ArgumentCounts> argumentCountsFromCallers();
 	std::map<std::pair<int64_t, std::string>, ParametersInRegisters> parametersOfSelectors();
 	std::unordered_map<DartFunction*, std::set<DartFunction*>> closureLoaders();
-	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresByParent(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
+	std::unordered_map<DartFunction*, std::vector<DartFunction*>> closuresInsideFunctions(const std::unordered_map<DartFunction*, std::set<DartFunction*>>& loaders);
 	std::unordered_map<intptr_t, std::vector<dart::InstancePtr>> enumConstants();
 	std::unordered_map<intptr_t, std::map<int64_t, std::string>> enumValueNames();
 	DartFunction* wrappedFunction(const DartFunction& dartFn);
