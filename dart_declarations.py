@@ -591,6 +591,9 @@ class Parser:
         name = self.name()
         self.expect('=')
         constructor.fields[name] = self.expression_until(',', ';', '{')
+        if self.is_next('{') and self.tokens[self.token.closing + 1].text in (',', ';'):
+            self.skip_until(',', ';')
+            constructor.fields[name] = ('unsupported',)
 
     def parameters(self) -> list[Parameter]:
         parameters = []
