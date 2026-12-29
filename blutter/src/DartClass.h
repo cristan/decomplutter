@@ -54,7 +54,7 @@ public:
 	bool HasConstConstructor() const { return is_const_constructor; }
 	bool HasConstantObject() const { return hasConstantObject; }
 	uint32_t Id() const { return id; }
-	const DartLibrary& Library() const { return lib; }
+	const DartLibrary& Library() const { return *lib; }
 	// Whether the Dart SDK or Flutter declares it or, for a class in dart:mixin_deduplication, its mixin.
 	bool IsInternal() const;
 	// Returns the mixin of the Dart SDK or Flutter that the compiler copied its functions from, or the class itself.
@@ -65,7 +65,7 @@ public:
 	// Returns the mixin of a class that the compiler made for a `with`, or of a `class A = B with C`, or null for other classes.
 	const DartClass* Mixin() const { return mixin; }
 	// Returns whether the compiler made the class for a `with`, or for an `on` with more than one type.
-	bool CombinesClasses() const;
+	bool CombinesClasses() const { return combinesClasses; }
 	// Returns whether the compiler made the class for a `with`.
 	bool IsMadeForMixin() const;
 	// Returns the superclass, without the classes that the compiler made for a `with` in between.
@@ -154,7 +154,7 @@ public:
 	void PrintHead(std::ostream& of);
 
 private:
-	const DartLibrary& lib;
+	const DartLibrary* lib;
 	dart::UnboxedFieldBitmap unboxed_fields_bitmap;
 	uint32_t id; // class id
 	//uint32_t superCid; // parent class id
@@ -185,6 +185,7 @@ private:
 	int32_t size;
 	bool is_const_constructor;
 	bool is_transformed_mixin;
+	bool combinesClasses = false;
 	bool hasConstantObject = false;
 	std::vector<DartField*> fields;
 	std::set<int32_t> nullValueOffsets;

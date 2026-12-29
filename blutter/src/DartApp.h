@@ -75,6 +75,7 @@ private:
 	DartLibrary* addLibraryClass(const dart::Library& library, const dart::Class& cls);
 	DartLibrary* addLibrary(const dart::Library& library);
 	void loadFromClassTable(dart::IsolateGroup* ig);
+	void moveClassesMadeForMixins();
 	void findConcreteSubtypes();
 	DartField* addField(const dart::Field& field);
 	void loadStubs(dart::ObjectStore* store);

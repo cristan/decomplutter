@@ -8,7 +8,7 @@
 #include <numeric>
 
 DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
-	lib(lib_), unboxed_fields_bitmap(0), superCls(nullptr), ptr(cls.ptr()), declarationType(nullptr), type(CLASS), 
+	lib(&lib_), unboxed_fields_bitmap(0), superCls(nullptr), ptr(cls.ptr()), declarationType(nullptr), type(CLASS), 
 	num_type_arguments(0), num_type_parameters(0), mixin(nullptr), is_const_constructor(false), is_transformed_mixin(false)
 {
 	auto zone = dart::Thread::Current()->zone();
@@ -21,6 +21,9 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 		// Note: Dart use "Object" as instance name because it is parent of all class
 		name = cls.ScrubbedNameCString();
 	}
+	// Dart 3.11 and later have a library for these classes. In older apps that aren't obfuscated,
+	// they are named after what they combine, like `_ScreenshotState&State&TickerProviderStateMixin`.
+	combinesClasses = lib_.IsMixinDeduplication() || name.find('&') != std::string::npos;
 
 	// host_instance_size() is allocated size from heap (need alignment)
 	// we need only exact size to know the offset of subclass members
@@ -90,7 +93,7 @@ DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
 }
 
 DartClass::DartClass(const DartLibrary& lib)
-	: lib(lib), unboxed_fields_bitmap(0), id(0), superCls(nullptr), ptr(dart::Class::null()), declarationType(nullptr),
+	: lib(&lib), unboxed_fields_bitmap(0), id(0), superCls(nullptr), ptr(dart::Class::null()), declarationType(nullptr),
 	name(""), type(CLASS), num_type_arguments(0), num_type_parameters(0), mixin(nullptr),
 	type_argument_offset(0), size(0), is_const_constructor(false), is_transformed_mixin(false)
 {
@@ -98,7 +101,7 @@ DartClass::DartClass(const DartLibrary& lib)
 
 bool DartClass::IsTopClass() const
 {
-	return this == lib.topClass;
+	return this == lib->topClass;
 }
 
 DartClass::~DartClass()
@@ -336,24 +339,17 @@ void DartClass::Rename(const std::string& newName)
 
 bool DartClass::IsInternal() const
 {
-	return lib.isInternal || (lib.IsMixinDeduplication() && mixin != nullptr && mixin->IsInternal());
+	return lib->isInternal || (lib->IsMixinDeduplication() && mixin != nullptr && mixin->IsInternal());
 }
 
 const DartClass& DartClass::DeclaringClass() const
 {
-	return lib.IsMixinDeduplication() && IsInternal() ? *mixin : *this;
+	return lib->IsMixinDeduplication() && IsInternal() ? *mixin : *this;
 }
 
 dart::TypeArgumentsPtr DartClass::TypeArgumentsOfObjects() const
 {
 	return dart::Class::Handle(ptr).GetDeclarationInstanceTypeArguments();
-}
-
-bool DartClass::CombinesClasses() const
-{
-	// Dart 3.11 and later have a library for those of the app. In older apps that aren't obfuscated,
-	// they are named after what they combine, like `_ScreenshotState&State&TickerProviderStateMixin`.
-	return lib.IsMixinDeduplication() || (nameBeforeRenaming.empty() ? name : nameBeforeRenaming).find('&') != std::string::npos;
 }
 
 bool DartClass::IsMadeForMixin() const
@@ -433,7 +429,7 @@ bool DartClass::ValuesOfTypeMayRun(const DartFunction& method) const
 
 std::string DartClass::FullNameWithPackage() const
 {
-	return "[" + lib.url + "] " + name + typeVectorName;
+	return "[" + lib->url + "] " + name + typeVectorName;
 }
 
 void DartClass::PrintHead(std::ostream& of)

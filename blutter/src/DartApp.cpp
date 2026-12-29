@@ -84,7 +84,7 @@ DartLibrary* DartApp::addLibraryClass(const dart::Library& library, const dart::
 		dartLib = addLibrary(library);
 	}
 	else {
-		dartLib = const_cast<DartLibrary*>(&dartCls->lib);
+		dartLib = const_cast<DartLibrary*>(dartCls->lib);
 	}
 
 	// Note: this function is called only when the cls is missing
@@ -269,6 +269,20 @@ void DartApp::loadFromClassTable(dart::IsolateGroup* ig)
 			type ^= interfaces.At(i);
 			dartCls->interfaces.push_back(classes[type.type_class_id()]);
 		}
+	}
+	moveClassesMadeForMixins();
+}
+
+// Puts a class that the compiler made for a `with` after its mixin, which declares its members.
+void DartApp::moveClassesMadeForMixins()
+{
+	for (auto* dartCls : classes | std::views::reverse) {
+		if (dartCls == nullptr || !dartCls->IsMadeForMixin() || dartCls->mixin->IsInternal())
+			continue;
+		std::erase(const_cast<DartLibrary*>(dartCls->lib)->classes, dartCls);
+		auto* library = const_cast<DartLibrary*>(dartCls->mixin->lib);
+		library->classes.insert(std::ranges::find(library->classes, dartCls->mixin) + 1, dartCls);
+		dartCls->lib = library;
 	}
 }
 
