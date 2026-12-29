@@ -69,7 +69,9 @@ bool StoreWriter::SetsOwnField(StoreFieldInstr* store) {
 }
 
 bool StoreWriter::mayBeTypedData(SsaValue* object) {
-	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && values.Types().ClassWithFieldsOf(object) == nullptr && code.ReadsLengthOfTypedData(object);
+	const auto* cls = values.Types().ClassWithFieldsOf(object);
+	const auto isTypedData = [](const DartClass* subtype) { return dart::IsTypedDataClassId(subtype->Id()); };
+	return code.ClassIdOfCreatedList(object) == dart::kIllegalCid && (cls == nullptr || std::ranges::any_of(cls->ConcreteSubtypes(), isTypedData)) && code.ReadsLengthOfTypedData(object);
 }
 
 std::optional<DartText> StoreWriter::UnsetLateFieldComment(StoreFieldInstr* store, Consumed& consumed) {

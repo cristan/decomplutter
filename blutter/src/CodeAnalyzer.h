@@ -199,6 +199,11 @@ struct FnParams {
 			return index;
 		return index == 0 ? std::nullopt : std::optional(index - 1);
 	}
+	const DartClass* ClassOfParam(int index) const {
+		const auto number = ArgNumber(index);
+		const auto known = number ? classOfArg.find(*number) : classOfArg.end();
+		return known != classOfArg.end() ? known->second : nullptr;
+	}
 	bool IsUnboxedDouble(int number) const {
 		return std::ranges::any_of(std::views::iota(0, NumParam()), [&](int index) { return params[index].paramReg.IsDecimal() && ArgNumber(index) == number; });
 	}

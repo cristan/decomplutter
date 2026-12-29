@@ -87,11 +87,31 @@ class _CounterPageState extends State<CounterPage> {
   }
 }
 
+class DeleteButton extends StatelessWidget {
+  final Future<void> Function() delete;
+
+  const DeleteButton({super.key, required this.delete});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () async {
+      await delete();
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
+    },
+    child: const Text('Delete'),
+  );
+}
+
 @neverInline
 Widget statelessBuild(String name, BuildContext context) => GreetingCard(name: name, onTap: () {}).build(context);
 
 @neverInline
 Widget statefulWidgetConstructor(int start) => CounterPage(start: start);
+
+@neverInline
+Widget closureTestingMountedAfterAwait(Future<void> Function() delete) => DeleteButton(delete: delete);
 
 @neverInline
 Widget inlinedWidgetConstructor(Widget child) => SizedBox.expand(child: child);
@@ -254,6 +274,7 @@ Future<int?> methodChannelCall(String unit) => _channel.invokeMethod<int>('getBa
 void exerciseWidgets() {
   use(statelessBuild(unknown(), unknown()));
   use(statefulWidgetConstructor(unknown()));
+  use(closureTestingMountedAfterAwait(unknown()));
   use(inlinedWidgetConstructor(unknown()));
   use(themeColor(unknown()));
   use(materialColor());

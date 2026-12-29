@@ -63,6 +63,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'which function holds the character that padLeft adds': ('classes.dart', re.compile(r'^  static String formatCents\((?:(?!^  }|\.padLeft\(.*\) /\* constant arguments may be in fn_)[\s\S])*^  }', re.M)),
     'that the function tests whether its State is mounted': ('widgets.dart', re.compile(r'^  \S+ reload\((?:(?!^  }|!this\.mounted\b)[\s\S])*^  }', re.M)),
     'that the function reads `_element` instead of `context`, which throws': ('widgets.dart', re.compile(r'^  \S+ showCount\((?:(?!^  }|= this\._element;)[\s\S])*^  }', re.M)),
+    'that the closure tests whether its context is still mounted': ('widgets.dart', re.compile(r'^class DeleteButton .*(?:(?!^}|\bcontext\.mounted\b)[\s\S])*^}', re.M)),
     'which parameter the item builder is passed as': ('widgets.dart', re.compile(r'^\S+ listViewBuilder\((?:(?!^}|\bitemBuilder: )[\s\S])*^}', re.M)),
     'that the operator returns nothing': ('classes.dart', re.compile(r'^  void operator \[\]=\((?:(?!^  })[\s\S])*?\breturn\b.*', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),

@@ -585,12 +585,14 @@ std::optional<DartText> FunctionValues::FieldAccessText(SsaValue* object, int32_
 	const auto recordField = recordFieldName(object, offset);
 	const auto* cls = types.ClassWithFieldAt(object, offset, addr);
 	const auto name = recordField ? recordField : names.InstanceFieldName(cls, offset, access, consumed);
-	const auto objectWithField = cls != nullptr && offset < cls->Size() ? castIfNeeded(object, *objectText, *cls, addr, consumed) : operandText(*objectText, kPrimaryPrecedence);
+	const auto objectWithField = cls != nullptr && offset < cls->Size() ? castIfNeeded(object, *objectText, *cls, name.value_or(""), addr, consumed) : operandText(*objectText, kPrimaryPrecedence);
 	return objectWithField + "." + name.value_or(fieldNameFromOffset(offset));
 }
 
-DartText FunctionValues::castIfNeeded(SsaValue* object, const Expression& objectText, const DartClass& cls, uint64_t addr, Consumed& consumed) {
-	if (!types.NeedsCastTo(cls, object, isInPromotableVariable(object), addr, names) || !names.HasUsableName(cls))
+DartText FunctionValues::castIfNeeded(SsaValue* object, const Expression& objectText, const DartClass& cls, const std::string& member, uint64_t addr, Consumed& consumed) {
+	const auto* declared = types.DeclaredClassOf(object);
+	const bool isDeclaredInSource = declared != nullptr && declared->SourceMethod(member) != nullptr;
+	if (isDeclaredInSource || !types.NeedsCastTo(cls, object, isInPromotableVariable(object), addr, names) || !names.HasUsableName(cls))
 		return operandText(objectText, kPrimaryPrecedence);
 	return "(" + operandText(objectText, kRelationalPrecedence + 1) + " as " + names.ClassName(cls, consumed) + ")";
 }
@@ -604,7 +606,7 @@ std::optional<Expression> FunctionValues::NotNullGetter(SsaValue* value, Consume
 	const auto* cls = types.ClassWithFieldAt(object, offset, load->Start());
 	const auto name = names.NotNullGetterName(cls, offset);
 	const auto objectText = name ? ObjectValue(object, consumed) : std::nullopt;
-	return objectText ? std::optional(Expression{ castIfNeeded(object, *objectText, *cls, load->Start(), consumed) + "." + *name, kPrimaryPrecedence }) : std::nullopt;
+	return objectText ? std::optional(Expression{ castIfNeeded(object, *objectText, *cls, *name, load->Start(), consumed) + "." + *name, kPrimaryPrecedence }) : std::nullopt;
 }
 
 std::optional<std::string> FunctionValues::recordFieldName(SsaValue* object, int32_t offset) const {
@@ -667,7 +669,8 @@ std::optional<DartText> FunctionValues::lateFieldText(const LateFieldRead& read,
 		if (!object)
 			return std::nullopt;
 		auto* objectValue = code.ValueReadAt(read.load->Start(), static_cast<LoadFieldInstr*>(read.load)->objReg);
-		text = castIfNeeded(objectValue, *object, field.cls, read.load->Start(), readConsumed) + "." + names.FieldName(field, false, readConsumed);
+		const auto name = names.FieldName(field, false, readConsumed);
+		text = castIfNeeded(objectValue, *object, field.cls, name, read.load->Start(), readConsumed) + "." + name;
 	}
 	else {
 		text = *names.StaticFieldName(field, false, readConsumed);

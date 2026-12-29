@@ -21,6 +21,8 @@ struct CapturedVariable {
 	// Whether its only value is stored before every creation of a closure that captures it.
 	bool isFinal;
 	bool isDouble;
+	// The class of its only value, or null when that isn't known or the variable gets several values.
+	const DartClass* cls;
 
 	bool operator==(const CapturedVariable&) const = default;
 };
@@ -118,6 +120,7 @@ private:
 	bool mayLeadTo(SsaValue* context, SsaValue* allocation);
 	void nameVariables(const std::set<std::string>& namesInClosures);
 	std::optional<ReturnValueRender> parameter(SsaValue* value) const;
+	const DartClass* classOf(SsaValue* value) const;
 	std::string nameOfValue(SsaValue* value) const;
 
 	const FunctionInstructions& code;

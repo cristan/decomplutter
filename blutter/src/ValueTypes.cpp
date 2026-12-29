@@ -86,17 +86,15 @@ const DartClass* ValueTypes::classOfJoinedValue(SsaValue* joinedValue) {
 const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 	if (const auto read = FindLateFieldRead(code, value))
 		return FieldReadBy(code, *read).DeclaredClass();
-	if (value->kind == SsaValue::Param) {
-		const auto& params = code.Params();
-		const auto number = params.ArgNumber(value->paramIndex);
-		const auto found = number ? params.classOfArg.find(*number) : params.classOfArg.end();
-		return found != params.classOfArg.end() ? found->second : nullptr;
-	}
+	if (value->kind == SsaValue::Param)
+		return code.Params().ClassOfParam(value->paramIndex);
 	if (const auto* load = code.StaticFieldLoadOf(value)) {
 		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr ? field->DeclaredClass() : nullptr;
 	}
 	if (auto* load = code.FieldLoadOf(value)) {
+		if (const auto captured = contexts.VariableAt(load))
+			return captured->cls;
 		const auto* cls = classWithFieldReadBy(*load);
 		return cls != nullptr ? cls->DeclaredClassOfField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 	}
@@ -183,7 +181,10 @@ const DartClass* ValueTypes::ClassWithFieldsOf(SsaValue* object) {
 	if (const auto* cls = ClassOfThisOrCreatedObject(object))
 		return cls;
 	const auto* cls = ClassOf(object);
-	return cls != nullptr && !cls->IsImplementedByOthers() ? cls : nullptr;
+	if (cls == nullptr || !cls->IsImplementedByOthers())
+		return cls;
+	// The implementations can share a superclass that has the fields, such as Element for BuildContext.
+	return closestSharedSuperclass({ cls->ConcreteSubtypes().begin(), cls->ConcreteSubtypes().end() });
 }
 
 // Splits the class ids into ranges that no branch divides.

@@ -153,7 +153,7 @@ private:
 	std::optional<std::string> recordFieldName(SsaValue* object, int32_t offset) const;
 	std::optional<std::string> variableNameForFieldValue(const SsaValue* value);
 	std::string nullCheckOf(SsaValue* value);
-	DartText castIfNeeded(SsaValue* object, const Expression& objectText, const DartClass& cls, uint64_t addr, Consumed& consumed);
+	DartText castIfNeeded(SsaValue* object, const Expression& objectText, const DartClass& cls, const std::string& member, uint64_t addr, Consumed& consumed);
 	FieldAccess kindOfRead(const SsaValue* loaded, bool isInVariable);
 	std::optional<DartText> lateFieldText(const LateFieldRead& read, Consumed& consumed);
 	std::optional<Expression> lateField(SsaValue* value, Consumed& consumed);

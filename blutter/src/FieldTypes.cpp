@@ -80,11 +80,8 @@ void FieldAndArgumentTypes::AddFunction(DartFunction& dartFn, const FunctionInst
 			return known;
 		if (const auto* cls = classOf(value))
 			return cls;
-		if (value->kind == SsaValue::Param) {
-			const auto number = code.Params().ArgNumber(value->paramIndex);
-			const auto declared = number ? code.Params().classOfArg.find(*number) : code.Params().classOfArg.end();
-			return declared != code.Params().classOfArg.end() ? declared->second : nullptr;
-		}
+		if (value->kind == SsaValue::Param)
+			return code.Params().ClassOfParam(value->paramIndex);
 		const auto* callee = calledFunction(code.DefinitionOf(value));
 		return callee != nullptr ? callee->DeclaredClassOfResult() : nullptr;
 	};

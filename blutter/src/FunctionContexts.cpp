@@ -441,7 +441,7 @@ void FunctionContexts::nameVariables(const std::set<std::string>& namesInClosure
 				return hasOneValue || !runsBetween(allocation, store, [](ILInstr* between) { return between->Kind() != ILInstr::StoreField && (callsOrStoresField(between) || allocatesClosure(between)); });
 			};
 			const bool isDouble = !stores.empty() && std::ranges::all_of(stores, [&](const StoreFieldInstr* store) { return code.IsBoxedDoubleAt(store->Start(), store->valReg); });
-			NewVariable variable{ { "", hasOneValue, isDouble }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
+			NewVariable variable{ { "", hasOneValue, isDouble, hasOneValue ? classOf(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg)) : nullptr }, false, std::nullopt, !stores.empty() && isDeclaration(stores.front()) ? stores.front() : nullptr };
 			if (!stores.empty())
 				if (const auto param = parameter(code.ValueReadAt(stores.front()->Start(), stores.front()->valReg))) {
 					const bool isImplicit = !param->argNumber && param->text == code.Params().implicitParamName;
@@ -467,6 +467,12 @@ std::optional<ReturnValueRender> FunctionContexts::parameter(SsaValue* value) co
 		return std::nullopt;
 	auto render = RenderReturnValue(code, code.WithoutIntConversion(value));
 	return render.kind == ReturnValueKind::Param ? std::optional(std::move(render)) : std::nullopt;
+}
+
+const DartClass* FunctionContexts::classOf(SsaValue* value) const {
+	if (value == nullptr)
+		return nullptr;
+	return value->kind == SsaValue::Param ? code.Params().ClassOfParam(value->paramIndex) : code.ClassOfObjectCreatedBy(code.DefinitionOf(value));
 }
 
 std::string FunctionContexts::nameOfValue(SsaValue* value) const {
