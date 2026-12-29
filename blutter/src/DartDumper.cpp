@@ -229,6 +229,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 			result.privateFunctionsOfOtherLibraries = statements.ConsumedByStatements().privateFunctionsOfOtherLibraries;
 			result.lostMethods = statements.ConsumedByStatements().lostMethods;
 			result.calledMembers = MembersCalledOnTypes(code, contexts, statements.Values().Types(), context);
+			result.fieldsReadOnTypes = FieldsReadOnTypes(code, statements.Values().Types(), context);
 		}
 		if (!result.decompiledBody && declarationOf(*dartFn, clues))
 			result.declarationsAboveClosures = contexts.DeclarationsOfNewVariables();

@@ -32,7 +32,32 @@ std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 	return names.size() == 1 ? *names.begin() : "";
 }
 
+const DartClass* onlySubtypeWithFieldAt(const DartClass& type, int32_t offset) {
+	const auto* subtype = type.ConcreteSubtypes().size() == 1 ? type.ConcreteSubtypes().front() : nullptr;
+	if (subtype == nullptr || offset < type.Size())
+		return nullptr;
+	while (subtype->Parent() != nullptr && offset < subtype->Parent()->Size())
+		subtype = subtype->Parent();
+	return subtype;
+}
+
 }  // namespace
+
+std::set<FieldReadOnType> FieldsReadOnTypes(const FunctionInstructions& code, ValueTypes& types, const DecompilationContext& decompilationContext) {
+	std::set<FieldReadOnType> fields;
+	for (const auto& il : code.All()) {
+		if (il->Kind() != ILInstr::LoadField || !code.IsReachable(il->Start()))
+			continue;
+		const auto* load = static_cast<LoadFieldInstr*>(il);
+		SsaValue* object = code.ValueReadAt(load->Start(), load->objReg);
+		const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+		const auto* type = object != nullptr ? types.ClassWithFieldAt(object, offset, load->Start()) : nullptr;
+		const auto* subtype = type != nullptr && isDeclaredInDartFolder(*type, decompilationContext.isObfuscated) ? onlySubtypeWithFieldAt(*type, offset) : nullptr;
+		if (subtype != nullptr && isDeclaredInDartFolder(*subtype, decompilationContext.isObfuscated))
+			fields.insert({ type, offset });
+	}
+	return fields;
+}
 
 std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, FunctionContexts& contexts, ValueTypes& types, const DecompilationContext& decompilationContext) {
 	std::set<CalledMember> called;
@@ -127,18 +152,44 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 	return withTypes ? withTypes : declarationOfAll(&FunctionCode::declarationWithoutReturnType);
 }
 
+// Passes the class made for a `with` if dart/ writes the function in the mixin instead, and null otherwise.
+void forEachCode(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const MixinMembers& mixinMembers, const std::function<void(const FunctionCode&, const DartClass*)>& visit) {
+	const std::function<void(const FunctionCode&, const DartClass*)> visitWithClosures = [&](const FunctionCode& code, const DartClass* classWithoutCode) {
+		visit(code, classWithoutCode);
+		for (const auto& closure : code.closures)
+			visitWithClosures(closure, classWithoutCode);
+	};
+	for (const auto& [dartFn, code] : codeOfFunction)
+		visitWithClosures(code, mixinMembers.replacedFunctions.contains(dartFn) ? &dartFn->Class() : nullptr);
+}
+
 }  // namespace
+
+std::map<const DartClass*, std::vector<DartCode>> AbstractFieldGetters(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const MixinMembers& mixinMembers) {
+	std::set<FieldReadOnType> fields;
+	forEachCode(codeOfFunction, mixinMembers, [&](const FunctionCode& code, const DartClass* classWithoutCode) {
+		for (const auto& [type, offset] : code.fieldsReadOnTypes)
+			fields.insert({ type == classWithoutCode ? type->Mixin() : type, offset });
+	});
+	const auto name = [](int32_t offset) { return std::format("field_{:x}", offset); };
+	std::erase_if(fields, [&](const FieldReadOnType& field) {
+		const auto* subtype = onlySubtypeWithFieldAt(*field.type, field.offset);
+		const bool isInMixinOfType = subtype != nullptr && mixinMembers.replacedFields.contains({ subtype, field.offset }) && field.type->IsSubtypeOf(*subtype->Mixin());
+		return subtype == nullptr || isInMixinOfType || subtype->DeclaredFieldName(field.offset) != name(field.offset);
+	});
+	std::map<const DartClass*, std::vector<DartCode>> gettersOfClass;
+	for (const auto& [type, offset] : fields)
+		if (std::ranges::none_of(type->TypesOfObjects() | std::views::drop(1), [&](const DartClass* supertype) { return fields.contains({ supertype, offset }); }))
+			gettersOfClass[type].push_back({ "get " + name(offset) + ";" });
+	return gettersOfClass;
+}
 
 std::map<const DartClass*, std::vector<DartCode>> AbstractMembers(const std::unordered_map<const DartFunction*, FunctionCode>& codeOfFunction, const std::vector<DartClass*>& classes, const MixinMembers& mixinMembers) {
 	std::map<CalledMember, int> callerCounts;
-	const std::function<void(const FunctionCode&, const DartClass*)> addCaller = [&](const FunctionCode& code, const DartClass* classWithoutCode) {
+	forEachCode(codeOfFunction, mixinMembers, [&](const FunctionCode& code, const DartClass* classWithoutCode) {
 		for (const auto& [type, name] : code.calledMembers)
 			++callerCounts[{ type == classWithoutCode ? type->Mixin() : type, name }];
-		for (const auto& closure : code.closures)
-			addCaller(closure, classWithoutCode);
-	};
-	for (const auto& [dartFn, code] : codeOfFunction)
-		addCaller(code, mixinMembers.replacedFunctions.contains(dartFn) ? &dartFn->Class() : nullptr);
+	});
 	auto declared = mixinMembers.declaredMembers;
 	std::map<const DartClass*, std::vector<DartCode>> membersOfClass;
 	std::vector<std::pair<std::vector<const DartClass*>, std::string>> typesAndNames;

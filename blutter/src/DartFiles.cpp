@@ -665,11 +665,11 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		for (auto& dartClass : dartFile.classes)
 			if (dartClass.classOfFields != nullptr)
 				addFieldsAndMixinMembers(dartClass, fieldsOfClass.at(dartClass.classOfFields), mixinMembers);
-	const auto abstractMembers = AbstractMembers(codeOfFunction, app.classes, mixinMembers);
-	for (auto& dartFile : dartFiles)
-		for (auto& dartClass : dartFile.classes)
-			if (const auto members = abstractMembers.find(dartClass.classOfFields); members != abstractMembers.end())
-				std::ranges::copy(members->second, std::back_inserter(dartClass.declarations));
+	for (const auto& membersOfClass : { AbstractFieldGetters(codeOfFunction, mixinMembers), AbstractMembers(codeOfFunction, app.classes, mixinMembers) })
+		for (auto& dartFile : dartFiles)
+			for (auto& dartClass : dartFile.classes)
+				if (const auto members = membersOfClass.find(dartClass.classOfFields); members != membersOfClass.end())
+					std::ranges::copy(members->second, std::back_inserter(dartClass.declarations));
 	const auto aliasedClasses = classesNamedByTypedef(codes, dartFiles);
 	for (auto& [_, dartLib, dartClasses] : dartFiles) {
 		DartClassSource aliases;

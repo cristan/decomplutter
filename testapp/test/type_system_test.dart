@@ -204,6 +204,10 @@ void main() {
     expect(interfaceMethodWithOneImplementation(neverConstant('color'))(SavedPreferences({'theme': 'dark'})), 'default');
   });
 
+  test('field that a mixin reads from its class', () {
+    expect(mixinMethod('LocalSend'), 'Hello, LocalSend');
+  });
+
   test('puts the scheme of a web address before another address', () {
     expect(getterOfSdkInterface('://localsend.org')(Uri.parse('https://github.com/localsend/localsend')), 'https://localsend.org');
   });
