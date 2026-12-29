@@ -130,7 +130,7 @@ def cmake_dart(info: DartLibInfo, target_dir: str):
         pos = content.find("-std=c++")
         cpp_std = content[pos+8:pos+10]
     
-    # On windows, need developer command prompt for x64 (can check with "cl" command)
+    # On Windows, this needs the settings of windows_build.load_compiler_settings
     # create dartsdk/vx.y.z/CMakefile.list
     with open(CMAKE_TEMPLATE_FILE, 'r') as f:
         code = f.read()

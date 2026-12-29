@@ -172,6 +172,11 @@ def build_and_run(input: BlutterInput):
         print(f'Blutter source is newer than {input.blutter_file}, rebuilding')
         input.rebuild_blutter = True
 
+    if os.name == 'nt' and (not os.path.isfile(input.blutter_file) or input.rebuild_blutter or input.create_vs_sln):
+        from windows_build import install_icu, load_compiler_settings
+        load_compiler_settings()
+        install_icu()
+
     if not os.path.isfile(input.blutter_file) or input.rebuild_blutter:
         # before fetch and build, check the existence of compiled library first
         #   so the src and build directories can be deleted
@@ -192,8 +197,7 @@ def build_and_run(input: BlutterInput):
         dbg_output_path = os.path.abspath(os.path.join(input.outdir, 'out'))
         dbg_cmd_args = f'-i {input.libapp_path} -o {dbg_output_path}'
 
-        vscmd_ver = os.getenv('VSCMD_VER')
-        assert vscmd_ver is not None, "Need run blutter in Visual Studio Develeper console"
+        vscmd_ver = os.environ['VSCMD_VER']
         if vscmd_ver.startswith('18.'):
             generator = 'Visual Studio 18 2026'
         elif vscmd_ver.startswith('17.'):
