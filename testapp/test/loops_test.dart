@@ -11,6 +11,10 @@ void main() {
     expect([whileLoop(7), whileLoop(107), whileLoop(9223372036854775807)], [1, 3, 19]);
   });
 
+  test('while loop after a while loop that changes the same variable', () {
+    expect([whileLoopAfterWhileLoop(5), whileLoopAfterWhileLoop(-355), whileLoopAfterWhileLoop(355)], [false, false, true]);
+  });
+
   test('counts how often a number can be halved, dropping decimals, until it is zero or less', () {
     expect([doWhileLoop(-1), doWhileLoop(443)], [1, 9]);
   });

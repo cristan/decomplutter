@@ -499,7 +499,7 @@ void BodyEmitter::writeAssignments(int from, int to, std::vector<DartStatement>&
 	auto pending = joinedValuesWhere([&](int join) { return join == to; });
 	const auto assignmentOf = [&](SsaValue* value) -> const auto& { return values.Joined().VariableOf(value).assignmentAfterBlock.at(from); };
 	std::erase_if(pending, [&](SsaValue* value) { return assignmentOf(value).value.text == DartText(); });
-	const bool isDeclaration = isLoopEnteredFromOnePlace(to) && !cfg.Dominates(to, from);
+	const bool isDeclaration = isLoopEnteredFromOnePlace(to) && !cfg.Dominates(to, from) && !isWrittenAfterOpenLoop(to);
 	while (!pending.empty()) {
 		const auto next = std::ranges::find_if(pending, [&](SsaValue* value) {
 			return std::ranges::none_of(pending, [&](SsaValue* other) { return other != value && assignmentOf(other).consumed.joinedValues.contains(value); });

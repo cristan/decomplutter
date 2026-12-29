@@ -57,6 +57,17 @@ int whileLoop(int number) {
 }
 
 @neverInline
+bool whileLoopAfterWhileLoop(int longitude) {
+  while (longitude < -180) {
+    longitude += 360;
+  }
+  while (longitude > 180) {
+    longitude -= 360;
+  }
+  return longitude < 0;
+}
+
+@neverInline
 int doWhileLoop(int number) {
   var steps = 0;
   do {
@@ -291,6 +302,7 @@ void exerciseLoops() {
   use(forLoopOverIndexes(unknown()));
   use(forLoopAddingDoubles(unknown(), unknown(), unknown()));
   use(whileLoop(unknown()));
+  use(whileLoopAfterWhileLoop(unknown()));
   use(doWhileLoop(unknown()));
   use(breakOutOfLoop(unknown()));
   use(continueInLoop(unknown()));
