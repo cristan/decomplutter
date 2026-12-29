@@ -40,6 +40,8 @@ struct List {
 struct ListElement {
 	A64::Register arrReg;
 	ListIndex index;
+	// Whether the instruction can load or store a field of another class instead.
+	bool mayBeField;
 };
 
 struct TypedDataElement {
@@ -184,10 +186,6 @@ intptr_t offsetInObject(uint32_t offsetFromTaggedPointer) {
 	return (int32_t)offsetFromTaggedPointer + dart::kHeapObjectTag;
 }
 
-bool isListElement(const ArrayOp& arrayOp) {
-	return arrayOp.arrType == ArrayOp::List && arrayOp.size == dart::kCompressedWordSize;
-}
-
 bool storesField(const FunctionInstructions& code, const ILInstr* il, const SsaValue* object, intptr_t offset) {
 	const auto* store = il->Kind() == ILInstr::StoreField ? static_cast<const StoreFieldInstr*>(il) : nullptr;
 	return store != nullptr && offsetInObject(store->offset) == offset && code.ValueReadAt(store->Start(), store->objReg) == object;
@@ -237,28 +235,12 @@ public:
 	}
 
 	std::optional<ListAccess> AccessBy(ILInstr* il) const {
-		switch (il->Kind()) {
-		case ILInstr::LoadArrayElement: {
-			auto* load = static_cast<LoadArrayElementInstr*>(il);
-			return isListElement(load->arrayOp) ? accessAt(il, load->arrReg, indexOf(il, load->idx, load->arrayOp.hasSmiIndex)) : typedDataAccessBy(il);
-		}
-		case ILInstr::StoreArrayElement: {
-			auto* store = static_cast<StoreArrayElementInstr*>(il);
-			return isListElement(store->arrayOp) ? accessAt(il, store->arrReg, indexOf(il, store->idx, store->arrayOp.hasSmiIndex)) : typedDataAccessBy(il);
-		}
-		case ILInstr::LoadField: {
-			auto* load = static_cast<LoadFieldInstr*>(il);
-			const auto access = !load->dstReg.IsDecimal() ? accessAtOffset(il, load->objReg, offsetInObject(load->offset), load->size) : std::nullopt;
-			return access ? access : typedDataAccessBy(il);
-		}
-		case ILInstr::StoreField: {
-			auto* store = static_cast<StoreFieldInstr*>(il);
-			const auto access = !store->valReg.IsDecimal() ? accessAtOffset(il, store->objReg, offsetInObject(store->offset), store->size) : std::nullopt;
-			return access ? access : typedDataAccessBy(il);
-		}
-		default:
-			return std::nullopt;
-		}
+		const auto element = elementAccessedBy(il);
+		const auto access = element ? accessAt(il, element->arrReg, element->index) : std::nullopt;
+		// Another class can have a field at this offset,
+		// so a check, a growable list or another access has to show that the object is an array.
+		const bool isArray = access && (!element->mayBeField || access->list.dataLoad != nullptr || access->check || isArrayAt(access->array, il->Start()));
+		return isArray ? access : typedDataAccessBy(il);
 	}
 
 	std::optional<CharacterRead> CharacterReadAfter(int block) const {
@@ -291,7 +273,7 @@ public:
 	}
 
 	std::optional<InlinedAdd> InlinedAddEndingAt(ILInstr* il) const {
-		const auto element = elementStoredBy(il);
+		const auto element = storedRegister(il) ? elementAccessedBy(il) : std::nullopt;
 		SsaValue* array = element ? code.ValueReadAt(il->Start(), element->arrReg) : nullptr;
 		auto* dataLoad = dataLoadOf(array);
 		if (dataLoad == nullptr)
@@ -394,23 +376,15 @@ private:
 		for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block)
 			if (const auto found = IndexCheckAndListAtEndOf(block))
 				checkAddrs[found->second.object].push_back(found->first.compare->Start());
-		const auto addArrayAccess = [&](const ILInstr* il, A64::Register arrReg) { arrayAccessAddrs[code.ValueReadAt(il->Start(), arrReg)].push_back(il->Start()); };
 		// A growable list's last field is where an array has its first element.
-		const auto isAfterCheck = [&](const ILInstr* il, A64::Register objReg, uint32_t offset) {
-			const auto checks = checkAddrs.find(code.ValueReadAt(il->Start(), objReg));
-			return checks != checkAddrs.end() && offsetInObject(offset) > dart::GrowableObjectArray::data_offset()
+		const auto isAfterCheck = [&](const ILInstr* il, const ListElement& element) {
+			const auto checks = checkAddrs.find(code.ValueReadAt(il->Start(), element.arrReg));
+			return checks != checkAddrs.end() && element.index.constant > 0
 				&& std::ranges::any_of(checks->second, [&](uint64_t checkAddr) { return code.AlwaysRunsBefore(checkAddr, il->Start()); });
 		};
-		for (const auto& il : code.All()) {
-			if (const auto* load = code.InstructionOfKindAt<LoadArrayElementInstr>(il->Start(), ILInstr::LoadArrayElement); load != nullptr && isListElement(load->arrayOp))
-				addArrayAccess(il, load->arrReg);
-			else if (const auto* store = code.InstructionOfKindAt<StoreArrayElementInstr>(il->Start(), ILInstr::StoreArrayElement); store != nullptr && isListElement(store->arrayOp))
-				addArrayAccess(il, store->arrReg);
-			else if (const auto* fieldLoad = code.InstructionOfKindAt<LoadFieldInstr>(il->Start(), ILInstr::LoadField); fieldLoad != nullptr && isAfterCheck(il, fieldLoad->objReg, fieldLoad->offset))
-				addArrayAccess(il, fieldLoad->objReg);
-			else if (const auto* fieldStore = code.InstructionOfKindAt<StoreFieldInstr>(il->Start(), ILInstr::StoreField); fieldStore != nullptr && isAfterCheck(il, fieldStore->objReg, fieldStore->offset))
-				addArrayAccess(il, fieldStore->objReg);
-		}
+		for (const auto& il : code.All())
+			if (const auto element = elementAccessedBy(il); element && (!element->mayBeField || isAfterCheck(il, *element)))
+				arrayAccessAddrs[code.ValueReadAt(il->Start(), element->arrReg)].push_back(il->Start());
 	}
 
 	// On other paths, the object can be a growable list instead.
@@ -460,14 +434,36 @@ private:
 		return load != nullptr && offsetInObject(load->offset) == dart::GrowableObjectArray::data_offset() ? load : nullptr;
 	}
 
-	std::optional<ListElement> elementStoredBy(const ILInstr* store) const {
-		if (store->Kind() == ILInstr::StoreArrayElement) {
-			const auto* elementStore = static_cast<const StoreArrayElementInstr*>(store);
-			return isListElement(elementStore->arrayOp) ? std::optional(ListElement{ elementStore->arrReg, indexOf(store, elementStore->idx, elementStore->arrayOp.hasSmiIndex) }) : std::nullopt;
+	// Returns the list element that the instruction loads or stores if its object is an array.
+	std::optional<ListElement> elementAccessedBy(ILInstr* il) const {
+		const auto atIndex = [&](A64::Register arrReg, const VarStorage& index, const ArrayOp& arrayOp) {
+			const bool isElement = arrayOp.arrType == ArrayOp::List && arrayOp.size == dart::kCompressedWordSize;
+			return isElement ? std::optional(ListElement{ arrReg, indexOf(il, index, arrayOp.hasSmiIndex), false }) : std::nullopt;
+		};
+		const auto atOffset = [&](A64::Register arrReg, intptr_t offset, uint32_t size, A64::Register reg) {
+			const intptr_t offsetInElements = offset - dart::Array::data_offset();
+			return offsetInElements >= 0 && size == dart::kCompressedWordSize && !reg.IsDecimal() ? std::optional(ListElement{ arrReg, { {}, nullptr, offsetInElements / dart::kCompressedWordSize }, true }) : std::nullopt;
+		};
+		switch (il->Kind()) {
+		case ILInstr::LoadArrayElement: {
+			auto* load = static_cast<LoadArrayElementInstr*>(il);
+			return atIndex(load->arrReg, load->idx, load->arrayOp);
 		}
-		const auto* fieldStore = store->Kind() == ILInstr::StoreField ? static_cast<const StoreFieldInstr*>(store) : nullptr;
-		const auto offset = fieldStore != nullptr ? offsetInObject(fieldStore->offset) - dart::Array::data_offset() : -1;
-		return offset >= 0 && fieldStore->size == dart::kCompressedWordSize && !fieldStore->valReg.IsDecimal() ? std::optional(ListElement{ fieldStore->objReg, { {}, nullptr, offset / dart::kCompressedWordSize } }) : std::nullopt;
+		case ILInstr::StoreArrayElement: {
+			auto* store = static_cast<StoreArrayElementInstr*>(il);
+			return atIndex(store->arrReg, store->idx, store->arrayOp);
+		}
+		case ILInstr::LoadField: {
+			auto* load = static_cast<LoadFieldInstr*>(il);
+			return atOffset(load->objReg, offsetInObject(load->offset), load->size, load->dstReg);
+		}
+		case ILInstr::StoreField: {
+			auto* store = static_cast<StoreFieldInstr*>(il);
+			return atOffset(store->objReg, offsetInObject(store->offset), store->size, store->valReg);
+		}
+		default:
+			return std::nullopt;
+		}
 	}
 
 	// After `if (list.isEmpty)`, the new length is a constant but the old one is read from the list, so any constant is accepted.
@@ -544,15 +540,6 @@ private:
 		growth.growCall = growCallIn(*growBlock, list);
 		growth.capacityCompare = branch->compare;
 		return growth;
-	}
-
-	// Another class can have a field at this offset,
-	// so a check, a growable list or another access has to show that the object is an array.
-	std::optional<ListAccess> accessAtOffset(ILInstr* il, A64::Register objReg, intptr_t offset, uint32_t size) const {
-		if (size != dart::kCompressedWordSize || offset < dart::Array::data_offset())
-			return std::nullopt;
-		const auto access = accessAt(il, objReg, { {}, nullptr, (offset - dart::Array::data_offset()) / dart::kCompressedWordSize });
-		return access && (access->list.dataLoad != nullptr || access->check || isArrayAt(access->array, il->Start())) ? access : std::nullopt;
 	}
 
 	std::optional<ListAccess> accessAt(ILInstr* il, A64::Register arrReg, const ListIndex& index) const {
