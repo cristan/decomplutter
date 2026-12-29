@@ -209,6 +209,45 @@ static void shareArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsA
 	}
 }
 
+struct CallOnReceiver {
+	const ILInstr* call;
+	ArgumentsInRegisters* passed;
+};
+
+// Groups calls on the same object with the first of them, which runs before the others on every path.
+static std::vector<std::vector<ArgumentsInRegisters*>> callsGroupedByFirst(const std::vector<CallOnReceiver>& callsOnReceiver, const FunctionCfg& cfg)
+{
+	const auto runsBefore = [&](const ILInstr* first, const ILInstr* second) {
+		const int firstBlock = cfg.BlockOf(first->Start()), secondBlock = cfg.BlockOf(second->Start());
+		return firstBlock == secondBlock ? first->Start() < second->Start() : cfg.Dominates(firstBlock, secondBlock);
+	};
+	std::map<const ILInstr*, std::vector<ArgumentsInRegisters*>> callsByFirst;
+	for (const auto& [call, passed] : callsOnReceiver) {
+		const ILInstr* first = call;
+		for (const auto& other : callsOnReceiver)
+			if (runsBefore(other.call, first))
+				first = other.call;
+		callsByFirst[first].push_back(passed);
+	}
+	const auto groups = callsByFirst | std::views::values;
+	return { groups.begin(), groups.end() };
+}
+
+// Calls with one offset on the same object run the same method, so they pass equally many arguments.
+static void shareArgumentCountsOnReceiver(const std::vector<ArgumentsInRegisters*>& callsOnReceiver)
+{
+	for (const auto& order : argumentRegisterOrders()) {
+		std::set<int> indexes;
+		for (const auto* call : callsOnReceiver)
+			indexes.insert((call->*order.indexesWithArgument).begin(), (call->*order.indexesWithArgument).end());
+		const int max = std::ranges::min(callsOnReceiver | std::views::transform(order.maxArguments));
+		for (auto* call : callsOnReceiver) {
+			call->*order.indexesWithArgument = indexes;
+			call->*order.maxArguments = max;
+		}
+	}
+}
+
 static void intersectArgumentCounts(const std::vector<ArgumentsInRegisters*>& callsAtOffset)
 {
 	std::vector<ArgumentsInRegisters*> callsWithoutDoubles;
@@ -242,6 +281,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 	};
 	std::unordered_map<uint64_t, ArgumentsInRegisters> argumentsOfDispatchCall;
 	std::unordered_map<int64_t, std::vector<ArgumentsInRegisters*>> callsAtOffset;
+	std::vector<std::vector<ArgumentsInRegisters*>> callsOfSameMethod;
 	std::vector<HeldArgument> heldSinceEntry;
 	std::set<ArgumentsInRegisters*> passingOnStackWithoutDescriptor;
 	std::set<DartFunction*> calledFunctionsWithoutAnalysis;
@@ -263,6 +303,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 		const SsaReachingDefs noReachingDefs;
 		const FunctionInstructions code(cfg, *data, noReachingDefs);
 		std::optional<FrameValues> frameValues;
+		std::map<std::pair<int64_t, uint64_t>, std::vector<CallOnReceiver>> callsOnReceiver;
 		for (const auto& il : data->il_insns) {
 			auto* callee = il->Kind() == ILInstr::Call ? static_cast<CallInstr*>(il.get())->GetFunction() : nullptr;
 			const bool isDartCall = il->Kind() == ILInstr::GdtCall || (callee != nullptr && !callee->IsStub());
@@ -291,6 +332,9 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 				if (!frameValues)
 					frameValues.emplace(code);
 				registersWithoutArgument = frameValues->RegistersWithoutArgumentOf(il.get());
+				const auto receiver = frameValues->ValueAtCall(il.get(), A64::Register::R1);
+				if (receiver && code.ArgumentsDescriptor(il.get()) == dart::Array::null() && !code.HasStackArguments(il.get()))
+					callsOnReceiver[{ static_cast<GdtCallInstr*>(il.get())->Offset(), *receiver }].push_back({ il.get(), &passed });
 			}
 			for (const auto& [registers, maxArguments, indexesWithArgument] : argumentRegisterOrders()) {
 				for (int index = 0; index < (int)registers.size(); ++index) {
@@ -339,6 +383,8 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			if (callee != nullptr && code.HasStackArguments(il.get()) && ArgumentsDescriptorIn(code.ConstantReadAt(il->Start(), A64::Register::R4)) == dart::Array::null())
 				passingOnStackWithoutDescriptor.insert(&passed);
 		}
+		for (const auto& calls : callsOnReceiver | std::views::values)
+			std::ranges::copy(callsGroupedByFirst(calls, cfg), std::back_inserter(callsOfSameMethod));
 	}
 	const auto removeArgumentsCallersLack = [&] {
 		for (bool changed = true; changed; ) {
@@ -394,6 +440,7 @@ std::unordered_map<uint64_t, ArgumentsInRegisters> DartDumper::findRegisterParam
 			if (!app.DispatchTable().MayRunUnrelatedMethodsAt(offset))
 				shareArgumentCounts(calls);
 	};
+	std::ranges::for_each(callsOfSameMethod, shareArgumentCountsOnReceiver);
 	shareCountsAtOffsets();
 	for (const auto& [passed, leftovers] : leftoversOfCall)
 		if (passed->MinInCpuRegisters() <= leftovers.firstIndex && areCertain(leftovers))

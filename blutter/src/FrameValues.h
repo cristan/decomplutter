@@ -18,9 +18,10 @@ public:
 	// Returns registers not written since the class id load whose value is read after the call.
 	// Dart's compiler copies such an argument after that load.
 	std::set<int> RegistersWithoutArgumentOf(const ILInstr* call) const;
+	// Equal numbers mean the same value: a parameter's index, or the address of the first instruction that copied it.
+	std::optional<uint64_t> ValueAtCall(const ILInstr* call, A64::Register reg) const;
 
 private:
-	// Equal numbers mean the same value: a parameter's index, or the address of the first instruction that copied it.
 	using CopiedValues = std::map<Var, uint64_t>;
 
 	const FunctionInstructions& code;

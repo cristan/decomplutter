@@ -130,6 +130,13 @@ bool FrameValues::hasUnusedNonArgumentRegister(bool isDecimal) const {
 	return false;
 }
 
+std::optional<uint64_t> FrameValues::ValueAtCall(const ILInstr* call, A64::Register reg) const {
+	const int block = code.BlockOf(call->Start());
+	const auto values = valuesAfter(valuesAtStartOfBlock[block], code.Cfg().Blocks()[block].startAddr, call->Start());
+	const auto value = values.find(RegVar((int)reg));
+	return value != values.end() ? std::optional(value->second) : std::nullopt;
+}
+
 std::set<int> FrameValues::RegistersWithoutArgumentOf(const ILInstr* call) const {
 	const int block = code.BlockOf(call->Start());
 	const uint64_t blockStart = code.Cfg().Blocks()[block].startAddr;

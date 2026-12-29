@@ -65,6 +65,13 @@ double areaOfTwoCopies(Shape shape, Shape copy) {
 }
 
 @neverInline
+double areaCalledTwice(Shape shape, String margin) {
+  final hasMargin = margin.isNotEmpty;
+  final area = shape.area();
+  return hasMargin ? area + shape.area() : area;
+}
+
+@neverInline
 String inheritedMethodCall(double side) => Square(side).describe();
 
 @neverInline
@@ -582,6 +589,7 @@ void exerciseTypeSystem() {
   use(portOfServer(WebServer(), unknown()));
   use(portOfServer(ConfiguredServer(unknown()), unknown()));
   use(areaOfTwoCopies(unknown(), unknown()));
+  use(areaCalledTwice(unknown(), unknown()));
   use(Square(unknown()).prismVolume(unknown()));
   use(inheritedMethodCall(unknown()));
   use(constantWithZeroDouble(unknown(), unknown()));
