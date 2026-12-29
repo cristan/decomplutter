@@ -16,7 +16,7 @@ Tell each agent not to wait with `sleep`: put the next step in the same command,
 3. Run `/code-review high only the uncommitted change, not the unpushed commits before it`. Fix only bugs that happen in a real app, or that take no extra code to fix.
 
 Then do the rest yourself:
-- Read the diff before you commit.
+- Before you commit, read only what changed since the code review.
 - In parallel with the commit, set this session's title to `/go: ` and the run's biggest results so far in a few words. Don't look anything up for it.
 - After a round's last commit, pull with rebase and push everything on `main` except that round and the one before it.
 - Before the next round, check the GitHub Actions results of the last push that has finished. If something failed, fix that first. Ignore cancelled jobs.
