@@ -400,7 +400,7 @@ std::optional<int64_t> ValueTypes::AssignedInt(SsaValue* joinedValue, const SsaV
 
 std::string ValueTypes::ConstantIntAt(uint64_t addr, A64::Register reg, SsaValue* value, int64_t constant) {
 	const auto number = std::to_string(constant);
-	if (constant == 0 || constant % 2 != 0 || !dart::Smi::IsValid(constant >> dart::kSmiTagSize))
+	if (constant == 0 || !CanBeTaggedSmi(constant))
 		return number;
 	const auto membersCalledBy = [&](const GdtCallInstr* call) { return MembersCalledBy(call); };
 	auto evidence = EvidenceOfArgument(code.InstructionAt(addr), (int)reg, membersCalledBy, decompilationContext);

@@ -342,8 +342,12 @@ int bigIntToIntPlusSign(BigInt a) => a.toInt() + a.sign;
 @neverInline
 int randomInt(int seed, int max) => Random(seed).nextInt(max);
 
+@neverInline
+int checkTimestamp(int value) => RangeError.checkValueInInterval(value, -8640000000000000000, 8640000000000000000, 'timestamp');
+
 @entryPoint
 void exerciseMath() {
+  use(checkTimestamp(unknown()));
   use(intAddition(unknown(), unknown()));
   use(intSubtraction(unknown(), unknown()));
   use(intMultiplication(unknown(), unknown()));

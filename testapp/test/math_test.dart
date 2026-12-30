@@ -4,6 +4,12 @@ import 'package:testapp/features/math.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('large even integer arguments', () {
+    expect(checkTimestamp(-8640000000000000000), -8640000000000000000);
+    expect(checkTimestamp(8640000000000000000), 8640000000000000000);
+    expect(() => checkTimestamp(-8640000000000000001), throwsA(isA<RangeError>()));
+  });
+
   test('constant that is a double on one path and an int on the other', () {
     expect(timesDoubleOrInt(0.5, neverConstant(true)), 0.45);
     expect(timesDoubleOrInt(0.5, neverConstant(false)), 0.5);

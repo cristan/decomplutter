@@ -11,6 +11,7 @@
 #include "DartFunction.h"
 #include "DecompilationContext.h"
 #include "FieldTypes.h"
+#include "IntCalculation.h"
 #include "StackParams.h"
 #include "TypeArguments.h"
 #include "UnboxedInts.h"
@@ -457,10 +458,12 @@ std::optional<Expression> CallArguments::argumentValue(SsaValue* value, std::opt
 	if (auto argument = values.ObjectValue(value, consumed))
 		return argument;
 	const auto number = Immediate(code.LoadedConstant(value));
-	const bool isEven = number && *number % 2 == 0;
-	if (!number || (isEven && number != 0 && !holdsUnboxedInt))
+	if (!number)
 		return std::nullopt;
-	return literal(std::to_string(isEven && holdsUnboxedInt == false ? *number >> dart::kSmiTagSize : *number));
+	const bool mayBeTagged = CanBeTaggedSmi(*number);
+	if ((mayBeTagged && *number != 0 && !holdsUnboxedInt) || (!mayBeTagged && holdsUnboxedInt == false))
+		return std::nullopt;
+	return literal(std::to_string(holdsUnboxedInt == false ? *number >> dart::kSmiTagSize : *number));
 }
 
 std::optional<Expression> CallArguments::registerArgument(ILInstr* call, A64::Register reg, Consumed& consumed) {
