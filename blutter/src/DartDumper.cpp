@@ -313,7 +313,6 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 std::unordered_map<const DartFunction*, FunctionCode> DartDumper::codeWrittenByProcesses(const std::vector<DartFunction*>& functions, DecompilationContext& context,
 	const std::function<std::optional<FunctionDeclaration>(DartFunction&, const SignatureClues&)>& declarationOf)
 {
-	constexpr size_t processCount = 4;
 	const auto bytesOfProcess = resultsOfProcesses(processCount, [&](size_t process) {
 		FunctionCodeBytes codes;
 		for (size_t i = process; i < functions.size(); i += processCount)
