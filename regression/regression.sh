@@ -65,11 +65,11 @@ export -f run_apps
 
 if [ ! -d "$buildsDir/before-checkout" ]; then
 	git -C "$mainCheckout" worktree add --force --detach "$buildsDir/before-checkout" "$head" > /dev/null
-	ln -s "$mainCheckout/packages" "$buildsDir/before-checkout/packages"
-	ln -s "$mainCheckout/packages" "$buildsDir/after-checkout/packages"
 fi
+mkdir -p "$mainCheckout"/{packages,dartsdk}
+for side in before after; do ln -sfn "$mainCheckout"/{packages,dartsdk} "$buildsDir/$side-checkout"; done
 git -C "$buildsDir/before-checkout" checkout -q --detach "$head"
-rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ "$checkout"/{blutter,scripts,*.py} "$buildsDir/after-checkout"
+rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ --include /blutter --include /scripts --include '/*.py' --exclude '/*' "$checkout/" "$buildsDir/after-checkout"
 
 for side in before after; do
 	hash=$(source_hash "$buildsDir/$side-checkout")

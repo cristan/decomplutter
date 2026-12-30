@@ -428,12 +428,12 @@ private:
 	}
 
 	std::optional<bool> isUnboxedInt(ILInstr* call, const RegisterRead& read, const Part& part) const {
-		const auto parameter = std::ranges::find(member.parameters, part.text, &SourceClass::Parameter::name);
 		auto* callee = calledFunction(call);
-		if (part.kind == Part::Argument && parameter != member.parameters.end() && !parameter->isInt)
-			return false;
 		const bool isInRegister = read.addr == call->Start();
-		return callee != nullptr && isInRegister ? callee->ArgumentsFromCallers().intEvidence[(int)read.reg].IsUnboxed() : std::nullopt;
+		if (const auto isUnboxed = callee != nullptr && isInRegister ? callee->ArgumentsFromCallers().intEvidence[(int)read.reg].IsUnboxed() : std::nullopt)
+			return isUnboxed;
+		const auto parameter = std::ranges::find(member.parameters, part.text, &SourceClass::Parameter::name);
+		return part.kind == Part::Argument && parameter != member.parameters.end() && !parameter->isInt ? std::optional(false) : std::nullopt;
 	}
 
 	// Returns nothing for an even number other than 0 when it isn't known whether it is the int itself or a Smi, twice the int.

@@ -4,6 +4,7 @@
 #include "DartLoader.h"
 #include "DartClassNames.h"
 #include "DartLiterals.h"
+#include "sdk_reader/DartSource.h"
 PRAGMA_WARNING(push, 0)
 #include <vm/field_table.h>
 #include <vm/heap/safepoint.h>
@@ -115,9 +116,9 @@ DartLibrary* DartApp::addLibrary(const dart::Library& library)
 	return lib;
 }
 
-void DartApp::RestoreNames(const std::filesystem::path& sourceClasses)
+void DartApp::RestoreNames(const source::DartSource& source)
 {
-	restoredNames = RestoreObfuscatedNames(sourceClasses);
+	restoredNames = RestoreObfuscatedNames(source);
 }
 
 std::string DartApp::RestoredName(const std::string& name) const
@@ -360,12 +361,12 @@ void DartApp::loadFieldsFromHeap()
 	}
 }
 
-void DartApp::LoadSourceClasses(const std::filesystem::path& path)
+void DartApp::LoadSourceClasses(const source::DartSource& source)
 {
-	sourceClasses = readSourceClasses(path);
-	auto sourceNames = readSourceNames(path);
+	sourceClasses = sourceClassesOf(source);
 	for (auto* dartLib : libs)
-		dartLib->sourceNames = std::move(sourceNames[dartLib->url]);
+		if (const auto* library = source.LibraryAt(dartLib->url))
+			dartLib->sourceNames = library->names;
 	for (auto* dartCls : classes) {
 		if (dartCls == nullptr)
 			continue;
@@ -419,7 +420,7 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 	}
 }
 
-void DartApp::LoadInlinedMembers(const std::filesystem::path& path)
+void DartApp::LoadInlinedMembers(const source::DartSource& source)
 {
 	using Part = InlinedMember::Part;
 	const std::function<bool(Part&)> findClasses = [&](Part& part) {
@@ -442,7 +443,7 @@ void DartApp::LoadInlinedMembers(const std::filesystem::path& path)
 	std::unordered_set<std::string> functionNames;
 	for (const auto* dartFn : AllFunctions())
 		functionNames.insert(dartFn->Name());
-	for (auto& member : readInlinedMembers(path)) {
+	for (auto& member : inlinedMembersOf(source)) {
 		const auto* privateCall = member.PrivateCall();
 		if (privateCall != nullptr && !functionNames.contains(privateCall->member.name))
 			continue;

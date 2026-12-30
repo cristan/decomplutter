@@ -32,15 +32,30 @@ FetchContent_Declare(capstone
 	URL https://github.com/capstone-engine/capstone/archive/refs/tags/5.0.9.tar.gz
 	URL_HASH SHA256=0619da31af08152600af95c481527ef6d756c0a8404fca7544a4fdf6dfc2c0f9
 )
-FetchContent_MakeAvailable(capstone)
+# Both have a CMakeLists.txt that builds more than the parser, so SOURCE_SUBDIR names a folder without one.
+FetchContent_Declare(tree_sitter
+	URL https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.27.3.tar.gz
+	URL_HASH SHA256=4aa0c32f52ea3088a26e96caded6c663ff8f10069a0e11011f15f320c0e0e0d7
+	SOURCE_SUBDIR lib
+)
+FetchContent_Declare(tree_sitter_dart
+	URL https://github.com/nielsenko/tree-sitter-dart/archive/refs/tags/v0.3.0.tar.gz
+	URL_HASH SHA256=de1929255e0d8782fe7c638f78e83c231c4ad0703b844ce60b105c058bd7e75d
+	SOURCE_SUBDIR src
+)
+FetchContent_MakeAvailable(capstone tree_sitter tree_sitter_dart)
+add_library(dart_parser STATIC ${tree_sitter_SOURCE_DIR}/lib/src/lib.c ${tree_sitter_dart_SOURCE_DIR}/src/parser.c ${tree_sitter_dart_SOURCE_DIR}/src/scanner.c)
+set_target_properties(dart_parser PROPERTIES C_STANDARD 11)
+target_include_directories(dart_parser PUBLIC ${tree_sitter_SOURCE_DIR}/lib/include PRIVATE ${tree_sitter_SOURCE_DIR}/lib/src)
 
 # Add source to this project's executable.
 set(SRCDIR "src")
 include(sourcelist.cmake)
 list(TRANSFORM SRCS PREPEND "${SRCDIR}/")
 add_executable(${BINNAME} ${SRCS})
+target_include_directories(${BINNAME} PRIVATE ${SRCDIR})
 
-target_link_libraries(${BINNAME} PRIVATE ${DARTLIB} capstone_static)
+target_link_libraries(${BINNAME} PRIVATE ${DARTLIB} capstone_static dart_parser)
 
 if (MSVC)
 	# Dart 3.13's regexp references ICU (UnicodeSet/UnicodeString and u_* property APIs).

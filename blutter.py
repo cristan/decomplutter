@@ -10,8 +10,7 @@ import sys
 import zipfile
 import tempfile
 
-from dartvm_fetch_build import DartLibInfo
-from source_classes import source_classes_file
+from dartvm_fetch_build import DartLibInfo, checkout_flutter, checkout_sdk_lib, flutter_checkout_dir
 
 CMAKE_CMD = "cmake"
 NINJA_CMD = "ninja"
@@ -160,6 +159,21 @@ def names_flutter_libraries(libapp_path: str) -> bool:
     with open(libapp_path, 'rb') as f:
         return b'package:flutter/src/widgets/framework.dart' in f.read()
 
+def source_options(dart_info: DartLibInfo, flutter_commits: list[str] | None) -> list[str]:
+    """Returns the options that tell blutter where the source of the Dart SDK and Flutter is, after downloading it."""
+    try:
+        options = ['--dart-sdk-lib', checkout_sdk_lib(dart_info)]
+    except subprocess.CalledProcessError:
+        print("Without the Dart SDK's source, dart/ has names such as field_c")
+        return []
+    if flutter_commits is None:
+        return options
+    for commit in sorted(flutter_commits, key=lambda commit: not os.path.exists(flutter_checkout_dir(commit))):
+        if flutter_dir := checkout_flutter(commit):
+            return [*options, '--flutter', flutter_dir]
+    print("Without Flutter's source, dart/ has names such as field_c")
+    return options
+
 def newest_mtime(directory: str):
     return max(os.path.getmtime(os.path.join(root, filename))
                for root, _, filenames in os.walk(directory)
@@ -222,11 +236,9 @@ def build_and_run(input: BlutterInput):
             cmake_blutter(input)
             assert os.path.isfile(input.blutter_file), "Build complete but cannot find Blutter binary: " + input.blutter_file
 
-        classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
-
         # execute blutter    
         subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
-                       + (['--source-classes', classes_file] if classes_file else []), check=True)
+                       + source_options(input.dart_info, input.flutter_commits if names_flutter_libraries(input.libapp_path) else None), check=True)
 
 def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
     version, os_name, arch = dart_version.split('_')

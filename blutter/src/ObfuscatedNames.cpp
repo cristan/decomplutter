@@ -1,9 +1,8 @@
 #include "pch.h"
 #include "ObfuscatedNames.h"
 #include "CodeAnalyzer.h"
-#include <fstream>
+#include "sdk_reader/DartSource.h"
 #include <map>
-#include <sstream>
 #include <tuple>
 #include <unordered_set>
 #include <vm/symbols.h>
@@ -11,6 +10,7 @@
 namespace {
 
 struct NativeFunction {
+	// Empty for a top-level function, and when several classes have a function with the native name.
 	std::string className;
 	std::string name;
 	std::vector<std::string> namedParameters;
@@ -21,19 +21,27 @@ using NativeFunctions = std::map<std::tuple<std::string, std::string, bool>, Nat
 
 using RestoredNames = std::unordered_map<std::string, std::string>;
 
-NativeFunctions readNativeFunctions(const std::filesystem::path& path) {
+NativeFunctions nativeFunctionsOf(const source::DartSource& source) {
 	NativeFunctions functions;
-	std::ifstream file(path);
-	for (std::string line; std::getline(file, line);) {
-		std::istringstream columns(line);
-		std::string kind, library, nativeName;
-		NativeFunction function;
-		if (std::getline(columns, kind, '\t') && kind == "native" && std::getline(columns, library, '\t') && std::getline(columns, nativeName, '\t')
-			&& std::getline(columns, function.className, '\t') && std::getline(columns, function.name, '\t')) {
-			for (std::string parameter; columns >> parameter;)
-				function.namedParameters.push_back(parameter);
-			const bool isPrivate = function.name.starts_with('_');
-			functions.try_emplace({ library, nativeName, isPrivate }, std::move(function));
+	for (const auto& [url, library] : source.Libraries()) {
+		const auto add = [&](const source::Function& function, const std::string& className, const std::string& name) {
+			if (function.nativeName.empty() || function.accessor == source::Function::Accessor::Setter)
+				return;
+			NativeFunction native{ className, name };
+			for (const auto& parameter : function.parameters)
+				if (parameter.isNamed)
+					native.namedParameters.push_back(parameter.name);
+			const auto [added, isNew] = functions.try_emplace({ url, function.nativeName, name.starts_with('_') }, std::move(native));
+			if (!isNew && added->second.className != className)
+				added->second.className.clear();
+		};
+		for (const auto& function : library.functions)
+			add(function, "", function.name);
+		for (const auto& cls : library.classes) {
+			for (const auto& function : cls.functions)
+				add(function, cls.name, function.name);
+			for (const auto& factory : cls.factories)
+				add(factory, cls.name, factory.name.empty() ? cls.name : factory.name);
 		}
 	}
 	return functions;
@@ -123,13 +131,13 @@ void restoreStrings(dart::ArrayPtr arrayPtr, const RestoredNames& names) {
 
 }  // namespace
 
-std::unordered_map<std::string, std::string> RestoreObfuscatedNames(const std::filesystem::path& sourceClassesFile) {
+std::unordered_map<std::string, std::string> RestoreObfuscatedNames(const source::DartSource& source) {
 	HeapVisitor visitor;
 	{
 		dart::HeapIterationScope heapIteration(dart::Thread::Current());
 		heapIteration.IterateOldObjects(&visitor);
 	}
-	const auto names = restoredNames(visitor.objects, readNativeFunctions(sourceClassesFile));
+	const auto names = restoredNames(visitor.objects, nativeFunctionsOf(source));
 	for (const auto object : visitor.objects) {
 		switch (object->GetClassId()) {
 		case dart::kFunctionCid: {

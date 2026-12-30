@@ -1,16 +1,15 @@
 #pragma once
 #include <cstdint>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
 class DartClass;
+namespace source { class DartSource; }
 struct FieldsConstructor;
 struct VarValue;
 
@@ -143,11 +142,15 @@ struct SourceClass {
 
 bool isDoubleInSource(const std::string& type);
 
-// Reads the file that source_classes.py writes. The key is the library and name of a class.
-std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path);
+// The key is the library and name of a class.
+std::map<std::pair<std::string, std::string>, SourceClass> sourceClassesOf(const source::DartSource& source);
 
-// Reads the names in each library's source from the file that source_classes.py writes. The key is the URL of the library.
-std::unordered_map<std::string, std::unordered_set<std::string>> readSourceNames(const std::filesystem::path& path);
+// The texts of constants and of other values that the constructors of a SourceClass give fields.
+inline const std::string kArgumentPrefix = "argument ";
+inline const std::string kBitsPrefix = "bits ";
+std::string constantText(double value);
+// Returns an empty text for a string that would need escapes.
+std::string constantText(const std::string& value);
 
 struct FieldValue {
 	// Empty when the value isn't a known constant.

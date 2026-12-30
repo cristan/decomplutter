@@ -26,10 +26,12 @@ jobs:
       - run: |
           git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      # packages/ has the library of the Dart VM, which takes minutes to build, and what decomplutter needs from Flutter's source.
+      # packages/ has the library of the Dart VM, which takes minutes to build, and dartsdk/ the source of Dart and Flutter.
       - uses: actions/cache@v6
         with:
-          path: packages
+          path: |
+            packages
+            dartsdk
           key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'windows_build.py', 'scripts/**') }}
       - run: python3 regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
       - name: Show each test file as a check

@@ -186,6 +186,27 @@ set(SRCS
     RegisterArgumentCounts.h
     RegisterContents_arm64.cpp
     RegisterParameters_arm64.cpp
+    sdk_reader/DartSource.cpp
+    sdk_reader/DartSource.h
+    sdk_reader/SourceClassReader.cpp
+    sdk_reader/SourceDeclarations.cpp
+    sdk_reader/SourceDeclarations.h
+    sdk_reader/SourceExpressions.cpp
+    sdk_reader/SourceExpressions.h
+    sdk_reader/SourceInlinedMembers.cpp
+    sdk_reader/SourceInlinedMembers.h
+    sdk_reader/SourceNameUses.cpp
+    sdk_reader/SourceNameUses.h
+    sdk_reader/SourceParser.cpp
+    sdk_reader/SourceParser.h
+    sdk_reader/SourcePrivateCalls.cpp
+    sdk_reader/SourcePrivateCalls.h
+    sdk_reader/SourceReachedFields.cpp
+    sdk_reader/SourceReachedFields.h
+    sdk_reader/SourceValues.cpp
+    sdk_reader/SourceValues.h
+    sdk_reader/SyntaxNode.cpp
+    sdk_reader/SyntaxNode.h
     SdkMembers.cpp
     SdkMembers.h
     SourceClasses.cpp

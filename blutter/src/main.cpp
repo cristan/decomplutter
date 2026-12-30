@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartApp.h"
 #include "DartDumper.h"
+#include "sdk_reader/DartSource.h"
 #include "CodeAnalyzer.h"
 #include "FridaWriter.h"
 #include "MemoryLimit.h"
@@ -15,7 +16,8 @@ int main(int argc, char** argv)
 	args::Group reqGrp(parser, "Required arguments", args::Group::Validators::All);
 	args::ValueFlag<std::string> infile(reqGrp, "infile", "libapp file", { 'i', "in" });
 	args::ValueFlag<std::string> outdir(reqGrp, "outdir", "out path", { 'o', "out"});
-	args::ValueFlag<std::string> sourceClasses(parser, "file", "classes that the source of Flutter and the Dart SDK declares, as source_classes.py lists them", { "source-classes" });
+	args::ValueFlag<std::string> dartSdkLib(parser, "directory", "sdk/lib in the source of the Dart SDK", { "dart-sdk-lib" });
+	args::ValueFlag<std::string> flutter(parser, "directory", "the source of Flutter, for which --dart-sdk-lib is needed too", { "flutter" });
 
 	try {
 		parser.ParseCLI(argc, argv);
@@ -34,13 +36,17 @@ int main(int argc, char** argv)
 		std::cout << std::format("libapp is loaded at {:#x}\n", app.base());
 		std::cout << std::format("Dart heap at {:#x}\n", app.heap_base());
 
+		std::optional<source::DartSource> source;
+		if (dartSdkLib)
+			source.emplace(args::get(dartSdkLib), flutter ? std::optional<std::filesystem::path>(args::get(flutter)) : std::nullopt);
 		app.EnterScope();
-		if (sourceClasses)
-			app.RestoreNames(args::get(sourceClasses));
+		if (source)
+			app.RestoreNames(*source);
 		app.LoadInfo();
-		if (sourceClasses) {
-			app.LoadSourceClasses(args::get(sourceClasses));
-			app.LoadInlinedMembers(args::get(sourceClasses));
+		if (source) {
+			app.LoadSourceClasses(*source);
+			app.LoadInlinedMembers(*source);
+			source.reset();
 		}
 		app.PickClassNames();
 		app.AddMergedMembers();

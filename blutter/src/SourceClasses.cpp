@@ -8,7 +8,6 @@
 #include <bit>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -16,12 +15,7 @@
 namespace {
 
 const std::string kNull = "null";
-const std::string kArgumentPrefix = "argument ";
-const std::string kBitsPrefix = "bits ";
 const std::string kDoublePrefix = "double ";
-
-std::string constantText(double value) { return std::format("{}{:016x}", kDoublePrefix, std::bit_cast<uint64_t>(value)); }
-std::string constantText(const std::string& value) { return value.find_first_of("\\$'\"\n\t") == std::string::npos ? "\"" + value + "\"" : ""; }
 
 std::string joinedIfNoneEmpty(const std::vector<std::string>& parts) {
 	std::string text;
@@ -214,6 +208,9 @@ std::optional<ConstructorFit> fitOf(const SourceClass::Constructor& constructor,
 
 }  // namespace
 
+std::string constantText(double value) { return std::format("{}{:016x}", kDoublePrefix, std::bit_cast<uint64_t>(value)); }
+std::string constantText(const std::string& value) { return value.find_first_of("\\$'\"\n\t") == std::string::npos ? "\"" + value + "\"" : ""; }
+
 bool SourceClass::Variable::MayHoldObjectOf(const DartClass& valueClass) const {
 	if (valueClass.Id() == dart::kNullCid)
 		return !alwaysHoldsObject;
@@ -228,72 +225,6 @@ bool SourceClass::Variable::MayHoldValueOf(const DartClass& type) const {
 
 bool isDoubleInSource(const std::string& type) {
 	return type == "double" || type == "double?";
-}
-
-std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(const std::filesystem::path& path) {
-	std::map<std::pair<std::string, std::string>, SourceClass> classes;
-	SourceClass* cls = nullptr;
-	SourceClass::Method* method = nullptr;
-	using enum SourceClass::InstanceMember::ResultType;
-	const std::map<std::string, SourceClass::InstanceMember::ResultType> resultTypes{ { "bool", Bool }, { "maybe bool", MayBeBool }, { "", NotBool } };
-	std::ifstream file(path);
-	for (std::string line; std::getline(file, line);) {
-		std::vector<std::string> parts;
-		std::istringstream columns(line + "\t");
-		for (std::string part; std::getline(columns, part, '\t');)
-			parts.push_back(part);
-		if (parts[0] == "class")
-			cls = &classes[{ parts[1], parts[2] }];
-		else if (parts[0] == "field")
-			cls->fields.push_back({ parts[1], parts[2], !parts[3].empty(), !parts[4].empty() });
-		else if (parts[0] == "member")
-			cls->instanceMembers.push_back({ parts[1], !parts[2].empty(), !parts[3].empty(), parts[4], parts[5] == "none", parts[5] == "throws", resultTypes.at(parts[6]) });
-		else if (parts[0] == "supertype")
-			cls->supertypes.emplace_back(parts[1], parts[2]);
-		else if (parts[0] == "layer")
-			cls->layers.emplace_back(parts[1], parts[2]);
-		else if (parts[0] == "getter")
-			cls->getterOfField[parts[1]] = { parts[2], !parts[3].empty() };
-		else if (parts[0] == "getter with fallback")
-			cls->getterWithFallbackOfField[parts[1]] = { parts[2], false, parts[3] };
-		else if (parts[0] == "not null getter")
-			cls->notNullGetterOfField[parts[1]] = { parts[2], false };
-		else if (parts[0] == "method")
-			method = &(cls->methods[parts[1]] = { parts[3] == "static", parts[3] == "abstract", !parts[4].empty(), parts[2], std::stoi(parts[5]), std::stoi(parts[6]) });
-		else if (parts[0] == "public")
-			cls->publicMembers[parts[1]] = { parts[2], parts[3], !parts[4].empty(), std::stoi(parts[5]) };
-		else if (parts[0] == "public factory")
-			cls->publicFactories[parts[1]] = { parts[2], parts[3], parts[4] };
-		else if (parts[0] == "public constant")
-			cls->publicConstants[parts[1]] = { parts[2], parts[3] };
-		else if (parts[0] == "argument") {
-			std::istringstream fields(parts[8]);
-			method->parameters.push_back({ { parts[1], parts[2], !parts[3].empty(), !parts[4].empty() }, !parts[5].empty(), parts[6], parts[7],
-				parts[8] != "unknown" ? std::optional(std::set<std::string>(std::istream_iterator<std::string>(fields), {})) : std::nullopt });
-		}
-		else if (parts[0] == "type")
-			cls->libraryOfType.emplace(parts[1], parts[2]);
-		else if (parts[0] == "constructor")
-			cls->constructors.push_back({ parts[1], parts[2] == "const", !parts[3].empty() });
-		else if (parts[0] == "parameter")
-			cls->constructors.back().parameters.push_back({ parts[1], parts[2] == "named", parts[3] == "required", parts[4] });
-		else if (parts[0] == "value")
-			cls->constructors.back().fieldValues.push_back(parts[1]);
-	}
-	return classes;
-}
-
-std::unordered_map<std::string, std::unordered_set<std::string>> readSourceNames(const std::filesystem::path& path) {
-	std::unordered_map<std::string, std::unordered_set<std::string>> namesOfLibrary;
-	std::ifstream file(path);
-	for (std::string line; std::getline(file, line);) {
-		std::istringstream columns(line);
-		std::string kind, library;
-		if (std::getline(columns, kind, '\t') && kind == "names" && std::getline(columns, library, '\t'))
-			for (std::string name; columns >> name;)
-				namesOfLibrary[library].insert(name);
-	}
-	return namesOfLibrary;
 }
 
 std::map<int32_t, FieldValue> fieldValuesOf(const dart::Instance& instance, const DartClass& cls, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId) {

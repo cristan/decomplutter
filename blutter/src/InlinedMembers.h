@@ -1,6 +1,5 @@
 #pragma once
 #include "SourceClasses.h"
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,6 +12,8 @@ struct InlinedMember {
 		std::string libraryUrl;
 		std::string className;
 		std::string name;
+
+		auto operator<=>(const StaticMember&) const = default;
 	};
 	// A value in the source of the member, such as the object that it creates.
 	struct Part {
@@ -26,6 +27,8 @@ struct InlinedMember {
 		std::vector<Part> parts;
 		// For an object in a public final field of the object that the member creates, the name of the field.
 		std::string fieldName;
+
+		bool operator==(const Part&) const = default;
 	};
 	enum class Returned { Object, Nothing, FirstArgument };
 
@@ -50,5 +53,4 @@ struct InlinedMember {
 	const Part* PrivateCall() const;
 };
 
-// Reads the inlined members from the file that source_classes.py writes.
-std::vector<InlinedMember> readInlinedMembers(const std::filesystem::path& path);
+std::vector<InlinedMember> inlinedMembersOf(const source::DartSource& source);

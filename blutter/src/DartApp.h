@@ -5,7 +5,6 @@
 #include "DartFunction.h"
 #include "DartStub.h"
 #include "InlinedMembers.h"
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -21,15 +20,15 @@ public:
 	void ExitScope();
 
 	// Has to come before LoadInfo, which reads the names.
-	void RestoreNames(const std::filesystem::path& sourceClasses);
+	void RestoreNames(const source::DartSource& source);
 	// Returns the name in the Dart SDK for an obfuscated name that RestoreNames restored, and other names unchanged.
 	std::string RestoredName(const std::string& name) const;
 	std::string ObfuscatedName(const std::string& restoredName) const;
 	void LoadInfo();
-	// Links the classes of Flutter and the Dart SDK to their declarations in the source, from the file that source_classes.py writes.
-	void LoadSourceClasses(const std::filesystem::path& path);
+	// Links the classes of Flutter and the Dart SDK to their declarations in the source.
+	void LoadSourceClasses(const source::DartSource& source);
 	// Has to come after LoadSourceClasses, because a class that isn't in the source counts as the app's.
-	void LoadInlinedMembers(const std::filesystem::path& path);
+	void LoadInlinedMembers(const source::DartSource& source);
 	// Has to come after those above, which find classes by their name in the source.
 	void PickClassNames();
 	// Call it after AddMergedMembers, as the members added there need a name too.

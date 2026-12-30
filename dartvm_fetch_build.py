@@ -4,6 +4,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 # assume git and cmake (64 bits) command is in PATH
 GIT_CMD = "git"
@@ -20,6 +21,7 @@ BUILD_DIR = os.path.join(SCRIPT_DIR, 'build')
 
 #DART_GIT_URL = 'https://dart.googlesource.com/sdk.git'
 DART_GIT_URL = 'https://github.com/dart-lang/sdk.git'
+FLUTTER_GIT_URL = 'https://github.com/flutter/flutter.git'
 
 imp_replace_snippet = """import importlib.util
 import importlib.machinery
@@ -62,7 +64,7 @@ def checkout_dart(info: DartLibInfo):
     if not os.path.exists(clonedir):
         # minimum clone repository at the target branch
         subprocess.run([GIT_CMD, '-c', 'advice.detachedHead=false', 'clone', '-b', info.version, '--depth', '1', '--filter=blob:none', '--sparse', '--progress', DART_GIT_URL, clonedir], check=True)
-        # checkout only needed sources (runtime and tools, and the libraries for source_classes.py)
+        # checkout only needed sources (runtime and tools, and sdk/lib for the names of Dart's libraries)
         # since Dart 3.3 "third_party/double-conversion" is moved to outside of "runtime" directory
         subprocess.run([GIT_CMD, 'sparse-checkout', 'set', 'runtime', 'tools', 'third_party/double-conversion', 'sdk/lib'], cwd=clonedir, check=True)
         # delete some unnecessary files
@@ -209,6 +211,34 @@ def checkout_sdk_lib(info: DartLibInfo) -> str:
     if not os.path.exists(sdk_lib_dir):
         subprocess.run([GIT_CMD, 'sparse-checkout', 'add', 'sdk/lib'], cwd=clonedir, check=True)
     return sdk_lib_dir
+
+def flutter_checkout_dir(commit: str) -> str:
+    return os.path.join(SDK_DIR, 'flutter-' + commit)
+
+def checkout_flutter(commit: str) -> str | None:
+    """Returns the directory with Flutter's source at the commit, or nothing when it can't be downloaded."""
+    checkout_dir = flutter_checkout_dir(commit)
+    if os.path.exists(checkout_dir):
+        return checkout_dir
+    os.makedirs(SDK_DIR, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SDK_DIR) as temporary_dir:
+        directory = os.path.join(temporary_dir, 'flutter')
+        for command in (['init', directory],
+                        ['-C', directory, 'remote', 'add', 'origin', FLUTTER_GIT_URL],
+                        ['-C', directory, 'sparse-checkout', 'set', '--no-cone', '/packages/flutter/lib/', '/engine/src/flutter/lib/ui/*.dart'],
+                        ['-C', directory, 'fetch', '--depth', '1', '--filter=blob:none', 'origin', commit],
+                        ['-C', directory, 'checkout', 'FETCH_HEAD']):
+            if subprocess.run([GIT_CMD, *command], capture_output=True).returncode != 0:
+                return None
+        # shutil.rmtree can't delete Git's read-only files on Windows, but TemporaryDirectory can.
+        os.rename(os.path.join(directory, '.git'), os.path.join(temporary_dir, '.git'))
+        try:
+            os.rename(directory, checkout_dir)
+        except OSError:
+            # Fails when another decompilation has downloaded it in the meantime.
+            if not os.path.exists(checkout_dir):
+                raise
+    return checkout_dir
 
 def fetch_and_build(info: DartLibInfo):
     outdir = checkout_dart(info)
