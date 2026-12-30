@@ -11,6 +11,7 @@ disable-model-invocation: true
    - CLOSE: post the comment. Then close it, unless the same change was closed before.
    - SUSPICIOUS: do nothing on GitHub and tell me what it found.
 
+   When an author keeps making the same mistake across pull requests, also tell them once what to do differently.
    Leave a pull request alone if GitHub refuses to merge it, and tell me why.
 4. Report one line per pull request, in plain words: what it does for somebody who uses decomplutter, and what you did with it.
 
