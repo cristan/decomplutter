@@ -238,4 +238,8 @@ void main() {
     expect(callWithEvenInt(HttpAddress('0.0.0.0', 53317)), 'http://0.0.0.0:8080');
     expect(callWithEvenInt(HttpsAddress('0.0.0.0', 53317)), 'https://0.0.0.0:8080');
   });
+
+  test('hashCode of an enum', () {
+    expect(shareHash('LocalSend', ShareMethod.link) ^ 'LocalSend'.hashCode, identityHashCode(ShareMethod.link));
+  });
 }

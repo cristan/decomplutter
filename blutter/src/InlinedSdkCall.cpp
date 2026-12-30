@@ -79,6 +79,31 @@ private:
 	RegisterRead argument;
 };
 
+class PublicMemberUse : public Operation {
+public:
+	PublicMemberUse(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* result, const char* name, RegisterRead argument, const std::set<uint64_t>& instructionAddrs)
+		: Operation(instructionAddrs, statementAddr, result, callResultName(name)), code(code), name(name), argument(argument) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
+		const auto argumentText = objectText(code, argument, writeValue, consumed);
+		if (!argumentText)
+			return std::nullopt;
+		return DartCall{ DartText(name) + "(" + argumentText->text + ")" };
+	}
+
+	std::vector<SsaValue*> ReadValues() const override {
+		std::vector<SsaValue*> values;
+		if (SsaValue* value = code.ValueOf(argument))
+			values.push_back(value);
+		return values;
+	}
+
+private:
+	const FunctionInstructions& code;
+	const char* name;
+	RegisterRead argument;
+};
+
 std::optional<RegisterRead> readOfArgument(const FunctionInstructions& code, const ILInstr* call, int index) {
 	if (const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(call)); !descriptor.IsNull()) {
 		const dart::ArgumentsDescriptor arguments(descriptor);
@@ -161,6 +186,14 @@ std::unique_ptr<Operation> findCompletedFuture(const FunctionInstructions& code,
 }
 
 }  // namespace
+
+std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code, CallInstr* call) {
+	const auto* callee = calledFunction(call);
+	if (callee == nullptr || !callee->HasFunctionObject() || callee->Class().Library().url != "dart:core" || callee->Name() != "_getHash")
+		return nullptr;
+	const auto object = readOfArgument(code, call, 0);
+	return object ? std::make_unique<PublicMemberUse>(code, call->Start(), code.ResultOfCallAt(call->Start()), "identityHashCode", *object, std::set<uint64_t>{ (uint64_t)call->Start() }) : nullptr;
+}
 
 std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
 	const auto* callee = calledFunction(call);

@@ -211,6 +211,11 @@ class FileNames {
   int get hashCode => name.hashCode ^ type.hashCode;
 }
 
+@neverInline
+int shareHash(String name, ShareMethod method) => name.hashCode ^ method.hashCode;
+
+enum ShareMethod { link, direct }
+
 class Temperature {
   double _celsius = 0;
 
@@ -989,6 +994,7 @@ void exerciseClasses() {
   use(unaryOperator(unknown()));
   use(equalityOperator(unknown(), unknown()));
   use(hashCodeOverride(unknown()));
+  use(shareHash(unknown(), unknown<bool>() ? ShareMethod.link : ShareMethod.direct));
   use(hashCodesOfTwoObjects(unknown(), unknown()));
   use(toStringOverride(unknown()));
   use(objectHashCode(HttpAddress(unknown(), unknown())));

@@ -142,5 +142,10 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
 			operations.Add(std::move(check));
+	// Runs last, because `map[key] = value` and `set.add(key)` already include the hashing of their key.
+	for (const auto& il : reachable)
+		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
+			if (auto hash = FindIdentityHashCode(code, call))
+				operations.Add(std::move(hash));
 	return operations;
 }

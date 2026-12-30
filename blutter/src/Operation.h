@@ -182,6 +182,9 @@ std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& cod
 // when `call` runs the private code that the public one ends with, such as `_set`, or null.
 std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts);
 
+// Returns `identityHashCode(object)` when `call` runs `_getHash`, or null.
+std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code, CallInstr* call);
+
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its elements aren't known.
 // Operations, such as an inlined `add`, may also read the array if their Dart doesn't.
