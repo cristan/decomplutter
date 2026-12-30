@@ -49,6 +49,7 @@ std::pair<RegisterRead, RegisterRead> readsOfArguments(const FunctionInstruction
 
 }  // namespace
 
+// An exception to AGENTS.md's ban on special cases: `map[key]` is part of the Dart language itself.
 std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallInstr* call) {
 	if (call->GetFunction() == nullptr || !IsGetValueOrData(call->GetFunction()->FullName()))
 		return nullptr;
