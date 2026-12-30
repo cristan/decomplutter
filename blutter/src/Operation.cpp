@@ -110,6 +110,8 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 				operations.Add(std::move(lookup));
 			if (auto interpolation = FindStringInterpolation(code, call))
 				operations.Add(std::move(interpolation));
+			if (auto map = FindMapLiteral(code, call, contexts))
+				operations.Add(std::move(map));
 			if (auto record = FindRecordCreation(code, call))
 				operations.Add(std::move(record));
 			if (auto type = FindTypeValue(code, call, contexts))

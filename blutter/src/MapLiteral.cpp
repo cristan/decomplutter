@@ -24,6 +24,36 @@ private:
 	PassedTypeArguments typeArguments;
 };
 
+class FilledMap : public Operation {
+public:
+	FilledMap(SsaValue* map, const std::set<uint64_t>& instructionAddrs, uint64_t callAddr, const PassedTypeArguments& typeArguments, std::vector<FilledArray::Element> entries)
+		: Operation(instructionAddrs, callAddr, map, newObjectName("Map")), typeArguments(typeArguments), entries(std::move(entries)) {}
+
+	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
+		DartText text = entries.empty() ? "" : "\n";
+		for (size_t i = 0; i < entries.size(); ++i) {
+			const auto elementText = ElementText(entries[i], writeValue, consumed);
+			if (!elementText)
+				return std::nullopt;
+			text += i % 2 == 0 ? "  " + *elementText + ": " : *elementText + ",\n";
+		}
+		const auto typesText = typeArguments.WriteForNewObject(writeValue, writeClassName, consumed);
+		return typesText ? std::optional(DartCall{ *typesText + "{" + text + "}" }) : std::nullopt;
+	}
+
+	std::vector<SsaValue*> ReadValues() const override {
+		auto values = typeArguments.ReadValues();
+		for (const auto& entry : entries)
+			if (entry.value != nullptr)
+				values.push_back(entry.value);
+		return values;
+	}
+
+private:
+	PassedTypeArguments typeArguments;
+	std::vector<FilledArray::Element> entries;
+};
+
 bool isEmptyArray(const VarValue* value) {
 	return value != nullptr && value->RawTypeId() == dart::kArrayCid && dart::Array::Handle(static_cast<const VarArray*>(value)->ptr).Length() == 0;
 }
@@ -47,48 +77,21 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 	return isEmpty ? std::make_unique<EmptyMapOrSet>(object.object, isMap, PassedTypeArguments(code, contexts, read, 0, isMap ? 2 : 1), object.instructionAddrs) : nullptr;
 }
 
-// Returns the Dart of the entries of the map that the call creates, each on its own line, such as `"vue": Ghl,`.
-// Dart evaluates them where the map is written, which is after the code did. So this returns nothing when the code
-// may change a field between reading it for an entry and creating the map. Instructions that the entries stand for don't count.
-static std::optional<DartText> mapEntries(const FunctionInstructions& code, CallInstr* call, const ValueWriter& writeValue, Consumed& consumed) {
-	if (isEmptyArray(code.StackArgumentConstant(call, 0)))
-		return "";
-	const auto array = FilledArrayPassedTo(code, call);
-	if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
-		return std::nullopt;
-	DartText text = "\n";
-	Consumed entriesConsumed;
-	std::optional<uint64_t> firstStoreOfReadValue;
-	for (size_t i = 0; i < array->elements.size(); ++i) {
-		const auto& element = array->elements[i];
-		Consumed elementConsumed;
-		const auto elementText = ElementText(element, writeValue, elementConsumed);
-		if (!elementText)
-			return std::nullopt;
-		if (!firstStoreOfReadValue && !elementConsumed.instructions.empty())
-			firstStoreOfReadValue = element.storeAddr;
-		entriesConsumed.merge(elementConsumed);
-		text += i % 2 == 0 ? "  " + *elementText + ": " : *elementText + ",\n";
-	}
-	entriesConsumed.instructions.insert(array->instructionAddrs.begin(), array->instructionAddrs.end());
-	const auto mayChangeEntry = [&](ILInstr* il) { return callsOrStoresField(il) && !entriesConsumed.instructions.contains(il->Start()); };
-	if (firstStoreOfReadValue && code.AnyInstructionBetween(*firstStoreOfReadValue, call->Start(), mayChangeEntry))
-		return std::nullopt;
-	consumed.merge(entriesConsumed);
-	return text;
-}
-
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) {
+std::unique_ptr<Operation> FindMapLiteral(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
 	if (!IsCallTo(call, kMapFromLiteral))
-		return std::nullopt;
+		return nullptr;
 	const auto read = code.ReadOfStackArgument(call, 1);
 	if (!read)
-		return std::nullopt;
-	const auto entries = mapEntries(code, call, writeValue, consumed);
-	if (!entries)
-		return std::nullopt;
-	const auto typesText = PassedTypeArguments(code, contexts, *read, 0, 2).WriteForNewObject(writeValue, writeClassName, consumed);
-	if (!typesText)
-		return std::nullopt;
-	return *typesText + "{" + *entries + "}";
+		return nullptr;
+	std::set<uint64_t> instructionAddrs{ call->Start() };
+	std::vector<FilledArray::Element> entries;
+	if (!isEmptyArray(code.StackArgumentConstant(call, 0))) {
+		auto array = FilledArrayPassedTo(code, call);
+		// Dart evaluates the entries in the order in which the literal has them, so the code must store them in that order.
+		if (!array || !std::ranges::is_sorted(array->elements, {}, &FilledArray::Element::storeAddr))
+			return nullptr;
+		instructionAddrs.insert(array->instructionAddrs.begin(), array->instructionAddrs.end());
+		entries = std::move(array->elements);
+	}
+	return std::make_unique<FilledMap>(code.ResultOfCallAt(call->Start()), instructionAddrs, call->Start(), PassedTypeArguments(code, contexts, *read, 0, 2), std::move(entries));
 }

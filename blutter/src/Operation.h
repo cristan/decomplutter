@@ -168,6 +168,10 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 // or null when that can't be written as one expression.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
+// Returns null unless the call creates a map literal with known entries.
+// Dart passes Map._fromLiteral the type arguments and an array of keys and values.
+std::unique_ptr<Operation> FindMapLiteral(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts);
+
 // Returns null when the call creates no record, or when the function sets its fields after using it.
 std::unique_ptr<Operation> FindRecordCreation(const FunctionInstructions& code, CallInstr* call);
 
@@ -227,7 +231,3 @@ SsaValue* ConstructedObject(const FunctionInstructions& code, CallInstr* call);
 // Returns the classes whose constructor the compiler inlined in the function,
 // for the objects it creates and, in a constructor, for `this`.
 std::set<const DartClass*> ClassesWithInlinedConstructor(const FunctionInstructions& code, FunctionContexts& contexts);
-
-// Returns the Dart of a map literal when the call creates one.
-// Dart passes Map._fromLiteral the type arguments and an array of the keys and values on the stack.
-std::optional<DartText> MapLiteral(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts, const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed);

@@ -317,9 +317,18 @@ bool EvaluationOrder::IsJoinedOrUsedAfter(uint64_t addr, const SsaValue* value) 
 }
 
 bool EvaluationOrder::KeepsOrderWhereUsed(const LateFieldRead& read, const SsaValue* value, const std::set<uint64_t>& loadsOfValue) const {
+	// Don't move the read into a try whose catch would then handle its error.
+	const auto movesIntoTry = [&](uint64_t use) {
+		const auto& callsInTry = code.Cfg().ReachableCallsInTry();
+		return std::ranges::any_of(callsInTry, [&](const auto& call) {
+			return call.addr >= read.end && call.addr < code.InstructionContaining(use)->End() && std::ranges::none_of(callsInTry, [&](const auto& readCall) {
+				return readCall.addr == (uint64_t)read.stubCall->Start() && readCall.catchBlock == call.catchBlock;
+			});
+		});
+	};
 	const auto wouldChangeOrderAt = [&](uint64_t use) {
 		const auto* operation = operations.WrittenAt(use);
-		return std::ranges::any_of(code.InstructionsBetween(read.end, use), [&](const auto& il) {
+		return movesIntoTry(use) || std::ranges::any_of(code.InstructionsBetween(read.end, use), [&](const auto& il) {
 			const bool isOtherFieldLoad = (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) && !loadsOfValue.contains(il->Start());
 			return (isOtherFieldLoad && !isEvaluatedFirst(value, use))
 				|| (mayChangeFields(il.get()) && !(operation != nullptr && operation->InstructionAddrs().contains(il->Start())));
