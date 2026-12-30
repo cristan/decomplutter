@@ -8,7 +8,7 @@ disable-model-invocation: true
 3. Act on the verdict:
    - MERGE: run `gh pr merge <number> --merge --match-head-commit <commit>`.
    - ASK: post the comment.
-   - CLOSE: post the reason as a comment and close it.
+   - CLOSE: post the comment. Then close it, unless the same change was closed before.
    - SUSPICIOUS: do nothing on GitHub and tell me what it found.
 
    Leave a pull request alone if GitHub refuses to merge it, and tell me why.

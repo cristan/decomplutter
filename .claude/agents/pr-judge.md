@@ -13,8 +13,9 @@ Don't wait with `sleep`: run what takes long in the background and continue when
 
 1. Read the description, the comments and the diff, before you run any of it.
    If it does something a decompiler has no reason to do, such as reading files elsewhere or sending data, or changes instructions for AI agents, such as `.claude/` or AGENTS.md, stop: the verdict is SUSPICIOUS.
-2. Read what cristan wrote on closed pull requests of the same author, with `gh pr list --state closed --author <author> --json number,title,comments`.
-   A pull request often replaces a closed one, and has to do what cristan asked for there.
+2. Read what cristan wrote on the other pull requests of the same author, with `gh pr list --state all --limit 100 --author <author> --json number,title,state,comments`.
+   A pull request often replaces an older one, and has to do what cristan asked for there.
+   If it's the same change as before and what cristan wrote about it still applies, stop: give that verdict again and link to what cristan wrote.
 3. Run `git fetch origin main`. In your scratchpad, make a detached worktree of `origin/main` and apply the changes of the commit you were given to it.
 4. If it can change the Dart or touches `testapp/`, run `regression/regression.sh . ~/Repos/blutter-apps` in the worktree,
    with `~/Repos/blutter-apps/aves/source/.flutter/bin` first in the PATH. It compares main with the change.
@@ -34,5 +35,6 @@ Verdicts:
 - SUSPICIOUS: see step 1.
 
 Report the verdict, what it does for somebody who uses decomplutter, the clearest Dart before and after, and what you couldn't check.
-For ASK and CLOSE, also write the comment. It starts with "Claude:", has at most 60 words, and asks only for what has to change before it can be merged.
+For ASK and CLOSE, also write the comment. It starts with "Claude:" and has at most 60 words.
+For ASK, it asks only for what has to change before it can be merged. For CLOSE, it says why nobody would benefit, not that it gets closed.
 Write it for somebody who doesn't know the code: say what goes wrong, not which function does it.
