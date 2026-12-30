@@ -48,6 +48,10 @@ bool isLeapYear(DateTime date) {
   return feb29.month == 2;
 }
 
+@neverInline
+bool isSameDay(DateTime first, DateTime second) =>
+    first.year == second.year && first.month == second.month && first.day == second.day;
+
 @entryPoint
 void exerciseDateTime() {
   use(now());
@@ -65,4 +69,5 @@ void exerciseDateTime() {
   use(durationInSeconds(unknown()));
   use(durationComparison(unknown(), unknown()));
   use(isLeapYear(unknown()));
+  use(isSameDay(unknown(), unknown()));
 }

@@ -389,7 +389,11 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			for (const auto& typeCheck : typeChecks)
 				if (typeCheck->Value() == element && typeCheck->ChecksElementTypeOf(access.list.object))
 					operation.instructionAddrs.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
-			operation.create = [=](const auto& addrs) { return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index); };
+			operation.create = [=, &code](const auto& addrs) -> std::unique_ptr<Operation> {
+				if (auto part = FindDatePartRead(code, access, statementAddr, element, addrs))
+					return part;
+				return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index);
+			};
 		}
 		foundOperations.push_back(std::move(operation));
 	}

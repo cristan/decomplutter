@@ -88,11 +88,13 @@ public:
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		const auto receiverText = receiver ? writeValue(receiver->addr, receiver->reg, consumed) : std::nullopt;
-		const auto argumentText = objectText(code, *argument, writeValue, consumed);
-		if ((receiver && !receiverText) || !argumentText)
+		const auto argumentText = argument ? objectText(code, *argument, writeValue, consumed) : std::nullopt;
+		if ((receiver && !receiverText) || (argument && !argumentText))
 			return std::nullopt;
 		auto text = receiver ? operandText(*receiverText, kPrimaryPrecedence) + "." + name : DartText(name);
-		return DartCall{ text + "(" + argumentText->text + ")" };
+		if (argument)
+			text = text + "(" + argumentText->text + ")";
+		return DartCall{ std::move(text) };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
@@ -277,4 +279,22 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 	if (library == "dart:core" && name == "_substringMatches")
 		return findStartOrEndComparison(code, call);
 	return nullptr;
+}
+
+std::unique_ptr<Operation> FindDatePartRead(const FunctionInstructions& code, const ListAccess& access, uint64_t statementAddr, SsaValue* element, std::set<uint64_t> instructionAddrs) {
+	static constexpr const char* kPartNames[] = { "microsecond", "millisecond", "second", "minute", "hour", "day", "weekday", "month", "year" };
+	ILInstr* definition = code.DefinitionOf(access.array);
+	auto* call = definition != nullptr && definition->Kind() == ILInstr::Call ? static_cast<CallInstr*>(definition) : nullptr;
+	const auto* callee = call != nullptr ? calledFunction(call) : nullptr;
+	const auto index = access.index.constant;
+	if (callee == nullptr || !callee->HasFunctionObject() || callee->Class().Library().url != "dart:core" || callee->Name() != "_parts"
+		|| !index || *index < 0 || *index >= (int64_t)std::size(kPartNames))
+		return nullptr;
+	const auto date = readOfArgument(code, call, 0);
+	instructionAddrs.insert(call->Start());
+	if (const auto* load = access.check ? LengthLoadOf(code, access.check->length, access.list.LengthOffset()) : nullptr)
+		instructionAddrs.insert(load->Start());
+	if (!date || !code.IsOnlyUsedBy(access.array, instructionAddrs))
+		return nullptr;
+	return std::make_unique<PublicMemberUse>(code, statementAddr, element, date, kPartNames[*index], std::nullopt, instructionAddrs);
 }

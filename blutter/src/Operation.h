@@ -41,6 +41,8 @@ struct TypeArgumentsHolder {
 // Returns the Dart of an element of a list or map literal, or of a field of a record.
 std::optional<DartText> ElementText(const FilledArray::Element& element, const ValueWriter& writeValue, Consumed& consumed);
 
+struct ListAccess;
+
 // Something that one or more instructions do, and that Dart writes as one expression, such as a map lookup.
 class Operation {
 public:
@@ -186,6 +188,9 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 
 // Returns `identityHashCode(object)` when `call` runs `_getHash`, or null.
 std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code, CallInstr* call);
+
+// Returns `date.year` and the like when the element read, such as `date._parts[8]`, is inlined from a DateTime getter, or null.
+std::unique_ptr<Operation> FindDatePartRead(const FunctionInstructions& code, const ListAccess& access, uint64_t statementAddr, SsaValue* element, std::set<uint64_t> instructionAddrs);
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its elements aren't known.

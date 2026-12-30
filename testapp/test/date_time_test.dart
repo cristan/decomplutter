@@ -29,4 +29,9 @@ void main() {
     final before = microsecondsNow();
     expect([before > DateTime.parse('2026-12-04').microsecondsSinceEpoch, now().microsecondsSinceEpoch >= before], [true, true]);
   });
+
+  test('DateTime.year, month and day', () {
+    expect(isSameDay(DateTime.parse('2026-12-04'), DateTime.parse('2026-12-04')), true);
+    expect(isSameDay(DateTime.parse('2026-12-04'), DateTime.parse('2026-12-26')), false);
+  });
 }
