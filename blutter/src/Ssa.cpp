@@ -1313,6 +1313,7 @@ std::string SsaName(const SsaValue* value, const AnalyzedFnData& analyzed) {
 	case SsaValue::RecordField:
 		return SsaName(value->operands[0], analyzed) + "." + value->operands[0]->fieldNames[value->var.reg];
 	}
+	return std::format("unknown@{:#x}", value->defAddr);
 }
 
 SsaAnnotations BuildSsaAnnotations(const FunctionCfg& cfg, const AnalyzedFnData& analyzed, const std::map<int, int>& stackParamOffsets,
