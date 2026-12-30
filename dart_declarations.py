@@ -107,6 +107,14 @@ class Function:
         return expression[1] if expression is not None and expression[0] == 'name' else None
 
     @property
+    def variable_with_fallback(self) -> tuple[str, str] | None:
+        """Returns the variable and the fallback for a body such as `=> _outline ?? onBackground`."""
+        expression = self.returned_expression
+        if expression is None or expression[:2] != ('binary', '??') or expression[2][0] != 'name' or expression[3][0] != 'name':
+            return None
+        return expression[2][1], expression[3][1]
+
+    @property
     def variable_tested_for_null(self) -> str | None:
         """Returns the variable for a body such as `=> _element != null`."""
         expression = self.returned_expression

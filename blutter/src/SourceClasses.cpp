@@ -254,6 +254,8 @@ std::map<std::pair<std::string, std::string>, SourceClass> readSourceClasses(con
 			cls->layers.emplace_back(parts[1], parts[2]);
 		else if (parts[0] == "getter")
 			cls->getterOfField[parts[1]] = { parts[2], !parts[3].empty() };
+		else if (parts[0] == "getter with fallback")
+			cls->getterWithFallbackOfField[parts[1]] = { parts[2], false, parts[3] };
 		else if (parts[0] == "not null getter")
 			cls->notNullGetterOfField[parts[1]] = { parts[2], false };
 		else if (parts[0] == "method")

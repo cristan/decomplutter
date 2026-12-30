@@ -3,6 +3,7 @@
 #include "DartText.h"
 #include "DartTypes.h"
 #include "DeferredImport.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -50,6 +51,12 @@ struct Expression {
 	std::optional<TypeTest> typeTest = {};
 	// Set for a named argument, whose text starts with it.
 	std::string argumentName = {};
+	// Set for a field such as `colorScheme._outline`, which `colorScheme.outline` returns unless it's null.
+	struct BehindGetter {
+		DartText call;
+		std::array<DartText, 2> fallbackReads;
+	};
+	std::optional<BehindGetter> behindGetter = {};
 };
 
 // Returns the operand, in parentheses when it binds less tightly than the precedence.

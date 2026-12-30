@@ -549,7 +549,17 @@ std::optional<Expression> FunctionValues::fieldRead(SsaValue* value, std::option
 	consumed.readsThis |= contexts.IsThis(object);
 	if (!CreatedOrLiteralType(object) && types.ReadsFieldOrDouble(*load))
 		*field += " /* without .field_8 if it's a double */";
-	return Expression{ std::move(*field), kPrimaryPrecedence };
+	Expression read{ std::move(*field), kPrimaryPrecedence };
+	const int32_t offset = (int32_t)load->offset + dart::kHeapObjectTag;
+	const auto* cls = isLength ? nullptr : types.ClassWithFieldAt(object, offset, load->Start());
+	if (const auto* getter = names.GetterWithFallback(cls, offset)) {
+		if (const auto objectText = ObjectValue(object, consumed)) {
+			const auto receiver = castIfNeeded(object, *objectText, *cls, getter->name, load->Start(), consumed) + ".";
+			// If the fallback is such a getter too and its field is never null, its inlined read is just `_name`.
+			read.behindGetter = { receiver + getter->name, { receiver + getter->fallback, receiver + "_" + getter->fallback } };
+		}
+	}
+	return read;
 }
 
 std::optional<Expression> FunctionValues::staticFieldRead(SsaValue* value, LoadStaticFieldInstr* load, std::optional<uint64_t> readAddr, Consumed& consumed) const {

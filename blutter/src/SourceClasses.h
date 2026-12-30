@@ -38,6 +38,8 @@ struct SourceClass {
 		std::string name;
 		// Whether it returns the field with a null check, such as `T get widget => _widget!;`.
 		bool checksNull;
+		// What it returns while the field is null, such as ColorScheme's `onSecondary` for `onSecondaryContainer`.
+		std::string fallback = {};
 	};
 	// The only public static member that just forwards to a static member that is private or in a private class.
 	struct PublicMember {
@@ -119,8 +121,9 @@ struct SourceClass {
 	std::vector<std::pair<std::string, std::string>> supertypes;
 	// The classes and mixins that its objects get their members from, with the class itself last.
 	std::vector<std::pair<std::string, std::string>> layers;
-	// By the name of the field, which a superclass can declare: `width` of Size returns `_dx` of OffsetBase.
+	// By the name of the field or private getter, and a superclass can declare it: `width` of Size returns `_dx` of OffsetBase.
 	std::map<std::string, Getter> getterOfField;
+	std::map<std::string, Getter> getterWithFallbackOfField;
 	// The getters that only return whether a field isn't null, such as State's `mounted` for its field `_element`.
 	std::map<std::string, Getter> notNullGetterOfField;
 	// The methods, getters, setters and constructors, by their name, which ends in `=` for a setter.

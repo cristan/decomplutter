@@ -809,8 +809,13 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             for declared in (kept for kept in declaration.fields if not library.is_dropped(kept)):
                 lines.append(('field', declared.name, declared.type, 'object' if not declared.is_late and source.is_never_null(library, declared.type) else '',
                               'function' if source.is_type_of_functions(library, declared.type) else ''))
-            for name in sorted({declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields} & getters.keys()):
+            field_names = {declared.name for layer in source.layers(declaration) or [declaration] for declared in layer.fields}
+            private_getters = {function.name for function in declaration.functions if function.accessor == 'get' and function.name.startswith('_')}
+            private_getters = {name for name in private_getters & getters.keys() if not getters[name].name.startswith('_') and not getters[name].returns_with_null_check}
+            for name in sorted(private_getters | field_names & getters.keys()):
                 lines.append(('getter', name, getters[name].name, 'null check' if getters[name].returns_with_null_check else ''))
+            lines += [('getter with fallback', function.variable_with_fallback[0], function.name, function.variable_with_fallback[1]) for function in declaration.functions
+                      if function.accessor == 'get' and function.variable_with_fallback is not None and function.variable_with_fallback[0] in field_names]
             lines += [('not null getter', function.variable_tested_for_null, function.name) for function in declaration.functions
                       if function.accessor == 'get' and function.variable_tested_for_null is not None and not function.name.startswith('_')]
             lines += function_lines(source, library, declaration.functions, declaration)

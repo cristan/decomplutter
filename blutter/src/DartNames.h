@@ -53,6 +53,9 @@ public:
 	std::optional<std::string> InstanceFieldName(const DartClass* cls, int32_t offset, FieldAccess access, Consumed& consumed) const;
 	// Returns whether InstanceFieldName gives a getter that checks the field for null, such as State's `widget`.
 	bool IsReadWithNullCheck(const DartClass* cls, int32_t offset) const;
+	const SourceClass::Getter* GetterWithFallback(const DartClass* cls, int32_t offset) const;
+	// Returns the getter that another library calls instead of a private one, such as GlobalKey's `currentContext` for `_currentElement`.
+	std::optional<std::string> PublicGetterName(const DartFunction& privateGetter) const;
 	// Returns the name of the getter that tests whether the field isn't null, such as State's `mounted`.
 	std::optional<std::string> NotNullGetterName(const DartClass* cls, int32_t offset) const;
 	bool IsWrittenAsLate(const DartClass* cls, int32_t offset) const;

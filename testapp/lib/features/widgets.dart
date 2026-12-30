@@ -132,6 +132,14 @@ Widget inlinedWidgetConstructor(Widget child) => SizedBox.expand(child: child);
 Color themeColor(BuildContext context) => Theme.of(context).colorScheme.primary;
 
 @neverInline
+Color outlineColor(BuildContext context) => Theme.of(context).colorScheme.outline;
+
+final navigatorKey = GlobalKey<NavigatorState>();
+
+@neverInline
+BuildContext contextOfNavigator() => navigatorKey.currentContext!;
+
+@neverInline
 MaterialColor materialColor() => Colors.red;
 
 @neverInline
@@ -299,6 +307,8 @@ void exerciseWidgets() {
   use(closureTestingMountedAfterAwait(unknown()));
   use(inlinedWidgetConstructor(unknown()));
   use(themeColor(unknown()));
+  use(outlineColor(unknown()));
+  use(contextOfNavigator());
   use(materialColor());
   use(textWithFontFamily(unknown()));
   use(navigation(unknown(), unknown()));

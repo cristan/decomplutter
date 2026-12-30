@@ -64,6 +64,8 @@ std::optional<Expression> choiceForNull(const Condition::NullComparison& compari
 	const auto& whereNotNull = holdsForNull ? whereFalse : whereTrue;
 	const bool givesNull = whereNull.text == DartText("null");
 	const auto afterValue = whereNotNull.text.AfterDartOf(value);
+	if (afterValue == DartText() && operand.behindGetter && std::ranges::find(operand.behindGetter->fallbackReads, whereNull.text) != operand.behindGetter->fallbackReads.end())
+		return Expression{ operand.behindGetter->call, kPrimaryPrecedence };
 	if (afterValue == DartText())
 		return givesNull ? operand : Expression{ .text = operandText(operand, kIfNullPrecedence) + " ?? " + operandText(whereNull, kIfNullPrecedence).AsConditional(), .precedence = kIfNullPrecedence, .isBool = operand.isBool && whereNull.isBool };
 	const bool readsMember = afterValue && whereNotNull.precedence == kPrimaryPrecedence && (afterValue->WithoutPrefix(".") || afterValue->WithoutPrefix("["));

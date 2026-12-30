@@ -125,6 +125,17 @@ bool DartNames::IsReadWithNullCheck(const DartClass* cls, int32_t offset) const 
 	return getter != nullptr && getter->checksNull;
 }
 
+const SourceClass::Getter* DartNames::GetterWithFallback(const DartClass* cls, int32_t offset) const {
+	// In its own library, keep the field: the getter itself reads it.
+	return cls != nullptr && &cls->Library() != libraryOfPrivateNames ? getterUsingFieldAt(cls, offset, &SourceClass::getterWithFallbackOfField) : nullptr;
+}
+
+std::optional<std::string> DartNames::PublicGetterName(const DartFunction& privateGetter) const {
+	const auto& cls = privateGetter.Class();
+	const auto* getter = &cls.Library() != libraryOfPrivateNames ? getterUsing(privateGetter.Name(), cls, cls, &SourceClass::getterOfField) : nullptr;
+	return getter != nullptr ? std::optional(getter->name) : std::nullopt;
+}
+
 std::optional<std::string> DartNames::NotNullGetterName(const DartClass* cls, int32_t offset) const {
 	const auto* getter = getterUsingFieldAt(cls, offset, &SourceClass::notNullGetterOfField);
 	return getter != nullptr ? std::optional(getter->name) : std::nullopt;
