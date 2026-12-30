@@ -83,8 +83,8 @@ private:
 
 class PublicMemberUse : public Operation {
 public:
-	PublicMemberUse(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* result, std::optional<RegisterRead> receiver, const char* name, std::optional<RegisterRead> argument, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, statementAddr, result, callResultName(name)), code(code), receiver(receiver), name(name), argument(argument) {}
+	PublicMemberUse(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* result, std::optional<RegisterRead> receiver, const char* name, std::optional<RegisterRead> argument, const std::set<uint64_t>& instructionAddrs, bool standsForNotNull = false)
+		: Operation(instructionAddrs, statementAddr, result, callResultName(name)), code(code), receiver(receiver), name(name), argument(argument), standsForNotNull(standsForNotNull) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		const auto receiverText = receiver ? writeValue(receiver->addr, receiver->reg, consumed) : std::nullopt;
@@ -103,11 +103,14 @@ public:
 		return values;
 	}
 
+	bool IsTrueWhenResultIsNotNull() const override { return standsForNotNull; }
+
 private:
 	const FunctionInstructions& code;
 	std::optional<RegisterRead> receiver;
 	const char* name;
 	std::optional<RegisterRead> argument;
+	bool standsForNotNull;
 };
 
 std::optional<RegisterRead> readOfArgument(const FunctionInstructions& code, const ILInstr* call, int index) {
@@ -203,6 +206,18 @@ std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code
 
 namespace {
 
+// `hasMatch` only tests whether `_ExecuteMatch` returns null.
+std::unique_ptr<Operation> findHasMatch(const FunctionInstructions& code, CallInstr* call) {
+	const auto regExp = readOfArgument(code, call, 0), input = readOfArgument(code, call, 1), start = readOfArgument(code, call, 2);
+	SsaValue* match = code.ResultOfCallAt(call->Start());
+	if (!regExp || !input || !start || match == nullptr || Immediate(code.ConstantOf(*start)) != 0)
+		return nullptr;
+	const auto comparisons = code.NullComparisonsOf(match);
+	if (comparisons.empty() || !code.IsOnlyUsedBy(match, { comparisons.begin(), comparisons.end() }))
+		return nullptr;
+	return std::make_unique<PublicMemberUse>(code, call->Start(), match, regExp, "hasMatch", input, std::set<uint64_t>{ (uint64_t)call->Start() }, true);
+}
+
 // `startsWith` compares at 0, and `endsWith` at the difference of the lengths.
 std::unique_ptr<Operation> findStartOrEndComparison(const FunctionInstructions& code, CallInstr* call) {
 	const auto text = readOfArgument(code, call, 0), start = readOfArgument(code, call, 1), other = readOfArgument(code, call, 2);
@@ -257,6 +272,8 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 		return findUnmodifiableList(code, call, contexts);
 	if (library == "dart:async" && name == "_asyncComplete")
 		return findCompletedFuture(code, call, contexts);
+	if (library == "dart:core" && name == "_ExecuteMatch")
+		return findHasMatch(code, call);
 	if (library == "dart:core" && name == "_substringMatches")
 		return findStartOrEndComparison(code, call);
 	return nullptr;

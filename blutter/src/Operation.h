@@ -55,6 +55,8 @@ public:
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 	virtual const TypeCheck* WrittenTypeCheck() const { return nullptr; }
+	// True when its Dart is a bool that replaces testing the result against null, such as `regExp.hasMatch(text)`.
+	virtual bool IsTrueWhenResultIsNotNull() const { return false; }
 
 	// Returns the values that the code uses without reading them from the result, by the public field that holds them, such as `future` for `Completer()`.
 	virtual std::map<const SsaValue*, std::string> FieldsOfResult() const { return {}; }

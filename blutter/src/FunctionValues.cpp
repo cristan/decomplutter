@@ -610,6 +610,8 @@ DartText FunctionValues::castIfNeeded(SsaValue* object, const Expression& object
 }
 
 std::optional<Expression> FunctionValues::NotNullGetter(SsaValue* value, Consumed& consumed) {
+	if (const auto* operation = operations.Containing(value->defAddr); operation != nullptr && operation->Result() == value && operation->IsTrueWhenResultIsNotNull())
+		return ObjectValue(value, consumed);
 	auto* load = namedResults.contains(value) ? nullptr : code.FieldLoadOf(value);
 	SsaValue* object = load != nullptr && !contexts.VariableAt(load) ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
 	if (object == nullptr)

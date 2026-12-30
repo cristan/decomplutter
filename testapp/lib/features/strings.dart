@@ -154,6 +154,16 @@ String callWithValueOrFallback(String text, int? width) => prependSpace(text, wi
 @neverInline
 bool isGatewayAddress(String address) => address.endsWith('.1');
 
+final _upperCaseLetters = RegExp(r'^[A-Z]+$');
+
+@neverInline
+bool hasShoutedWord(List<String> words) {
+  for (var index = 0; index < words.length; index++) {
+    if (_upperCaseLetters.hasMatch(words[index])) return true;
+  }
+  return false;
+}
+
 @neverInline
 int hiddenFileCount(List<String> names) {
   var count = 0;
@@ -202,6 +212,7 @@ void exerciseStrings() {
   use(joinList(unknown()));
   use(regExpMatch(unknown()));
   use(isGatewayAddress(unknown()));
+  use(hasShoutedWord(unknown()));
   use(hiddenFileCount(unknown()));
   use(uriQueryParameter(unknown()));
   use(uriWithQuery(unknown(), unknown()));

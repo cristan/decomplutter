@@ -48,6 +48,11 @@ void main() {
     expect(isGatewayAddress('192.168.1.10'), false);
   });
 
+  test('hasMatch', () {
+    expect(hasShoutedWord(['Documents', 'DCIM']), true);
+    expect(hasShoutedWord(['Documents', 'Music']), false);
+  });
+
   test('startsWith', () {
     expect(hiddenFileCount(['.nomedia', 'Documents']) == 1, true);
   });
