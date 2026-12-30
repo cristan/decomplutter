@@ -269,6 +269,12 @@ HashMap<Point, int> standardHashMap() => HashMap<Point, int>();
 @neverInline
 HashMap<Point, int> identityHashMap() => HashMap<Point, int>.identity();
 
+@neverInline
+HashSet<Point> standardHashSet() => HashSet<Point>();
+
+@neverInline
+HashSet<Point> identityHashSet() => HashSet<Point>.identity();
+
 @entryPoint
 HashMap<String, int> customHashMap() => HashMap<String, int>(
   equals: (left, right) => left.toLowerCase() == right.toLowerCase(),
@@ -720,6 +726,8 @@ void exerciseCollections() {
   use(emptyMap());
   use(standardHashMap());
   use(identityHashMap());
+  use(standardHashSet());
+  use(identityHashSet());
   use(constListOfObjects());
   use(constMap());
   use(mapLookup(unknown(), unknown()));

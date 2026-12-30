@@ -72,6 +72,7 @@ public:
 	DartClass* ExtendedClass() const;
 	// Returns the class and the classes that it extends, mixes in or implements, the nearest first.
 	std::vector<const DartClass*> TypesOfObjects() const;
+	const std::vector<DartClass*>& Interfaces() const { return interfaces; }
 
 	DartType* DeclarationType() { return declarationType; }
 

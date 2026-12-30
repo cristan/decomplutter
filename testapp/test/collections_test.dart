@@ -95,6 +95,15 @@ void main() {
     expect(identity.containsKey(equal), false);
   });
 
+  test('preserves standard and identity hash set key behavior', () {
+    final first = Point(1, 2);
+    final equal = Point(1, 2);
+    final standard = standardHashSet()..add(first);
+    expect(standard.contains(equal), true);
+    final identity = identityHashSet()..add(first);
+    expect(identity.contains(equal), false);
+  });
+
   test('list literal with null', () {
     expect((OpenPorts()..add(53317)).props, [[53317], null]);
   });
