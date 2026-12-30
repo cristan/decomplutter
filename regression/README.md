@@ -3,10 +3,11 @@
 Shows what a change to decomplutter does to the decompiled Dart of a few apps:
 
 ```
-regression/regression.sh <checkout> <apps folder>
+regression/regression.sh <checkout> <apps folder> [commit]
 ```
 
 It decompiles each app with the last commit of the checkout and with its uncommitted changes, and compares the two.
+To compare with an earlier commit instead of the last one, such as the one a branch started from, pass it as `[commit]`.
 The checkout can be another one than the script is in, such as a worktree.
 
 For each app it prints:
