@@ -90,6 +90,12 @@ void main() {
     expect(countFailures({}), 0);
   });
 
+  test('reads a copied map field after a null check', () {
+    expect(mapFieldOrZero({9: 7}), 7);
+    expect(mapFieldOrZero({}), 0);
+    expect(mapFieldOrZero({9: null}), 0);
+  });
+
   test('list literal with null', () {
     expect((OpenPorts()..add(53317)).props, [[53317], null]);
   });

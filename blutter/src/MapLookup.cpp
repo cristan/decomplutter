@@ -19,16 +19,18 @@ struct SentinelLookupGuard {
 // Its instructions leave out the compare, the branch and the load of null, none of which reads the map or the key.
 class MapLookup : public Operation {
 public:
-	MapLookup(CallInstr* call, LoadFieldInstr* dataLoad, const RegisterRead& mapRead, const RegisterRead& keyRead, SsaValue* map, SsaValue* key, SsaValue* value,
+	MapLookup(CallInstr* call, LoadFieldInstr* dataLoad, const RegisterRead& mapRead, const RegisterRead& keyRead, SsaValue* map, SsaValue* key, SsaValue* value, std::optional<int64_t> keyImmediate,
 		std::set<uint64_t> instructionAddrs = {}, std::map<uint64_t, uint64_t> branchTargets = {})
 		: Operation(instructionAddrs.empty() ? std::set<uint64_t>{ call->Start(), dataLoad->Start() } : std::move(instructionAddrs), call->Start(), value, "mapValue"),
-		mapRead(mapRead), keyRead(keyRead), map(map), key(key), branchTargets(std::move(branchTargets)) {}
+		mapRead(mapRead), keyRead(keyRead), map(map), key(key), keyImmediate(keyImmediate), branchTargets(std::move(branchTargets)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
 		const auto mapText = writeValue(mapRead.addr, mapRead.reg, consumed);
-		const auto keyText = writeValue(keyRead.addr, keyRead.reg, consumed);
+		const auto keyText = keyImmediate ? std::optional(literal(std::to_string(*keyImmediate))) : writeValue(keyRead.addr, keyRead.reg, consumed);
 		if (!mapText || !keyText)
 			return std::nullopt;
+		if (keyImmediate && key != nullptr && key->defAddr != 0)
+			consumed.instructions.insert(key->defAddr);
 		return DartCall{ operandText(*mapText, kPrimaryPrecedence) + "[" + keyText->text + "]" };
 	}
 
@@ -43,6 +45,7 @@ private:
 	RegisterRead keyRead;
 	SsaValue* map;
 	SsaValue* key;
+	std::optional<int64_t> keyImmediate;
 	std::map<uint64_t, uint64_t> branchTargets;
 };
 
@@ -209,6 +212,11 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 	const auto [mapRead, keyRead] = readsOfArguments(code, call);
 	SsaValue* map = code.ValueReadAt(mapRead.addr, mapRead.reg);
 	SsaValue* key = code.ValueReadAt(keyRead.addr, keyRead.reg);
+	const auto rawKeyImmediate = key != nullptr ? Immediate(code.LoadedConstant(key)) : std::nullopt;
+	// Map keys are objects, so an even integer immediate is the tagged Smi encoding.
+	const auto keyImmediate = rawKeyImmediate && *rawKeyImmediate % 2 == 0
+		? std::optional(*rawKeyImmediate >> dart::kSmiTagSize)
+		: std::nullopt;
 	SsaValue* valueOrData = code.ResultOfCallAt(call->Start());
 	const auto& blocks = code.Cfg().Blocks();
 	const int block = code.BlockOf(call->Start());
@@ -244,12 +252,12 @@ std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallI
 		for (SsaValue* value : valueOrData->users)
 			if (value->replacedBy == nullptr && value->operands.size() == 2 && value->block == blocks[missingBlock].succs[0]
 				&& std::ranges::any_of(value->operands, isNullOfMissingBlock))
-				return std::make_unique<MapLookup>(call, dataLoad, mapRead, keyRead, map, key, value);
+				return std::make_unique<MapLookup>(call, dataLoad, mapRead, keyRead, map, key, value, keyImmediate);
 	}
 	if (sentinelGuard) {
 		std::set<uint64_t> instructionAddrs{ call->Start(), dataLoad->Start(), sentinelGuard->compare->Start(), sentinelGuard->branchAddr };
 		std::map<uint64_t, uint64_t> branchTargets{ { sentinelGuard->branchAddr, sentinelGuard->normalTarget } };
-		return std::make_unique<MapLookup>(call, dataLoad, mapRead, keyRead, map, key, valueOrData, std::move(instructionAddrs), std::move(branchTargets));
+		return std::make_unique<MapLookup>(call, dataLoad, mapRead, keyRead, map, key, valueOrData, keyImmediate, std::move(instructionAddrs), std::move(branchTargets));
 	}
 	return nullptr;
 }

@@ -282,6 +282,12 @@ int countFailures(Object input) {
 }
 
 @neverInline
+int mapFieldOrZero(Object input) {
+  final fields = Map<int, Object?>.from(input as Map);
+  return fields[9] == null ? 0 : fields[9] as int;
+}
+
+@neverInline
 Map<String, int> mapAssignment(Map<String, int> counts, String key) {
   counts[key] = (counts[key] ?? 0) + 1;
   return counts;
@@ -718,6 +724,7 @@ void exerciseCollections() {
   use(constMap());
   use(mapLookup(unknown(), unknown()));
   use(countFailures(unknown()));
+  use(mapFieldOrZero(unknown()));
   use(mapAssignment(unknown(), unknown()));
   use(mapContainsKey(unknown(), unknown()));
   use(mapKeys(unknown()));
