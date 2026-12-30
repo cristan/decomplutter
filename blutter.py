@@ -161,9 +161,15 @@ def names_flutter_libraries(libapp_path: str) -> bool:
         return b'package:flutter/src/widgets/framework.dart' in f.read()
 
 def newest_mtime(directory: str):
-    return max(os.path.getmtime(os.path.join(root, filename))
-               for root, _, filenames in os.walk(directory)
-               for filename in filenames)
+    """Ignore an out-of-source CMake build inside the source directory."""
+    latest = 0
+    for root, directories, files in os.walk(directory):
+        if root == os.fspath(directory) and 'build' in directories:
+            directories.remove('build')
+        for filename in files:
+            latest = max(latest, os.path.getmtime(os.path.join(root, filename)))
+    return latest
+
 
 def build_and_run(input: BlutterInput):
     major, minor = input.dart_info.version.split('.')[:2]
