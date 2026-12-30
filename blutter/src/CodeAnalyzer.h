@@ -396,7 +396,7 @@ public:
 	// Analyzes a function with code, unless its analysis has started.
 	void Analyze(DartFunction& dartFn);
 
-	std::vector<MachineInstr> MachineCodeOf(const DartFunction& dartFn);
+	std::vector<MachineInstr> MachineCodeOf(const DartFunction& dartFn, ArgumentsInRegisters* arguments = nullptr);
 
 private:
 	AsmInstructions disassemble(const DartFunction& dartFn);
