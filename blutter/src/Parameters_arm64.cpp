@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "FunctionAnalyzer_arm64.h"
-#include "DefaultTypeArguments.h"
 #include "DartApp.h"
 
 #ifndef NO_CODE_ANALYSIS
@@ -95,10 +94,10 @@ void FunctionAnalyzer::handlePrologue(AsmIterator& insn, uint64_t endPrologueAdd
 	}
 }
 
-bool FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn, std::unique_ptr<VarValue>& defaults)
+void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 {
 	if (!(insn.id() == ARM64_INS_LDUR && fnInfo->State()->GetValue(insn.ops(1).mem.base) == fnInfo->Vars()->ValArgsDesc() && insn.ops(1).mem.disp == AOT_ArgumentsDescriptor_type_args_len_offset - dart::kHeapObjectTag))
-		return true;
+		return;
 
 	const auto typeArgLenReg = ToCapstoneReg(insn.ops(0).reg);
 	fnInfo->params.typeArgumentCountLoadAddr = insn.address();
@@ -116,7 +115,7 @@ bool FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn,
 		++insn;
 
 		INSN_ASSERT(insn.address() == contAddr);
-		return true;
+		return;
 	}
 
 	// if (typeArgLen == 0)
@@ -156,25 +155,39 @@ bool FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn,
 		++insn;
 	}
 	INSN_ASSERT(insn.address() == contAddr);
-	A64::Register selected = typeArgReg;
+	fnInfo->typeArgumentReg = typeArgReg;
+	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
 	if (insn.id() == ARM64_INS_CBNZ && ToCapstoneReg(insn.ops(0).reg) == typeArgLenReg) {
-		// The outer prologue marker owns rollback. A rejected choice must
-		// leave both the caller's register and the default unpublished.
-		const auto* guard = insn.Current();
+		const auto elseAddr = insn.ops(1).imm;
 		++insn;
-		if (insn.IsEnd())
-			return false;
-		auto pool = getObjectPoolInstruction(insn);
-		if (!pool.IsSet() || pool.isWrite || !pool.item.Value() || pool.item.ValueTypeId() != dart::kTypeArgumentsCid
-			|| readTypeArgumentTail(insn, *guard, typeArgReg, pool.dstReg) == TypeArgumentTail::Invalid)
-			return false;
-		selected = pool.dstReg;
-		defaults = pool.item.TakeValue();
+		INSN_ASSERT(!insn.IsEnd());
+
+		auto objPoolInstr = getObjectPoolInstruction(insn);
+		INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kTypeArgumentsCid);
+
+		// If both paths use the same register, the branch just skips the load.
+		if (elseAddr == insn.address()) {
+			INSN_ASSERT(objPoolInstr.dstReg == fnInfo->typeArgumentReg);
+		} else {
+			INSN_ASSERT(insn.IsBranch());
+			const auto contAddr = insn.ops(0).imm;
+			++insn;
+
+			INSN_ASSERT(elseAddr == insn.address());
+			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
+			INSN_ASSERT(insn.ops(1).reg == typeArgReg);
+			const auto finalTypeArgReg = A64::Register{ insn.ops(0).reg };
+			INSN_ASSERT(finalTypeArgReg == objPoolInstr.dstReg);
+			++insn;
+
+			INSN_ASSERT(contAddr == insn.address());
+		}
+
+		fnInfo->params.defaultTypeArguments = objPoolInstr.item.TakeValue();
+		fnInfo->typeArgumentReg = objPoolInstr.dstReg;
+		fnInfo->State()->ClearRegister(objPoolInstr.dstReg);
 	}
-	fnInfo->typeArgumentReg = selected;
-	fnInfo->State()->ClearRegister(typeArgReg);
-	fnInfo->State()->ClearRegister(selected);
-	return true;
+	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
 }
 
 void FunctionAnalyzer::handleVariableInitialization(AsmIterator& insn)
@@ -593,7 +606,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		++insn;
 	}
 
-	std::unique_ptr<VarValue> defaults;
 	if (argsDescReg != ARM64_REG_INVALID) {
 #ifndef BLUTTER_DART_SINGLE_SNAPSHOT
 		// PrologueBuilder::BuildClosureContextHandling()
@@ -602,11 +614,7 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 		handleClosureContext(insn, firstParamReg);
 #endif
 		// TypeArgument from Arguments Descriptor might be used
-		if (!handleArgumentsDescriptorTypeArguments(insn, defaults)) {
-			fnInfo->params.typeArgumentCountLoadAddr.reset();
-			fnInfo->params.typeArgumentCountLocalOffset.reset();
-			return nullptr;
-		}
+		handleArgumentsDescriptorTypeArguments(insn);
 	}
 
 	if (endPrologueAddr != 0 && insn.address() < endPrologueAddr)
@@ -625,7 +633,6 @@ std::unique_ptr<SetupParametersInstr> FunctionAnalyzer::processPrologueParameter
 	if (insn.Current() == marker.Insn())
 		return nullptr;
 
-	fnInfo->params.defaultTypeArguments = std::move(defaults);
 	return std::make_unique<SetupParametersInstr>(insn.Wrap(marker.Take()), &fnInfo->params);
 }
 

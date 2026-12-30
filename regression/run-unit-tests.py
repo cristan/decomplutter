@@ -56,6 +56,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function writes 8080': ('collections.dart', re.compile(r'^\w+ byteDataWrite\((?:(?!^}|\b8080\b(?! /\*))[\s\S])*^}', re.M)),
     'that the constructor passes on both type arguments': ('type_system.dart', re.compile(r'^  factory DatedLabel\.withoutDate\((?:(?!^  }|<Y0, Y1> of <typeArguments>)[\s\S])*^  }', re.M)),
     'that the function casts to an int': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bas int\b)[\s\S])*^}', re.M)),
+    'that the bounded type parameter keeps its bound': ('type_system.dart', re.compile(r'^[^\n]*\bboundedTypeParameterAsValue<T(?! extends num>)[^\n]*\n(?:(?!^}).*\n)*^}', re.M)),
     'that neither call passes an argument': ('type_system.dart', re.compile(r'^\w+ areaCalledTwice\((?:(?!^})[\s\S])*?(?:, r2: |maybe )', re.M)),
     'that the function returns the Future<int> of the function it calls': ('async.dart', re.compile(r'^dynamic returnFutureWithoutAwait\(.*', re.M)),
     'that every caller passes the parameter a String': ('async.dart', re.compile(r'^String greet\((?!String arg0\)).*', re.M)),
