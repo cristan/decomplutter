@@ -5,8 +5,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-
-import requests
+from urllib.request import urlopen
 
 ICU_LIB_URL = 'https://github.com/unicode-org/icu/releases/download/release-73-2/icu4c-73_2-Win64-MSVC2019.zip'
 
@@ -34,9 +33,9 @@ def load_compiler_settings():
 def install_icu():
     if not os.path.isdir(ICU_WINDOWS_DIR):
         print('Downloading ICU library from ' + ICU_LIB_URL)
-        response = requests.get(ICU_LIB_URL)
-        response.raise_for_status()
-        with zipfile.ZipFile(io.BytesIO(response.content)) as release_zip:
+        with urlopen(ICU_LIB_URL) as response:
+            release = io.BytesIO(response.read())
+        with zipfile.ZipFile(release) as release_zip:
             icu_zip = release_zip.read(release_zip.namelist()[-1])
         with zipfile.ZipFile(io.BytesIO(icu_zip)) as icu_files:
             icu_files.extractall(ICU_WINDOWS_DIR + '-incomplete')

@@ -1,49 +1,29 @@
 import io
 import os
 import re
-import requests
 import sys
 import zipfile
 import zlib
 from struct import unpack
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
-from elftools.elf.elffile import ELFFile
-from elftools.elf.enums import ENUM_E_MACHINE 
-from elftools.elf.sections import SymbolTableSection
+SNAPSHOT_HEADER = re.compile(rb'\xf5\xf5\xdc\xdc(?P<length>.{8})(?P<kind>.{8})(?P<hash>[a-f\d]{32})(?P<flags>[^\0]+)\0', re.DOTALL)
+ELF_MACHINE_ARM64 = 183
 
 # TODO: support both ELF and Mach-O file
 def extract_snapshot_hash_flags(libapp_file):
     with open(libapp_file, 'rb') as f:
-        elf = ELFFile(f)
-        # find the snapshot data symbol
-        # Dart >= 3.13 dropped the VM isolate and renamed the symbols,
-        # so "_kDartVmSnapshotData" became "_kDartSnapshotData"
-        dynsym = elf.get_section_by_name('.dynsym')
-        syms = dynsym.get_symbol_by_name('_kDartVmSnapshotData') or dynsym.get_symbol_by_name('_kDartSnapshotData')
-        assert syms is not None, "Cannot find Dart snapshot data symbol"
-        sym = syms[0]
-        #section = elf.get_section(sym['st_shndx'])
-        assert sym['st_size'] > 128
-        f.seek(sym['st_value']+20)
-        snapshot_hash = f.read(32).decode()
-        data = f.read(256) # should be enough
-        flags = data[:data.index(b'\0')].decode().strip().split(' ')
-    
-    return snapshot_hash, flags
+        header = SNAPSHOT_HEADER.search(f.read())
+    assert header is not None, "Cannot find a Dart snapshot"
+    return header['hash'].decode(), header['flags'].decode().strip().split(' ')
 
 def extract_libflutter_info(libflutter_file):
     with open(libflutter_file, 'rb') as f:
-        elf = ELFFile(f)
-        if elf.header.e_machine == 'EM_AARCH64': # 183
-            arch = 'arm64'
-        elif elf.header.e_machine == 'EM_IA_64': # 50
-            arch = 'x64'
-        else:
-            assert False, f"Unsupport architecture: {elf.header.e_machine}"
+        data = f.read()
+        machine = int.from_bytes(data[18:20], 'little')
+        assert machine == ELF_MACHINE_ARM64, f"Unsupported architecture: {machine}"
 
-        section = elf.get_section_by_name('.rodata')
-        data = section.data()
-        
         sha_hashes = re.findall(b'\x00([a-f\\d]{40})(?=\x00)', data)
         #print(sha_hashes)
         # all possible engine ids
@@ -58,16 +38,18 @@ def extract_libflutter_info(libflutter_file):
         else:
             dart_version = m.group(1).decode()
         
-    return engine_ids, dart_version, arch, 'android'
+    return engine_ids, dart_version, 'arm64', 'android'
 
 def get_dart_sdk_url_size(engine_ids):
     #url = f'https://storage.googleapis.com/dart-archive/channels/stable/release/3.0.3/sdk/dartsdk-windows-x64-release.zip'
     for engine_id in engine_ids:
         url = f'https://storage.googleapis.com/flutter_infra_release/flutter/{engine_id}/dart-sdk-windows-x64.zip'
-        resp = requests.head(url)
-        if resp.status_code == 200:
-           sdk_size = int(resp.headers['Content-Length'])
-           return engine_id, url, sdk_size
+        try:
+            with urlopen(Request(url, method='HEAD')) as resp:
+                return engine_id, url, int(resp.headers['Content-Length'])
+        except HTTPError as error:
+            if error.code != 404:
+                raise
     
     return None, None, None
 
@@ -76,31 +58,27 @@ def get_dart_commit(url):
     # * dart-sdk/revision - the dart commit id of https://github.com/dart-lang/sdk/
     # * dart-sdk/version  - the dart version
     # revision and version zip file records should be in first 4096 bytes
-    # using stream in case a server does not support range
+    # reading no more than that in case a server does not support range
     commit_id = None
     dart_version = None
-    fp = None
-    with requests.get(url, headers={"Range": "bytes=0-4096"}, stream=True) as r:
-        if r.status_code // 10 == 20:
-            x = next(r.iter_content(chunk_size=4096))
-            fp = io.BytesIO(x)
+    with urlopen(Request(url, headers={"Range": "bytes=0-4096"})) as r:
+        fp = io.BytesIO(r.read(4096))
     
-    if fp is not None:
-        while fp.tell() < 4096-30 and (commit_id is None or dart_version is None):
-            #sig, ver, flags, compression, filetime, filedate, crc, compressSize, uncompressSize, filenameLen, extraLen = unpack(fp, '<IHHHHHIIIHH')
-            _, _, _, compMethod, _, _, _, compressSize, _, filenameLen, extraLen = unpack('<IHHHHHIIIHH', fp.read(30))
-            filename = fp.read(filenameLen)
-            #print(filename)
-            if extraLen > 0:
-                fp.seek(extraLen, io.SEEK_CUR)
-            data = fp.read(compressSize)
-            
-            # expect compression method to be zipfile.ZIP_DEFLATED
-            assert compMethod == zipfile.ZIP_DEFLATED, 'Unexpected compression method'
-            if filename == b'dart-sdk/revision':
-                commit_id = zlib.decompress(data, wbits=-zlib.MAX_WBITS).decode().strip()
-            elif filename == b'dart-sdk/version':
-                dart_version = zlib.decompress(data, wbits=-zlib.MAX_WBITS).decode().strip()
+    while fp.tell() < 4096-30 and (commit_id is None or dart_version is None):
+        #sig, ver, flags, compression, filetime, filedate, crc, compressSize, uncompressSize, filenameLen, extraLen = unpack(fp, '<IHHHHHIIIHH')
+        _, _, _, compMethod, _, _, _, compressSize, _, filenameLen, extraLen = unpack('<IHHHHHIIIHH', fp.read(30))
+        filename = fp.read(filenameLen)
+        #print(filename)
+        if extraLen > 0:
+            fp.seek(extraLen, io.SEEK_CUR)
+        data = fp.read(compressSize)
+        
+        # expect compression method to be zipfile.ZIP_DEFLATED
+        assert compMethod == zipfile.ZIP_DEFLATED, 'Unexpected compression method'
+        if filename == b'dart-sdk/revision':
+            commit_id = zlib.decompress(data, wbits=-zlib.MAX_WBITS).decode().strip()
+        elif filename == b'dart-sdk/version':
+            dart_version = zlib.decompress(data, wbits=-zlib.MAX_WBITS).decode().strip()
     
     # TODO: if no revision and version in first 4096 bytes, get the file location from the first zip dir entries at the end of file (less than 256KB)
     return commit_id, dart_version

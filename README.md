@@ -47,12 +47,11 @@ Found Dart that's wrong? That's a bug, please open an issue.
 ### macOS
 ```
 brew install cmake ninja icu4c
-pip3 install pyelftools requests
 ```
 
 ### Debian 13+ and Ubuntu 24.04+
 ```
-sudo apt install git cmake ninja-build build-essential libicu-dev python3-pyelftools python3-requests
+sudo apt install git cmake ninja-build build-essential libicu-dev python3
 ```
 
 ### Windows
@@ -60,10 +59,7 @@ sudo apt install git cmake ninja-build build-essential libicu-dev python3-pyelft
 winget install Git.Git Python.Python.3.13
 winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
-Then open a new terminal and run this:
-```
-pip install pyelftools requests
-```
+Then open a new terminal.
 
 ## Usage
 ```
