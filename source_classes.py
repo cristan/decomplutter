@@ -11,75 +11,20 @@ import re
 import struct
 import subprocess
 import tempfile
-from dataclasses import dataclass, field
 
 import dart_declarations
+import source_values
 from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser, forwarded, is_function_type
+from source_values import UNKNOWN, Argument, Calculation, Call, EnumValue, Instance, Scope, StaticMember, TearOff
 from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
 
 FLUTTER_GIT_URL = 'https://github.com/flutter/flutter.git'
 PACKAGE_DIR = 'packages/flutter/lib'
 DART_UI_DIR = 'engine/src/flutter/lib/ui'
 
-UNKNOWN = object()
 OPERATIONS = {'+': operator.add, '-': operator.sub, '*': operator.mul, '/': operator.truediv, '&': operator.and_, '|': operator.or_, '>>': operator.rshift, '<<': operator.lshift}
 DART_CORE = Import('dart:core', None, None, set())
 DOUBLE_CONSTANTS = {'infinity': float('inf'), 'negativeInfinity': float('-inf'), 'nan': float('nan'), 'maxFinite': 1.7976931348623157e+308}
-
-
-@dataclass(frozen=True)
-class Argument:
-    """The value that a caller passes for a parameter of the constructor, or the fallback of `parameter ?? fallback`."""
-    parameter: str
-    fallback: object = None
-    type: str = field(default='', compare=False)
-
-
-@dataclass(frozen=True)
-class Calculation:
-    """What operations with known ints make of an int argument, such as `(value >> 24 & 0xff) / 255`."""
-    parameter: str
-    # The operator and the known int of each operation, in the order in which they run.
-    operations: tuple
-
-
-@dataclass(frozen=True)
-class EnumValue:
-    enum: str
-    name: str
-
-
-@dataclass(frozen=True)
-class TearOff:
-    function: str
-
-
-@dataclass(frozen=True)
-class Instance:
-    declaration: Declaration
-    # The values of its fields, in the order of DartSource.fields.
-    values: tuple
-
-
-@dataclass(frozen=True)
-class StaticMember:
-    library: str
-    class_name: str
-    name: str
-
-
-@dataclass(frozen=True)
-class Call:
-    function: StaticMember
-    # Empty or the only argument.
-    arguments: tuple
-
-
-@dataclass(frozen=True)
-class Scope:
-    library: Library
-    declaration: Declaration | None = None
-    arguments: dict | None = None
 
 
 def checkout_flutter(commit: str) -> str | None:
@@ -863,7 +808,7 @@ def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -
 def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
     """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
-    for path in (__file__, dart_declarations.__file__):
+    for path in (__file__, dart_declarations.__file__, source_values.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
     path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}
