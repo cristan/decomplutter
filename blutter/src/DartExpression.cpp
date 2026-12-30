@@ -169,11 +169,28 @@ int callPrecedence(const std::string& calleeName) {
 	return known != kOperators.end() ? known->second.precedence : kPrimaryPrecedence;
 }
 
+// Such as `contentType` for `Content-Type`, or `httpProxy` for `HTTP_PROXY`.
+static std::string inCamelCase(const std::string& text) {
+	const auto isSeparator = [](unsigned char ch) { return ch < 0x80 && !std::isalnum(ch); };
+	const auto toLower = [](unsigned char ch) { return (char)std::tolower(ch); };
+	std::string name;
+	for (auto start = std::ranges::find_if_not(text, isSeparator); start != text.end();) {
+		const auto end = std::find_if(start, text.end(), isSeparator);
+		std::string word(start, end);
+		if (std::ranges::none_of(word, [](unsigned char ch) { return std::islower(ch); }))
+			std::ranges::transform(word, word.begin(), toLower);
+		word[0] = name.empty() ? toLower(word[0]) : (char)std::toupper((unsigned char)word[0]);
+		name += word;
+		start = std::find_if_not(end, text.end(), isSeparator);
+	}
+	return name;
+}
+
 std::string callResultName(const std::string& calleeName, const VarValue* firstArgument) {
 	const auto known = kOperators.find(calleeName);
 	if (calleeName == "[]") {
-		const auto key = firstArgument != nullptr && firstArgument->RawTypeId() == dart::kStringCid ? static_cast<const VarString*>(firstArgument)->str : "";
-		return Util::IsDartIdentifier(key) && std::islower((unsigned char)key[0]) && !Util::IsKeyword(key) ? key : known->second.resultNamePrefix;
+		const auto name = firstArgument != nullptr && firstArgument->RawTypeId() == dart::kStringCid ? inCamelCase(static_cast<const VarString*>(firstArgument)->str) : "";
+		return Util::IsDartIdentifier(name) && !Util::IsKeyword(name) ? name : known->second.resultNamePrefix;
 	}
 	return (known != kOperators.end() ? known->second.resultNamePrefix : fromFirstLetter(calleeName)) + "Result";
 }
