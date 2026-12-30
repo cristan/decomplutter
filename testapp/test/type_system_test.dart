@@ -7,6 +7,12 @@ import 'package:testapp/features/type_system.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('passes a bounded type argument to a constructor', () {
+    final box = boxWithBound<double>(2.5);
+    expect(box, isA<NumberBox<double>>());
+    expect(box.half(), 1.25);
+  });
+
   test('a box with a whole number gives that number, or a list with it, after a delay', () async {
     final box = Box<int>(443);
     const delay = Duration(milliseconds: 10);
