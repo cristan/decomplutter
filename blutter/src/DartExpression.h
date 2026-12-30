@@ -97,6 +97,8 @@ Condition comparison(const DartText& lhs, const std::string& op, const DartText&
 // the joined values they read, which are those that depend on the path the code took, and the static fields, top-level variables, functions and classes they name.
 struct Consumed {
 	std::set<uint64_t> instructions;
+	// Branches consumed as part of an expression, keyed by branch address and the successor it takes.
+	std::map<uint64_t, uint64_t> branchTargets;
 	// The instructions that read late fields and the objects that have them.
 	std::set<uint64_t> instructionsOfLateFields;
 	std::set<SsaValue*> results;
@@ -130,6 +132,7 @@ struct Consumed {
 	}
 	void merge(Consumed& other) {
 		instructions.merge(other.instructions);
+		branchTargets.merge(other.branchTargets);
 		instructionsOfLateFields.merge(other.instructionsOfLateFields);
 		results.merge(other.results);
 		joinedValues.merge(other.joinedValues);
