@@ -52,6 +52,8 @@ public:
 	virtual std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const = 0;
 	// Returns the values it reads, in the order in which its Dart evaluates them.
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
+	// Branches represented by the operation and the successor their condition selects.
+	virtual std::map<uint64_t, uint64_t> ConsumedBranchTargets() const { return {}; }
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
