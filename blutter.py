@@ -4,6 +4,7 @@ import glob
 import mmap
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -157,8 +158,12 @@ def get_dart_lib_info(libapp_path: str, libflutter_path: str) -> DartLibInfo:
 
 def names_flutter_libraries(libapp_path: str) -> bool:
     """Returns whether the app has the names of Flutter's libraries, which an obfuscated app has lost."""
+    # A headless app can retain services without any widget libraries.
     with open(libapp_path, 'rb') as f:
-        return b'package:flutter/src/widgets/framework.dart' in f.read()
+        if not os.fstat(f.fileno()).st_size:
+            return False
+        with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as snapshot:
+            return re.search(rb'package:flutter/(?:\w+/)*\w+\.dart(?![\w./])', snapshot) is not None
 
 def newest_mtime(directory: str):
     return max(os.path.getmtime(os.path.join(root, filename))
