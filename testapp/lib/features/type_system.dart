@@ -456,12 +456,6 @@ class NumberBox<T extends num> {
   double half() => value / 2;
 }
 
-@neverInline
-NumberBox<T> boundedBox<T extends num>(T value) => NumberBox<T>(value);
-
-@neverInline
-List<num> boundedTypeArguments(int value) => [boundedBox<int>(value).value, boundedBox<double>(2.5).value];
-
 class Labeled<T> {
   final T label;
 
@@ -657,6 +651,9 @@ bool isCheckOfTypeArgument<T>(Object? value) => value is T;
 Type typeParameterAsValue<T>() => T;
 
 @neverInline
+Type boundedTypeParameterAsValue<T extends num>() => T;
+
+@neverInline
 List<T> addToListOfTypeArgument<T>(Object? first, Object? second) => <T>[]..add(first as T)..add(second as T);
 
 @neverInline
@@ -736,7 +733,6 @@ void exerciseTypeSystem() {
   use(finalClass(unknown()));
   use(baseClassOverride());
   use(genericClass(unknown()));
-  use(boundedTypeArguments(unknown()));
   use(unknown<Box<int>>().valueAfter(unknown()));
   use(unknown<Box<int>>().listAfter(unknown()));
   use(withoutLabel());
@@ -777,6 +773,8 @@ void exerciseTypeSystem() {
   use(isCheckOfTypeArgument<int>(unknown()));
   use(typeParameterAsValue<String>());
   use(typeParameterAsValue<int>());
+  use(boundedTypeParameterAsValue<int>());
+  use(boundedTypeParameterAsValue<double>());
   use(addToListOfTypeArgument<String>(unknown(), unknown()));
   use(addToListOfTypeArgument<int>(unknown(), unknown()));
   use(asCast(unknown()));

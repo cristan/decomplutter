@@ -76,8 +76,8 @@ void main() {
     expect(perimeterAfterCast(true, 0.5), 2.0);
   });
 
-  test('keeps bounds on default generic type arguments', () {
-    expect(boundedTypeArguments(7), [7, 2.5]);
+  test('keeps a bound on type arguments used as values', () {
+    expect([boundedTypeParameterAsValue<int>(), boundedTypeParameterAsValue<double>()], [int, double]);
   });
 
   test('tells a text from a list', () {
