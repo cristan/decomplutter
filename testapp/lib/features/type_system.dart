@@ -97,6 +97,43 @@ class Person implements Named {
 @neverInline
 String interfaceGetter(Named named) => named.name;
 
+abstract class Computable<E> {
+  int compute(int value);
+}
+
+abstract class ComputationReader<E> implements Computable<E> {}
+
+abstract class ComputationShared<E> implements Computable<E> {
+  @override
+  @neverInline
+  int compute(int value) => value + 2;
+}
+
+class ComputationChild<E> extends ComputationShared<E> implements ComputationReader<E> {}
+
+@neverInline
+int Function(ComputationReader<int>) computeWithInput(int value) => (reader) => reader.compute(value);
+
+@neverInline
+int computeThroughInterface(int value) => computeWithInput(value)(ComputationChild<int>());
+
+abstract class HiddenMarker {}
+
+abstract class HiddenToken implements HiddenMarker {}
+
+abstract class HiddenParent implements HiddenMarker {
+  @neverInline
+  int hiddenValue(int value) => value + 3;
+}
+
+class HiddenItem extends HiddenParent implements HiddenToken {}
+
+@neverInline
+int Function(HiddenToken) hiddenWithInput(int value) => (token) => (token as HiddenItem).hiddenValue(value);
+
+@neverInline
+int hiddenAfterCast(int value) => hiddenWithInput(value)(HiddenItem());
+
 @neverInline
 Named implementsInterface(String name) => Person(name);
 
@@ -703,6 +740,8 @@ void exerciseTypeSystem() {
   use(subclasses(unknown()));
   use(interfaceGetter(unknown()));
   use(implementsInterface(unknown()));
+  use(computeThroughInterface(unknown()));
+  use(hiddenAfterCast(unknown()));
   use(interfaceMethodWithOneImplementation(unknown()));
   use(getterOfSdkMixin(unknown())(AlbumPath(unknown())));
   use(getterOfSdkInterface(unknown())(unknown()));
