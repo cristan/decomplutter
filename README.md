@@ -44,12 +44,11 @@ Found Dart that's wrong? That's a bug, please open an issue.
 
 ## Setup
 
-### macOS 13+
+### macOS
 ```
 brew install cmake ninja icu4c
 pip3 install pyelftools requests
 ```
-On macOS 13, also run `brew install llvm@16`.
 
 ### Debian 13+ and Ubuntu 24.04+
 ```
