@@ -23,7 +23,7 @@ Future<Uint8List> convertBmpToPng(Uint8List bmp) async {
 The same function, decompiled from its APK:
 ```dart
 // 0x9c bytes at 0xbe34ac
-Future<Uint8List> convertBmpToPng([dynamic arg0]) async {
+Future<Uint8List> convertBmpToPng(dynamic arg0) async {
   final newCommand = Command(field_14: true);
   newCommand.decodeBmp(arg0);
   newCommand.encodePng();
