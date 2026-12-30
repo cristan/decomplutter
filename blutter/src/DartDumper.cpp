@@ -18,6 +18,7 @@
 #include "FunctionContexts.h"
 #include "DartEmitter.h"
 #include "FunctionStatements.h"
+#include "LostTypes.h"
 #include "MixedBody.h"
 #include "Operation.h"
 #include "ParameterNames.h"

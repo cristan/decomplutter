@@ -156,6 +156,8 @@ set(SRCS
     Loops.cpp
     Loops.h
     LostMethods.cpp
+    LostTypes.cpp
+    LostTypes.h
     MapLiteral.cpp
     MapLookup.cpp
     MemoryLimit.cpp

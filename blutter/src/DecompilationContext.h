@@ -4,6 +4,7 @@
 #include "DartSignature.h"
 #include "DispatchedMembers.h"
 #include "FunctionContexts.h"
+#include "LostTypes.h"
 #include "Ssa.h"
 #include <cstdint>
 #include <map>

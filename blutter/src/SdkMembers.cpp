@@ -9,6 +9,7 @@
 #include "DecompilationContext.h"
 #include "EvaluationOrder.h"
 #include "FunctionAnalysis.h"
+#include "LostTypes.h"
 #include "Operation.h"
 #include "ValueTypes.h"
 #include <algorithm>
