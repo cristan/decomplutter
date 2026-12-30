@@ -29,6 +29,8 @@ std::optional<Condition> ConditionWriter::ConditionReadBy(const ILInstr* il, arm
 	if (compare == nullptr || op == signedOperators.end())
 		return std::nullopt;
 	consumed.instructions.insert(compare->Start());
+	if (const auto isEqual = values.ResultOfComparison(compare, consumed))
+		return cc == ARM64_CC_EQ ? *isEqual : isEqual->Negated();
 	if (compare->op == CompareInstr::Op::Tst) {
 		const auto isAnyBitSet = compare->rhs.kind == CompareInstr::Operand::Imm && (cc == ARM64_CC_EQ || cc == ARM64_CC_NE) ? BitTest(compare->Start(), compare->lhs.reg, compare->rhs.imm, consumed) : std::nullopt;
 		return isAnyBitSet && cc == ARM64_CC_EQ ? std::optional(isAnyBitSet->Negated()) : isAnyBitSet;

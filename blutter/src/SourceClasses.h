@@ -91,6 +91,8 @@ struct SourceClass {
 		bool isNamed;
 		bool isRequired;
 		std::string defaultValue;
+		// Whether the type is `int`, which Dart can pass as the int itself rather than as an object.
+		bool isInt = false;
 	};
 	struct Constructor {
 		std::string name;

@@ -421,8 +421,9 @@ void DartApp::LoadSourceClasses(const std::filesystem::path& path)
 
 void DartApp::LoadInlinedMembers(const std::filesystem::path& path)
 {
-	const std::function<bool(InlinedMember::Part&)> findClasses = [&](InlinedMember::Part& part) {
-		if (part.kind != InlinedMember::Part::Argument && part.kind != InlinedMember::Part::Constant) {
+	using Part = InlinedMember::Part;
+	const std::function<bool(Part&)> findClasses = [&](Part& part) {
+		if (part.kind == Part::StaticField || part.kind == Part::Object) {
 			const auto library = std::ranges::find(libs, part.member.libraryUrl, &DartLibrary::url);
 			part.cls = !part.member.className.empty() ? FindClass(part.member.libraryUrl, part.member.className) : library != libs.end() ? (*library)->topClass : nullptr;
 			if (part.cls == nullptr)
@@ -430,20 +431,29 @@ void DartApp::LoadInlinedMembers(const std::filesystem::path& path)
 		}
 		return std::ranges::all_of(part.parts, findClasses);
 	};
-	const auto isOverriddenByApp = [&](const InlinedMember& getter) {
+	const auto isOverriddenByApp = [&](const InlinedMember& member) {
 		return std::ranges::any_of(classes, [&](const DartClass* dartCls) {
-			if (dartCls == nullptr || dartCls->Source() != nullptr || std::ranges::none_of(dartCls->Functions(), [&](const auto* fn) { return fn->Name() == getter.name; }))
+			if (dartCls == nullptr || dartCls->Source() != nullptr || std::ranges::none_of(dartCls->Functions(), [&](const auto* fn) { return fn->Name() == member.name; }))
 				return false;
 			const auto types = dartCls->TypesOfObjects();
-			return std::ranges::find(types, getter.cls) != types.end();
+			return std::ranges::find(types, member.cls) != types.end();
 		});
 	};
+	std::unordered_set<std::string> functionNames;
+	for (const auto* dartFn : AllFunctions())
+		functionNames.insert(dartFn->Name());
 	for (auto& member : readInlinedMembers(path)) {
-		member.cls = FindClass(member.libraryUrl, member.className);
-		if (member.cls == nullptr || !findClasses(member.object) || (!member.isGetter && member.cls->NumTypeParameters() != member.object.cls->NumTypeParameters()))
+		const auto* privateCall = member.PrivateCall();
+		if (privateCall != nullptr && !functionNames.contains(privateCall->member.name))
 			continue;
-		member.isOverriddenByApp = member.isGetter && isOverriddenByApp(member);
-		inlinedMembersOfClass[member.object.cls].push_back(std::move(member));
+		member.cls = FindClass(member.libraryUrl, member.className);
+		if (!findClasses(member.object) || (member.cls == nullptr && !member.HasReceiver() && !member.className.empty()))
+			continue;
+		if (privateCall == nullptr && (member.cls == nullptr || (member.kind == InlinedMember::Kind::Constructor && member.cls->NumTypeParameters() != member.object.cls->NumTypeParameters())))
+			continue;
+		member.isOverriddenByApp = member.HasReceiver() && member.cls != nullptr && isOverriddenByApp(member);
+		auto& members = privateCall != nullptr ? inlinedMembersOfPrivateFunction[privateCall->member.name] : inlinedMembersOfClass[member.object.cls];
+		members.push_back(std::move(member));
 	}
 }
 
@@ -452,6 +462,13 @@ const std::vector<InlinedMember>& DartApp::InlinedMembersCreating(const DartClas
 	static const std::vector<InlinedMember> none;
 	const auto members = inlinedMembersOfClass.find(&cls);
 	return members != inlinedMembersOfClass.end() ? members->second : none;
+}
+
+const std::vector<InlinedMember>& DartApp::InlinedMembersCalling(const std::string& functionName) const
+{
+	static const std::vector<InlinedMember> none;
+	const auto members = inlinedMembersOfPrivateFunction.find(functionName);
+	return members != inlinedMembersOfPrivateFunction.end() ? members->second : none;
 }
 
 std::vector<const DartClass*> DartApp::classesNamed(const std::string& libraryUrl, const std::string& name) const

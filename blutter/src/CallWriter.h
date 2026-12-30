@@ -37,6 +37,8 @@ public:
 	std::optional<DirectCallText> DirectCall(CallInstr* call, Consumed& consumed);
 	// Returns the called function when it may hold constant arguments that the compiler moved out of the call, or null.
 	DartFunction* FunctionThatMayHoldArguments(CallInstr* call);
+	// Remembers the class that declares the called method as a type of the field, when the receiver is a field of `this`.
+	void AddClassOfReceiver(SsaValue* receiver, DartFunction& fn, CallInstr* call, Consumed& consumed);
 
 	// Returns the Dart of a constructor call that initializes the object, such as `UnwatchManager(this)`.
 	std::optional<DartCall> GenerativeConstructorCall(CallInstr* call, SsaValue* object, Consumed& consumed);

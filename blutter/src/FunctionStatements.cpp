@@ -122,6 +122,8 @@ void FunctionStatements::writeCalls() {
 					written->createdType.reset();
 				if (asmWriter.MixesInAssembly())
 					written->text += operation->OmissionComment();
+				if (auto* callee = calledFunction(il); callee != nullptr && callee->HasFunctionObject() && !dart::Function::Handle(callee->Ptr()).is_static())
+					calls.AddClassOfReceiver(code.FirstArgument(il), *callee, static_cast<CallInstr*>(il), operationConsumed);
 				if (operation->Result() == nullptr) {
 					operationConsumed.instructions.insert(operation->InstructionAddrs().begin(), operation->InstructionAddrs().end());
 					consume(il->Start(), operationConsumed);

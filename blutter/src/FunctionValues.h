@@ -75,6 +75,8 @@ public:
 	std::optional<Expression> ConstantObject(const VarValue* constant, Consumed& consumed) const;
 	// Returns the getter that tests a field for null, such as `this.mounted` for `_element` of a State, unless the field's value is in a variable.
 	std::optional<Expression> NotNullGetter(SsaValue* value, Consumed& consumed);
+	// Returns the condition under which the compared values are equal, when an operation's Dart replaces the comparison, such as `!regExp.hasMatch(text)`.
+	std::optional<Condition> ResultOfComparison(const CompareInstr* compare, Consumed& consumed);
 	// Names the method's class when the receiver may override it, such as ` /* Iterable.join */`.
 	std::string OverriddenMethodComment(SsaValue* receiver, const DartFunction& method);
 

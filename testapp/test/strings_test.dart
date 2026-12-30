@@ -48,6 +48,16 @@ void main() {
     expect(isGatewayAddress('192.168.1.10'), false);
   });
 
+  test('endsWith of a parameter', () {
+    expect(hasFileExtension('LocalSend-1.18.1-android-arm64v8.apk', '.apk'), true);
+    expect(hasFileExtension('LocalSend-1.18.1-android-arm64v8.apk', '.exe'), false);
+  });
+
+  test('endsWith of a character of two bytes', () {
+    expect(endsWithAccent('Accepté'), true);
+    expect(endsWithAccent('Accepter'), false);
+  });
+
   test('hasMatch', () {
     expect(hasShoutedWord(['Documents', 'DCIM']), true);
     expect(hasShoutedWord(['Documents', 'Music']), false);

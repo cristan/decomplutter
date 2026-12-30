@@ -13,8 +13,10 @@ import subprocess
 import tempfile
 
 import dart_declarations
+import private_calls
 import source_values
 from dart_declarations import Constructor, Declaration, Field, Function, Import, Library, Parameter, Parser, forwarded, is_function_type
+from private_calls import NOTHING, Alternatives, NamedArgument, Operation, PrivateCalls
 from source_values import UNKNOWN, Argument, Calculation, Call, EnumValue, Instance, Scope, StaticMember, TearOff
 from dartvm_fetch_build import GIT_CMD, SDK_DIR, DartLibInfo, checkout_sdk_lib
 
@@ -613,7 +615,16 @@ def part_lines(source: DartSource, value, depth: int = 0, field_name: str = '') 
         return [('part', str(depth), 'constant', constant)]
     if isinstance(value, StaticMember):
         return [('part', str(depth), 'static field', value.library, value.class_name, value.name)]
-    if isinstance(value, Call):
+    if isinstance(value, Operation):
+        line, parts = ('part', str(depth), 'operation', value.symbol), value.operands
+        field_names = [''] * len(parts)
+    elif isinstance(value, Alternatives):
+        line, parts = ('part', str(depth), 'alternatives'), value.values
+        field_names = [''] * len(parts)
+    elif isinstance(value, NamedArgument):
+        line, parts = ('part', str(depth), 'named argument', value.name), (value.value,)
+        field_names = ['']
+    elif isinstance(value, Call):
         line, parts = ('part', str(depth), 'call', value.function.library, value.function.class_name, value.function.name), value.arguments
         field_names = [''] * len(parts)
     elif isinstance(value, Instance):
@@ -653,6 +664,10 @@ def created_objects(source: DartSource, library: Library):
                 yield declaration, kind, member, parameters, created, null_member
 
 
+def inlined_parameter_line(parameter: Parameter, default) -> tuple:
+    return ('inlined parameter', parameter.name, 'named' if parameter.is_named else 'positional', 'required' if parameter.is_required else '', text_of(default), 'int' if parameter.type == 'int' else '')
+
+
 def inlined_member_lines(source: DartSource, library: Library) -> list[tuple]:
     """Returns the lines for the constructors and getters that use private code to create an object, such as `File(path)`, which creates a `_File`."""
     lines_of_parts = collections.defaultdict(dict)
@@ -665,9 +680,32 @@ def inlined_member_lines(source: DartSource, library: Library) -> list[tuple]:
         lines = [('inlined', kind, library.uri, declaration.name, member.name, *((null_member.library, null_member.class_name, null_member.name) if null_member else ('', '', '')))]
         for parameter in parameters:
             default = source.default_of(declaration, member, parameter) if kind == 'constructor' else None
-            lines.append(('inlined parameter', parameter.name, 'named' if parameter.is_named else 'positional', 'required' if parameter.is_required else '', text_of(default)))
+            lines.append(inlined_parameter_line(parameter, default))
         lines_of_parts[tuple(parts)].setdefault((kind, member.name) if kind == 'getter' else (kind, declaration.name, member.name), []).extend((*lines, *parts))
     return [line for lines_of_member in lines_of_parts.values() if len(lines_of_member) == 1 for lines in lines_of_member.values() for line in lines]
+
+
+def private_call_lines(private_calls: PrivateCalls, library: Library) -> list[tuple]:
+    """Returns the lines for the public functions whose code ends in a private call, such as `map[key] = value`, which ends in `_set`."""
+    lines = []
+    for member in private_calls.members_ending_in_private_calls(library):
+        effect, result = member.path.effect, member.path.result
+        returned = 'result' if effect is None else 'nothing' if result is NOTHING else 'first argument' if effect.arguments[:1] == (result,) else None
+        lines_of_values = [part_lines(private_calls.source, value) for value in (effect or result, *member.path.conditions)]
+        if returned is None or None in lines_of_values:
+            continue
+        # The code around the call can use a result that the member doesn't return.
+        if returned == 'nothing' and any(function.type != 'void' for _, _, function in private_calls.functions_called(effect)):
+            continue
+        lines.append(('inlined call', member.kind, library.uri, member.class_name, member.function.name, returned))
+        for parameter in member.parameters:
+            default = private_calls.source.evaluate(parameter.default, Scope(library)) if parameter.default is not None else None
+            lines.append(inlined_parameter_line(parameter, default))
+        root, *conditions = lines_of_values
+        lines += root
+        for condition in conditions:
+            lines += [('condition',), *condition]
+    return lines
 
 
 def native_functions(library: Library) -> list[tuple[str, str, str, str, str]]:
@@ -737,11 +775,14 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
     source = DartSource(sdk_lib_dir, flutter_dir)
     lines = []
     dispatched_members = dispatched_member_lines(source)
+    private_calls = PrivateCalls(source)
     for library in source.all_libraries():
         lines.append(('names', library.uri, ' '.join(sorted(library.names))))
         lines += [('native', *function) for function in native_functions(library)]
         lines += [('class', library.uri, ''), *function_lines(source, library, library.functions)]
         lines += inlined_member_lines(source, library)
+        if library.uri.startswith('dart:'):
+            lines += private_call_lines(private_calls, library)
         public_members_of_class = public_members(library)
         public_factories_of_class = public_factories(library)
         public_constants_of_class = public_constants(source, library)
@@ -808,7 +849,7 @@ def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -
 def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
     """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
-    for path in (__file__, dart_declarations.__file__, source_values.__file__):
+    for path in (__file__, dart_declarations.__file__, private_calls.__file__, source_values.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
     path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}

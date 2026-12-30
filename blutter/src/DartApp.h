@@ -41,6 +41,8 @@ public:
 	// Returns null unless exactly one class of the library has the name.
 	const DartClass* FindClass(const std::string& libraryUrl, const std::string& name) const;
 	const std::vector<InlinedMember>& InlinedMembersCreating(const DartClass& cls) const;
+	// Returns those that end in a call of a private function with the name.
+	const std::vector<InlinedMember>& InlinedMembersCalling(const std::string& functionName) const;
 
 	intptr_t base() const { return (intptr_t)lib_base; }
 	uintptr_t heap_base() const { return heap_base_; }
@@ -129,6 +131,7 @@ private:
 	std::map<std::pair<std::string, std::string>, SourceClass> sourceClasses;
 	// By the class of the object that they create.
 	std::unordered_map<const DartClass*, std::vector<InlinedMember>> inlinedMembersOfClass;
+	std::unordered_map<std::string, std::vector<InlinedMember>> inlinedMembersOfPrivateFunction;
 	std::unordered_map<std::string, std::vector<const DartClass*>> classesWithName;
 	std::vector<const DartClass*> classesNamed(const std::string& libraryUrl, const std::string& name) const;
 	std::unordered_map<std::string, std::string> restoredNames;

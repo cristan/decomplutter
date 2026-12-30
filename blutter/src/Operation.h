@@ -57,8 +57,8 @@ public:
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 	virtual const TypeCheck* WrittenTypeCheck() const { return nullptr; }
-	// True when its Dart is a bool that replaces testing the result against null, such as `regExp.hasMatch(text)`.
-	virtual bool IsTrueWhenResultIsNotNull() const { return false; }
+	// Returns whether its Dart is true when the compared values are equal, or null when its Dart doesn't replace the comparison at the address.
+	virtual std::optional<bool> IsTrueWhenEqualAt(uint64_t) const { return std::nullopt; }
 
 	// Returns the values that the code uses without reading them from the result, by the public field that holds them, such as `future` for `Completer()`.
 	virtual std::map<const SsaValue*, std::string> FieldsOfResult() const { return {}; }
@@ -182,15 +182,12 @@ std::unique_ptr<Operation> FindRecordCreation(const FunctionInstructions& code, 
 // Returns the inlined constructor or getter of Flutter or the Dart SDK that creates the object that `call` allocates, such as `File(path)`, or null.
 std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
-// Returns the call of a public method or constructor of the Dart SDK that the compiler inlined, such as `map[key] = value`,
-// when `call` runs the private code that the public one ends with, such as `_set`, or null.
-std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts);
+// Returns the inlined public member of the Dart SDK that ends in the private call, such as `map[key] = value` for `_set`, or null.
+std::unique_ptr<Operation> FindInlinedMemberEndingIn(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
-// Returns `identityHashCode(object)` when `call` runs `_getHash`, or null.
-std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code, CallInstr* call);
-
-// Returns `date.year` and the like when the element read, such as `date._parts[8]`, is inlined from a DateTime getter, or null.
-std::unique_ptr<Operation> FindDatePartRead(const FunctionInstructions& code, const ListAccess& access, uint64_t statementAddr, SsaValue* element, std::set<uint64_t> instructionAddrs);
+// Returns the inlined public member of the Dart SDK that reads the element of a private call's result, such as `date.year`, or null.
+std::unique_ptr<Operation> FindInlinedMemberReading(const FunctionInstructions& code, const ListAccess& access, uint64_t statementAddr, SsaValue* element, const std::set<uint64_t>& instructionAddrs,
+	const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
 
 // Returns the list literal that the call creates, such as `<String>["-Command", script]` or `<String>[]`,
 // or null when the call doesn't create a list, or when its elements aren't known.
@@ -210,7 +207,7 @@ std::unique_ptr<Operation> FindEmptyMapOrSet(const FunctionInstructions& code, C
 std::unique_ptr<Operation> FindStringInterpolation(const FunctionInstructions& code, CallInstr* call);
 
 // Adds the reads and writes of list elements and the inlined calls of `add`, each with the checks that it replaces.
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks);
 
 // Returns the calculation when it is `%`, or divides or shifts by an int that isn't constant, or null.
 // Its check for 0 or a negative int is part of it, and so is what makes `%` of the division.

@@ -240,9 +240,6 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 	if (fn.HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(fn.Ptr());
 		if (func.IsFactory()) {
-			if (IsCallTo(call, "[dart:core] _Double::_Double.fromInteger"))
-				if (auto converted = arguments.StackObject(call, 0, consumed))
-					return DartCall{ operandText(*converted, kPrimaryPrecedence) + ".toDouble()" };
 			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
 			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
 			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, calleeNames, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
@@ -317,6 +314,13 @@ std::optional<DartCall> CallWriter::constructorCallWithSuperArguments(const Dart
 	return DartCall{ .text = type + constructorSuffix + CallArguments::Text(passed), .namedClass = &cls, .createdType = classNames.UsesDeferredImport() ? std::nullopt : std::optional(type.String()) };
 }
 
+void CallWriter::AddClassOfReceiver(SsaValue* receiver, DartFunction& fn, CallInstr* call, Consumed& consumed) {
+	const auto field = receiver != nullptr ? droppedFieldOfThis(receiver) : std::nullopt;
+	const auto& calleeClass = fn.Class();
+	if (field && !mayRunFunctionWithLostName(call, fn) && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &contexts.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
+		consumed.fieldValueClasses.insert({ contexts.ThisClass(), *field, &calleeClass, !code.NullComparisonsOf(receiver).empty() });
+}
+
 std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* call, Consumed& consumed) {
 	const auto& func = dart::Function::Handle(fn.Ptr());
 	const bool isGetter = func.IsGetterFunction();
@@ -332,10 +336,7 @@ std::optional<DartCall> CallWriter::instanceCall(DartFunction& fn, CallInstr* ca
 	const auto passed = isGetter || hasUnknownArguments ? std::nullopt : arguments.ArgumentsOf(fn, call, consumed);
 	if (contexts.ThisClass() != nullptr && receiver->expression.text == DartText("this") && contexts.ThisClass()->HasOwnVersionOf(fn))
 		receiver->expression.text = "super";
-	const auto field = receiver->value != nullptr ? droppedFieldOfThis(receiver->value) : std::nullopt;
-	const auto& calleeClass = fn.Class();
-	if (field && !mayRunFunctionWithLostName(call, fn) && !readsClassOf(*field) && Util::IsDartIdentifier(calleeClass.Name()) && names.IsNameable(calleeClass) && (&calleeClass.Library() == &contexts.ThisClass()->Library() || calleeClass.NameInOtherLibraries() == calleeClass.Name()))
-		consumed.fieldValueClasses.insert({ contexts.ThisClass(), *field, &calleeClass, !code.NullComparisonsOf(receiver->value).empty() });
+	AddClassOfReceiver(receiver->value, fn, call, consumed);
 	const auto publicGetter = isGetter ? names.PublicGetterName(fn) : std::nullopt;
 	const auto name = mayRunFunctionWithLostName(call, fn) ? fn.Name() : publicGetter ? *publicGetter : names.FunctionName(fn, consumed);
 	auto dart = isGetter ? DartCall{ operandText(receiver->expression, kPrimaryPrecedence) + "." + name } : memberCall(receiver->expression, name, passed);

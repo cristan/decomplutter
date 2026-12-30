@@ -1,4 +1,4 @@
-"""The values that expressions in Dart source can have, as far as DartSource can tell."""
+"""The values that expressions in Dart source can have, as far as DartSource can tell, and where they are evaluated."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -10,7 +10,7 @@ UNKNOWN = object()
 
 @dataclass(frozen=True)
 class Argument:
-    """The value that a caller passes for a parameter of the constructor, or the fallback of `parameter ?? fallback`."""
+    """The value that a caller passes for a parameter, or the fallback of `parameter ?? fallback`."""
     parameter: str
     fallback: object = None
     type: str = field(default='', compare=False)
@@ -52,7 +52,6 @@ class StaticMember:
 @dataclass(frozen=True)
 class Call:
     function: StaticMember
-    # Empty or the only argument.
     arguments: tuple
 
 

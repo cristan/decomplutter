@@ -136,7 +136,6 @@ set(SRCS
     InlinedMemberCall.cpp
     InlinedMembers.cpp
     InlinedMembers.h
-    InlinedSdkCall.cpp
     IntCalculation.cpp
     IntCalculation.h
     IntDivisionOrShift.cpp

@@ -69,6 +69,7 @@ class Constructor:
     destinations: Destinations = field(default_factory=dict)
     # What a factory returns when it does nothing else, or what body_testing_override returns.
     returned_expression: tuple | None = None
+    body: list[tuple] | None = None
 
 
 @dataclass
@@ -96,6 +97,9 @@ class Function:
     native_name: str | None
     used_names: set[str]
     destinations: Destinations
+    # The parsed statements, such as `('return', ('name', 'result'))`, with `('unparsed',)` in place of a block's remaining code that Parser can't parse.
+    body: list[tuple] | None = None
+    is_external: bool = False
 
     @property
     def returns_with_null_check(self) -> bool:
@@ -136,6 +140,7 @@ class Declaration:
     fields: list[Field] = field(default_factory=list)
     constants: dict[str, Field] = field(default_factory=dict)
     static_fields: set[str] = field(default_factory=set)
+    abstract_fields: set[str] = field(default_factory=set)
     enum_values: list[str] = field(default_factory=list)
     # Without the factories.
     constructors: dict[str, Constructor] = field(default_factory=dict)
@@ -477,12 +482,70 @@ class Parser:
         parameters = self.parameters() if accessor != 'get' else []
         body_start = self.at
         is_abstract = self.is_next(';') and not is_external
+        body = self.body()
         returned_expression = self.try_parse(self.body_returning_expression)
         if returned_expression is None:
             self.skip_body()
         destinations = self.destinations_since(body_start, parameters) if is_static or scope is self.library or any(parameter.is_named for parameter in parameters) else {}
-        scope.functions.append(Function(name, accessor, is_static, is_abstract, is_generic, returned_type, parameters, returned_expression, native_name, set(self.positions_since(body_start)), destinations))
+        scope.functions.append(Function(name, accessor, is_static, is_abstract, is_generic, returned_type, parameters, returned_expression, native_name, set(self.positions_since(body_start)), destinations, body, is_external))
         return True
+
+    def body(self) -> list[tuple] | None:
+        """Parses the body that starts here without skipping it."""
+        start = self.at
+        body = self.try_parse(self.block) if self.is_next('{') else self.try_parse(lambda: [('return', self.body_returning_expression())])
+        self.at = start
+        return body
+
+    def block(self) -> list[tuple]:
+        statements = []
+        end = self.token.closing
+        self.expect('{')
+        while self.at < end:
+            parsed = self.try_parse(self.statement)
+            if parsed is None:
+                statements.append(('unparsed',))
+                self.at = end
+            else:
+                statements += parsed
+        self.expect('}')
+        return statements
+
+    def statement(self) -> list[tuple]:
+        if self.is_next('{'):
+            return self.block()
+        if self.take('assert'):
+            self.skip_brackets()
+            self.expect(';')
+            return []
+        if self.take('if'):
+            self.expect('(')
+            condition = self.expression()
+            self.expect(')')
+            return [('if', condition, self.statement(), self.statement() if self.take('else') else [])]
+        if self.take('throw'):
+            self.skip_until(';')
+            self.at += 1
+            return [('throw',)]
+        if self.take('return'):
+            returned = ('return', None if self.is_next(';') else self.expression())
+            self.expect(';')
+            return [returned]
+        if local := self.try_parse(self.local_variable):
+            return [local]
+        evaluated = ('expression', self.expression())
+        self.expect(';')
+        return [evaluated]
+
+    def local_variable(self) -> tuple:
+        is_untyped = self.take('final') or self.take('var')
+        if not is_untyped or not self.is_next('=', 1):
+            self.type()
+        name = self.name()
+        self.expect('=')
+        value = self.expression()
+        self.expect(';')
+        return ('local', name, value)
 
     def positions_since(self, start: int) -> dict[str, list[int]]:
         """Returns where the code since a token uses each name, except in asserts, which the compiler leaves out of an app."""
@@ -635,6 +698,8 @@ class Parser:
             self.position_of_name.setdefault(variable.name, self.at)
         if not modifiers & {'static', 'external', 'abstract'}:
             declaration.fields += declared
+        if 'abstract' in modifiers:
+            declaration.abstract_fields.update(variable.name for variable in declared)
         if 'static' in modifiers:
             declaration.static_fields.update(variable.name for variable in declared)
         return True
@@ -667,6 +732,7 @@ class Parser:
         constructor = Constructor(name, is_const, self.parameters(), is_external=is_external, native_name=native_name)
         body_start = self.at
         if is_factory:
+            constructor.body = self.body()
             redirects = self.is_next('=')
             constructor.returned_expression = self.try_parse(lambda: self.redirection(constructor.parameters)) if redirects \
                 else self.try_parse(self.body_returning_expression) or self.try_parse(self.body_testing_override)
@@ -683,7 +749,10 @@ class Parser:
                 self.initializer(constructor)
                 if not self.take(','):
                     break
-        if not self.take(';'):
+        if self.take(';'):
+            constructor.body = []
+        else:
+            constructor.body = self.body()
             end = self.token.closing
             self.expect('{')
             self.at = end + 1
@@ -783,11 +852,26 @@ class Parser:
         return self.token.text
 
     def binary(self, min_precedence: int) -> tuple:
-        left = self.unary()
+        left = self.type_operation(self.unary(), min_precedence)
         while (precedence := BINARY_PRECEDENCE.get(operator := self.operator(), 0)) >= min_precedence:
             self.at += 2 if operator == '>>' else 1
             left = ('binary', operator, left, self.binary(precedence + 1))
+            left = self.type_operation(left, min_precedence)
         return left
+
+    def type_operation(self, operand: tuple, min_precedence: int) -> tuple:
+        while min_precedence <= BINARY_PRECEDENCE['<'] and (self.is_next('is') or self.is_next('as')):
+            kind = self.name()
+            is_negated = kind == 'is' and self.take('!')
+            type_name = self.type()
+            # `value is String ? 1 : 2` has no nullable type.
+            if type_name.endswith('?') and self.token.text not in (')', ']', '}', ',', ';', ':', '?', '&&', '||', '=='):
+                self.at -= 1
+                type_name = type_name[:-1]
+            operand = (kind, operand, type_name)
+            if is_negated:
+                operand = ('unary', '!', operand)
+        return operand
 
     def unary(self) -> tuple:
         for operator in ('-', '!', '~'):
@@ -802,6 +886,9 @@ class Parser:
                 operand = ('call', operand, *self.arguments())
             elif self.take('!'):
                 operand = ('null check', operand)
+            elif self.take('['):
+                operand = ('element', operand, self.expression())
+                self.expect(']')
             else:
                 return operand
 

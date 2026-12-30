@@ -295,6 +295,12 @@ void addFolder(String folder) {
 }
 
 @neverInline
+bool isCounted(String folder) => countOfFolder.containsKey(folder);
+
+@neverInline
+bool isFolder(String folder) => folders.contains(folder);
+
+@neverInline
 void removeFolder(String folder) {
   if (countOfFolder.remove(folder) == null) {
     folders.remove(folder);
@@ -705,6 +711,8 @@ void exerciseCollections() {
   use(mapKeys(unknown()));
   use(mapFromIterable(unknown()));
   addFolder(unknown());
+  use(isCounted(unknown()));
+  use(isFolder(unknown()));
   removeFolder(unknown());
   use(haveOneElement());
   use(footnoteNumber(unknown()));

@@ -609,9 +609,19 @@ DartText FunctionValues::castIfNeeded(SsaValue* object, const Expression& object
 	return "(" + operandText(objectText, kRelationalPrecedence + 1) + " as " + names.ClassName(cls, consumed) + ")";
 }
 
+std::optional<Condition> FunctionValues::ResultOfComparison(const CompareInstr* compare, Consumed& consumed) {
+	for (const auto& operand : { compare->lhs, compare->rhs }) {
+		SsaValue* value = operand.kind == CompareInstr::Operand::Reg ? code.ValueReadAt(compare->Start(), operand.reg) : nullptr;
+		const auto* operation = value != nullptr ? operations.Containing(value->defAddr) : nullptr;
+		const auto isTrueWhenEqual = operation != nullptr && operation->Result() == value ? operation->IsTrueWhenEqualAt(compare->Start()) : std::nullopt;
+		const auto isTrue = isTrueWhenEqual ? ObjectValue(value, consumed) : std::nullopt;
+		if (isTrue)
+			return *isTrueWhenEqual ? conditionThat(*isTrue) : conditionThat(*isTrue).Negated();
+	}
+	return std::nullopt;
+}
+
 std::optional<Expression> FunctionValues::NotNullGetter(SsaValue* value, Consumed& consumed) {
-	if (const auto* operation = operations.Containing(value->defAddr); operation != nullptr && operation->Result() == value && operation->IsTrueWhenResultIsNotNull())
-		return ObjectValue(value, consumed);
 	auto* load = namedResults.contains(value) ? nullptr : code.FieldLoadOf(value);
 	SsaValue* object = load != nullptr && !contexts.VariableAt(load) ? code.ValueReadAt(load->Start(), load->objReg) : nullptr;
 	if (object == nullptr)

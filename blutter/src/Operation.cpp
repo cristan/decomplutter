@@ -97,9 +97,10 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
 			if (auto inlined = !constructedAllocations.contains(call->Start()) ? FindInlinedMemberCall(code, call, fieldsConstructorOfClassId, contexts) : nullptr)
 				operations.Add(std::move(inlined));
-	for (const auto& il : reachable)
-		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
-			if (auto inlined = FindInlinedSdkCall(code, call, contexts))
+	// Goes backwards, because a private call can get the results of earlier ones as arguments.
+	for (const auto& il : code.All() | std::views::reverse)
+		if (auto* call = code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr ? code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call) : nullptr)
+			if (auto inlined = FindInlinedMemberEndingIn(code, call, fieldsConstructorOfClassId, contexts))
 				operations.Add(std::move(inlined));
 	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) && operations.Containing(il->Start()) == nullptr ? FindObjectCreation(code, il, fieldsConstructorOfClassId, contexts) : nullptr)
@@ -130,7 +131,7 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 		if (const auto* test = code.InstructionOfKindAt<TestTypeInstr>(il->Start(), ILInstr::TestType))
 			if (auto check = FindTypeCheck(code, test, contexts))
 				typeChecks.push_back(std::move(check));
-	AddListOperations(operations, code, contexts, typeChecks);
+	AddListOperations(operations, code, fieldsConstructorOfClassId, contexts, typeChecks);
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call))
 			if (auto list = FindListLiteral(code, call, operations, contexts))
@@ -142,10 +143,5 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 	for (auto& check : typeChecks)
 		if (operations.Containing(check->Test()->Start()) == nullptr)
 			operations.Add(std::move(check));
-	// Runs last, because `map[key] = value` and `set.add(key)` already include the hashing of their key.
-	for (const auto& il : reachable)
-		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call); call != nullptr && operations.Containing(call->Start()) == nullptr)
-			if (auto hash = FindIdentityHashCode(code, call))
-				operations.Add(std::move(hash));
 	return operations;
 }

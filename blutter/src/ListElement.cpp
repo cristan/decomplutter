@@ -327,7 +327,7 @@ void addLoadsAndCalculations(const FunctionInstructions& code, std::vector<Found
 
 }  // namespace
 
-void AddListOperations(Operations& operations, const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
+void AddListOperations(Operations& operations, const FunctionInstructions& code, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts, const std::vector<std::unique_ptr<TypeCheck>>& typeChecks) {
 	const ListAccessFinder accesses(code, contexts);
 	const TypedDataElements typedDataElements(code);
 	std::vector<FoundOperation> foundOperations;
@@ -389,9 +389,9 @@ void AddListOperations(Operations& operations, const FunctionInstructions& code,
 			for (const auto& typeCheck : typeChecks)
 				if (typeCheck->Value() == element && typeCheck->ChecksElementTypeOf(access.list.object))
 					operation.instructionAddrs.insert(typeCheck->InstructionAddrs().begin(), typeCheck->InstructionAddrs().end());
-			operation.create = [=, &code](const auto& addrs) -> std::unique_ptr<Operation> {
-				if (auto part = FindDatePartRead(code, access, statementAddr, element, addrs))
-					return part;
+			operation.create = [=, &code, &fieldsConstructorOfClassId, &contexts](const auto& addrs) -> std::unique_ptr<Operation> {
+				if (auto member = FindInlinedMemberReading(code, access, statementAddr, element, addrs, fieldsConstructorOfClassId, contexts))
+					return member;
 				return std::make_unique<ListElementRead>(addrs, statementAddr, element, access.list, access.index);
 			};
 		}

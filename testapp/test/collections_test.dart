@@ -269,6 +269,14 @@ void main() {
     expect(haveOneElement(), [true, true]);
   });
 
+  test('containsKey and contains', () {
+    expect([isCounted('Documents'), isFolder('Documents')], [false, false]);
+    addFolder('Documents');
+    expect([isCounted('Documents'), isFolder('Documents')], [true, true]);
+    removeFolder('Documents');
+    removeFolder('Documents');
+  });
+
   test('gives a new footnote the next number and a known one its own', () {
     expect([footnoteNumber('note'), footnoteNumber('first'), footnoteNumber('note')], ['1', '2', '1']);
   });

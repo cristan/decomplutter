@@ -158,6 +158,12 @@ bool isGatewayAddress(String address) => address.endsWith('.1');
 final _upperCaseLetters = RegExp(r'^[A-Z]+$');
 
 @neverInline
+bool hasFileExtension(String fileName, String extension) => fileName.endsWith(extension);
+
+@neverInline
+bool endsWithAccent(String text) => text.endsWith('é');
+
+@neverInline
 bool hasShoutedWord(List<String> words) {
   for (var index = 0; index < words.length; index++) {
     if (_upperCaseLetters.hasMatch(words[index])) return true;
@@ -225,6 +231,8 @@ void exerciseStrings() {
   use(joinList(unknown()));
   use(regExpMatch(unknown()));
   use(isGatewayAddress(unknown()));
+  use(hasFileExtension(unknown(), unknown()));
+  use(endsWithAccent(unknown()));
   use(hasShoutedWord(unknown()));
   use(hiddenFileCount(unknown()));
   use(uriQueryParameter(unknown()));
