@@ -84,7 +84,7 @@ decomplutter also generates `blutter_frida.js`, a [Frida](https://frida.re) scri
 ## Directories
 Running decomplutter creates these folders in the repo:
 - `dartsdk`: the downloaded source code of Dart and Flutter
-- `packages`: the Dart library built from it, and lists of the names in Flutter and Dart
+- `packages`: the Dart library built from it
 - `build`: temporary files from building
 - `bin`: the finished decomplutter program, one for each Dart version
 
