@@ -196,14 +196,32 @@ void AddTypeParametersOfFunction(DartTypeScope& scope, const FunctionInstruction
 const VarTypeArgument* DefaultTypeArguments(const FunctionInstructions& code) {
 	if (code.Params().defaultTypeArguments)
 		return static_cast<const VarTypeArgument*>(code.Params().defaultTypeArguments.get());
+	// A constant in the zero-count block could be unrelated. Require
+	// a single default load into the incoming register and an exact join.
+	const auto expectedRegister = code.Params().typeArguments ? code.Params().typeArguments->reg : A64::Register{};
+	if (!expectedRegister.IsSet())
+		return nullptr;
 	for (int block = 0; block < (int)code.Cfg().Blocks().size(); ++block) {
 		const auto blockWithDefaults = code.Cfg().Idom()[block] != -1 ? blockForMissingTypeArguments(code, block) : std::nullopt;
-		if (!blockWithDefaults)
+		if (!blockWithDefaults || *blockWithDefaults < 0 || code.Cfg().ReachablePreds(*blockWithDefaults) != std::vector{ block })
 			continue;
-		for (const auto& il : code.InstructionsIn(*blockWithDefaults))
-			if (il->Kind() == ILInstr::LoadValue)
-				if (const auto* constant = static_cast<LoadValueInstr*>(il.get())->val.Value(); constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid)
-					return static_cast<const VarTypeArgument*>(constant);
+		const auto& condition = code.Cfg().Blocks()[block].branch;
+		const auto* branch = static_cast<const ConditionalBranchInstr*>(code.InstructionAt(condition->terminatorAddr));
+		const auto providedTarget = branch->form == ConditionalBranchInstr::Form::Cbz ? branch->falseTarget : branch->trueTarget;
+		const int providedBlock = code.BlockOf(providedTarget);
+		if (providedBlock < 0 || providedBlock == *blockWithDefaults || code.Cfg().Ipdom()[block] != providedBlock)
+			continue;
+		const auto& defaultsBlock = code.Cfg().Blocks()[*blockWithDefaults];
+		if (defaultsBlock.succs.size() != 1 || defaultsBlock.succs.front() != providedBlock)
+			continue;
+		const auto instructions = code.InstructionsIn(*blockWithDefaults);
+		if (instructions.size() != 1 || instructions.front()->Kind() != ILInstr::LoadValue)
+			continue;
+		const auto& load = *static_cast<LoadValueInstr*>(instructions.front().get());
+		if (load.dstReg != expectedRegister)
+			continue;
+		if (const auto* constant = load.val.Value(); constant != nullptr && constant->RawTypeId() == dart::kTypeArgumentsCid)
+			return static_cast<const VarTypeArgument*>(constant);
 	}
 	return nullptr;
 }
