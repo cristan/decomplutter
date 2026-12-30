@@ -101,7 +101,6 @@ private:
 	std::optional<DartCall> memberCall(const Expression& receiver, const std::string& name, const std::optional<CallArguments::PassedArguments>& passed) const;
 	std::optional<DispatchedMember> dispatchedMember(GdtCallInstr* call) const;
 	std::optional<DartCall> extensionMemberCall(DartFunction& fn, CallInstr* call, Consumed& consumed);
-	std::optional<DartCall> toListCall(SsaValue* iterable, bool growable, Consumed& consumed);
 	std::optional<DartCall> constructorCall(DartFunction& fn, CallInstr* call, const DartNames& classNames, const DartText& typeArguments, Consumed& consumed);
 	std::optional<int32_t> droppedFieldOfThis(const SsaValue* value);
 	// After a check of a field's class, a function can call methods that only some of the field's values have.

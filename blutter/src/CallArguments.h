@@ -58,8 +58,6 @@ public:
 	std::optional<Expression> DynamicReceiver(DynamicCallInstr* call, Consumed& consumed);
 	// Closure calls and dynamic calls pass all arguments as objects on the stack, after the closure or receiver.
 	std::optional<PassedArguments> ArgumentsOnStack(ILInstr* call, Consumed& consumed);
-	// Returns the `iterable` of a factory call such as `List<E>.of(iterable)`, or null when E isn't read from it.
-	SsaValue* ObjectWithPassedTypeArguments(CallInstr* call) const;
 	std::optional<Expression> StackObject(ILInstr* call, int slot, Consumed& consumed);
 	// Returns the type arguments that a constructor gives the new object, such as `<int>`.
 	DartText TypeArgumentsOfConstructedObject(const SsaValue* object, const DartClass& cls, Consumed& consumed) const;

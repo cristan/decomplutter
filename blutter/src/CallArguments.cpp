@@ -231,14 +231,6 @@ std::optional<CallArguments::PassedArguments> CallArguments::ArgumentsOnStack(IL
 	return passed;
 }
 
-SsaValue* CallArguments::ObjectWithPassedTypeArguments(CallInstr* call) const {
-	const bool isOnStack = code.Reaching().stackArgumentAtCall.contains({ call->Start(), 1 });
-	SsaValue* typeArguments = isOnStack ? valueInStackSlot(call, 1) : code.ArgumentIn(call, A64::Register::R1);
-	SsaValue* object = isOnStack ? valueInStackSlot(call, 0) : code.ArgumentIn(call, A64::Register::R2);
-	auto* load = typeArguments != nullptr ? code.FieldLoadOf(typeArguments) : nullptr;
-	return load != nullptr && code.ValueReadAt(load->Start(), load->objReg) == object ? object : nullptr;
-}
-
 std::optional<std::vector<A64::Register>> CallArguments::argumentRegisters(DartFunction& fn, const ILInstr* call) const {
 	const auto& fromCallers = fn.ArgumentsFromCallers();
 	if (!ExplicitParameterRegisters(fn) || code.HasStackArguments(call) || !PossibleFurtherArgumentRegisters(fn).empty())

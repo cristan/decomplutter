@@ -95,15 +95,9 @@ std::optional<Expression> DoubleWriter::numberBeforeConversion(uint64_t addr, A6
 	return convert != nullptr ? writeObject(convert->Start(), convert->srcReg, consumed) : writeObject(addr, reg, consumed);
 }
 
-// Dart defines `x.round()` as `x.roundToDouble().toInt()`.
 std::optional<Expression> DoubleWriter::convertedToInt(const ToIntInstr& convert, Consumed& consumed) {
-	SsaValue* number = code.ValueReadAt(convert.Start(), convert.srcReg);
-	auto* rounding = number != nullptr && number->kind == SsaValue::Def ? code.InstructionOfKindAt<CallMathFunctionInstr>(number->defAddr, ILInstr::CallMathFunction) : nullptr;
-	const bool isRound = rounding != nullptr && rounding->function.name == "roundToDouble" && convert.method == "toInt" && order.IsReadOnce(number) && !shown.addrs.contains(rounding->Start());
-	if (isRound)
-		consumed.instructions.insert(rounding->Start());
-	const auto converted = isRound ? writeObject(rounding->Start(), rounding->argumentRegs[0], consumed) : writeObject(convert.Start(), convert.srcReg, consumed);
-	return converted ? std::optional(Expression{ operandText(*converted, kPrimaryPrecedence) + "." + (isRound ? "round" : convert.method) + "()", kPrimaryPrecedence }) : std::nullopt;
+	const auto converted = writeObject(convert.Start(), convert.srcReg, consumed);
+	return converted ? std::optional(Expression{ operandText(*converted, kPrimaryPrecedence) + "." + convert.method + "()", kPrimaryPrecedence }) : std::nullopt;
 }
 
 std::optional<Expression> DoubleWriter::mathCall(const CallMathFunctionInstr& call, Consumed& consumed) {
@@ -122,8 +116,7 @@ std::optional<Expression> DoubleWriter::mathCall(const CallMathFunctionInstr& ca
 	DartText text = function.kind == MathFunction::Kind::TopLevel ? "math." + function.name + "(" + arguments[0].text : operandText(arguments[0], kPrimaryPrecedence) + "." + function.name + "(";
 	if (arguments.size() == 2)
 		text += (function.kind == MathFunction::Kind::TopLevel ? ", " : "") + arguments[1].text;
-	// Dart declares pow to return a num.
-	return Expression{ text + (function.name == "pow" ? ").toDouble()" : ")"), kPrimaryPrecedence };
+	return Expression{ text + ")", kPrimaryPrecedence };
 }
 
 // `!(a < b)` isn't `a >= b` when one of them is NaN.

@@ -93,10 +93,6 @@ public:
 			AddPublicConstants(library);
 		}
 		AddInstanceMembers();
-		classes[{ "dart:core", "DateTime" }].publicMembers["_getCurrentMicros"] = { "DateTime", "now().microsecondsSinceEpoch", true, 0 };
-		// `List.of` runs one of these, depending on the class of the iterable.
-		for (const auto* name : { "_ofArray", "_ofGrowableList", "_ofEfficientLengthIterable", "_ofOther" })
-			classes[{ "dart:core", "_GrowableList" }].publicFactories[name] = { "List", "of", "" };
 		return std::move(classes);
 	}
 

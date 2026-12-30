@@ -239,11 +239,8 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 	bool isGetter = false;
 	if (fn.HasFunctionObject()) {
 		const auto& func = dart::Function::Handle(fn.Ptr());
-		if (func.IsFactory()) {
-			const bool isGrowable = IsCallTo(call, "[dart:core] _GrowableList::_GrowableList.of");
-			SsaValue* iterable = isGrowable || IsCallTo(call, "[dart:core] _List::_List.of") ? arguments.ObjectWithPassedTypeArguments(call) : nullptr;
-			return iterable != nullptr ? toListCall(iterable, isGrowable, consumed) : constructorCall(fn, call, calleeNames, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
-		}
+		if (func.IsFactory())
+			return constructorCall(fn, call, calleeNames, arguments.TypeArgumentsForFactory(call, fn.Class(), consumed), consumed);
 		if (func.IsSetterFunction() && func.is_static())
 			return staticSetterCall(fn, call, calleeNames, consumed);
 		isGetter = func.IsGetterFunction();
@@ -445,16 +442,6 @@ std::optional<DartCall> CallWriter::extensionMemberCall(DartFunction& fn, CallIn
 }
 
 // Returns the Dart of a call `List<E>.of(iterable)` that the compiler made from `iterable.toList()`.
-std::optional<DartCall> CallWriter::toListCall(SsaValue* iterable, bool growable, Consumed& consumed) {
-	const auto iterableText = values.ObjectValue(iterable, consumed);
-	if (!iterableText)
-		return std::nullopt;
-	// An app's own toList can call `List.of(this)`, where `this.toList()` would call itself.
-	if (iterableText->text == DartText("this"))
-		return DartCall{ growable ? "List.of(this)" : "List.of(this, growable: false)" };
-	return DartCall{ operandText(*iterableText, kPrimaryPrecedence) + (growable ? ".toList()" : ".toList(growable: false)") };
-}
-
 // Returns the Dart of a call of a constructor, such as `UnwatchManager(this)` or `List<WindowListener>.from(arg0)`.
 // A private constructor of the SDK is written as the public factory that only calls it, such as `RegExp(...)` for `_RegExp(...)`.
 std::optional<DartCall> CallWriter::constructorCall(DartFunction& fn, CallInstr* call, const DartNames& classNames, const DartText& typeArguments, Consumed& consumed) {
