@@ -200,6 +200,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		clues.parameterCountFromCallers = analysis.stackParameters.countFromCallers;
 		clues.typeArgumentCountFromCallers = context.TypeArgumentCountFromCallers(*dartFn);
 		clues.defaultTypeArguments = DefaultTypeArguments(code);
+		clues.parameterTypesFromCallers = typeByArgNumber(*dartFn, context.inferredTypes);
 		const auto& library = dartFn->Class().Library();
 		const bool isInFileOfItsLibrary = enclosing.empty() || &enclosing.front()->Class().Library() == &library;
 		const DartLibrary* libraryOfPrivateNames = isInFileOfItsLibrary ? &library : nullptr;
@@ -277,7 +278,7 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		};
 		if (!analysis.cfg.IsIrreducible() && !isFinished)
 			writeMixedBody();
-		clues.inferredType = inferredReturnType(code, contexts, machineInstrs, context.returnTypesOfCallees, *app.TypeDb());
+		clues.inferredType = inferredReturnType(code, contexts, machineInstrs, context.inferredTypes, *app.TypeDb());
 		result.declaration = declarationOf(*dartFn, clues);
 		clues.omitsReturnType = true;
 		result.declarationWithoutReturnType = declarationOf(*dartFn, clues);
@@ -386,22 +387,21 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	UnboxedIntArguments unboxedIntArguments(app, context);
 	FieldAndArgumentTypes fieldAndArgumentTypes(app);
 	BoxedDoubles boxedDoubles(app);
-	std::unordered_map<const DartFunction*, ReturnedTypes> returnedByFunction;
+	LostTypes lostTypes(app);
 	for (auto* dartFn : app.AllFunctions())
 		if (auto* analyzed = dartFn->GetAnalyzedData()) {
 			const FunctionAnalysis analysis(*analyzed, context);
 			unboxedIntArguments.AddFunction(analysis.code);
 			fieldAndArgumentTypes.AddFunction(*dartFn, analysis.code);
 			boxedDoubles.AddFunction(*dartFn, analysis.code);
-			if (auto returned = returnedTypes(analysis.code, analyzed->machineInstrs, *app.TypeDb()))
-				returnedByFunction.emplace(dartFn, std::move(*returned));
+			lostTypes.AddFunction(analysis.code, analyzed->machineInstrs);
 		}
 	CodeAnalyzer calleeAnalyzer(app);
 	unboxedIntArguments.AddParametersOfCalleesPassedEvenNumbers(calleeAnalyzer);
 	unboxedIntArguments.AddEvidenceWherePassedOn();
 	fieldAndArgumentTypes.RecordTypesOfCallResults();
 	boxedDoubles.RecordParametersAndResults();
-	context.returnTypesOfCallees = returnTypesOfCallees(returnedByFunction, app, context.isObfuscated);
+	context.inferredTypes = lostTypes.Infer(context.isObfuscated);
 	findWhetherReturnedIntsAreUnboxed(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);

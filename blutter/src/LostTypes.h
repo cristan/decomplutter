@@ -13,20 +13,59 @@ class DartFunction;
 class DartTypeDb;
 class FunctionContexts;
 class FunctionInstructions;
+class ILInstr;
 struct MachineInstr;
+struct SsaValue;
 
-struct ReturnedTypes {
-	std::map<std::string, std::set<const DartClass*>> classesOfType;
-	bool includesNull = false;
-	// The functions whose result it returns and whose type the app lost.
-	std::set<const DartFunction*> callees;
+// What a function returns or, with a number, what its callers pass as argN.
+struct ResultOrParameter {
+	const DartFunction* dartFn;
+	std::optional<int> argNumber;
+
+	auto operator<=>(const ResultOrParameter&) const = default;
 };
-using ReturnTypeOfFunction = std::unordered_map<const DartFunction*, DartCode>;
+using TypeOfResultOrParameter = std::map<ResultOrParameter, DartCode>;
 
-// Returns nothing when a returned value has an unknown type and isn't the result of a callee.
-std::optional<ReturnedTypes> returnedTypes(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb);
-// Leaves out types that the callers can't name, and `Object?`, which allows fewer uses than `dynamic`.
-ReturnTypeOfFunction returnTypesOfCallees(const std::unordered_map<const DartFunction*, ReturnedTypes>& returnedByFunction, const DartApp& app, bool isObfuscated);
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, const ReturnTypeOfFunction& returnTypesOfCallees, DartTypeDb& typeDb);
+// The types of all values that a function returns, or that its callers pass as one parameter.
+struct PossibleTypes {
+	struct ValueWithLostType {
+		ResultOrParameter source;
+		bool isAwaited;
+		bool isNotNull;
+
+		auto operator<=>(const ValueWithLostType&) const = default;
+	};
+	std::map<std::string, std::set<const DartClass*>> classesOfType;
+	std::set<ValueWithLostType> withLostType;
+	bool includesNull = false;
+	bool includesUnknown = false;
+
+	void AddValue(const FunctionInstructions& code, SsaValue* value, const ILInstr* reader, DartTypeDb& typeDb);
+	std::optional<DartCode> SharedType(const TypeOfResultOrParameter& inferredTypes) const;
+
+private:
+	void addType(const std::optional<DartCode>& type);
+};
+
+// Infers the types of results and parameters of functions without a signature, from what they return, what their callers pass and what they override.
+class LostTypes {
+public:
+	explicit LostTypes(const DartApp& app) : app(app) {}
+
+	void AddFunction(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs);
+	// Leaves out types that other functions can't name, and `Object?`, which allows fewer uses than `dynamic`.
+	TypeOfResultOrParameter Infer(bool isObfuscated) const;
+
+private:
+	const DartApp& app;
+	std::map<ResultOrParameter, PossibleTypes> possibleTypes;
+	std::unordered_map<const DartFunction*, int> callCount;
+
+	void addArguments(const FunctionInstructions& code, const ILInstr* call, DartFunction& callee);
+	bool hasUnknownCallers(const DartFunction& dartFn) const;
+};
+
+std::map<int, DartCode> typeByArgNumber(const DartFunction& dartFn, const TypeOfResultOrParameter& inferredTypes);
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, const TypeOfResultOrParameter& inferredTypes, DartTypeDb& typeDb);
 // A method can override one that returns void or dynamic with any type, such as `Future<void>`.
 bool canOverrideWithAnyReturnType(const DartCode& inheritedType);

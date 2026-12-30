@@ -197,7 +197,7 @@ std::map<int64_t, SdkMember> recoveredSdkMembers(DartApp& app, const std::vector
 		auto* fn = isNew ? app.FunctionStartingAt(addr) : nullptr;
 		if (fn != nullptr && !fn->IsStub() && fn->AsFunction()->GetAnalyzedData() != nullptr)
 			analyze(*fn->AsFunction(), [&](const FunctionInstructions& code, FunctionContexts& contexts, ValueTypes&) {
-				const auto type = inferredReturnType(code, contexts, analyzer.MachineCodeOf(*fn->AsFunction()), context.returnTypesOfCallees, *app.TypeDb());
+				const auto type = inferredReturnType(code, contexts, analyzer.MachineCodeOf(*fn->AsFunction()), context.inferredTypes, *app.TypeDb());
 				known->second = { std::ranges::none_of(code.All(), [](const auto* il) { return il->Kind() == ILInstr::Return; }), type && type->text == "bool" };
 			});
 		return known->second;

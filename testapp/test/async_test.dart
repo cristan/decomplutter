@@ -16,6 +16,11 @@ void main() {
     expect(await number, 886);
   });
 
+  test('awaited result as an argument', () async {
+    expect(await awaitedResultAsArgument(53317), 'Hello LocalSend');
+    expect(await awaitedResultAsArgument(443), 'none');
+  });
+
   test('constant number that an async function returns', () async {
     expect(await awaitInTryCatch(fetchNumber(443)), 886);
     expect(await awaitInTryCatch(Future.error(const FormatException())), -1);

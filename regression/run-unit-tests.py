@@ -58,6 +58,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function casts to an int': ('type_system.dart', re.compile(r'^Object\? castToTypeArgumentOfNewObject<(?:(?!^}|\bas int\b)[\s\S])*^}', re.M)),
     'that neither call passes an argument': ('type_system.dart', re.compile(r'^\w+ areaCalledTwice\((?:(?!^})[\s\S])*?(?:, r2: |maybe )', re.M)),
     'that the function returns the Future<int> of the function it calls': ('async.dart', re.compile(r'^dynamic returnFutureWithoutAwait\(.*', re.M)),
+    'that every caller passes the parameter a String': ('async.dart', re.compile(r'^String greet\((?!String arg0\)).*', re.M)),
     'that a value with a fallback is never null': ('nullability.dart', re.compile(r'^bool\? ifNullOnNullAwareAccess\(.*', re.M)),
     'that a finally also runs when the listener of the stream cancels': ('async.dart', re.compile(r'^\S+ yieldInTryFinally\((?:(?!^}|YieldAsyncStar)[\s\S])*^}', re.M)),
     'which function holds the label of the search field': ('widgets.dart', re.compile(r'^\S+ openFileSearch\((?:(?!^}|FileSearch\(\) /\* constant arguments may be in fn_)[\s\S])*^}', re.M)),

@@ -73,6 +73,7 @@ public:
 	// Returns the offset that a dispatch table call through the method's selector adds to the class id,
 	// like the 0x5cd3 of LocalSend's `GDT[cid_x0 + 0x5cd3]()` for toString, when the dispatch table shows exactly one.
 	std::optional<int64_t> SelectorOffset(const DartFunction& dartFn) const;
+	bool Contains(const DartFunction& dartFn) const;
 	// Returns the methods at the offset of the dispatch table:
 	// for each concrete class, the method that its entry runs when the class inherits it and the method's selector fits the offset.
 	const DispatchTargets& TargetsAt(int64_t offset) const;

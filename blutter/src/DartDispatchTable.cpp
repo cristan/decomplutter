@@ -70,6 +70,11 @@ std::optional<int64_t> DartDispatchTable::SelectorOffset(const DartFunction& dar
 	return std::nullopt;
 }
 
+bool DartDispatchTable::Contains(const DartFunction& dartFn) const
+{
+	return dispatchIndexesOfCode.contains(dartFn.Address());
+}
+
 const DispatchTargets& DartDispatchTable::TargetsAt(int64_t offset) const
 {
 	const auto [known, isNew] = dispatchTargetsAtOffset.try_emplace(offset);

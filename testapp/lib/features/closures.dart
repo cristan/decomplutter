@@ -241,6 +241,13 @@ bool Function(String) localFunctionsWithTheSameName(String theme, bool isInverte
 }
 
 @neverInline
+String labelOrOffset(String? labelText, int offset) => labelText ?? 'at $offset';
+
+@neverInline
+String Function(int, double, {String? labelText}) closurePassingOnNamedParameter() =>
+    (offset, height, {labelText}) => labelOrOffset(labelText, offset);
+
+@neverInline
 int Function(int) Function(int) closureReturningClosure() => (int a) => (int b) => a * b;
 
 @neverInline
@@ -351,6 +358,7 @@ void exerciseClosures() {
   use(capturingLocalFunctionTornOffTwice());
   use(localFunctionCalledInCatch(unknown(), unknown()));
   use(localFunctionsWithTheSameName(unknown(), unknown()));
+  use(closurePassingOnNamedParameter());
   use(closureReturningClosure());
   use(asyncClosure());
   use(genericClosure());

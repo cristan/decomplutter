@@ -14,6 +14,11 @@ void main() {
     expect(untypedFunctionCall((String scheme, String host, {required int port}) => '$scheme://$host:$port'), 'https://0.0.0.0:8080');
   });
 
+  test('named parameter after a parameter that the closure never reads', () {
+    expect(closurePassingOnNamedParameter()(443, 0.5), 'at 443');
+    expect(closurePassingOnNamedParameter()(443, 0.5, labelText: neverConstant('LocalSend')), 'LocalSend');
+  });
+
   test('remembers the number to multiply by', () {
     expect(closureCapturingDouble(0.5)(-0.5), -0.25);
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);

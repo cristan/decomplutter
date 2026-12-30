@@ -28,7 +28,7 @@ struct DecompilationContext {
 	// The key is an offset in the dispatch table, the member called when unrelated methods may share the offset, and an argument register.
 	std::map<std::tuple<int64_t, std::optional<DispatchedMember>, int>, IntEvidence> evidenceOfDispatchedArgument;
 	std::unordered_map<uint32_t, FieldsConstructor> fieldsConstructorOfClassId;
-	ReturnTypeOfFunction returnTypesOfCallees;
+	TypeOfResultOrParameter inferredTypes;
 	std::unordered_map<const DartFunction*, std::unordered_map<const DartFnBase*, std::string>> closureNamesOfFunction;
 	std::unordered_map<const DartFnBase*, ContextWrites> contextWritesOfClosure;
 	DispatchedMembers dispatchedMembers;

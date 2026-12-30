@@ -114,7 +114,7 @@ DartCode codeOf(const ParameterList& list)
 	return code;
 }
 
-std::vector<Parameter> positionalParameters(int count, int requiredCount, DartFunction& dartFn, const std::map<int, std::string>& fieldParameters)
+std::vector<Parameter> positionalParameters(int count, int requiredCount, DartFunction& dartFn, const SignatureClues& clues)
 {
 	const auto* analyzed = dartFn.GetAnalyzedData();
 	std::vector<Parameter> parameters;
@@ -122,8 +122,11 @@ std::vector<Parameter> positionalParameters(int count, int requiredCount, DartFu
 		const bool isRequired = i < requiredCount;
 		// Dart requires a default value for an optional `double`.
 		const bool isDouble = isRequired && analyzed != nullptr && analyzed->params.IsUnboxedDouble(i);
-		if (fieldParameters.contains(i))
-			parameters.push_back({ .name = fieldParameters.at(i), .isRequired = isRequired });
+		const auto typeFromCallers = isRequired ? clues.parameterTypesFromCallers.find(i) : clues.parameterTypesFromCallers.end();
+		if (clues.fieldParameters.contains(i))
+			parameters.push_back({ .name = clues.fieldParameters.at(i), .isRequired = isRequired });
+		else if (typeFromCallers != clues.parameterTypesFromCallers.end() && !isDouble)
+			parameters.push_back({ .type = typeFromCallers->second, .name = nameOfArg(dartFn, i), .isRequired = isRequired });
 		else
 			parameters.push_back({ .type = { isDouble ? "double" : "dynamic" }, .name = nameOfArg(dartFn, i), .isRequired = isRequired });
 	}
@@ -152,7 +155,7 @@ ParameterList parametersWithoutType(DartFunction& dartFn, int implicitCount, con
 {
 	if (clues.parameterCountFromCallers) {
 		const int count = *clues.parameterCountFromCallers - implicitCount;
-		return { positionalParameters(count, count, dartFn, clues.fieldParameters), commentOnParameters(dartFn, false) };
+		return { positionalParameters(count, count, dartFn, clues), commentOnParameters(dartFn, false) };
 	}
 	int paramCount = inRegisters.count;
 	if (!clues.namedArgNumbers.empty())
@@ -162,7 +165,7 @@ ParameterList parametersWithoutType(DartFunction& dartFn, int implicitCount, con
 	const int fieldCount = clues.fieldParameters.empty() ? 0 : clues.fieldParameters.rbegin()->first + 1;
 	// The constructors of a subclass don't pass the arguments that a required parameter needs.
 	const int requiredCount = clues.isOfSuperclass ? 0 : inRegisters.mayHaveMore ? fieldCount : paramCount;
-	return { positionalParameters(paramCount, requiredCount, dartFn, clues.fieldParameters), commentOnParameters(dartFn, inRegisters.mayHaveMore) };
+	return { positionalParameters(paramCount, requiredCount, dartFn, clues), commentOnParameters(dartFn, inRegisters.mayHaveMore) };
 }
 
 std::optional<ParameterList> parametersWithOptionalOnes(DartFunction& dartFn, const SignatureClues& clues)
@@ -185,7 +188,7 @@ std::optional<ParameterList> parametersWithOptionalOnes(DartFunction& dartFn, co
 	}
 	const int knownFixedCount = std::max(params.numFixedParam - (params.implicitParamName ? 1 : 0), fixedArgNumbers.empty() ? 0 : *fixedArgNumbers.rbegin() + 1);
 	const int fixedCount = declaredFixedCount.value_or(knownFixedCount);
-	auto parameters = positionalParameters(fixedCount, fixedCount, dartFn, clues.fieldParameters);
+	auto parameters = positionalParameters(fixedCount, fixedCount, dartFn, clues);
 	std::ranges::move(optional, std::back_inserter(parameters));
 	return ParameterList{ parameters, commentOnParameters(dartFn, !declaredFixedCount || params.mayHaveOtherNamedParams) };
 }
@@ -415,7 +418,7 @@ ReturnTypeAndParameters returnTypeAndParametersFromClues(DartFunction& dartFn, c
 		const auto inheritedType = inherited->returnType.value_or(returnType);
 		return { clues.inferredType && canOverrideWithAnyReturnType(inheritedType) ? returnType : inheritedType, { inheritedParameters(*inherited, dartFn) } };
 	}
-	return { returnType, fixedCount ? ParameterList{ positionalParameters(*fixedCount, *fixedCount, dartFn, {}) } : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) };
+	return { returnType, fixedCount ? ParameterList{ positionalParameters(*fixedCount, *fixedCount, dartFn, clues) } : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) };
 }
 
 std::optional<DartCode> extensionTypeConstructorDeclaration(const ExtensionMember& member, const DartCode& params)

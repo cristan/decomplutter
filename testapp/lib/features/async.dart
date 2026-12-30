@@ -32,6 +32,21 @@ Future<void> asyncWithoutResult(List<int> log, int value) async {
 Future<int> returnFutureWithoutAwait(int value) => fetchNumber(value);
 
 @neverInline
+Future<String?> nameOfPort(int port) async => port == 53317 ? 'LocalSend' : null;
+
+@neverInline
+String greet(String name) => 'Hello $name';
+
+@neverInline
+Future<String> awaitedResultAsArgument(int port) async {
+  final name = await nameOfPort(port);
+  if (name == null) {
+    return 'none';
+  }
+  return greet(name);
+}
+
+@neverInline
 Future<int> awaitInTryCatch(Future<int> number) async {
   try {
     return await number;
@@ -293,6 +308,7 @@ void exerciseAsync() {
   use(awaitGenericResult<String>(unknown()));
   use(asyncWithoutResult(unknown(), unknown()));
   use(returnFutureWithoutAwait(unknown()));
+  use(awaitedResultAsArgument(unknown()));
   use(awaitInTryCatch(unknown()));
   use(awaitInTryAfterCall(unknown()));
   use(futureWait(unknown(), unknown()));
