@@ -42,4 +42,13 @@ void main() {
     expect(callWithValueOrFallback('LocalSend', 3), '   LocalSend');
     expect(callWithValueOrFallback('LocalSend', null), 'LocalSend');
   });
+
+  test('endsWith', () {
+    expect(isGatewayAddress('192.168.1.1'), true);
+    expect(isGatewayAddress('192.168.1.10'), false);
+  });
+
+  test('startsWith', () {
+    expect(hiddenFileCount(['.nomedia', 'Documents']) == 1, true);
+  });
 }

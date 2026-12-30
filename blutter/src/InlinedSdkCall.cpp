@@ -4,7 +4,9 @@
 #include "DartField.h"
 #include "DartFunction.h"
 #include "FunctionInstructions.h"
+#include "IntCalculation.h"
 #include "LateFieldRead.h"
+#include "ListAccess.h"
 #include "Operation.h"
 #include "TypeArguments.h"
 #include "VarValue.h"
@@ -81,27 +83,31 @@ private:
 
 class PublicMemberUse : public Operation {
 public:
-	PublicMemberUse(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* result, const char* name, RegisterRead argument, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, statementAddr, result, callResultName(name)), code(code), name(name), argument(argument) {}
+	PublicMemberUse(const FunctionInstructions& code, uint64_t statementAddr, SsaValue* result, std::optional<RegisterRead> receiver, const char* name, std::optional<RegisterRead> argument, const std::set<uint64_t>& instructionAddrs)
+		: Operation(instructionAddrs, statementAddr, result, callResultName(name)), code(code), receiver(receiver), name(name), argument(argument) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter&, Consumed& consumed) const override {
-		const auto argumentText = objectText(code, argument, writeValue, consumed);
-		if (!argumentText)
+		const auto receiverText = receiver ? writeValue(receiver->addr, receiver->reg, consumed) : std::nullopt;
+		const auto argumentText = objectText(code, *argument, writeValue, consumed);
+		if ((receiver && !receiverText) || !argumentText)
 			return std::nullopt;
-		return DartCall{ DartText(name) + "(" + argumentText->text + ")" };
+		auto text = receiver ? operandText(*receiverText, kPrimaryPrecedence) + "." + name : DartText(name);
+		return DartCall{ text + "(" + argumentText->text + ")" };
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
 		std::vector<SsaValue*> values;
-		if (SsaValue* value = code.ValueOf(argument))
-			values.push_back(value);
+		for (const auto& read : { receiver, argument })
+			if (SsaValue* value = read ? code.ValueOf(*read) : nullptr)
+				values.push_back(value);
 		return values;
 	}
 
 private:
 	const FunctionInstructions& code;
+	std::optional<RegisterRead> receiver;
 	const char* name;
-	RegisterRead argument;
+	std::optional<RegisterRead> argument;
 };
 
 std::optional<RegisterRead> readOfArgument(const FunctionInstructions& code, const ILInstr* call, int index) {
@@ -192,8 +198,52 @@ std::unique_ptr<Operation> FindIdentityHashCode(const FunctionInstructions& code
 	if (callee == nullptr || !callee->HasFunctionObject() || callee->Class().Library().url != "dart:core" || callee->Name() != "_getHash")
 		return nullptr;
 	const auto object = readOfArgument(code, call, 0);
-	return object ? std::make_unique<PublicMemberUse>(code, call->Start(), code.ResultOfCallAt(call->Start()), "identityHashCode", *object, std::set<uint64_t>{ (uint64_t)call->Start() }) : nullptr;
+	return object ? std::make_unique<PublicMemberUse>(code, call->Start(), code.ResultOfCallAt(call->Start()), std::nullopt, "identityHashCode", object, std::set<uint64_t>{ (uint64_t)call->Start() }) : nullptr;
 }
+
+namespace {
+
+// `startsWith` compares at 0, and `endsWith` at the difference of the lengths.
+std::unique_ptr<Operation> findStartOrEndComparison(const FunctionInstructions& code, CallInstr* call) {
+	const auto text = readOfArgument(code, call, 0), start = readOfArgument(code, call, 1), other = readOfArgument(code, call, 2);
+	if (!text || !start || !other)
+		return nullptr;
+	const auto comparison = [&](const char* name, const std::set<uint64_t>& instructionAddrs) {
+		return std::make_unique<PublicMemberUse>(code, call->Start(), code.ResultOfCallAt(call->Start()), text, name, other, instructionAddrs);
+	};
+	std::set<uint64_t> instructionAddrs{ (uint64_t)call->Start() };
+	if (Immediate(code.ConstantOf(*start)) == 0)
+		return comparison("startsWith", instructionAddrs);
+	SsaValue* index = code.ValueOf(*start);
+	const auto* suffix = code.ConstantOf(*other);
+	if (index == nullptr || suffix == nullptr || suffix->RawTypeId() != dart::kStringCid)
+		return nullptr;
+	const auto binaryDefining = [&](const SsaValue* value) {
+		ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
+		return definition != nullptr && definition->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(definition) : nullptr;
+	};
+	SsaValue* number = code.WithoutIntConversion(index);
+	const auto* tag = binaryDefining(number);
+	const bool isTagged = tag != nullptr && MayMakeSmi(tag);
+	const auto* subtraction = binaryDefining(isTagged ? code.ValueReadAt(tag->Start(), tag->lhs.reg) : number);
+	if (subtraction == nullptr || subtraction->op != BinaryOpInstr::Op::Sub || subtraction->rhs.kind != CompareInstr::Operand::Imm
+		|| subtraction->rhs.imm != (int64_t)static_cast<const VarString*>(suffix)->str.size())
+		return nullptr;
+	SsaValue* length = code.ValueReadAt(subtraction->Start(), subtraction->lhs.reg);
+	const auto* load = LengthLoadOf(code, length, dart::String::length_offset());
+	if (load == nullptr || code.ValueReadAt(load->Start(), load->objReg) != code.ValueOf(*text))
+		return nullptr;
+	if (code.IsOnlyUsedBy(index, instructionAddrs)) {
+		instructionAddrs.insert({ index->defAddr, subtraction->Start() });
+		if (isTagged)
+			instructionAddrs.insert(tag->Start());
+		if (code.IsOnlyUsedBy(length, instructionAddrs))
+			instructionAddrs.insert(load->Start());
+	}
+	return code.RunsNothingElseBetween(instructionAddrs) ? comparison("endsWith", instructionAddrs) : nullptr;
+}
+
+}  // namespace
 
 std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, CallInstr* call, FunctionContexts& contexts) {
 	const auto* callee = calledFunction(call);
@@ -207,5 +257,7 @@ std::unique_ptr<Operation> FindInlinedSdkCall(const FunctionInstructions& code, 
 		return findUnmodifiableList(code, call, contexts);
 	if (library == "dart:async" && name == "_asyncComplete")
 		return findCompletedFuture(code, call, contexts);
+	if (library == "dart:core" && name == "_substringMatches")
+		return findStartOrEndComparison(code, call);
 	return nullptr;
 }

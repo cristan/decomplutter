@@ -151,6 +151,18 @@ String prependSpace(String text, int width) => '${' ' * width}$text';
 @neverInline
 String callWithValueOrFallback(String text, int? width) => prependSpace(text, width ?? 0);
 
+@neverInline
+bool isGatewayAddress(String address) => address.endsWith('.1');
+
+@neverInline
+int hiddenFileCount(List<String> names) {
+  var count = 0;
+  for (var index = 0; index < names.length; index++) {
+    if (names[index].startsWith('.')) count++;
+  }
+  return count;
+}
+
 @entryPoint
 void exerciseStrings() {
   use(callWithValueOrFallback(unknown(), unknown()));
@@ -189,6 +201,8 @@ void exerciseStrings() {
   use(stringBuffer(unknown()));
   use(joinList(unknown()));
   use(regExpMatch(unknown()));
+  use(isGatewayAddress(unknown()));
+  use(hiddenFileCount(unknown()));
   use(uriQueryParameter(unknown()));
   use(uriWithQuery(unknown(), unknown()));
   use(encodeComponent(unknown()));
