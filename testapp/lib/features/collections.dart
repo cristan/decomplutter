@@ -1,5 +1,7 @@
+import 'dart:collection';
 import 'dart:typed_data';
 
+import 'classes.dart';
 import 'type_system.dart';
 import 'support.dart';
 
@@ -260,6 +262,19 @@ Map<String, Object?> nestedMapWithCall({Object? newMap}) => {
 
 @neverInline
 Map<String, int> emptyMap() => {};
+
+@neverInline
+HashMap<Point, int> standardHashMap() => HashMap<Point, int>();
+
+@neverInline
+HashMap<Point, int> identityHashMap() => HashMap<Point, int>.identity();
+
+@entryPoint
+HashMap<String, int> customHashMap() => HashMap<String, int>(
+  equals: (left, right) => left.toLowerCase() == right.toLowerCase(),
+  hashCode: (value) => value.toLowerCase().hashCode,
+  isValidKey: (value) => value is String,
+);
 
 @neverInline
 List<Duration> constListOfObjects() => const [Duration(seconds: 1), Duration(minutes: 5)];
@@ -703,6 +718,8 @@ void exerciseCollections() {
   use(nestedMap(unknown(), unknown()));
   use(nestedMapWithCall(newMap: unknown()));
   use(emptyMap());
+  use(standardHashMap());
+  use(identityHashMap());
   use(constListOfObjects());
   use(constMap());
   use(mapLookup(unknown(), unknown()));

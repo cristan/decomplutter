@@ -77,6 +77,9 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function reads the length of the BigInt after toInt': ('math.dart', re.compile(r'^\w+ bigIntToIntPlusSign\((?:(?!^}|\.field_10 == 0)[\s\S])*^}', re.M)),
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
     'that the function has a `finally`': ('exceptions.dart', re.compile(r'^\w+ finallyWithVariable\((?:(?!^}|\} finally \{)[\s\S])*^}', re.M)),
+    'which SDK class holds custom hash map callbacks': ('collections.dart', re.compile(r'^dynamic customHashMap\((?:(?!^}|_CustomHashMap)[\s\S])*^}', re.M)),
+    'which method compares custom hash map keys': ('collections.dart', re.compile(r'^dynamic customHashMap\((?:(?!^}|toLowerCase)[\s\S])*^}', re.M)),
+    'which type validates custom hash map keys': ('collections.dart', re.compile(r'^dynamic customHashMap\((?:(?!^}|\bis String\b)[\s\S])*^}', re.M)),
     'which registers the calls may pass on': ('type_system.dart', re.compile(r'^abstract class Transfer (?:(?!^}|\.advance\(/\* maybe caller.*\n.*\.label\(/\* maybe returnedD0 \*/\))[\s\S])*^}', re.M)),
 }
 MINUTES_FOR_DECOMPILED_TESTS = 3

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:test/test.dart';
+import 'package:testapp/features/classes.dart';
 import 'package:testapp/features/collections.dart';
 
 import 'never_constant.dart';
@@ -83,6 +84,15 @@ void main() {
 
   test('puts the chosen theme in the settings', () {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
+  });
+
+  test('preserves standard and identity hash map key behavior', () {
+    final first = Point(1, 2);
+    final equal = Point(1, 2);
+    final standard = standardHashMap()..[first] = 1;
+    expect(standard[equal], 1);
+    final identity = identityHashMap()..[first] = 2;
+    expect(identity.containsKey(equal), false);
   });
 
   test('list literal with null', () {
