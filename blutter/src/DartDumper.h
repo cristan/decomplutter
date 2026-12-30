@@ -1,5 +1,6 @@
 #pragma once
 #include "DartApp.h"
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -30,7 +31,7 @@ class FunctionInstructions;
 class DartDumper
 {
 public:
-	DartDumper(DartApp& app) : app(app) {};
+	DartDumper(DartApp& app, size_t processCount) : app(app), processCount(processCount) {}
 
 	void Dump4Ida(std::filesystem::path outDir);
 
@@ -85,6 +86,7 @@ private:
 
 	const std::string& getQuoteString(dart::Object& obj);
 
+	const size_t processCount;
 	DartApp& app;
 	// map for object ptr to unescape string with quote
 	std::unordered_map<intptr_t, std::string> quoteStringCache;
