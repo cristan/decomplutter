@@ -68,7 +68,7 @@ public:
 	void handleOptionalPositionalParameters(AsmIterator& insn, arm64_reg optionalParamCntReg);
 	void handleOptionalNamedParameters(AsmIterator& insn, arm64_reg paramCntReg);
 	void nameRequiredNamedParameters();
-	void handleArgumentsDescriptorTypeArguments(AsmIterator& insn);
+	bool handleArgumentsDescriptorTypeArguments(AsmIterator& insn, std::unique_ptr<VarValue>& defaults);
 	void handleParameterRegisters(AsmIterator& insn);
 	void addRegisterParameters(std::vector<FnParamInfo> params);
 	void addParametersReadAtEntry();
