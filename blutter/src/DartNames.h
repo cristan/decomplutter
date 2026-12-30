@@ -27,8 +27,8 @@ class DartNames {
 public:
 	// libraryOfPrivateNames is the function's library, or null when the function is written in the file of another library,
 	// where the private names of its own library don't work.
-	DartNames(const FnParams& params, const DartLibrary* libraryOfPrivateNames, bool isObfuscated)
-		: params(params), libraryOfPrivateNames(libraryOfPrivateNames), isObfuscated(isObfuscated) {}
+	DartNames(const FnParams& params, const DartClass& classWrittenIn, const DartLibrary* libraryOfPrivateNames, bool isObfuscated)
+		: params(params), classWrittenIn(classWrittenIn), libraryOfPrivateNames(libraryOfPrivateNames), isObfuscated(isObfuscated) {}
 
 	// Returns the names for the code that the check is for, such as `l_ar.TranslationsAr`.
 	DartNames After(const DeferredLibraryCheck* check) const;
@@ -77,9 +77,12 @@ public:
 private:
 	// Returns such as `l_ar.`, or an empty string when the code doesn't get the name from a deferred import.
 	std::string prefixOf(const std::string& name, const DartLibrary& library, Consumed& consumed) const;
+	// Returns such as `path_library.`, or an empty string when neither a parameter nor a function of the class or its library hides the imported name.
+	std::string prefixOfHiddenName(const std::string& name, const DartLibrary& importedLibrary, Consumed& consumed) const;
 	std::optional<std::string> tornOffName(DartFunction& tornOff, const std::string& typeArguments, Consumed& consumed) const;
 
 	const FnParams& params;
+	const DartClass& classWrittenIn;
 	const DartLibrary* libraryOfPrivateNames;
 	bool isObfuscated;
 	const DeferredLibraryCheck* check = nullptr;

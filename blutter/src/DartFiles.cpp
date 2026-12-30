@@ -151,7 +151,7 @@ DartFunctionSource dartFunctionSource(const FunctionCode& code, const std::optio
 		.nameOfClosure = code.NameOfClosure(),
 	};
 	if (decompiledBody) {
-		source.references.AddReferencesOf({ "", decompiledBody->namedClasses, decompiledBody->namedFunctions, decompiledBody->namedTopLevelVariables, decompiledBody->deferredImports, decompiledBody->usesMathLibrary });
+		source.references.AddReferencesOf({ "", decompiledBody->namedClasses, decompiledBody->namedFunctions, decompiledBody->namedTopLevelVariables, decompiledBody->deferredImports, decompiledBody->prefixedLibraries, decompiledBody->usesMathLibrary });
 		source.references.AddReferencesOf({ .namedClasses = decompiledBody->aliasedClasses });
 		source.capturingClosures = decompiledBody->capturingClosures;
 		if (isFieldInitializer && !statements.HasUnknownArguments() && decompiledBody->statements.size() == 1)
@@ -783,16 +783,19 @@ void DartDumper::DumpCode(const std::filesystem::path& dartDir)
 		const auto namesOfImport = importedNames(path, *library, code.namedClasses, aliasedClasses, code.namedFunctions, code.namedTopLevelVariables, fileOfLibrary, classes.declaredClasses, dartSources, isObfuscated);
 		for (const auto& [uri, _] : namesOfImport)
 			importedUris.insert(uri);
+		std::vector<std::pair<std::string, std::string>> prefixedImports;
+		for (const auto* importedLibrary : code.prefixedLibraries)
+			prefixedImports.emplace_back(uriOfImport(path, *importedLibrary, fileOfLibrary), importedLibrary->ImportPrefix());
 		std::vector<std::pair<std::string, std::string>> deferredImports;
 		for (const auto& [prefix, importedLibrary] : code.deferredImports) {
-			const auto uri = uriOfDeferredImport(path, *importedLibrary, fileOfLibrary);
+			const auto uri = uriOfImport(path, *importedLibrary, fileOfLibrary);
 			deferredImports.emplace_back(uri, prefix);
 			if (importedLibrary->isInternal)
 				importedUris.insert(uri);
 		}
 		std::filesystem::create_directories(path.parent_path());
 		std::string preamble = offsetsInFile.empty() ? "" : "// What `x.method_N()`, or `GDT[cid_x0 + N]` without a single name, runs is in dispatch_table.txt, at N + the class id of x\n";
-		const auto directives = importDirectives(namesOfImport, deferredImports, code.usesMathLibrary, version);
+		const auto directives = importDirectives(namesOfImport, prefixedImports, deferredImports, code.usesMathLibrary, version);
 		const auto commentOnClasses = commentOnClassesThatCantBeImported(code.namedClasses, isObfuscated);
 		preamble += directives + (directives.empty() || commentOnClasses.empty() ? "" : "\n") + commentOnClasses;
 		// The code starts with a blank line, which dart format doesn't have at the start of a file.

@@ -15,6 +15,6 @@ export 'features/math.dart';
 export 'features/nullability.dart';
 export 'features/objects.dart';
 export 'features/records_and_patterns.dart';
-export 'features/strings.dart';
+export 'features/strings.dart' hide exclaim;
 export 'features/type_system.dart';
 export 'features/widgets.dart';

@@ -53,6 +53,10 @@ void main() {
     expect(hasShoutedWord(['Documents', 'Music']), false);
   });
 
+  test('import prefix', () {
+    expect(Squarer().shoutedSquare(3), '10?!');
+  });
+
   test('startsWith', () {
     expect(hiddenFileCount(['.nomedia', 'Documents']) == 1, true);
   });

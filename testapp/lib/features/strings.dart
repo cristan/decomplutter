@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'functions.dart' as functions;
 import 'support.dart';
 
 @neverInline
@@ -173,8 +174,20 @@ int hiddenFileCount(List<String> names) {
   return count;
 }
 
+@neverInline
+String exclaim(String text) => functions.exclaim('$text?');
+
+class Squarer {
+  @neverInline
+  int square(int value) => functions.square(value) + 1;
+
+  @neverInline
+  String shoutedSquare(int value) => exclaim('${square(value)}');
+}
+
 @entryPoint
 void exerciseStrings() {
+  use(Squarer().shoutedSquare(unknown()));
   use(callWithValueOrFallback(unknown(), unknown()));
   use(stringLiteral());
   use(interpolateString(unknown()));

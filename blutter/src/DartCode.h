@@ -22,6 +22,7 @@ struct DartCode {
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	std::set<DeferredImport> deferredImports;
+	std::set<const DartLibrary*> prefixedLibraries;
 	bool usesMathLibrary = false;
 
 	void AddReferencesOf(const DartCode& other);

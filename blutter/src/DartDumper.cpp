@@ -202,7 +202,8 @@ FunctionCode DartDumper::functionCode(FunctionCode result, DecompilationContext&
 		const auto& library = dartFn->Class().Library();
 		const bool isInFileOfItsLibrary = enclosing.empty() || &enclosing.front()->Class().Library() == &library;
 		const DartLibrary* libraryOfPrivateNames = isInFileOfItsLibrary ? &library : nullptr;
-		const DartNames names(code.Params(), libraryOfPrivateNames, context.isObfuscated);
+		const DartClass& classWrittenIn = enclosing.empty() ? dartFn->Class() : enclosing.front()->Class();
+		const DartNames names(code.Params(), classWrittenIn, libraryOfPrivateNames, context.isObfuscated);
 		const ConstantWriter writeConstant = [&](const VarValue& constant, const ClassNameWriter& writeClassName, Consumed& consumed) { return ConstantExpression(constant, app, context.fieldsConstructorOfClassId, { writeClassName }, consumed); };
 		clues.defaultValueSuffixes = defaultValueSuffixesOf(code.Params(), [&](const DartClass& dartCls) { return names.IsNameable(dartCls); }, writeConstant);
 		auto contexts = contextsOf(code, captures, context);

@@ -9,8 +9,8 @@
 #define MEMBERS_OF(Struct, ...) static auto membersOf(Struct& value) { auto& [__VA_ARGS__] = value; return std::tie(__VA_ARGS__); }
 MEMBERS_OF(CalledMember, type, name)
 MEMBERS_OF(CreatedClosure, closure, creationNumber)
-MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, usesMathLibrary)
-MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor, initializers)
+MEMBERS_OF(DartCode, text, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, prefixedLibraries, usesMathLibrary)
+MEMBERS_OF(DecompiledBody, statements, argNumbers, namedClasses, namedFunctions, namedTopLevelVariables, deferredImports, prefixedLibraries, usesMathLibrary, fieldAccessors, fieldValueClasses, aliasedClasses, capturingClosures, fieldsOfConstructor, initializers)
 MEMBERS_OF(DeferredImport, prefix, library)
 MEMBERS_OF(EmitterStats, outcomes, unwrittenKinds)
 MEMBERS_OF(FieldAccessor, field, isSetter)

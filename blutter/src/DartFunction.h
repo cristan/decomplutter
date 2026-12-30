@@ -71,6 +71,7 @@ public:
 
 	virtual int64_t Size() const { return size > 0 ? size - (ep_addr - payload_addr) : 0; }
 	virtual std::string FullName() const;
+	bool IsNamed(std::string_view otherName) const { return name == otherName; }
 
 	DartFunction* ParentFunction() const { return parent; }
 	DartFunction* GetOutermostFunction() const;

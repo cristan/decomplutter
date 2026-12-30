@@ -125,6 +125,8 @@ struct Consumed {
 	std::set<uint64_t> addrsOfFunctionsToAdd;
 	std::set<LostMethod> lostMethods;
 	std::set<DeferredImport> deferredImports;
+	// Libraries that the expressions name by a prefix of an import that isn't deferred.
+	std::set<const DartLibrary*> prefixedLibraries;
 	bool usesMathLibrary = false;
 	bool readsThis = false;
 	bool readsNamedParameterOrCapturedVariable = false;
@@ -154,6 +156,7 @@ struct Consumed {
 		addrsOfFunctionsToAdd.merge(other.addrsOfFunctionsToAdd);
 		lostMethods.merge(other.lostMethods);
 		deferredImports.merge(other.deferredImports);
+		prefixedLibraries.merge(other.prefixedLibraries);
 		usesMathLibrary |= other.usesMathLibrary;
 		readsThis |= other.readsThis;
 		readsNamedParameterOrCapturedVariable |= other.readsNamedParameterOrCapturedVariable;

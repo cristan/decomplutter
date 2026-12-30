@@ -20,6 +20,8 @@ public:
 	DartClass* AddClass(const dart::Class& cls);
 
 	std::string FilePath(const std::string& baseDir);
+	// Such as `path_library` for package:path/path.dart.
+	std::string ImportPrefix() const;
 	// Whether it is the library where Dart 3.11 and later put the classes made for a `with`.
 	bool IsMixinDeduplication() const;
 

@@ -98,20 +98,27 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 	return namesOfImport;
 }
 
-std::string uriOfDeferredImport(const std::filesystem::path& path, const DartLibrary& importedLibrary, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary)
+std::string uriOfImport(const std::filesystem::path& path, const DartLibrary& importedLibrary, const std::unordered_map<const DartLibrary*, std::filesystem::path>& fileOfLibrary)
 {
 	const auto file = fileOfLibrary.find(&importedLibrary);
 	return importedLibrary.isInternal || file == fileOfLibrary.end() ? uriToImport(importedLibrary.url) : file->second.lexically_relative(path.parent_path()).generic_string();
 }
 
 std::string importDirectives(const std::map<std::string, std::set<std::string>>& namesOfImport,
-	const std::vector<std::pair<std::string, std::string>>& deferredImports, bool usesMathLibrary, std::string_view dartVersion)
+	const std::vector<std::pair<std::string, std::string>>& prefixedImports, const std::vector<std::pair<std::string, std::string>>& deferredImports, bool usesMathLibrary, std::string_view dartVersion)
 {
 	std::vector<std::pair<std::string, std::string>> directives;
 	if (usesMathLibrary)
 		directives.emplace_back("dart:math", "import 'dart:math' as math;\n");
 	for (const auto& [uri, names] : namesOfImport)
 		directives.emplace_back(uri, std::format("import '{}' show {};\n", uri, joined(names)));
+	for (const auto& [uri, prefix] : prefixedImports) {
+		directives.emplace_back(uri, std::format("import '{}' as {};\n", uri, prefix));
+		// Importing dart:core with a prefix only would leave names such as `String` undefined.
+		if (uri == "dart:core")
+			directives.emplace_back(uri, "import 'dart:core';\n");
+	}
+	std::ranges::sort(directives.begin() + usesMathLibrary, directives.end());
 	for (const auto& [uri, prefix] : deferredImports)
 		directives.emplace_back(uri, std::format("import '{}' deferred as {};\n", uri, prefix));
 

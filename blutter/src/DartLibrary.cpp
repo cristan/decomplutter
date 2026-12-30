@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "DartLibrary.h"
 #include "DartClass.h"
+#include <filesystem>
 
 DartLibrary::DartLibrary(const dart::Library& lib) : ptr(lib.ptr()), topClass(NULL)
 {
@@ -141,4 +142,11 @@ std::string DartLibrary::FilePath(const std::string& baseDir)
 	for (const auto& part : parts)
 		path.append("/").append(part);
 	return path.append(ext);
+}
+
+std::string DartLibrary::ImportPrefix() const
+{
+	auto stem = std::filesystem::path(url.substr(url.find(':') + 1)).stem().string();
+	std::ranges::replace_if(stem, [](unsigned char ch) { return !std::isalnum(ch); }, '_');
+	return stem + "_library";
 }

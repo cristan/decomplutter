@@ -93,6 +93,7 @@ struct DecompiledBody {
 	std::set<DartFunction*> namedFunctions;
 	std::set<const DartField*> namedTopLevelVariables;
 	std::set<DeferredImport> deferredImports;
+	std::set<const DartLibrary*> prefixedLibraries;
 	bool usesMathLibrary = false;
 	std::set<FieldAccessor> fieldAccessors;
 	std::set<FieldValueClass> fieldValueClasses;

@@ -94,6 +94,18 @@ std::string DartNames::prefixOf(const std::string& name, const DartLibrary& libr
 	return check->import.prefix + ".";
 }
 
+std::string DartNames::prefixOfHiddenName(const std::string& name, const DartLibrary& importedLibrary, Consumed& consumed) const {
+	const auto& library = classWrittenIn.Library();
+	if (&importedLibrary == &library || name.starts_with('_'))
+		return "";
+	const auto setterName = name + "=";
+	const auto declaresName = [&](const DartClass& cls) { return std::ranges::any_of(cls.Functions(), [&](const DartFunction* fn) { return fn->IsNamed(name) || fn->IsNamed(setterName); }); };
+	if (!params.KnownNames().contains(name) && !declaresName(*library.topClass) && !declaresName(classWrittenIn))
+		return "";
+	consumed.prefixedLibraries.insert(&importedLibrary);
+	return importedLibrary.ImportPrefix() + ".";
+}
+
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
 	if (const auto prefix = prefixOf(cls.Name(), cls.Library(), consumed); !prefix.empty())
 		return prefix + cls.Name();
@@ -194,6 +206,8 @@ std::optional<std::string> DartNames::StaticFunctionName(DartFunction& fn, Consu
 		const auto name = FunctionName(fn, consumed);
 		if (const auto prefix = prefixOf(name, cls.Library(), consumed); !prefix.empty())
 			return prefix + name;
+		if (const auto prefix = prefixOfHiddenName(name, cls.Library(), consumed); !prefix.empty())
+			return prefix + name;
 		consumed.namedFunctions.insert(&fn);
 		return name;
 	}
@@ -209,10 +223,12 @@ std::optional<std::string> DartNames::StaticSetterName(DartFunction& setter, Con
 		return Util::IsDartIdentifier(cls.Name()) ? std::optional(ClassName(cls, consumed) + "." + name) : std::nullopt;
 	if (params.KnownNames().contains(name))
 		return std::nullopt;
-	const auto prefix = prefixOf(name, cls.Library(), consumed);
-	if (prefix.empty())
-		consumed.namedFunctions.insert(&setter);
-	return prefix + name;
+	if (const auto prefix = prefixOf(name, cls.Library(), consumed); !prefix.empty())
+		return prefix + name;
+	if (const auto prefix = prefixOfHiddenName(name, cls.Library(), consumed); !prefix.empty())
+		return prefix + name;
+	consumed.namedFunctions.insert(&setter);
+	return name;
 }
 
 const SourceClass::PublicMember* DartNames::PublicMemberFor(const std::string& name, const DartClass& cls) const {
