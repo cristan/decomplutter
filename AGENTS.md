@@ -29,4 +29,12 @@ Fix the root cause, no workarounds if at all possible. Exception: a workaround t
 - The test app serves real apps: change it to reproduce what real apps do, not to raise how much of it decompiles.
 - Whenever you decompile a new construct or fix an issue, add a unit test for it in testapp/test/.
 - Name a unit test after what decomplutter does, such as `await` or `spread`, not after what the feature computes.
-- Before opening a pull request, run the unit tests: python3 regression/run-unit-tests.py testapp . <folder>. All of them should pass. Then push to your own fork and open the pull request once they have passed there on GitHub too, on all platforms.
+
+# Pull requests
+Do this before opening a pull request that changes code, and again before pushing to an open one.
+1. Run `testapp/build_apks.sh <apps folder>/testapp`, then `regression/regression.sh . <apps folder> <commit you branched from>`, with real apps in the folder too, and read what differs.
+2. Have a new agent review the code for bugs.
+3. Have another new agent judge from the code and those differences whether the change is worth merging: does it help, does anything get worse, and does it follow AGENTS.md? If it says no and you can't fix why, stop.
+4. Run `python3 regression/run-unit-tests.py testapp . <folder>`. All tests should pass. Push to your own fork, and open the pull request once they have passed there on GitHub too, on all platforms.
+
+If you change code along the way, repeat the steps you already did.
