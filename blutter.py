@@ -9,6 +9,7 @@ import subprocess
 import sys
 import zipfile
 import tempfile
+from pathlib import Path
 
 from dartvm_fetch_build import DartLibInfo
 from source_classes import source_classes_file
@@ -165,7 +166,7 @@ def newest_mtime(directory: str):
                for root, _, filenames in os.walk(directory)
                for filename in filenames)
 
-def build_and_run(input: BlutterInput):
+def build_and_run(input: BlutterInput, flutter_source: Path | None = None):
     major, minor = input.dart_info.version.split('.')[:2]
     if (int(major), int(minor)) < (3, 1):
         sys.exit(f'This app was built with Dart {input.dart_info.version}, but only Dart 3.1 and later are supported.\n'
@@ -222,17 +223,17 @@ def build_and_run(input: BlutterInput):
             cmake_blutter(input)
             assert os.path.isfile(input.blutter_file), "Build complete but cannot find Blutter binary: " + input.blutter_file
 
-        classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR)
+        classes_file = source_classes_file(input.flutter_commits if names_flutter_libraries(input.libapp_path) else None, input.dart_info, PKG_LIB_DIR, flutter_source)
 
         # execute blutter    
         subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
                        + (['--source-classes', classes_file] if classes_file else []), check=True)
 
-def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
+def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str], flutter_source: Path | None = None):
     version, os_name, arch = dart_version.split('_')
     dart_info = DartLibInfo(version, os_name, arch)
     input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits)
-    build_and_run(input)
+    build_and_run(input, flutter_source)
     
 def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
@@ -262,10 +263,14 @@ if __name__ == "__main__":
     parser.add_argument('--no-analysis', action='store_true', default=False, help='Do not build with code analysis')
     # rare usage scenario
     parser.add_argument('--dart-version', help='Run without libflutter (indir become libapp.so) by specify dart version such as "3.4.2_android_arm64"')
-    parser.add_argument('--flutter-commit', help="With --dart-version: the commit of the app's Flutter, whose source gives names and types")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--flutter-source', type=Path, metavar='DIR', help='With --dart-version, read Flutter sources from this checkout without fetching Flutter')
+    source.add_argument('--flutter-commit', help="With --dart-version: the commit of the app's Flutter, whose source gives names and types")
     args = parser.parse_args()
 
+    if args.flutter_source is not None and (args.dart_version is None or args.vs_sln):
+        parser.error('--flutter-source requires --dart-version without --vs-sln')
     if args.dart_version is None:
         main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis)
     else:
-        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [])
+        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [], args.flutter_source)

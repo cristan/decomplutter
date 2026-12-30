@@ -846,12 +846,35 @@ def write_source_classes(path: str, sdk_lib_dir: str, flutter_dir: str | None) -
         os.replace(temporary_path, path)
 
 
-def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str) -> str | None:
+def local_flutter_key(root: Path, dart_version: str) -> str:
+    """Include edits in a local checkout, even when its Git revision stays the same."""
+    version = root / 'bin/cache/dart-sdk/version'
+    if version.is_file():
+        actual = version.read_text(encoding='utf-8').strip()
+        if actual != dart_version:
+            raise ValueError(f'Flutter uses Dart {actual}, but the snapshot requires {dart_version}')
+    digest = hashlib.sha256()
+    for directory, entry in ((PACKAGE_DIR, 'widgets.dart'), (DART_UI_DIR, 'ui.dart')):
+        if not (root / directory / entry).is_file():
+            raise ValueError(f'Missing {directory}/{entry} in Flutter checkout {root}')
+        for file in sorted((root / directory).rglob('*.dart')):
+            digest.update(file.relative_to(root).as_posix().encode() + b'\0')
+            digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return digest.hexdigest()[:16]
+
+
+def source_classes_file(flutter_commits: list[str] | None, dart_info: DartLibInfo, directory: str, flutter_source: Path | None = None) -> str | None:
     """Returns the path of a file with the lines of source_classes, or nothing when the source of the Dart SDK can't be downloaded."""
     version = hashlib.sha256()
     for path in (__file__, dart_declarations.__file__, private_calls.__file__, source_values.__file__):
         with open(path, 'rb') as f:
             version.update(f.read())
+    if flutter_source is not None:
+        key = local_flutter_key(flutter_source, dart_info.version)
+        path = os.path.join(directory, f'flutter-local-{dart_info.version}-{key}_{version.hexdigest()[:8]}.txt')
+        if not os.path.isfile(path):
+            write_source_classes(path, checkout_sdk_lib(dart_info), str(flutter_source))
+        return path
     path_of = {commit: os.path.join(directory, f'flutter-{commit}_{version.hexdigest()[:8]}.txt') for commit in flutter_commits or []}
     path_without_flutter = os.path.join(directory, f'dart-{dart_info.version}_{version.hexdigest()[:8]}.txt')
     for path in path_of.values() if flutter_commits is not None else [path_without_flutter]:
