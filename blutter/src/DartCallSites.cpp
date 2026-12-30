@@ -219,10 +219,12 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 				}
 		}
 	}
-	std::unordered_map<int64_t, std::set<std::string>> namesOfSelector;
+	std::unordered_map<int64_t, std::map<std::string, int>> typeArgumentsOfDirectCallsByName;
 	for (const auto* dartFn : std::views::values(app.functions))
-		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn))
-			namesOfSelector[*selector].insert(dartFn->Name());
+		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
+			auto& typeArguments = typeArgumentsOfDirectCallsByName[*selector][dartFn->Name()];
+			typeArguments = std::max(typeArguments, countsOfCallee[dartFn].typeArguments);
+		}
 	const auto mayLackOptionalArgument = [](dart::ArrayPtr descriptor) { return descriptor != dart::Array::null() && dart::ArgumentsDescriptor(dart::Array::Handle(descriptor)).TypeArgsLen() == 0; };
 	const auto areAllWritten = [](const std::set<int>& writtenIndexes, int count) {
 		return std::ranges::all_of(std::views::iota(0, count), [&](int index) { return writtenIndexes.contains(index); });
@@ -238,8 +240,10 @@ std::unordered_map<const DartFunction*, ArgumentCounts> DartDumper::argumentCoun
 		if (const auto selector = app.DispatchTable().SelectorOffset(*dartFn)) {
 			const auto& selectorCounts = countsOfSelector[*selector];
 			onStack.insert(selectorCounts.onStack.begin(), selectorCounts.onStack.end());
+			const auto& typeArgumentsByName = typeArgumentsOfDirectCallsByName.at(*selector);
+			typeArguments = typeArgumentsByName.at(dartFn->Name());
 			// Selectors of unrelated classes can have the same offset.
-			if (namesOfSelector[*selector].size() == 1) {
+			if (typeArgumentsByName.size() == 1) {
 				typeArguments = std::max(typeArguments, selectorCounts.typeArguments);
 				// Calls that pass more are for an override with optional parameters.
 				const auto* data = dartFn->GetAnalyzedData();
