@@ -85,6 +85,11 @@ void main() {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });
 
+  test('looks up values after the map guard', () {
+    expect(countFailures({1: 7}), 1);
+    expect(countFailures({}), 0);
+  });
+
   test('list literal with null', () {
     expect((OpenPorts()..add(53317)).props, [[53317], null]);
   });
