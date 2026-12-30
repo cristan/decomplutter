@@ -482,7 +482,7 @@ bool ValueTypes::isDoubleInSomeCall(SsaValue* object) {
 		if (std::ranges::any_of(typesStoredInFieldReadBy(*load), isDouble))
 			return true;
 		if (const auto captured = contexts.VariableAt(load))
-			return captured->isDouble;
+			return captured->isDouble || (captured->cls != nullptr && isDouble(captured->cls));
 		SsaValue* record = code.ValueReadAt(load->Start(), load->objReg);
 		if (const auto& type = record != nullptr ? declaredTypeOfParameter(record) : dart::Object::dynamic_type(); type.IsRecordType()) {
 			const intptr_t index = ((int32_t)load->offset + dart::kHeapObjectTag - dart::Record::field_offset(0)) / dart::kCompressedWordSize;

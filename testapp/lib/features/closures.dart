@@ -248,6 +248,9 @@ String Function(int, double, {String? labelText}) closurePassingOnNamedParameter
     (offset, height, {labelText}) => labelOrOffset(labelText, offset);
 
 @neverInline
+double Function(double) Function(double) closureCapturingDoubleParameterOfClosure() => (double a) => (double b) => a * b;
+
+@neverInline
 int Function(int) Function(int) closureReturningClosure() => (int a) => (int b) => a * b;
 
 @neverInline
@@ -359,6 +362,7 @@ void exerciseClosures() {
   use(localFunctionCalledInCatch(unknown(), unknown()));
   use(localFunctionsWithTheSameName(unknown(), unknown()));
   use(closurePassingOnNamedParameter());
+  use(closureCapturingDoubleParameterOfClosure());
   use(closureReturningClosure());
   use(asyncClosure());
   use(genericClosure());

@@ -19,6 +19,10 @@ void main() {
     expect(closurePassingOnNamedParameter()(443, 0.5, labelText: neverConstant('LocalSend')), 'LocalSend');
   });
 
+  test('captured double parameter without field_8', () {
+    expect(closureCapturingDoubleParameterOfClosure()(0.5)(-0.5), -0.25);
+  });
+
   test('remembers the number to multiply by', () {
     expect(closureCapturingDouble(0.5)(-0.5), -0.25);
     expect(closureCapturingDouble(-1e300)(1e300), double.negativeInfinity);
