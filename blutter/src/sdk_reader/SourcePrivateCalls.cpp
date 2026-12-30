@@ -105,7 +105,7 @@ std::vector<Value> choicesOf(const Value& value) {
 // Returns whether the code ends with a private call, apart from what it does with the call's result.
 bool endsInPrivateCall(const Value& value) {
 	const auto* call = &value;
-	if (value.Is(Kind::Operation) && value.text == "[]")
+	if (value.Is(Kind::Operation) && (value.text == "[]" || value.text == "?:"))
 		call = &value.parts[0];
 	else if (value.Is(Kind::Operation) && (value.text == "==" || value.text == "!="))
 		call = value.parts[0].Is(Kind::Call) ? &value.parts[0] : &value.parts[1];
@@ -136,7 +136,7 @@ std::vector<InlinedMember> PrivateCallFinder::MembersEndingInPrivateCalls(const 
 		const bool isNameable = !isPrivateLibrary && !isPrivate(cls.name);
 		for (const auto& function : cls.functions) {
 			const bool isOperator = wordsIn(function.name) != std::vector{ function.name };
-			if (function.isGeneric || isPrivate(function.name) || function.accessor == Accessor::Setter || (isOperator && function.name != "[]=")
+			if (function.isGeneric || isPrivate(function.name) || function.accessor == Accessor::Setter || (isOperator && function.name != "[]" && function.name != "[]=")
 				|| !(function.isStatic ? isNameable : IsNameable(cls, function.name)))
 				continue;
 			const auto kind = isOperator ? MemberKind::Operator : function.isStatic ? (function.IsGetter() ? MemberKind::StaticGetter : MemberKind::Function)
@@ -427,6 +427,13 @@ Value PrivateCallFinder::ValueOfConditional(const Expression& expression, Frame&
 	// Such as `value == null ? value as T : value`.
 	if (ifTrue == ifFalse)
 		return ifTrue;
+	if (condition.Is(Kind::Operation) && (condition.text == "==" || condition.text == "!=")) {
+		const auto& whenEqual = condition.text == "==" ? ifTrue : ifFalse;
+		const auto& otherwise = condition.text == "==" ? ifFalse : ifTrue;
+		const auto& [left, right] = std::tie(condition.parts[0], condition.parts[1]);
+		if (isConstant(whenEqual) && otherwise.Is(Kind::Call) && (left == otherwise || right == otherwise))
+			return operationOf("?:", { otherwise, left == otherwise ? right : left, whenEqual });
+	}
 	throw NotFollowed();
 }
 
@@ -507,6 +514,13 @@ Value PrivateCallFinder::Call(const Expression& expression, Frame& frame) {
 	return CallOn(ValueOf(owner, frame), callee.text, Accessor::None, std::move(arguments), frame);
 }
 
+// Returns whether the function returns a `dynamic` argument as its own type parameter, such as `external T unsafeCast<T>(dynamic value)`.
+bool PrivateCallFinder::IsCast(const FoundFunction& called) const {
+	const auto& function = *called.function;
+	return function.isExternal && function.isGeneric && function.parameters.size() == 1 && function.parameters[0].type == "dynamic"
+		&& source.ClassNamed(*called.library, function.type) == nullptr;
+}
+
 std::optional<PrivateCallFinder::FoundFunction> PrivateCallFinder::StaticFunctionOf(const std::string& owner, const std::string& name, Accessor accessor, const Frame& frame) const {
 	if (frame.library->HasPrefix(owner)) {
 		const auto* library = source.Resolve(*frame.library, name, owner).library;
@@ -544,6 +558,8 @@ Value PrivateCallFinder::CallOf(const std::string& name, Accessor accessor, std:
 }
 
 Value PrivateCallFinder::CallTo(const FoundFunction& called, std::vector<Value> arguments) {
+	if (IsCast(called))
+		return arguments[0];
 	return WithInlined({ .kind = Kind::Call, .member = { called.library->url, called.cls != nullptr ? called.cls->name : "", called.function->name }, .parts = std::move(arguments) });
 }
 

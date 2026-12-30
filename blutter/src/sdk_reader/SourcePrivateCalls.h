@@ -57,6 +57,7 @@ private:
 	Value CallOf(const std::string& name, Function::Accessor accessor, std::vector<Value> arguments, const Frame& frame);
 	Value CallOn(const Value& object, const std::string& name, Function::Accessor accessor, std::vector<Value> arguments, const Frame& frame, const Class* cls = nullptr);
 	Value CallTo(const FoundFunction& function, std::vector<Value> arguments);
+	bool IsCast(const FoundFunction& function) const;
 	Value Created(const Class& cls, const std::string& name, std::vector<Value> arguments, Frame& frame);
 
 	// Returns the constant or static field that a name stands for.

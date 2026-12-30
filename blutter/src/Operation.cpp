@@ -107,8 +107,6 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 			operations.Add(std::move(creation));
 	for (const auto& il : reachable)
 		if (auto* call = code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call)) {
-			if (auto lookup = FindMapLookup(code, call))
-				operations.Add(std::move(lookup));
 			if (auto interpolation = FindStringInterpolation(code, call))
 				operations.Add(std::move(interpolation));
 			if (auto map = FindMapLiteral(code, call, contexts))

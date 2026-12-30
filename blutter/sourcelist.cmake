@@ -159,7 +159,6 @@ set(SRCS
     LostTypes.cpp
     LostTypes.h
     MapLiteral.cpp
-    MapLookup.cpp
     MemoryLimit.cpp
     MemoryLimit.h
     MergedMembers.cpp

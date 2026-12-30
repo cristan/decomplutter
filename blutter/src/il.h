@@ -495,12 +495,6 @@ constexpr const char* kMapFromLiteral = "[dart:core] Map::Map._fromLiteral";
 constexpr const char* kInterpolate = "[dart:core] _StringBase::_interpolate";
 constexpr const char* kInterpolateSingle = "[dart:core] _StringBase::_interpolateSingle";
 
-// Returns whether the full name is that of `_getValueOrData`, which takes a map and a key,
-// and returns the key's value, or the map's `_data` when the map doesn't have the key.
-inline bool IsGetValueOrData(const std::string& fullName) {
-	return fullName.starts_with("[dart:") && fullName.ends_with("::_getValueOrData");
-}
-
 class ReturnInstr : public ILInstr {
 public:
 	ReturnInstr(AddrRange addrRange, std::string text) : ILInstr(Return, addrRange), text(std::move(text)) {}

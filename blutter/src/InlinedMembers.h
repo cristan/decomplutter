@@ -23,7 +23,8 @@ struct InlinedMember {
 		StaticMember member;
 		// The class of the object or static field.
 		const DartClass* cls = nullptr;
-		// The fields, those of the superclass first, the arguments of the call, the operands, the alternatives or the value of the named argument.
+		// For `?:`, the call, the value that its result is compared with, and the constant that replaces an equal result.
+		// Otherwise the fields, those of the superclass first, the arguments of the call, the operands, the alternatives or the value of the named argument.
 		std::vector<Part> parts;
 		// For an object in a public final field of the object that the member creates, the name of the field.
 		std::string fieldName;

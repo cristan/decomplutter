@@ -57,7 +57,7 @@ public:
 		// Inlined, `super.reversed` is the same code as `reversed`, which can run the app's override.
 		const std::string overrideComment = member.isOverriddenByApp ? " /* " + member.className + "." + member.name + " */" : "";
 		if (member.kind == Kind::Operator)
-			return DartCall{ texts[0] + "[" + texts[1] + "] = " + texts[2] + overrideComment };
+			return DartCall{ texts[0] + "[" + texts[1] + "]" + (texts.size() == 3 ? " = " + texts[2] : "") + overrideComment };
 		const DartText argumentPart = member.kind == Kind::Getter || member.kind == Kind::StaticGetter ? "" : "(" + arguments + ")";
 		if (member.HasReceiver())
 			return DartCall{ texts[0] + "." + member.name + argumentPart + overrideComment };
@@ -187,6 +187,8 @@ public:
 	}
 
 	std::unique_ptr<Operation> CallEndingIn(CallInstr* call) {
+		if (member.object.text == "?:")
+			return callReplacingResultOf(call);
 		const bool isCompared = member.object.kind == Part::Operation;
 		if (isCompared && member.object.text == "[]")
 			return nullptr;
@@ -232,6 +234,33 @@ private:
 	std::map<std::string, Argument> argumentOfParameter;
 	SsaValue* result = nullptr;
 	InlinedMemberCall::Comparisons comparisons;
+
+	std::unique_ptr<Operation> callReplacingResultOf(CallInstr* call) {
+		const auto branch = code.EqualityBranchAtEndOf(code.BlockOf(call->Start()));
+		result = code.ResultOfCallAt(call->Start());
+		SsaValue* replaced = branch ? resultOrConstantWhereEqual(*branch, member.object.parts[2]) : nullptr;
+		if (replaced == nullptr)
+			return nullptr;
+		comparisons.addrs = comparisonAddrsOf(result);
+		if (comparisons.addrs != std::set<uint64_t>{ branch->compare->Start() } || !isCall(call, *member.PrivateCall()) || !isResultComparedWith(member.object.parts[1], branch->compare->Start()))
+			return nullptr;
+		comparisons = {};
+		return usesValuesOnlyInMember() && meetsConditions() && !isMemberItself() && runsNothingElseDuringEffects() ? memberCall(call->Start(), replaced) : nullptr;
+	}
+
+	SsaValue* resultOrConstantWhereEqual(const EqualityBranch& branch, const Part& constant) const {
+		const auto& blocks = code.Cfg().Blocks();
+		const int equalBlock = code.BlockOf(branch.targetWhereEqual);
+		if (blocks[equalBlock].preds != std::vector{ code.BlockOf(branch.compare->Start()) } || blocks[equalBlock].succs.size() != 1)
+			return nullptr;
+		const auto isConstant = [&](const SsaValue* value) {
+			return value->kind == SsaValue::Def && code.BlockOf(value->defAddr) == equalBlock && sourceConstantText(code.LoadedConstant(value), fieldsConstructorOfClassId) == constant.text;
+		};
+		const auto joined = std::ranges::find_if(result->users, [&](const SsaValue* user) {
+			return user->replacedBy == nullptr && user->operands.size() == 2 && user->block == blocks[equalBlock].succs[0] && std::ranges::any_of(user->operands, isConstant);
+		});
+		return joined != result->users.end() ? *joined : nullptr;
+	}
 
 	bool usesValuesOnlyInMember() const {
 		return std::ranges::all_of(valuesUsedOnlyByMember, [&](const SsaValue* value) { return code.IsOnlyUsedBy(value, instructionAddrs); });
@@ -491,6 +520,9 @@ private:
 	bool isOnlyUsedByMember(const SsaValue* value) const {
 		auto addrs = instructionAddrs;
 		addrs.insert(comparisons.addrs.begin(), comparisons.addrs.end());
+		for (const auto& [callAddr, reg] : code.Reaching().possibleLeftovers)
+			if (code.Reaching().registerAtCall.at({ callAddr, reg }) == value)
+				addrs.insert(callAddr);
 		return code.IsOnlyUsedBy(value, addrs);
 	}
 
@@ -554,11 +586,13 @@ private:
 			if (const auto* compare = code.ReadsFlags(il) && !jumpsToNextInstruction ? code.CompareReadBy(il) : nullptr)
 				readComparisons.insert(compare->Start());
 		}
-		return !comparisons.addrs.empty() && std::ranges::includes(readComparisons, comparisons.addrs) && code.IsOnlyUsedBy(result, comparisons.addrs) && std::ranges::all_of(comparisons.addrs, [&](uint64_t addr) {
-			const auto* compare = static_cast<const CompareInstr*>(code.InstructionAt(addr));
-			const auto other = argumentAt({ addr, code.ValueReadAt(addr, compare->lhs.reg) == result ? compare->rhs.reg : compare->lhs.reg }, std::nullopt);
-			return other && isValue(*other, part);
-		});
+		return !comparisons.addrs.empty() && std::ranges::includes(readComparisons, comparisons.addrs) && code.IsOnlyUsedBy(result, comparisons.addrs) && std::ranges::all_of(comparisons.addrs, [&](uint64_t addr) { return isResultComparedWith(part, addr); });
+	}
+
+	bool isResultComparedWith(const Part& part, uint64_t compareAddr) {
+		const auto* compare = static_cast<const CompareInstr*>(code.InstructionAt(compareAddr));
+		const auto other = argumentAt({ compareAddr, code.ValueReadAt(compareAddr, compare->lhs.reg) == result ? compare->rhs.reg : compare->lhs.reg }, std::nullopt);
+		return other && isValue(*other, part);
 	}
 
 	bool isOnlyUsedAfter(uint64_t addr, const SsaValue* value) const {

@@ -164,10 +164,6 @@ private:
 	std::map<const SsaValue*, std::shared_ptr<const Operation>> operationCreatingObjectHolding;
 };
 
-// Returns the map lookup that the call is part of, such as `AppConfig.config["theme"]`,
-// or null when the call isn't of `_getValueOrData`, or when the code after it doesn't replace the map's `_data` with null.
-std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallInstr* call);
-
 // Returns the creation of the object that the instruction allocates, such as `AnyhowException(field_8: sse_decode_StringResult)`,
 // or null when that can't be written as one expression.
 std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, ILInstr* il, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
