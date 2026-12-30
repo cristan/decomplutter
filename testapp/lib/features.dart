@@ -9,7 +9,7 @@ export 'features/exceptions.dart';
 export 'features/fields.dart';
 export 'features/files.dart';
 export 'features/functions.dart';
-export 'features/json.dart';
+export 'features/json.dart' hide Flavor;
 export 'features/loops.dart';
 export 'features/math.dart';
 export 'features/nullability.dart';

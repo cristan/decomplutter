@@ -1,3 +1,4 @@
+import 'json.dart' as dto;
 import 'support.dart';
 
 enum Flavor { development, production }
@@ -217,6 +218,9 @@ enum PurchaseItem { donate5, donate10 }
 @neverInline
 Map<PurchaseItem, String> mapWithUnusedEnumAsKey(PurchaseItem ignored) => {};
 
+@neverInline
+dto.Flavor flavorToDto(Flavor flavor) => flavor == Flavor.production ? dto.Flavor.production : dto.Flavor.development;
+
 /// Creates the values that the features above receive, as the compiler would otherwise conclude that they can't exist.
 @entryPoint
 List<Object> createEnumArguments() => [Coin.penny, Coin.dime, Direction.north, ...AppLocale.values];
@@ -252,4 +256,5 @@ void exerciseEnums() {
   use(fieldOfEnumWithUnusedValue(SchemeVariant.monochrome));
   use(fieldOfEnumWithUnusedValue(SchemeVariant.tonalSpot));
   use(mapWithUnusedEnumAsKey(PurchaseItem.donate5));
+  use(flavorToDto(unknown()));
 }

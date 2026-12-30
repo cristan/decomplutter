@@ -8,6 +8,8 @@
 #include "DartSignature.h"
 #include "Util.h"
 #include <algorithm>
+#include <map>
+#include <ranges>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -44,6 +46,30 @@ static void renameClassesWithUnusableNames(const std::vector<DartClass*>& classe
 	}
 }
 
+// A file can't import two classes with one name.
+static void renameClassesWithSharedNames(const std::vector<DartLibrary*>& libs)
+{
+	std::map<std::string, std::vector<DartClass*>> classesOfName;
+	std::unordered_map<const DartLibrary*, ptrdiff_t> functionCounts;
+	std::unordered_set<std::string> takenNames;
+	for (const auto* dartLib : libs)
+		for (auto* dartCls : dartLib->classes) {
+			takenNames.insert(dartCls->Name());
+			functionCounts[dartLib] += std::ranges::count_if(dartCls->Functions(), [](const DartFunction* fn) { return fn->Size() > 0; });
+			if (!dartCls->IsInternal() && !dartCls->IsTopClass() && !dartCls->Name().starts_with('_'))
+				classesOfName[dartLib->url.substr(0, dartLib->url.find('/') + 1) + dartCls->Name()].push_back(dartCls);
+		}
+	for (auto& [_, namesakes] : classesOfName) {
+		std::ranges::sort(namesakes, {}, [&](const DartClass* dartCls) { return std::pair(-functionCounts.at(&dartCls->Library()), dartCls->Library().url); });
+		for (auto* dartCls : namesakes | std::views::drop(1)) {
+			int number = 2;
+			while (!takenNames.insert(dartCls->Name() + "_" + std::to_string(number)).second)
+				++number;
+			dartCls->Rename(dartCls->Name() + "_" + std::to_string(number));
+		}
+	}
+}
+
 // Picks the typedef name of each private class dart/ declares, unique among all classes, top-level members and typedefs.
 static void pickTypeAliasNames(const std::vector<DartLibrary*>& libs, bool isObfuscated)
 {
@@ -70,6 +96,7 @@ static void pickTypeAliasNames(const std::vector<DartLibrary*>& libs, bool isObf
 void pickClassNames(const std::vector<DartClass*>& classes, const std::vector<DartLibrary*>& libs, bool isObfuscated)
 {
 	renameClassesWithUnusableNames(classes, libs, isObfuscated);
+	renameClassesWithSharedNames(libs);
 	pickTypeAliasNames(libs, isObfuscated);
 }
 

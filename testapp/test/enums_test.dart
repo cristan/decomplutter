@@ -75,6 +75,12 @@ void main() {
     expect(enhancedEnumMethod(Direction.north), Direction.south);
   });
 
+  test('two enums with the same name', () {
+    expect(flavorToDto(neverConstant(Flavor.production)).index, 1);
+    expect(flavorToDto(neverConstant(Flavor.development)).index, 0);
+    expect(flavorToDto(neverConstant(Flavor.production)) == neverConstant<Object>(Flavor.production), false);
+  });
+
   test('getter of an enum', () {
     expect(enhancedEnumGetter(Coin.dime), 0.1);
   });

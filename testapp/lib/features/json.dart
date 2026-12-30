@@ -87,3 +87,6 @@ void exerciseJson() {
   use(readNestedValue(unknown()));
   use(dynamicJsonChain(unknown()));
 }
+
+/// enums.dart has an enum with the same name.
+enum Flavor { development, production }
