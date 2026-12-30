@@ -52,6 +52,8 @@ public:
 	virtual std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const = 0;
 	// Returns the values it reads, in the order in which its Dart evaluates them.
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
+	// Returns implementation-detail inputs omitted by this operation's Dart projection.
+	virtual std::vector<SsaValue*> OmittedInputs() const { return {}; }
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }

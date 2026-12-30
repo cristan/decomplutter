@@ -19,14 +19,23 @@ namespace {
 class ObjectCreation : public Operation {
 public:
 	ObjectCreation(SsaValue* object, const FieldsConstructor& constructor, std::optional<PassedTypeArguments> typeArguments, std::map<int32_t, FieldStore> storeOfField, std::optional<SourceConstructorCall> sourceCall,
-		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), typeArguments(std::move(typeArguments)), storeOfField(std::move(storeOfField)),
-		sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
+		std::string unsetFieldNames, const std::set<uint64_t>& instructionAddrs, const DartClass* publicHashMap)
+		: Operation(instructionAddrs, *instructionAddrs.rbegin(), object, newObjectName(writtenClass(constructor, sourceCall).Name())), constructor(constructor), publicHashMap(publicHashMap),
+		typeArguments(std::move(typeArguments)), storeOfField(std::move(storeOfField)), sourceCall(std::move(sourceCall)), unsetFieldNames(std::move(unsetFieldNames)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
 		const auto fields = passedFields();
 		if (!fields)
 			return std::nullopt;
+		const auto typesText = typeArguments ? typeArguments->WriteForNewObject(writeValue, writeClassName, consumed) : "";
+		if (!typesText)
+			return std::nullopt;
+		if (projectsPrivateHashMap(*fields)) {
+			const auto className = writeClassName(*publicHashMap, consumed);
+			const auto constructorName = sourceCall && sourceCall->constructorName == "identity" ? ".identity" : "";
+			return DartCall{ .text = className + *typesText + constructorName + "()", .namedClass = publicHashMap,
+				.createdType = className + *typesText };
+		}
 		DartText arguments;
 		for (const auto& [name, offset, calculatedText] : *fields) {
 			const auto store = storeOfField.find(offset);
@@ -35,9 +44,6 @@ public:
 				return std::nullopt;
 			arguments += (arguments == "" ? "" : ", ") + name + (name.empty() ? "" : ": ") + value->text;
 		}
-		const auto typesText = typeArguments ? typeArguments->WriteForNewObject(writeValue, writeClassName, consumed) : "";
-		if (!typesText)
-			return std::nullopt;
 		const auto& cls = writtenClass(constructor, sourceCall);
 		const auto className = writeClassName(cls, consumed);
 		const auto* publicFactory = publicFactoryFor(constructor, sourceCall);
@@ -54,24 +60,44 @@ public:
 		const auto fields = passedFields();
 		if (!fields)
 			return std::nullopt;
-		FieldsConstructorCall call{ constructor.cls };
-		for (const auto& field : *fields)
-			call.passedFields.insert(field.offset);
+		const bool projectsHashMap = projectsPrivateHashMap(*fields);
+		FieldsConstructorCall call{ projectsHashMap ? publicHashMap : constructor.cls };
+		if (!projectsHashMap)
+			for (const auto& field : *fields)
+				call.passedFields.insert(field.offset);
 		return call;
 	}
 
 	std::vector<SsaValue*> ReadValues() const override {
 		auto values = typeArguments ? typeArguments->ReadValues() : std::vector<SsaValue*>{};
+		const auto fields = passedFields();
+		const bool projectsHashMap = fields && projectsPrivateHashMap(*fields);
 		if (sourceCall) {
 			for (const auto& argument : sourceCall->arguments)
-				if (const auto store = storeOfField.find(argument.offset); argument.calculatedText.empty() && store != storeOfField.end() && store->second.value != nullptr)
-					values.push_back(store->second.value);
+				if (!(projectsHashMap && argument.name == "field_14"))
+					if (const auto store = storeOfField.find(argument.offset); argument.calculatedText.empty() && store != storeOfField.end() && store->second.value != nullptr)
+						values.push_back(store->second.value);
 			return values;
 		}
-		for (const auto& store : std::views::values(storeOfField))
-			if (store.value != nullptr)
+		for (const auto& [offset, store] : storeOfField)
+			if (store.value != nullptr && !(projectsHashMap && constructor.cls->FieldParameterName(offset).value_or("") == "field_14"))
 				values.push_back(store.value);
 		return values;
+	}
+
+	std::vector<SsaValue*> OmittedInputs() const override {
+		const auto fields = passedFields();
+		if (!fields || !projectsPrivateHashMap(*fields))
+			return {};
+		if (sourceCall && sourceCall->arguments.size() == 1) {
+			const auto store = storeOfField.find(sourceCall->arguments.front().offset);
+			if (store != storeOfField.end() && store->second.value != nullptr)
+				return { store->second.value };
+		}
+		for (const auto& [offset, store] : storeOfField)
+			if (constructor.cls->FieldParameterName(offset) == "field_14" && store.value != nullptr)
+				return { store.value };
+		return {};
 	}
 
 	std::string OmissionComment() const override {
@@ -80,6 +106,7 @@ public:
 
 private:
 	const FieldsConstructor& constructor;
+	const DartClass* publicHashMap;
 	// Has no value when the class isn't generic.
 	std::optional<PassedTypeArguments> typeArguments;
 	// The stores that set the fields, by the fields' offsets.
@@ -101,6 +128,11 @@ private:
 			fields.push_back({ *name, offset });
 		}
 		return fields;
+	}
+
+	bool projectsPrivateHashMap(const std::vector<SourceConstructorCall::Argument>& fields) const {
+		return publicHashMap != nullptr && constructor.cls->Library().url == "dart:collection"
+			&& constructor.cls->Name() == "_HashMap" && fields.size() == 1 && fields.front().name == "field_14";
 	}
 
 	static const SourceClass::PublicFactory* publicFactoryFor(const FieldsConstructor& constructor, const std::optional<SourceConstructorCall>& sourceCall) {
@@ -137,7 +169,9 @@ std::unique_ptr<Operation> FindObjectCreation(const FunctionInstructions& code, 
 		if (!initialized.storeOfField.contains(offset))
 			valueOfField.emplace(offset, FieldValue{ .constantText = "", .identity = nullptr, .isSetLater = true });
 	auto sourceCall = sourceConstructorCall(*constructor->second.cls, valueOfField, false);
-	return std::make_unique<ObjectCreation>(initialized.object, constructor->second, TypeArgumentsOfObjectAllocatedAt(code, contexts, il->Start(), *constructor->second.cls), std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized.instructionAddrs);
+	const auto* publicHashMap = constructor->second.cls->Library().url == "dart:collection" && constructor->second.cls->Name() == "_HashMap"
+		? code.App().FindClass("dart:collection", "HashMap") : nullptr;
+	return std::make_unique<ObjectCreation>(initialized.object, constructor->second, TypeArgumentsOfObjectAllocatedAt(code, contexts, il->Start(), *constructor->second.cls), std::move(storeOfField), std::move(sourceCall), std::move(unsetFieldNames), initialized.instructionAddrs, publicHashMap);
 }
 
 namespace {

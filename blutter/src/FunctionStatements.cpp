@@ -36,6 +36,11 @@ FunctionStatements::FunctionStatements(const FunctionInstructions& code, const D
 	asmWriter(code, values, contexts, shownAssembly) {
 	if (code.Cfg().IsIrreducible())
 		return;
+	for (const auto& il : code.All())
+		if (const auto* operation = operations.WrittenAt(il->Start()))
+			for (const auto* omitted : operation->OmittedInputs())
+				if (omitted != nullptr)
+					consumed.instructions.insert(omitted->defAddr);
 	writeCalls();
 	writeDeferredLibraryChecks();
 	writeStores();

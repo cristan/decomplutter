@@ -32,6 +32,8 @@ jobs:
             dartsdk
           key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'windows_build.py', 'scripts/**') }}
       - run: python3 regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
+      - name: Test public HashMap constructors
+        run: python3 -B -m unittest discover -s regression -p 'test_hashmap_constructor_aot.py' -v
       - name: Show each test file as a check
         uses: actions/github-script@v9
         # Adding checks needs write access, which pull requests from forks don't get.
