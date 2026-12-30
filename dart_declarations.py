@@ -147,6 +147,7 @@ class Declaration:
     factories: list[Constructor] = field(default_factory=list)
     functions: list[Function] = field(default_factory=list)
     is_fully_parsed: bool = True
+    is_mixin_alias: bool = False
 
     def constructor_named(self, name: str) -> Constructor | None:
         return self.constructors.get('' if name == 'new' else name)
@@ -406,7 +407,8 @@ class Parser:
         declaration = Declaration(keyword, self.name(), self.library, is_abstract=bool(modifiers & {'abstract', 'sealed'}))
         if self.is_next('<'):
             self.type_arguments()
-        if self.take('extends') or self.take('='):
+        declaration.is_mixin_alias = keyword == 'class' and self.take('=')
+        if declaration.is_mixin_alias or self.take('extends'):
             declaration.superclass = self.type()
         if self.take('on'):
             declaration.interfaces = self.types()
@@ -414,7 +416,12 @@ class Parser:
             declaration.mixins = self.types()
         if self.take('implements'):
             declaration.interfaces += self.types()
-        if not self.take(';'):
+        if declaration.is_mixin_alias:
+            self.declares_constructor = False
+            if not declaration.mixins:
+                raise UnsupportedSyntax('mixin application without a mixin')
+            self.expect(';')
+        elif not self.take(';'):
             self.class_body(declaration)
         declared = self.library.declarations.setdefault(declaration.name, declaration)
         if declared is not declaration:

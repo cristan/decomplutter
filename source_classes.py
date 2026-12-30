@@ -136,7 +136,35 @@ class DartSource:
                 parser.file()
                 parts = [os.path.normpath(os.path.join(os.path.dirname(file), part)) for part in parser.parts]
                 files += [part for part in parts if part not in files]
+            # Parts may declare a base class after an alias that uses it.
+            for declaration in library.declarations.values():
+                if declaration.is_mixin_alias:
+                    self._forward_mixin_constructors(declaration, set())
         return self.libraries[uri]
+
+    def _forward_mixin_constructors(self, declaration: Declaration, visiting: set[int]) -> None:
+        """Install only the generative constructors forwarded by `class C = S with M;`."""
+        if declaration.constructors or id(declaration) in visiting:
+            return
+        visiting.add(id(declaration))
+        base = self.class_named(declaration.library, declaration.superclass)
+        mixins = [self.class_named(declaration.library, name) for name in declaration.mixins]
+        if base is None or not base.is_fully_parsed or any(m is None or not m.is_fully_parsed for m in mixins):
+            return
+        if base.is_mixin_alias:
+            self._forward_mixin_constructors(base, visiting)
+        for name, constructor in base.constructors.items():
+            if constructor.is_external or (name.startswith('_') and base.library is not declaration.library):
+                continue
+            # Super formals keep types and defaults in the declaring library.
+            parameters = [Parameter(p.name, '', 'super', p.is_named, p.is_required, None) for p in constructor.parameters]
+            callee = f'super.{name}' if name else 'super'
+            is_const = constructor.is_const and not any(m.fields for m in mixins)
+            declaration.constructors[name] = Constructor(
+                name, is_const, parameters, super_name=name,
+                used_names={p.name for p in parameters},
+                destinations={p.name: {(callee, p.name if p.is_named else index)} for index, p in enumerate(parameters)},
+            )
 
     def all_libraries(self) -> list[Library]:
         uris = list(self.sdk_files)
@@ -242,7 +270,9 @@ class DartSource:
 
     def constructor_of_super(self, declaration: Declaration, constructor: Constructor) -> tuple[Declaration, Constructor] | None:
         superclass = self.class_named(declaration.library, declaration.superclass) if declaration.superclass else None
-        found = superclass.constructor_named(constructor.super_name) if superclass is not None else None
+        if superclass is None or (constructor.super_name.startswith('_') and superclass.library is not declaration.library):
+            return None
+        found = superclass.constructor_named(constructor.super_name)
         return (superclass, found) if found is not None else None
 
     def parameter_passed_on(self, declaration: Declaration, constructor: Constructor, parameter: Parameter) -> tuple[Declaration, Constructor, Parameter] | None:
@@ -294,6 +324,8 @@ class DartSource:
                 class_of_object = owner.name
             elif not class_name and declaration and any(function.name == name for function in declaration.functions):
                 owner = declaration
+            if name.startswith('_') and owner and owner.library is not library:
+                return None
             further = self.fields_set_by(owner.library.uri if owner else library.uri, owner.name if owner else '', name, target)
             if further is None:
                 return None
@@ -335,6 +367,14 @@ class DartSource:
         """Returns the values that the fields have before the body runs, by their class and name, or nothing when the source doesn't show them."""
         if constructor.is_external:
             return None
+        if declaration.is_mixin_alias:
+            positional_parameters = [p for p in constructor.parameters if not p.is_named]
+            named_parameters = {p.name.removeprefix('_'): p for p in constructor.parameters if p.is_named}
+            if (len(positional) > len(positional_parameters)
+                    or any(p.is_required for p in positional_parameters[len(positional):])
+                    or named.keys() - named_parameters.keys()
+                    or any(p.is_required and key not in named for key, p in named_parameters.items())):
+                return None
         variables = {}
         above_positional, above_named = [], {}
         values = {}
@@ -352,7 +392,7 @@ class DartSource:
             if parameter.target == 'this':
                 values[(declaration.name, parameter.name)] = value
             elif parameter.target == 'super' and parameter.is_named:
-                above_named[parameter.name] = value
+                above_named[parameter.name.removeprefix('_')] = value
             elif parameter.target == 'super':
                 above_positional.append(value)
         scope = Scope(declaration.library, declaration, variables)
@@ -473,7 +513,7 @@ class DartSource:
             declaration = self.evaluate(callee, scope)
             if not isinstance(declaration, Declaration) and callee[0] == 'member':
                 declaration, constructor_name = self.evaluate(callee[1], scope), callee[2]
-        if not isinstance(declaration, Declaration):
+        if not isinstance(declaration, Declaration) or (constructor_name.startswith('_') and declaration.library is not scope.library):
             return UNKNOWN
         return self.instance(declaration, constructor_name, arguments, {name: self.evaluate(value, scope) for name, value in named.items()})
 
