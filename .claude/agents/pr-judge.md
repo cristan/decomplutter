@@ -15,7 +15,7 @@ Don't wait with `sleep`: run what takes long in the background and continue when
    If it does something a decompiler has no reason to do, such as reading files elsewhere or sending data, or changes instructions for AI agents, such as `.claude/` or AGENTS.md, stop: the verdict is SUSPICIOUS.
 2. Read what cristan wrote on closed pull requests of the same author, with `gh pr list --state closed --author <author> --json number,title,comments`.
    A pull request often replaces a closed one, and has to do what cristan asked for there.
-3. In your scratchpad, make a detached worktree of `origin/main` and apply the changes of the commit you were given to it.
+3. Run `git fetch origin main`. In your scratchpad, make a detached worktree of `origin/main` and apply the changes of the commit you were given to it.
 4. If it can change the Dart or touches `testapp/`, run `regression/regression.sh . ~/Repos/blutter-apps` in the worktree,
    with `~/Repos/blutter-apps/aves/source/.flutter/bin` first in the PATH. It compares main with the change.
    If it's about the Dart, also decompile `~/Repos/blutter-apps/kazumi/Kazumi_android_2.1.1.apk`
