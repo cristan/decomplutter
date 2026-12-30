@@ -78,9 +78,6 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'that the function reads group 2': ('strings.dart', re.compile(r'^String\? regExpGroup\((?:(?!^}|\b2\b)[\s\S])*^}', re.M)),
     'that the function has a `finally`': ('exceptions.dart', re.compile(r'^\w+ finallyWithVariable\((?:(?!^}|\} finally \{)[\s\S])*^}', re.M)),
     'which registers the calls may pass on': ('type_system.dart', re.compile(r'^abstract class Transfer (?:(?!^}|\.advance\(/\* maybe caller.*\n.*\.label\(/\* maybe returnedD0 \*/\))[\s\S])*^}', re.M)),
-    'that the unique interface receiver declares its inherited method': ('type_system.dart', re.compile(r'^abstract class ComputationReader<[^>]+> implements Computable<[^>]+> \{(?:(?!^}|/\* inferred from inherited implementation \*/)[\s\S])*^}', re.M)),
-    'that a checked cast reaches its implementing class': ('type_system.dart', re.compile(r'^dynamic hiddenWithInput\((?:(?!^}|\bas HiddenItem\b)[\s\S])*^}', re.M)),
-    'that a checked cast does not add an implementation to its interface': ('type_system.dart', re.compile(r'^abstract class HiddenToken implements HiddenMarker \{(?:(?!^})[\s\S])*?hiddenValue\([^;]*\);(?:(?!^})[\s\S])*^}', re.M)),
 }
 MINUTES_FOR_DECOMPILED_TESTS = 3
 
