@@ -1,23 +1,23 @@
 #!/bin/bash
-# Compares the dart/ output and its analyzer errors of the checkout's HEAD (before)
+# Compares the dart/ output and its analyzer errors of the given commit, or else the checkout's HEAD (before),
 # with those of its working tree (after), for the apps below that the apps folder has.
 # It also counts the functions that missing-code.py lists, and on macOS the CPU instructions that decompiling took.
 # For the test app, it also lists the features whose status in dart/ changed, those that behave differently from their source, and which of those didn't before,
 # and runs its unit tests on the decompiled code, before and after.
 # It works on a copy of the decompiler's source, so that can be edited while it runs.
-# It keeps the output of HEAD and of the working tree until their source changes or the app's APK is rebuilt.
+# It keeps the output of that commit and of the working tree until their source changes or the app's APK is rebuilt.
 # Committing exactly what it last ran on makes that "after" the next "before".
 set -u
-: "${2:?usage: regression.sh <checkout> <apps folder>}"
+: "${2:?usage: regression.sh <checkout> <apps folder> [commit]}"
 dart --version > /dev/null || exit 1
 checkout=$(cd "$1" && pwd)
 export appsDir=$(cd "$2" && pwd)
 export workDir=$appsDir/.regression/$(basename "$checkout")
 export buildsDir=$checkout/build/regression
 mkdir -p "$workDir/outputs" "$workDir/comparison" "$buildsDir/after-checkout" "$workDir"/analyzed/{before,after}
-[ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$buildsDir/lock" "$0" "$checkout" "$appsDir"
+[ -n "${REGRESSION_LOCKED:-}" ] || REGRESSION_LOCKED=1 exec $(command -v flock || echo lockf -k) "$buildsDir/lock" "$0" "$checkout" "$appsDir" "${@:3}"
 mainCheckout=$(dirname "$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir)")
-head=$(git -C "$checkout" rev-parse HEAD)
+base=$(git -C "$checkout" rev-parse --verify "${3:-HEAD}^{commit}") || exit 1
 
 # Apps on one line need the same blutter executable. The first one builds it, then the others run at the same time.
 appLines=(
@@ -64,11 +64,11 @@ run_apps() {
 export -f run_apps
 
 if [ ! -d "$buildsDir/before-checkout" ]; then
-	git -C "$mainCheckout" worktree add --force --detach "$buildsDir/before-checkout" "$head" > /dev/null
+	git -C "$mainCheckout" worktree add --force --detach "$buildsDir/before-checkout" "$base" > /dev/null
 fi
 mkdir -p "$mainCheckout"/{packages,dartsdk}
 for side in before after; do ln -sfn "$mainCheckout"/{packages,dartsdk} "$buildsDir/$side-checkout"; done
-git -C "$buildsDir/before-checkout" checkout -q --detach "$head"
+git -C "$buildsDir/before-checkout" checkout -q --detach "$base"
 rsync -rl --checksum --delete --exclude .DS_Store --exclude __pycache__ --include /blutter --include /scripts --include '/*.py' --exclude '/*' "$checkout/" "$buildsDir/after-checkout"
 
 for side in before after; do
