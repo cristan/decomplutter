@@ -316,6 +316,15 @@ double tearOffOfVoidArrowFunctionWithDouble(List<double> delays) {
 }
 
 @neverInline
+double halveVolume(double volume) => volume / 2;
+
+@neverInline
+List<double> doubleParameterOfInlinedTearOff(List<double> volumes) => volumes.map((volume) {
+  final changeVolume = halveVolume;
+  return changeVolume(volume);
+}).toList();
+
+@neverInline
 List<int> cascade(int a, int b) => <int>[]
   ..add(a)
   ..add(b)
@@ -400,6 +409,7 @@ void exerciseFunctions() {
   voidFunction(unknown(), unknown());
   use(tearOffOfVoidArrowFunction(unknown()));
   use(tearOffOfVoidArrowFunctionWithDouble(unknown()));
+  use(doubleParameterOfInlinedTearOff(unknown()));
   use(cascade(unknown(), unknown()));
   use(comesBefore(unknown(), unknown()));
   use(intPassedAsObject(unknown(), unknown()));

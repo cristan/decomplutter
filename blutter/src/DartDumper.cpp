@@ -402,6 +402,11 @@ DecompilationContext DartDumper::decompilationContext(bool isObfuscated, const s
 	fieldAndArgumentTypes.RecordTypesOfCallResults();
 	boxedDoubles.RecordParametersAndResults();
 	context.inferredTypes = lostTypes.Infer(context.isObfuscated);
+	const auto* doubleClass = app.GetClass(dart::Type::Handle(dart::Type::Double()).type_class_id());
+	for (auto* dartFn : app.AllFunctions())
+		for (const auto& [argNumber, type] : typeByArgNumber(*dartFn, context.inferredTypes))
+			if (type.text == "double")
+				dartFn->GetAnalyzedData()->params.classOfArg.emplace(argNumber, doubleClass);
 	findWhetherReturnedIntsAreUnboxed(app, context);
 	for (auto* dartFn : app.AllFunctions())
 		interpretLeftShiftsByOne(*dartFn, context);
