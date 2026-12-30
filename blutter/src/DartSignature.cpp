@@ -170,8 +170,6 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		if (returned.callee == nullptr || returned.callee->IsStub())
 			return std::nullopt;
 		const auto& sig = signatureOf(*returned.callee->AsFunction());
-		if (sig.IsNull())
-			return std::nullopt;
 		// A type parameter in the callee's return type stands for a type argument of the object it is called on or of the call,
 		// which the caller's code can't name.
 		const auto type = dartTypeOrDynamic(sig.result_type(), typeDb, DartTypeScope{});
@@ -181,6 +179,12 @@ std::optional<DartCode> returnedValueType(const ReturnedValue& returned, DartTyp
 		break;
 	}
 	return std::nullopt;
+}
+
+// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
+bool canOverrideWithAnyReturnType(const DartCode& inheritedType)
+{
+	return inheritedType.text == "void" || inheritedType.text == "dynamic";
 }
 
 std::optional<std::string> dartOperator(const std::string& name)
@@ -359,21 +363,17 @@ std::optional<ParameterList> parametersWithOptionalOnes(DartFunction& dartFn, co
 
 }  // namespace
 
-// Returns the type of the values a function returns, nullable when one of them is null,
-// or for an async function or a generator, the type that its call of InitAsync, InitAsyncStar or InitSyncStar sets up.
-std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
+std::optional<ReturnedTypes> returnedTypes(const FunctionInstructions& code, const std::vector<MachineInstr>& machineInstrs, DartTypeDb& typeDb)
 {
 	std::set<uint64_t> callAddrs;
 	for (const auto& il : code.All()) {
 		if (il->Kind() == ILInstr::InitAsync) {
 			const auto& type = static_cast<InitAsyncInstr*>(il)->ReturnType();
 			const auto text = type.ToDartSyntax(DartTypeScope{});
-			return text ? std::optional(DartCode{ *text, type.NamedClasses() }) : std::nullopt;
+			return text ? std::optional(ReturnedTypes{ .classesOfType = { { *text, type.NamedClasses() } } }) : std::nullopt;
 		}
-		if (IsInitAsyncCall(il)) {
-			const auto returned = ReturnTypeSetUpByInitAsyncCall(code, contexts, static_cast<CallInstr*>(il));
-			return returned ? std::optional(returned->type) : std::nullopt;
-		}
+		if (IsInitAsyncCall(il))
+			return std::nullopt;
 		if (il->Kind() == ILInstr::Call)
 			callAddrs.insert(il->Start());
 	}
@@ -382,8 +382,7 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, Fun
 		if (instr.id == ARM64_INS_B && callAddrs.contains(instr.addr))
 			return std::nullopt;
 
-	std::map<std::string, std::set<const DartClass*>> classesOfType;
-	bool returnsNull = false;
+	ReturnedTypes types;
 	for (const auto& il : code.All()) {
 		if (il->Kind() != ILInstr::Return)
 			continue;
@@ -391,19 +390,92 @@ std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, Fun
 		if (returnValue == code.Reaching().returnOf.end())
 			return std::nullopt;
 		for (const auto& returned : returnedValues(code, returnValue->second)) {
+			if (returned.callee != nullptr && !returned.callee->IsStub() && signatureOf(*returned.callee->AsFunction()).IsNull()) {
+				types.callees.insert(returned.callee->AsFunction());
+				continue;
+			}
 			auto type = returnedValueType(returned, typeDb);
 			if (!type)
 				return std::nullopt;
 			if (type->text == "Null")
-				returnsNull = true;
+				types.includesNull = true;
 			else
-				classesOfType[type->text].merge(type->namedClasses);
+				types.classesOfType[type->text].merge(type->namedClasses);
 		}
 	}
-	if (classesOfType.size() != 1)
+	return types;
+}
+
+static std::optional<DartCode> sharedType(ReturnedTypes types, const ReturnTypeOfFunction& returnTypesOfCallees)
+{
+	for (const auto* callee : types.callees) {
+		const auto type = returnTypesOfCallees.find(callee);
+		if (type == returnTypesOfCallees.end())
+			return std::nullopt;
+		types.classesOfType[type->second.text].insert(type->second.namedClasses.begin(), type->second.namedClasses.end());
+	}
+	if (types.classesOfType.size() != 1)
 		return std::nullopt;
-	const auto& [type, classes] = *classesOfType.begin();
-	return DartCode{ returnsNull && !type.ends_with('?') && type != "void" ? type + "?" : type, classes };
+	const auto& [type, classes] = *types.classesOfType.begin();
+	return DartCode{ types.includesNull && !type.ends_with('?') && type != "void" ? type + "?" : type, classes };
+}
+
+static std::set<const DartFunction*> calleesWithoutSignature(const std::unordered_map<const DartFunction*, ReturnedTypes>& returnedByFunction)
+{
+	std::set<const DartFunction*> callees;
+	for (const auto& returned : returnedByFunction | std::views::values)
+		callees.insert(returned.callees.begin(), returned.callees.end());
+	const auto hasSignature = [](const DartFunction* fn) { return !signatureOf(*fn).IsNull(); };
+	std::erase_if(callees, [&](const DartFunction* callee) { return std::ranges::any_of(callee->CallableFunctionsWithItsCode(), hasSignature); });
+	return callees;
+}
+
+// A call of merged code can be meant for any of the functions that share it.
+static std::optional<DartCode> inheritedReturnType(const DartFunction& callee, const DartApp& app, bool isObfuscated)
+{
+	std::optional<DartCode> type;
+	for (const auto* fn : callee.CallableFunctionsWithItsCode()) {
+		const auto inherited = overriddenSignature(*fn, app, isObfuscated);
+		const bool mayNameTypeParameterOfClass = fn->Class().NumTypeParameters() != 0;
+		if (!inherited || !inherited->returnType || mayNameTypeParameterOfClass || canOverrideWithAnyReturnType(*inherited->returnType))
+			return std::nullopt;
+		if (type && type->text != inherited->returnType->text)
+			return std::nullopt;
+		type = inherited->returnType;
+	}
+	return type;
+}
+
+ReturnTypeOfFunction returnTypesOfCallees(const std::unordered_map<const DartFunction*, ReturnedTypes>& returnedByFunction, const DartApp& app, bool isObfuscated)
+{
+	ReturnTypeOfFunction returnTypes;
+	const auto addType = [&](const DartFunction* callee, const std::optional<DartCode>& type) {
+		if (type && type->text != "Object?" && !hasPrivateName(*type))
+			returnTypes.emplace(callee, *type);
+	};
+	const auto callees = calleesWithoutSignature(returnedByFunction);
+	for (const auto* callee : callees)
+		addType(callee, inheritedReturnType(*callee, app, isObfuscated));
+	size_t knownBefore;
+	do {
+		knownBefore = returnTypes.size();
+		for (const auto* callee : callees)
+			if (const auto returned = returnedByFunction.find(callee); returned != returnedByFunction.end())
+				addType(callee, sharedType(returned->second, returnTypes));
+	} while (returnTypes.size() > knownBefore);
+	return returnTypes;
+}
+
+// Returns the type of the values a function returns, nullable when one of them is null,
+// or for an async function or a generator, the type that its call of InitAsync, InitAsyncStar or InitSyncStar sets up.
+std::optional<DartCode> inferredReturnType(const FunctionInstructions& code, FunctionContexts& contexts, const std::vector<MachineInstr>& machineInstrs, const ReturnTypeOfFunction& returnTypesOfCallees, DartTypeDb& typeDb)
+{
+	if (const auto call = std::ranges::find_if(code.All(), IsInitAsyncCall); call != code.All().end()) {
+		const auto returned = ReturnTypeSetUpByInitAsyncCall(code, contexts, static_cast<CallInstr*>(*call));
+		return returned ? std::optional(returned->type) : std::nullopt;
+	}
+	const auto returned = returnedTypes(code, machineInstrs, typeDb);
+	return returned ? sharedType(*returned, returnTypesOfCallees) : std::nullopt;
 }
 
 // Returns whether a function is named after its class, like obfuscated Aves's `tT` or `tgc.prk`, which only a constructor is.
@@ -626,10 +698,8 @@ ReturnTypeAndParameters returnTypeAndParametersFromClues(DartFunction& dartFn, c
 	const int implicitCount = (int)func.NumImplicitParameters();
 	const int knownCount = std::max({ inRegisters.count, clues.parameterCountFromCallers.value_or(0) - implicitCount, clues.namedArgNumbers.empty() ? 0 : *clues.namedArgNumbers.rbegin() + 1 });
 	if (inherited && knownCount <= (int)inherited->parameters.size()) {
-		// A method can override one that returns void or dynamic with any type, such as `Future<void>`.
 		const auto inheritedType = inherited->returnType.value_or(returnType);
-		const bool canReturnAnyType = inheritedType.text == "void" || inheritedType.text == "dynamic";
-		return { clues.inferredType && canReturnAnyType ? returnType : inheritedType, { inheritedParameters(*inherited, dartFn) } };
+		return { clues.inferredType && canOverrideWithAnyReturnType(inheritedType) ? returnType : inheritedType, { inheritedParameters(*inherited, dartFn) } };
 	}
 	return { returnType, fixedCount ? ParameterList{ positionalParameters(*fixedCount, *fixedCount, dartFn, {}) } : parametersWithoutType(dartFn, implicitCount, inRegisters, clues) };
 }
