@@ -118,7 +118,7 @@ public:
 	std::unique_ptr<BranchIfSmiInstr> processBranchIfSmiInstr(AsmIterator& insn);
 	std::unique_ptr<LoadClassIdInstr> processLoadClassIdInstr(AsmIterator& insn);
 	std::unique_ptr<BoxInt64Instr> processBoxInt64Instr(AsmIterator& insn);
-	std::unique_ptr<LoadInt32Instr> processLoadInt32FromBoxOrSmiInstrFromSrcReg(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
+	static std::unique_ptr<LoadInt32Instr> processLoadInt32FromBoxOrSmiInstrFromSrcReg(AsmIterator& insn, A64::Register expectedSrcReg = A64::Register{});
 	std::unique_ptr<LoadInt32Instr> processLoadInt32FromBoxOrSmiInstr(AsmIterator& insn);
 	std::unique_ptr<LoadTaggedClassIdMayBeSmiInstr> processLoadTaggedClassIdMayBeSmiInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processLoadFieldTableInstr(AsmIterator& insn);

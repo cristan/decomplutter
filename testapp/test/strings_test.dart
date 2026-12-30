@@ -19,6 +19,11 @@ void main() {
     expect(startsWith('content://com.android.externalstorage.documents/tree/primary%3ADocuments'), false);
   });
 
+  test('uses the second capture group when the index is a small integer', () {
+    expect(regExpGroup('first@example.com'), 'example');
+    expect(regExpGroup('no match'), null);
+  });
+
   test('unpacks compressed data', () {
     expect(decompressGzip([31, 139, 8, 0, 0, 0, 0, 0, 0, 3, 243, 201, 79, 78, 204, 9, 78, 205, 75, 1, 0, 142, 12, 85, 212, 9, 0, 0, 0]), utf8Encode('LocalSend'));
   });

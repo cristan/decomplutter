@@ -4,6 +4,7 @@
 #include "DartClassHeader.h"
 #include "DartClosures.h"
 #include "FunctionInstructions.h"
+#include "FunctionAnalyzer_arm64.h"
 #include <ranges>
 #include <set>
 
@@ -82,10 +83,49 @@ std::vector<MachineInstr> CodeAnalyzer::machineCodeOf(AsmInstructions& asm_insns
 	return machineInstrs;
 }
 
-std::vector<MachineInstr> CodeAnalyzer::MachineCodeOf(const DartFunction& dartFn)
+#ifndef NO_CODE_ANALYSIS
+// In code without IL, the full Smi/Mint unboxing sequence still tells us
+// that the caller passed an object. A shift alone could be integer arithmetic.
+static void recordBoxedArguments(AsmInstructions& instructions, const std::vector<MachineInstr>& code, ArgumentsInRegisters& arguments)
+{
+	std::bitset<A64::Register::kNumberOfRegisters> written;
+	for (size_t i = 0; i + 2 < code.size(); ++i) {
+		const auto& instr = code[i];
+		// Follow the fallthrough of the stack check, but stop at other transfers.
+		const bool stackCheck = instr.id == ARM64_INS_B && instr.cc == ARM64_CC_LS && instr.branchTarget > instr.addr
+			&& i > 0 && code[i - 1].id == ARM64_INS_CMP && code[i - 1].reads[A64::SP_REG] && code[i - 1].reads[A64::TMP_REG];
+		if ((instr.branchTarget && !stackCheck) || instr.id == ARM64_INS_RET || instr.id == ARM64_INS_BR || instr.id == ARM64_INS_BL || instr.id == ARM64_INS_BLR)
+			break;
+		if (instr.id == ARM64_INS_SBFX && code[i + 1].id == ARM64_INS_TBZ && code[i + 2].id == ARM64_INS_LDUR) {
+			AsmIterator cursor(instructions.Ptr(i), instructions.Ptr(i + 2));
+			try {
+				const auto load = FunctionAnalyzer::processLoadInt32FromBoxOrSmiInstrFromSrcReg(cursor);
+				if (!load || !cursor.IsEnd() || load->srcObjReg == load->dstReg)
+					break;
+				for (const auto reg : dart::DartCallingConvention::kCpuRegistersForArgs)
+					if (load->srcObjReg == A64::Register{ reg } && !written[load->srcObjReg])
+						arguments.intEvidence[(int)load->srcObjReg].hasObject = true;
+			} catch (const InsnException&) {
+				break;
+			}
+			written |= instr.writes | code[i + 2].writes;
+			i += 2;
+		} else {
+			written |= instr.writes;
+		}
+	}
+}
+#endif
+
+std::vector<MachineInstr> CodeAnalyzer::MachineCodeOf(const DartFunction& dartFn, ArgumentsInRegisters* arguments)
 {
 	auto asm_insns = disassemble(dartFn);
-	return machineCodeOf(asm_insns);
+	auto code = machineCodeOf(asm_insns);
+#ifndef NO_CODE_ANALYSIS
+	if (arguments && kPassesArgumentsInRegisters)
+		recordBoxedArguments(asm_insns, code, *arguments);
+#endif
+	return code;
 }
 
 std::string FnParamInfo::ToString() const
