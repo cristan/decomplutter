@@ -22,11 +22,13 @@ bool isInstanceMember(const DartFunction& fn) {
 	return !func.IsNull() && !func.is_static() && !func.is_extension_member() && (func.IsRegularFunction() || func.IsGetterFunction() || func.IsSetterFunction());
 }
 
+const DartFunction* inheritedImplementation(const DartClass& type, const std::string& name);
+
 // Returns the name of the methods that the call can run on the type, or an empty name when there are none or their names differ.
-std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
+std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee, bool allowInherited) {
 	std::set<std::string> names;
 	for (const auto* fn : callee.CallableFunctionsWithItsCode()) {
-		if (isInstanceMember(*fn) && fn->Class().IsSubtypeOf(type))
+		if (isInstanceMember(*fn) && (fn->Class().IsSubtypeOf(type) || (allowInherited && inheritedImplementation(type, fn->Name()) == fn)))
 			names.insert(fn->Name());
 	}
 	return names.size() == 1 ? *names.begin() : "";
@@ -73,14 +75,17 @@ std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, Fu
 	for (const auto& il : code.All()) {
 		if (!code.IsReachable(il->Start()))
 			continue;
-		if (const auto* callee = calledFunction(il))
-			add(code.FirstArgument(il), [&](const DartClass& type) { return nameOfMethodOn(type, *callee); });
+		if (const auto* callee = calledFunction(il)) {
+			const auto receiver = code.FirstArgument(il);
+			add(receiver, [&](const DartClass& type) { return nameOfMethodOn(type, *callee, !code.ReadsClassOf(receiver)); });
+		}
 		else if (il->Kind() == ILInstr::GdtCall) {
 			const auto* call = static_cast<GdtCallInstr*>(il);
 			if (const auto* load = code.ClassIdLoadReadAt(call->Start(), A64::Register::R0))
-				add(code.ValueReadAt(load->Start(), load->objReg), [&](const DartClass&) {
+				add(code.ValueReadAt(load->Start(), load->objReg), [&](const DartClass& type) {
 					const auto members = types.MembersCalledBy(call);
-					return members.size() == 1 ? members.begin()->name : "";
+					// A selector alone cannot prove a direct call on the shared base.
+					return members.size() == 1 && !inheritedImplementation(type, members.begin()->name) ? members.begin()->name : "";
 				});
 		}
 	}
@@ -89,7 +94,7 @@ std::set<CalledMember> MembersCalledOnTypes(const FunctionInstructions& code, Fu
 
 namespace {
 
-const DartFunction* ownMethod(const DartClass& cls, const std::string& name) {
+DartFunction* ownMethod(const DartClass& cls, const std::string& name) {
 	const auto method = std::ranges::find_if(cls.Functions(), [&](const DartFunction* fn) { return fn->Name() == name && fn->Size() > 0 && isInstanceMember(*fn); });
 	return method != cls.Functions().end() ? *method : nullptr;
 }
@@ -103,6 +108,31 @@ bool hasField(const DartClass& cls, const std::string& name) {
 
 bool hasMember(const DartClass& cls, const std::string& name) {
 	return ownMethod(cls, name) != nullptr || cls.SourceMethod(name) != nullptr || hasField(cls, name);
+}
+
+// An interface and a superclass can separately implement the same base
+// interface. A direct call on the former then points at the latter, even
+// though the declaring class itself is not a subtype of the receiver.
+const DartFunction* inheritedImplementation(const DartClass& type, const std::string& name) {
+	if (!type.IsAbstract() || type.ConcreteSubtypes().size() != 1 || name.starts_with('_'))
+		return nullptr;
+	const auto* receiver = type.ConcreteSubtypes().front();
+	for (const auto* cls = receiver; cls; cls = cls->Parent()) {
+		if (cls->IsMadeForMixin() || cls->IsInternal() || hasField(*cls, name) || cls->SourceMethod(name))
+			return nullptr;
+		auto* method = ownMethod(*cls, name);
+		if (!method)
+			continue;
+		if (cls == receiver || cls->IsSubtypeOf(type) || method->MergedWith() || method->CallableFunctionsWithItsCode().size() != 1
+			|| !method->ClassesWithLostMethod().empty() || (signatureOf(*method).IsNull() && !method->ArgumentsFromCallers().areAllKnown))
+			return nullptr;
+		const auto bases = type.TypesOfObjects();
+		const auto sharesBase = [&](const DartClass* base) {
+			return base != &type && !base->IsInternal() && base->IsAbstract() && cls->IsSubtypeOf(*base);
+		};
+		return std::ranges::any_of(bases, sharesBase) ? method : nullptr;
+	}
+	return nullptr;
 }
 
 bool hasOrInheritsMember(const DartClass& cls, const std::string& name) {
@@ -141,26 +171,34 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 	std::vector<const FunctionCode*> implementations;
 	const DartClass* implementingClass = nullptr;
 	bool mayCopyTypes = type.NumTypeParameters() == 0;
+	const auto* inherited = inheritedImplementation(type, name);
 	for (const auto* cls : classes) {
 		if (cls == nullptr || cls == &type || !cls->IsSubtypeOf(type) || (name.starts_with('_') && &cls->Library() != &type.Library()))
 			continue;
 		if (!cls->IsAbstract() && !hasOrInheritsMember(*cls, name))
 			return std::nullopt;
 		const auto* method = ownMethod(*cls, name);
+		if (!method && inherited && cls == type.ConcreteSubtypes().front())
+			method = inherited;
 		if (method == nullptr) {
 			mayCopyTypes &= !hasField(*cls, name);
 			continue;
 		}
 		const auto implementation = codeOfFunction.find(method);
-		if (implementation == codeOfFunction.end() || !implementation->second.declaration || (takesTypedParameters(*method) && (cls->NumTypeParameters() != 0 || type.NumTypeParameters() != 0)))
+		const bool generic = cls->NumTypeParameters() != 0 || type.NumTypeParameters() != 0 || method->Class().NumTypeParameters() != 0;
+		if (implementation == codeOfFunction.end() || !implementation->second.declaration || !implementation->second.declarationWithoutReturnType
+			|| (takesTypedParameters(*method) && generic))
 			return std::nullopt;
-		mayCopyTypes &= cls->NumTypeParameters() == 0;
+		mayCopyTypes &= !generic;
 		implementations.push_back(&implementation->second);
 		implementingClass = cls;
 	}
 	// After a cast to the implementing class that the compiler dropped, a call looks like one on the type.
-	const auto callersOnClass = callerCounts.find({ implementingClass, name });
-	if (implementations.size() == 1 && callersOnClass != callerCounts.end() && callersOnClass->second >= callerCounts.at({ &type, name }))
+	const auto moreCallsOn = [&](const DartClass* cls) {
+		const auto calls = callerCounts.find({ cls, name });
+		return calls != callerCounts.end() && calls->second >= callerCounts.at({ &type, name });
+	};
+	if (implementations.size() == 1 && (moreCallsOn(implementingClass) || (inherited && moreCallsOn(&inherited->Class()))))
 		return std::nullopt;
 	const auto declarationForAll = [&](std::optional<FunctionDeclaration> FunctionCode::* declaration) -> std::optional<DartCode> {
 		for (const auto* overridden : implementations)
@@ -169,7 +207,12 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 		return std::nullopt;
 	};
 	const auto withTypes = mayCopyTypes ? declarationForAll(&FunctionCode::declaration) : std::nullopt;
-	return withTypes ? withTypes : declarationForAll(&FunctionCode::declarationWithoutReturnType);
+	auto result = withTypes ? withTypes : declarationForAll(&FunctionCode::declarationWithoutReturnType);
+	// This is a source compatibility declaration, not a recovered function
+	// or a new signature. Keep the implementation's signature status in facts.
+	if (result && inherited)
+		result->text = "/* inferred from inherited implementation */ " + result->text;
+	return result;
 }
 
 // Passes the class made for a `with` if dart/ writes the function in the mixin instead, and null otherwise.

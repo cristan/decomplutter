@@ -14,6 +14,10 @@ void main() {
     expect([smallIntToDouble(Dog('Aves', goodBoy: true)), smallIntToDouble(Dog('Aves', goodBoy: false))], [4.5, 2.5]);
   });
 
+  test('calls an inherited method through an interface', () {
+    expect(inheritedInterfaceCall(12), 14);
+  });
+
   test('tells two points at the same place from two at different places', () {
     expect(hashCodesOfTwoObjects(Point(443, 53317), Point(443, 53317)), true);
     expect(hashCodesOfTwoObjects(Point(443, 53317), Point(53317, 443)), false);

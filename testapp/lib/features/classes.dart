@@ -170,6 +170,26 @@ String callPassingOnArgumentOnStack(
         DeviceAddress address, String sessionId, String fileId, String app, String version, String action, String pin) =>
     address.downloadUrl(sessionId, fileId, app, version, action, pin);
 
+abstract class InterfaceBase {
+  int compute(int value);
+}
+
+abstract class InterfaceReader implements InterfaceBase {}
+
+abstract class InterfaceShared implements InterfaceBase {
+  @override
+  @neverInline
+  int compute(int value) => value + 2;
+}
+
+class InterfaceChild extends InterfaceShared implements InterfaceReader {}
+
+@neverInline
+int Function(InterfaceReader) withInterfaceInput(int value) => (reader) => reader.compute(value);
+
+@neverInline
+int inheritedInterfaceCall(int value) => withInterfaceInput(value)(InterfaceChild());
+
 class Peer {
   final HttpAddress address;
 
@@ -1010,6 +1030,7 @@ void exerciseClasses() {
       HttpAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
   use(callPassingOnArgumentOnStack(
       HttpsAddress(unknown(), unknown()), unknown(), unknown(), unknown(), unknown(), unknown(), unknown()));
+  use(inheritedInterfaceCall(unknown()));
   use(callWithInt(HttpAddress(unknown(), unknown()), unknown()));
   use(callWithInt(HttpsAddress(unknown(), unknown()), unknown()));
   use(callOnEitherObject(unknown(), unknown(), unknown()));
