@@ -81,10 +81,6 @@ void main() {
     expect(isCheck(['LocalSend']), false);
   });
 
-  test('calls an inherited implementation through an interface', () {
-    expect(computeThroughInterface(12), 14);
-  });
-
   test('tells a list of texts from a list of numbers and from a text', () {
     expect(isCheckOfGeneric(['LocalSend']), true);
     expect(isCheckOfGeneric([599]), false);

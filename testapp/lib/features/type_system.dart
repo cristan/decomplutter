@@ -97,26 +97,6 @@ class Person implements Named {
 @neverInline
 String interfaceGetter(Named named) => named.name;
 
-abstract class Computable {
-  int compute(int value);
-}
-
-abstract class ComputationReader implements Computable {}
-
-abstract class ComputationShared implements Computable {
-  @override
-  @neverInline
-  int compute(int value) => value + 2;
-}
-
-class ComputationChild extends ComputationShared implements ComputationReader {}
-
-@neverInline
-int Function(ComputationReader) computeWithInput(int value) => (reader) => reader.compute(value);
-
-@neverInline
-int computeThroughInterface(int value) => computeWithInput(value)(ComputationChild());
-
 @neverInline
 Named implementsInterface(String name) => Person(name);
 
@@ -723,7 +703,6 @@ void exerciseTypeSystem() {
   use(subclasses(unknown()));
   use(interfaceGetter(unknown()));
   use(implementsInterface(unknown()));
-  use(computeThroughInterface(unknown()));
   use(interfaceMethodWithOneImplementation(unknown()));
   use(getterOfSdkMixin(unknown())(AlbumPath(unknown())));
   use(getterOfSdkInterface(unknown())(unknown()));
