@@ -4,6 +4,7 @@
 #include "DartFunction.h"
 #include "DartTypes.h"
 #include "DartLiterals.h"
+#include "Util.h"
 #include "VarValue.h"
 #include <algorithm>
 #include <cctype>
@@ -168,12 +169,16 @@ int callPrecedence(const std::string& calleeName) {
 	return known != kOperators.end() ? known->second.precedence : kPrimaryPrecedence;
 }
 
-std::string callResultName(const std::string& calleeName) {
+std::string callResultName(const std::string& calleeName, const VarValue* firstArgument) {
 	const auto known = kOperators.find(calleeName);
+	if (calleeName == "[]") {
+		const auto key = firstArgument != nullptr && firstArgument->RawTypeId() == dart::kStringCid ? static_cast<const VarString*>(firstArgument)->str : "";
+		return Util::IsDartIdentifier(key) && std::islower((unsigned char)key[0]) && !Util::IsKeyword(key) ? key : known->second.resultNamePrefix;
+	}
 	return (known != kOperators.end() ? known->second.resultNamePrefix : fromFirstLetter(calleeName)) + "Result";
 }
 
-std::string callResultName(DartFunction& callee) {
+std::string callResultName(DartFunction& callee, const VarValue* firstArgument) {
 	if (!callee.HasFunctionObject())
 		return callResultName(callee.NameFromAddress());
 	const auto& func = dart::Function::Handle(callee.Ptr());
@@ -182,7 +187,7 @@ std::string callResultName(DartFunction& callee) {
 		return newObjectName((publicFactory != nullptr ? *publicFactory->cls : callee.Class()).Name());
 	}
 	const auto member = func.is_extension_member() ? extensionMember(callee.Name()) : std::nullopt;
-	return callResultName(member ? member->name : callee.Name());
+	return callResultName(member ? member->name : callee.Name(), firstArgument);
 }
 
 std::string takeName(const std::string& name, std::set<std::string>& takenNames) {

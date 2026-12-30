@@ -38,7 +38,8 @@ public:
 
 	InlinedMemberCall(const InlinedMember& member, uint64_t statementAddr, SsaValue* result, std::optional<PassedTypeArguments> typeArguments, std::map<std::string, Argument> argumentOfParameter,
 		std::map<const SsaValue*, std::string> fieldsOfResult, Comparisons comparisons, const std::set<uint64_t>& instructionAddrs)
-		: Operation(instructionAddrs, statementAddr, result, member.kind == InlinedMember::Kind::Constructor ? newObjectName(member.className) : callResultName(member.name)),
+		: Operation(instructionAddrs, statementAddr, result, member.kind == InlinedMember::Kind::Constructor ? newObjectName(member.className)
+			: callResultName(member.name, member.parameters.size() > 1 ? argumentOfParameter.at(member.parameters[1].name).constant : nullptr)),
 		member(member), typeArguments(std::move(typeArguments)), argumentOfParameter(std::move(argumentOfParameter)), fieldsOfResult(std::move(fieldsOfResult)), comparisons(std::move(comparisons)) {}
 
 	std::optional<DartCall> Write(const ValueWriter& writeValue, const ClassNameWriter& writeClassName, Consumed& consumed) const override {
@@ -418,7 +419,7 @@ private:
 			if (value->kind == Part::NamedArgument && value->parts[0].kind == Part::Constant && !isPassed(call, index))
 				return true;
 			const auto& passedPart = value->kind == Part::NamedArgument ? value->parts[0] : *value;
-			const auto read = readOfArgument(call, index);
+			const auto read = code.ReadOfArgument(call, index);
 			if (read && passedPart.kind != Part::Argument)
 				instructionAddrs.insert(read->addr);
 			const auto found = read ? argumentAt(*read, isUnboxedInt(call, *read, passedPart)) : std::nullopt;
@@ -443,17 +444,6 @@ private:
 			return index <= *slot;
 		auto* callee = calledFunction(call);
 		return callee == nullptr || index < (int)callee->ArgumentsFromCallers().maxInCpuRegisters;
-	}
-
-	std::optional<RegisterRead> readOfArgument(const ILInstr* call, int index) const {
-		if (const auto& descriptor = dart::Array::Handle(code.ArgumentsDescriptor(call)); !descriptor.IsNull()) {
-			const dart::ArgumentsDescriptor arguments(descriptor);
-			if (index >= arguments.Count() - arguments.Size())
-				return code.ReadOfStackArgument(call, (int)arguments.Count() - 1 - index);
-		}
-		else if (const auto slot = code.SlotOfFirstStackArgument(call))
-			return code.ReadOfStackArgument(call, *slot - index);
-		return index < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) ? std::optional(RegisterRead{ (uint64_t)call->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] } }) : std::nullopt;
 	}
 
 	std::optional<bool> isUnboxedInt(ILInstr* call, const RegisterRead& read, const Part& part) const {

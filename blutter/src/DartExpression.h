@@ -210,7 +210,8 @@ struct Operator {
 };
 extern const std::map<std::string, Operator> kOperators;
 int callPrecedence(const std::string& calleeName);
-std::string callResultName(const std::string& calleeName);
-std::string callResultName(DartFunction& callee);
+// The first argument names the result of `[]`. It is null when it isn't a constant.
+std::string callResultName(const std::string& calleeName, const VarValue* firstArgument = nullptr);
+std::string callResultName(DartFunction& callee, const VarValue* firstArgument = nullptr);
 
 std::string takeName(const std::string& name, std::set<std::string>& takenNames);

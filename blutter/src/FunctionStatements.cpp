@@ -148,7 +148,7 @@ void FunctionStatements::writeCalls() {
 			if (auto dispatchCall = calls.DispatchCall(call, callConsumed)) {
 				consume(il->Start(), callConsumed);
 				addStatementWithResult(il->Start(), std::move(dispatchCall->call), code.ResultOfCallAt(call->Start()),
-					callResultName(dispatchCall->calleeName), callPrecedence(dispatchCall->calleeName));
+					callResultName(dispatchCall->calleeName, code.ArgumentConstant(call, 1)), callPrecedence(dispatchCall->calleeName));
 			}
 			continue;
 		}
@@ -161,7 +161,7 @@ void FunctionStatements::writeCalls() {
 		if (il->Kind() == ILInstr::DynamicCall) {
 			Consumed callConsumed;
 			if (auto dynamicCall = calls.DynamicCall(static_cast<DynamicCallInstr*>(il), callConsumed))
-				addCall(il->Start(), std::move(dynamicCall->call), callConsumed, callResultName(dynamicCall->calleeName), callPrecedence(dynamicCall->calleeName));
+				addCall(il->Start(), std::move(dynamicCall->call), callConsumed, callResultName(dynamicCall->calleeName, code.ArgumentConstant(il, 1)), callPrecedence(dynamicCall->calleeName));
 			continue;
 		}
 		if (il->Kind() == ILInstr::LoadField || il->Kind() == ILInstr::LoadStaticField) {

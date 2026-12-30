@@ -227,6 +227,9 @@ public:
 	const VarValue* ConstantOf(const RegisterRead& read) const;
 	// Returns the store of the call's stack argument in the slot, counted in words above SP.
 	std::optional<RegisterRead> ReadOfStackArgument(const ILInstr* call, int slot) const;
+	// Counts the receiver as an argument.
+	std::optional<RegisterRead> ReadOfArgument(const ILInstr* call, int index) const;
+	const VarValue* ArgumentConstant(const ILInstr* call, int index) const;
 	// Returns the constant the call takes as the stack argument in the slot, counted in words above SP.
 	const VarValue* StackArgumentConstant(const ILInstr* call, int slot) const;
 	std::optional<int64_t> ImmediateReadAt(uint64_t addr, const CompareInstr::Operand& operand) const;

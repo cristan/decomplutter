@@ -547,6 +547,22 @@ std::optional<RegisterRead> FunctionInstructions::ReadOfStackArgument(const ILIn
 	return store != reaching.stackArgumentAtCall.end() ? std::optional(RegisterRead{ store->second.first, A64::Register::Value{ store->second.second } }) : std::nullopt;
 }
 
+std::optional<RegisterRead> FunctionInstructions::ReadOfArgument(const ILInstr* call, int index) const {
+	if (const auto& descriptor = dart::Array::Handle(ArgumentsDescriptor(call)); !descriptor.IsNull()) {
+		const dart::ArgumentsDescriptor arguments(descriptor);
+		if (index >= arguments.Count() - arguments.Size())
+			return ReadOfStackArgument(call, (int)arguments.Count() - 1 - index);
+	}
+	else if (const auto slot = SlotOfFirstStackArgument(call))
+		return ReadOfStackArgument(call, *slot - index);
+	return index < (int)std::size(dart::DartCallingConvention::kCpuRegistersForArgs) ? std::optional(RegisterRead{ (uint64_t)call->Start(), A64::Register{ dart::DartCallingConvention::kCpuRegistersForArgs[index] } }) : std::nullopt;
+}
+
+const VarValue* FunctionInstructions::ArgumentConstant(const ILInstr* call, int index) const {
+	const auto read = ReadOfArgument(call, index);
+	return read ? ConstantOf(*read) : nullptr;
+}
+
 const VarValue* FunctionInstructions::StackArgumentConstant(const ILInstr* call, int slot) const {
 	const auto read = ReadOfStackArgument(call, slot);
 	return read ? ConstantOf(*read) : nullptr;

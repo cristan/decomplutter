@@ -147,7 +147,7 @@ std::optional<CallWriter::DirectCallText> CallWriter::DirectCall(CallInstr* call
 			if (const auto* receiverClass = receiverClassWithLostMethod(call, *fn))
 				consumed.lostMethods.insert({ target, receiverClass });
 			dart->text += MovedArgumentsComment(call);
-			return DirectCallText{ std::move(*dart), callResultName(*fn), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
+			return DirectCallText{ std::move(*dart), callResultName(*fn, code.ArgumentConstant(call, 1)), callPrecedence(fn->Name()), values.OverriddenMethodComment(code.ArgumentIn(call, A64::Register::R1), *fn) };
 		}
 		const auto hasSameName = [&](const DartFunction* sharingFn) { return sharingFn->Name() == fn->Name(); };
 		if (!mayBeAnotherMethod && std::ranges::all_of(target->CallableFunctionsWithItsCode(), hasSameName))
