@@ -234,12 +234,14 @@ static std::optional<int> firstPossibleLeftoverIndex(const FunctionInstructions&
 {
 	const auto& members = code.App().DispatchTable().MembersAt(call->Offset());
 	const auto isReadByMember = [&](A64::Register reg) {
-		return std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
-			auto* analyzed = analyzedFunctionOf(method, code.App());
-			if (analyzed == nullptr)
-				return false;
-			const auto readRegisters = ArgumentRegistersReadBy(*analyzed);
-			return std::ranges::find(readRegisters, reg) != readRegisters.end();
+		return std::ranges::any_of(members | std::views::values, [&](const auto& methods) {
+			return std::ranges::any_of(methods, [&](dart::FunctionPtr method) {
+				auto* analyzed = analyzedFunctionOf(method, code.App());
+				if (analyzed == nullptr)
+					return false;
+				const auto readRegisters = ArgumentRegistersReadBy(*analyzed);
+				return std::ranges::find(readRegisters, reg) != readRegisters.end();
+			});
 		});
 	};
 	for (int index = passed.MinInCpuRegisters(); index < passed.maxInCpuRegisters; ++index)
@@ -355,11 +357,13 @@ static void narrowArgumentCounts(DartApp& app, RecordedCalls& calls)
 static bool methodAtOffsetMayTakeArgument(const DartApp& app, int64_t offset, int index)
 {
 	const auto& members = app.DispatchTable().MembersAt(offset);
-	return members.empty() || std::ranges::any_of(members | std::views::values | std::views::join, [&](dart::FunctionPtr method) {
-		const auto highestCount = HighestArgumentCount(method, app);
-		auto* analyzed = analyzedFunctionOf(method, app);
-		return (!highestCount || index < *highestCount)
-			&& (analyzed == nullptr || analyzed->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
+	return members.empty() || std::ranges::any_of(members | std::views::values, [&](const auto& methods) {
+		return std::ranges::any_of(methods, [&](dart::FunctionPtr method) {
+			const auto highestCount = HighestArgumentCount(method, app);
+			auto* analyzed = analyzedFunctionOf(method, app);
+			return (!highestCount || index < *highestCount)
+				&& (analyzed == nullptr || analyzed->ArgumentsFromCallers().registersMaybeRead.contains((int)dart::DartCallingConvention::kCpuRegistersForArgs[index]));
+		});
 	});
 }
 
