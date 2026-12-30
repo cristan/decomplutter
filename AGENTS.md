@@ -1,6 +1,6 @@
 # Code style
 Fix the root cause, no workarounds if at all possible. Exception: a workaround that takes little code and solves nearly as many cases in real apps as the real fix would. Count those cases first.
-- No special cases for particular methods or classes without the user's explicit permission. For example, compiled apps have lost many return types: work them out from what each method returns, instead of only filling in `String` for `toString`.
+- No special cases for particular methods or classes. For example, compiled apps have lost many return types: work them out from what each method returns, instead of only filling in `String` for `toString`.
 - Don't let decomplutter search the Dart it just wrote, for example with a regex to find a function's closures. It knew where they were while writing them, so let it remember that.
 
 # Git
