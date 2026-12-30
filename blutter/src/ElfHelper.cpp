@@ -32,7 +32,7 @@ struct ElfIdent {
 using namespace dart::elf;
 
 #ifdef _WIN32
-static void* load_map_file(const char* path)
+static void* load_map_file(const char* path, uint64_t& size)
 {
 	HANDLE hFile = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (hFile == INVALID_HANDLE_VALUE) {
@@ -40,11 +40,20 @@ static void* load_map_file(const char* path)
 		return NULL;
 	}
 
+	LARGE_INTEGER length;
+	if (!GetFileSizeEx(hFile, &length)) {
+		CloseHandle(hFile);
+		return nullptr;
+	}
+	size = length.QuadPart;
+
 	// because Dart API requires only snapshot buffer addresses (no relative access across snapshot),
 	//   so we can just mapping a whole file and find address of snapshots
 	HANDLE hMapFile = CreateFileMapping(hFile, NULL, PAGE_READONLY, 0, 0, NULL);
-	if (hMapFile == INVALID_HANDLE_VALUE)
-		return NULL;
+	if (!hMapFile) {
+		CloseHandle(hFile);
+		return nullptr;
+	}
 
 	// need RW because dart initialization need writing data in BSS
 	void* mem = MapViewOfFile(hMapFile, FILE_MAP_COPY, 0, 0, 0);
@@ -54,24 +63,58 @@ static void* load_map_file(const char* path)
 	return mem;
 }
 #else
-static void* load_map_file(const char* path)
+static void* load_map_file(const char* path, uint64_t& size)
 {
 	// need RW because dart initialization need writing data in BSS
 	int fd = open(path, O_RDONLY);
 	struct stat st;
 
-	fstat(fd, &st);
+	if (fd < 0)
+		return nullptr;
+	if (fstat(fd, &st) != 0) {
+		close(fd);
+		return nullptr;
+	}
+	size = st.st_size;
 	void* mem = mmap(NULL, st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
 
 	close(fd);
-	return mem;
+	return mem == MAP_FAILED ? nullptr : mem;
 }
 #endif
 
-LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf)
+static const uint8_t* snapshotAddress(const uint8_t* elf, uint64_t size, const Symbol& symbol)
+{
+	const auto* header = reinterpret_cast<const ElfHeader*>(elf);
+	if (header->program_table_entry_size != sizeof(ProgramHeader) || header->program_table_offset > size
+		|| header->num_program_headers > (size - header->program_table_offset) / sizeof(ProgramHeader))
+		throw std::invalid_argument("ELF: Invalid program entry size");
+	const auto* programs = reinterpret_cast<const ProgramHeader*>(elf + header->program_table_offset);
+	const uint8_t* result = nullptr;
+	for (uint16_t i = 0; i < header->num_program_headers; ++i) {
+		const auto& program = programs[i];
+		if (program.type != ProgramHeaderType::PT_LOAD || symbol.value < program.memory_offset)
+			continue;
+		const auto delta = symbol.value - program.memory_offset;
+		if (delta >= program.file_size)
+			continue;
+		if (program.file_offset > size || program.file_size > size - program.file_offset || symbol.size > program.file_size - delta)
+			throw std::invalid_argument("ELF: Snapshot extends past its file-backed segment");
+		const auto* candidate = elf + program.file_offset + delta;
+		if (result != nullptr && result != candidate)
+			throw std::invalid_argument("ELF: Virtual address maps to multiple file offsets");
+		result = candidate;
+	}
+	if (result == nullptr)
+		throw std::invalid_argument("ELF: Virtual address is not file-backed");
+	return result;
+}
+
+LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf, uint64_t size)
 {
 	const auto* hdr = (const ElfHeader*)elf;
-	if (hdr->section_table_entry_size != sizeof(SectionHeader))
+	if (hdr->section_table_entry_size != sizeof(SectionHeader) || hdr->section_table_offset > size
+		|| hdr->num_section_headers > (size - hdr->section_table_offset) / sizeof(SectionHeader))
 		throw std::invalid_argument("ELF: Invalid section entry size");
 
 	const auto* section = (SectionHeader*)(elf + hdr->section_table_offset);
@@ -82,6 +125,9 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf)
 	const Symbol* dynsym = nullptr;
 	const Symbol* dynsym_end = nullptr;
 	for (uint16_t i = 0; i < sh_num; i++, section++) {
+		if ((section->type == SectionHeaderType::SHT_STRTAB || section->type == SectionHeaderType::SHT_DYNSYM)
+			&& (section->file_offset > size || section->file_size > size - section->file_offset))
+			throw std::invalid_argument("ELF: Symbol or string table extends past the file");
 		if (section->type == SectionHeaderType::SHT_STRTAB && dynstr == nullptr) {
 			// we want only .dynstr for .dynsym
 			const char* strtab = (const char*)elf + section->file_offset;
@@ -120,10 +166,10 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf)
 
 		const char* name = dynstr + dynsym->name;
 		if (strcmp(name, kSnapshotDataAsmSymbol) == 0) {
-			snapshot_data = elf + dynsym->value;
+			snapshot_data = snapshotAddress(elf, size, *dynsym);
 		}
 		else if (strcmp(name, kSnapshotTextAsmSymbol) == 0) {
-			snapshot_text = elf + dynsym->value;
+			snapshot_text = snapshotAddress(elf, size, *dynsym);
 		}
 	}
 
@@ -153,16 +199,16 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf)
 		const char* name = dynstr + dynsym->name;
 		// Note: sym_size is no needed for dart VM (its blob contains size)
 		if (strcmp(name, kVmSnapshotDataAsmSymbol) == 0) {
-			vm_snapshot_data = elf + dynsym->value;
+			vm_snapshot_data = snapshotAddress(elf, size, *dynsym);
 		}
 		else if (strcmp(name, kVmSnapshotInstructionsAsmSymbol) == 0) {
-			vm_snapshot_instructions = elf + dynsym->value;
+			vm_snapshot_instructions = snapshotAddress(elf, size, *dynsym);
 		}
 		else if (strcmp(name, kIsolateSnapshotDataAsmSymbol) == 0) {
-			isolate_snapshot_data = elf + dynsym->value;
+			isolate_snapshot_data = snapshotAddress(elf, size, *dynsym);
 		}
 		else if (strcmp(name, kIsolateSnapshotInstructionsAsmSymbol) == 0) {
-			isolate_snapshot_instructions = elf + dynsym->value;
+			isolate_snapshot_instructions = snapshotAddress(elf, size, *dynsym);
 		}
 	}
 
@@ -187,7 +233,10 @@ LibAppInfo ElfHelper::findSnapshots(const uint8_t* elf)
 
 LibAppInfo ElfHelper::MapLibAppSo(const char* path)
 {
-	void* lib = load_map_file(path);
+	uint64_t size = 0;
+	void* lib = load_map_file(path, size);
+	if (!lib || size < sizeof(ElfHeader))
+		throw std::invalid_argument("Cannot read the ELF header");
 	// quick and dirty parsing ELF to get symbol addresses
 	uint8_t* elf = (uint8_t*)(lib);
 #if defined(DART_TARGET_OS_MACOS)
@@ -225,5 +274,5 @@ LibAppInfo ElfHelper::MapLibAppSo(const char* path)
 	//hdr->e_machine;
 #endif
 
-	return findSnapshots(elf);
+	return findSnapshots(elf, size);
 }

@@ -11,6 +11,14 @@ from elftools.elf.elffile import ELFFile
 from elftools.elf.enums import ENUM_E_MACHINE 
 from elftools.elf.sections import SymbolTableSection
 
+# Translate the virtual address through a file-backed load segment.
+def _symbol_file_offset(elf: ELFFile, symbol) -> int:
+    offsets = set(elf.address_offsets(symbol['st_value'], max(1, symbol['st_size'])))
+    if len(offsets) != 1:
+        raise ValueError("Snapshot data symbol is not mapped to one file offset")
+    return offsets.pop()
+
+
 # TODO: support both ELF and Mach-O file
 def extract_snapshot_hash_flags(libapp_file):
     with open(libapp_file, 'rb') as f:
@@ -19,14 +27,19 @@ def extract_snapshot_hash_flags(libapp_file):
         # Dart >= 3.13 dropped the VM isolate and renamed the symbols,
         # so "_kDartVmSnapshotData" became "_kDartSnapshotData"
         dynsym = elf.get_section_by_name('.dynsym')
+        if dynsym is None:
+            raise ValueError('Cannot find dynamic symbol table in ELF')
         syms = dynsym.get_symbol_by_name('_kDartVmSnapshotData') or dynsym.get_symbol_by_name('_kDartSnapshotData')
-        assert syms is not None, "Cannot find Dart snapshot data symbol"
+        if not syms:
+            raise ValueError("Cannot find Dart snapshot data symbol")
+        if len({int(candidate['st_value']) for candidate in syms}) != 1:
+            raise ValueError("Dart snapshot data symbols resolve to conflicting addresses")
         sym = syms[0]
-        #section = elf.get_section(sym['st_shndx'])
-        assert sym['st_size'] > 128
-        f.seek(sym['st_value']+20)
+        if sym['st_size'] < 53:
+            raise ValueError('Dart snapshot header is truncated')
+        f.seek(_symbol_file_offset(elf, sym) + 20)
         snapshot_hash = f.read(32).decode()
-        data = f.read(256) # should be enough
+        data = f.read(min(256, sym['st_size'] - 52))
         flags = data[:data.index(b'\0')].decode().strip().split(' ')
     
     return snapshot_hash, flags
