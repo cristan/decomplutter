@@ -74,6 +74,10 @@ bool isIntOperator(const FunctionInstructions& code, const BinaryOpInstr* binary
 
 }  // namespace
 
+bool CanBeTaggedSmi(int64_t immediate) {
+	return immediate % 2 == 0 && dart::Smi::IsValid(immediate >> dart::kSmiTagSize);
+}
+
 bool MayMakeSmi(const ILInstr* il) {
 	const auto* binary = il->Kind() == ILInstr::BinaryOp ? static_cast<const BinaryOpInstr*>(il) : nullptr;
 	return binary != nullptr && binary->op == Op::Shl && binary->rhs.kind == CompareInstr::Operand::Imm && binary->rhs.imm == dart::kSmiTagSize;

@@ -18,6 +18,9 @@ struct SelectedSmi {
 	std::set<uint64_t> instructionAddrs;
 };
 
+// Whether an immediate can represent a tagged small integer on the target.
+bool CanBeTaggedSmi(int64_t immediate);
+
 // Returns whether the instruction shifts an int left by 1, which either makes a small int an object or doubles it.
 bool MayMakeSmi(const ILInstr* il);
 
