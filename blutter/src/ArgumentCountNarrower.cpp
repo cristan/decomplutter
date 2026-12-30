@@ -50,7 +50,7 @@ ArgumentCountNarrower::ArgumentCountNarrower(DartApp& app, const std::set<DartFu
 		if (fn->GetAnalyzedData() != nullptr || fn->Size() == 0 || functionsWithReadCode.contains(fn))
 			continue;
 		const auto firstUse = uses.size();
-		findUses(app, *fn, analyzer.MachineCodeOf(*fn), argumentsOfDispatchCall);
+		findUses(app, *fn, analyzer.MachineCodeOf(*fn, &fn->ArgumentsFromCallers()), argumentsOfDispatchCall);
 		for (const auto& use : uses | std::views::drop(firstUse))
 			pending.insert(pending.end(), use.callees.begin(), use.callees.end());
 	}
