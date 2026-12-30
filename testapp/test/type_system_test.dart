@@ -76,6 +76,10 @@ void main() {
     expect(perimeterAfterCast(true, 0.5), 2.0);
   });
 
+  test('keeps bounds on default generic type arguments', () {
+    expect(boundedTypeArguments(7), [7, 2.5]);
+  });
+
   test('tells a text from a list', () {
     expect(isCheck('LocalSend'), true);
     expect(isCheck(['LocalSend']), false);

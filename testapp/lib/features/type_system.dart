@@ -456,6 +456,12 @@ class NumberBox<T extends num> {
   double half() => value / 2;
 }
 
+@neverInline
+NumberBox<T> boundedBox<T extends num>(T value) => NumberBox<T>(value);
+
+@neverInline
+List<num> boundedTypeArguments(int value) => [boundedBox<int>(value).value, boundedBox<double>(2.5).value];
+
 class Labeled<T> {
   final T label;
 
@@ -730,6 +736,7 @@ void exerciseTypeSystem() {
   use(finalClass(unknown()));
   use(baseClassOverride());
   use(genericClass(unknown()));
+  use(boundedTypeArguments(unknown()));
   use(unknown<Box<int>>().valueAfter(unknown()));
   use(unknown<Box<int>>().listAfter(unknown()));
   use(withoutLabel());
