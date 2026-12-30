@@ -24,7 +24,7 @@ BUILD_DIR = os.path.join(SCRIPT_DIR, 'build')
 
 
 class BlutterInput:
-    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
+    def __init__(self, libapp_path: str, dart_info: DartLibInfo, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str], jobs: int | None = None):
         self.libapp_path = libapp_path
         # The hashes in libflutter.so, one of which is a commit of Flutter.
         self.flutter_commits = flutter_commits
@@ -34,6 +34,7 @@ class BlutterInput:
         self.create_vs_sln = create_vs_sln
 
         self.no_analysis = no_analysis
+        self.jobs = jobs
 
         self.name_suffix = ''
         if not dart_info.has_compressed_ptrs:
@@ -221,28 +222,29 @@ def build_and_run(input: BlutterInput):
 
         # execute blutter    
         subprocess.run([input.blutter_file, '-i', input.libapp_path, '-o', input.outdir]
+                       + (['--jobs', str(input.jobs)] if input.jobs is not None else [])
                        + (['--source-classes', classes_file] if classes_file else []), check=True)
 
-def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str]):
+def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, flutter_commits: list[str], jobs: int | None = None):
     version, os_name, arch = dart_version.split('_')
     dart_info = DartLibInfo(version, os_name, arch)
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits)
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits, jobs)
     build_and_run(input)
     
-def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, jobs: int | None = None):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
     from extract_dart_info import extract_libflutter_info
-    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0])
+    input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0], jobs)
     build_and_run(input)
 
-def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, jobs: int | None = None):
     if indir.endswith(".apk"):
         with tempfile.TemporaryDirectory() as tmp_dir:
             libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
-            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis, jobs)
     else:
         libapp_file, libflutter_file = find_lib_files(indir)
-        main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+        main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis, jobs)
 
 
 if __name__ == "__main__":
@@ -255,12 +257,20 @@ if __name__ == "__main__":
     parser.add_argument('--rebuild', action='store_true', default=False, help='Force rebuild the Blutter executable')
     parser.add_argument('--vs-sln', action='store_true', default=False, help='Generate Visual Studio solution at <outdir>')
     parser.add_argument('--no-analysis', action='store_true', default=False, help='Do not build with code analysis')
+    parser.add_argument('--jobs', type=int, help='worker processes for generating Dart (1-64, default 4 on Linux and macOS)')
     # rare usage scenario
     parser.add_argument('--dart-version', help='Run without libflutter (indir become libapp.so) by specify dart version such as "3.4.2_android_arm64"')
     parser.add_argument('--flutter-commit', help="With --dart-version: the commit of the app's Flutter, whose source gives names and types")
     args = parser.parse_args()
+    if args.jobs is not None:
+        if not 1 <= args.jobs <= 64:
+            parser.error('--jobs must be between 1 and 64')
+        if args.vs_sln:
+            parser.error('--jobs cannot be used with --vs-sln')
+        if (os.name == 'nt' or args.no_analysis) and args.jobs != 1:
+            parser.error('--jobs must be 1 on Windows or without code analysis')
 
     if args.dart_version is None:
-        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis)
+        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, args.jobs)
     else:
-        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [])
+        main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [], args.jobs)

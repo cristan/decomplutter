@@ -16,9 +16,17 @@ int main(int argc, char** argv)
 	args::ValueFlag<std::string> infile(reqGrp, "infile", "libapp file", { 'i', "in" });
 	args::ValueFlag<std::string> outdir(reqGrp, "outdir", "out path", { 'o', "out"});
 	args::ValueFlag<std::string> sourceClasses(parser, "file", "classes that the source of Flutter and the Dart SDK declares, as source_classes.py lists them", { "source-classes" });
+	args::ValueFlag<int> jobs(parser, "count", "worker processes for generating Dart (1-64)", { "jobs" }, 4);
 
 	try {
 		parser.ParseCLI(argc, argv);
+		const auto processCount = args::get(jobs);
+		if (processCount < 1 || processCount > 64)
+			throw args::ValidationError("--jobs must be between 1 and 64");
+#if defined(_WIN32) || defined(NO_CODE_ANALYSIS)
+		if (jobs && processCount != 1)
+			throw args::ValidationError("--jobs must be 1 on Windows or without code analysis");
+#endif
 		startLimitingMemory();
 
 		auto& libappPath = args::get(infile);
@@ -55,7 +63,7 @@ int main(int argc, char** argv)
 		analyzer.AnalyzeAll();
 #endif
 
-		DartDumper dumper{ app };
+		DartDumper dumper{ app, static_cast<size_t>(processCount) };
 		std::cout << "Generating Dart files\n";
 		dumper.Dump4Ida(outDir / "ida_script");
 		dumper.DumpCode(outDir / "dart");
