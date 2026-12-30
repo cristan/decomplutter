@@ -393,6 +393,9 @@ Map<String, T> mapLiteralWithTypeArgument<T>(String key, T value) => {key: value
 List<T> listCopyWithTypeArgument<T>(Iterable<T> items) => List.of(items);
 
 @neverInline
+List<String> addressesWithPrimary(String primary, List<String> addresses) => <String>{primary, ...addresses}.toList();
+
+@neverInline
 List<String> setAddInLoop(List<String> names) {
   final uniqueNames = <String>{};
   final repeatedNames = <String>[];
@@ -641,6 +644,7 @@ class OpenPorts {
 
 @entryPoint
 void exerciseCollections() {
+  use(addressesWithPrimary(unknown(), unknown()));
   final openPorts = OpenPorts()..add(unknown());
   use(openPorts.summary);
   use(openPorts.props);

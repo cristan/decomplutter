@@ -823,6 +823,9 @@ def source_classes(sdk_lib_dir: str, flutter_dir: str | None) -> list[tuple]:
             if (library.uri, declaration.name) == ('dart:core', 'DateTime'):
                 lines.append(('public', '_getCurrentMicros', 'DateTime', 'now().microsecondsSinceEpoch', 'get', '0'))
             lines += [('public factory', *factory) for factory in public_factories_of_class.get(declaration.name, [])]
+            # `List.of` runs one of these, depending on the class of the iterable.
+            if (library.uri, declaration.name) == ('dart:core', '_GrowableList'):
+                lines += [('public factory', name, 'List', 'of', '') for name in ('_ofArray', '_ofGrowableList', '_ofEfficientLengthIterable', '_ofOther')]
             lines += [('public constant', text, *constant) for text, constant in public_constants_of_class.get(declaration.name, {}).items() if text]
             for constructor in [*declaration.constructors.values(), *declaration.factories]:
                 parameters = [(parameter, *source.library_and_type_of_parameter(declaration, constructor, parameter)) for parameter in constructor.parameters]

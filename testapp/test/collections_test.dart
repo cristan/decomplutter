@@ -361,4 +361,8 @@ void main() {
     expect(copy, ['DCIM', 'Music']);
     expect(() => copy.add('Music'), throwsA(isA<UnsupportedError>()));
   });
+
+  test('toList of a set', () {
+    expect(addressesWithPrimary('192.168.1.2', ['192.168.1.3', '192.168.1.2']), ['192.168.1.2', '192.168.1.3']);
+  });
 }
