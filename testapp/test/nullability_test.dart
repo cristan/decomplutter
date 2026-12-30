@@ -48,6 +48,11 @@ void main() {
     expect(ifNullInConditionalExpression(neverConstant(false), neverConstant('dark')), false);
   });
 
+  test('`??` after a null-aware access', () {
+    expect(ifNullOnNullAwareAccess(objectWithDefaultInField('light', 'The theme is light')), true);
+    expect(ifNullOnNullAwareAccess(ThemeDescription()), false);
+  });
+
   test('a path can be taken only once, and a file without a path gives "none"', () {
     expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', '/Music')), null);
     expect(sameCallAfterNullCheck(ReceivedFile('LocalSend.apk', null, 'Pixel', null)), 'none');

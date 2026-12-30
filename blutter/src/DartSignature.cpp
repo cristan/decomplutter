@@ -23,18 +23,51 @@ struct ReturnedValue {
 	enum Kind { Constant, CallResult, Int, UnboxedDouble, Bool, Unknown } kind;
 	VarValue* constant = nullptr;
 	DartFnBase* callee = nullptr;
+
+	bool IsNull() const { return constant != nullptr && constant->RawTypeId() == dart::kNullCid; }
 };
 
 void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
 	std::vector<ReturnedValue>& out);
+
+// Returns whether a branch on the only way to the next block rules out null, as in `value ?? false`.
+bool isKnownNotNullBetween(const FunctionInstructions& code, const SsaValue* value, int block, int nextBlock) {
+	for (;;) {
+		const auto branch = code.EqualityBranchAtEndOf(block);
+		if (branch && branch->compare->rhs.IsNull() && code.BlockOf(branch->targetWhereEqual) != nextBlock
+			&& code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg) == value)
+			return true;
+		const auto preds = code.Cfg().ReachablePreds(block);
+		if (preds.size() != 1)
+			return false;
+		nextBlock = block;
+		block = preds.front();
+	}
+}
+
+void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out);
+
+// Changes only a copy of `seen`, as another path may still return a null that is left out here.
+void collectReturnedValuesExceptNull(const FunctionInstructions& code, SsaValue* value, std::set<SsaValue*> seen, std::vector<ReturnedValue>& out) {
+	std::vector<ReturnedValue> returned;
+	collectReturnedValues(code, value, seen, returned);
+	std::ranges::remove_copy_if(returned, std::back_inserter(out), &ReturnedValue::IsNull);
+}
 
 void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out) {
 	value = finalReplacement(value);
 	if (!seen.insert(value).second)
 		return;
 	if (value->kind == SsaValue::Phi) {
-		for (SsaValue* operand : value->operands)
-			collectReturnedValues(code, operand, seen, out);
+		const auto preds = code.Cfg().ReachablePreds(value->block);
+		for (size_t i = 0; i < value->operands.size(); ++i) {
+			SsaValue* operand = finalReplacement(value->operands[i]);
+			const bool isFromThrowingCall = i >= preds.size();
+			if (!isFromThrowingCall && isKnownNotNullBetween(code, operand, preds[i], value->block))
+				collectReturnedValuesExceptNull(code, operand, seen, out);
+			else
+				collectReturnedValues(code, operand, seen, out);
+		}
 		return;
 	}
 	ILInstr* il = code.DefinitionOf(value);

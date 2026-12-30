@@ -79,6 +79,9 @@ List<String> nullAwareElements(String? first, String second) => [?first, second]
 Object? ifNullInConditionalExpression(bool isSet, Object? setting) => isSet ? setting ?? false : false;
 
 @neverInline
+bool ifNullOnNullAwareAccess(ThemeDescription description) => description.sentence?.isNotEmpty ?? false;
+
+@neverInline
 Object? takePath(ReceivedFile file) {
   final path = file.path;
   file.path = null;
@@ -113,6 +116,7 @@ void exerciseNullability() {
   use(promotionByTypeTest(unknown()));
   use(nullAwareElements(unknown(), unknown()));
   use(ifNullInConditionalExpression(unknown(), unknown()));
+  use(ifNullOnNullAwareAccess(unknown()));
   use(sameCallAfterNullCheck(unknown()));
   use(nullAssertionAfterNullAwareAccess(unknown()));
 }
