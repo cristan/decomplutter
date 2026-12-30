@@ -651,6 +651,9 @@ bool isCheckOfTypeArgument<T>(Object? value) => value is T;
 Type typeParameterAsValue<T>() => T;
 
 @neverInline
+Type boundedTypeParameterAsValue<T extends num>() => T;
+
+@neverInline
 List<T> addToListOfTypeArgument<T>(Object? first, Object? second) => <T>[]..add(first as T)..add(second as T);
 
 @neverInline
@@ -770,6 +773,8 @@ void exerciseTypeSystem() {
   use(isCheckOfTypeArgument<int>(unknown()));
   use(typeParameterAsValue<String>());
   use(typeParameterAsValue<int>());
+  use(boundedTypeParameterAsValue<int>());
+  use(boundedTypeParameterAsValue<double>());
   use(addToListOfTypeArgument<String>(unknown(), unknown()));
   use(addToListOfTypeArgument<int>(unknown(), unknown()));
   use(asCast(unknown()));

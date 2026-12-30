@@ -154,39 +154,39 @@ void FunctionAnalyzer::handleArgumentsDescriptorTypeArguments(AsmIterator& insn)
 		INSN_ASSERT(insn.ops(1).reg == tmpReg);
 		++insn;
 	}
-	fnInfo->typeArgumentReg = typeArgReg;
-	// as of now, track only function parameters, so clear the type argument register as if it is freed
-	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
-
 	INSN_ASSERT(insn.address() == contAddr);
+	fnInfo->typeArgumentReg = typeArgReg;
+	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
 	if (insn.id() == ARM64_INS_CBNZ && ToCapstoneReg(insn.ops(0).reg) == typeArgLenReg) {
-		// function also contains type parameters with "extends"
-		//   if (typeArgLen == 0) typeArg_final = from_PP
-		//   else typeArg_final = typeArg
 		const auto elseAddr = insn.ops(1).imm;
 		++insn;
+		INSN_ASSERT(!insn.IsEnd());
 
 		auto objPoolInstr = getObjectPoolInstruction(insn);
 		INSN_ASSERT(objPoolInstr.item.ValueTypeId() == dart::kTypeArgumentsCid);
+
+		// If both paths use the same register, the branch just skips the load.
+		if (elseAddr == insn.address()) {
+			INSN_ASSERT(objPoolInstr.dstReg == fnInfo->typeArgumentReg);
+		} else {
+			INSN_ASSERT(insn.IsBranch());
+			const auto contAddr = insn.ops(0).imm;
+			++insn;
+
+			INSN_ASSERT(elseAddr == insn.address());
+			INSN_ASSERT(insn.id() == ARM64_INS_MOV);
+			INSN_ASSERT(insn.ops(1).reg == typeArgReg);
+			const auto finalTypeArgReg = A64::Register{ insn.ops(0).reg };
+			INSN_ASSERT(finalTypeArgReg == objPoolInstr.dstReg);
+			++insn;
+
+			INSN_ASSERT(contAddr == insn.address());
+		}
+
 		fnInfo->params.defaultTypeArguments = objPoolInstr.item.TakeValue();
+		fnInfo->typeArgumentReg = objPoolInstr.dstReg;
 		fnInfo->State()->ClearRegister(objPoolInstr.dstReg);
-
-		INSN_ASSERT(insn.IsBranch());
-		const auto contAddr = insn.ops(0).imm;
-		++insn;
-
-		INSN_ASSERT(elseAddr == insn.address());
-		INSN_ASSERT(insn.id() == ARM64_INS_MOV);
-		INSN_ASSERT(insn.ops(1).reg == typeArgReg);
-		const auto finalTypeArgReg = A64::Register{ insn.ops(0).reg };
-		INSN_ASSERT(finalTypeArgReg == objPoolInstr.dstReg);
-		++insn;
-
-		INSN_ASSERT(contAddr == insn.address());
-		fnInfo->typeArgumentReg = finalTypeArgReg;
 	}
-
-	// as of now, track only function parameters, so clear the type argument register as if it is freed
 	fnInfo->State()->ClearRegister(fnInfo->typeArgumentReg);
 }
 
