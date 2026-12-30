@@ -628,12 +628,23 @@ class OpenPorts {
 
   @neverInline
   String get summary => _ports.join(', ');
+
+  @neverInline
+  List<Object?> get props => [_ports, null];
+
+  @neverInline
+  List<Object?> get unsetProps {
+    use(_ports.length);
+    return [null, null];
+  }
 }
 
 @entryPoint
 void exerciseCollections() {
   final openPorts = OpenPorts()..add(unknown());
   use(openPorts.summary);
+  use(openPorts.props);
+  use(openPorts.unsetProps);
   use(listLiteral(unknown()));
   use(longListLiteral());
   use(emptyList());

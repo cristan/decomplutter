@@ -85,6 +85,14 @@ void main() {
     expect(mapLiteral('dark'), {'theme': 'dark', 'language': 'en'});
   });
 
+  test('list literal with null', () {
+    expect((OpenPorts()..add(53317)).props, [[53317], null]);
+  });
+
+  test('list literal of nulls', () {
+    expect(OpenPorts().unsetProps, [null, null]);
+  });
+
   test('finds the first number above ten, or -1 when there is none', () {
     expect([listFirstWhere([1, 443, 53317]), listFirstWhere([1])], [443, -1]);
   });

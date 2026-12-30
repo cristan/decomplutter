@@ -11,7 +11,7 @@ class FunctionInstructions;
 class ILInstr;
 struct SsaValue;
 
-// An array that a function fills, with one store for each element, and then uses once.
+// An array that a function fills and then uses once.
 // instructionAddrs are the addresses of the instructions that allocate it, fill it and use it.
 struct FilledArray {
 	struct Element {

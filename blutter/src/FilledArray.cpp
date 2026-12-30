@@ -3,7 +3,6 @@
 #include "FunctionInstructions.h"
 #include "il.h"
 #include <map>
-#include <ranges>
 
 namespace {
 
@@ -88,9 +87,12 @@ std::optional<FilledArray> FilledArrayUsedAt(const FunctionInstructions& code, S
 	for (const auto& [use, usedValue] : reaching.useOf)
 		if (usedValue == array && !filled.instructionAddrs.contains(use.first) && !isHiddenFromDart(use.first))
 			return std::nullopt;
-	if ((int64_t)elementAt.size() != *length->constant || elementAt.begin()->first != 0 || elementAt.rbegin()->first != *length->constant - 1)
+	if (!elementAt.empty() && elementAt.rbegin()->first >= *length->constant)
 		return std::nullopt;
-	for (auto& element : elementAt | std::views::values)
-		filled.elements.push_back(std::move(element));
+	// The compiler can leave out a store of null.
+	for (int64_t index = 0; index < *length->constant; ++index) {
+		const auto element = elementAt.find(index);
+		filled.elements.push_back(element != elementAt.end() ? std::move(element->second) : StoredElement(code, useAddr, A64::NULL_REG));
+	}
 	return filled;
 }
