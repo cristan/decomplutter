@@ -132,6 +132,9 @@ endif()
 if (APPLE)
 	target_link_libraries(${LIBNAME} PUBLIC objc)
 endif()
+if (ANDROID)
+	target_link_libraries(${LIBNAME} PUBLIC log)
+endif()
 
 # install lib
 set(CMAKE_INSTALL_MESSAGE LAZY)
