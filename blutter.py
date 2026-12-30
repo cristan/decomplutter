@@ -95,10 +95,6 @@ def extract_libs_from_apks(apk_files: list[str], out_dir: str):
         return tuple(files)
 
 
-def extract_libs_from_apk(apk_file: str, out_dir: str):
-    return extract_libs_from_apks([apk_file], out_dir)
-
-
 def find_compat_macro(dart_version: str, no_analysis: bool):
     macros = []
     include_path = os.path.join(PKG_INC_DIR, f'dartvm{dart_version}')
@@ -293,7 +289,11 @@ def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no
             libapp_file, libflutter_file = libraries
             main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
             return
-        apk_files = sorted(glob.glob(os.path.join(indir, '*.apk'))) if os.path.isdir(indir) else []
+        if os.path.isdir(indir):
+            with os.scandir(indir) as entries:
+                apk_files = sorted(entry.path for entry in entries if entry.is_file() and entry.name.endswith('.apk'))
+        else:
+            apk_files = []
         if not apk_files:
             sys.exit('Cannot find libapp file and libflutter file, or APK files in the input folder')
         with tempfile.TemporaryDirectory() as tmp_dir:

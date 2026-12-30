@@ -31,6 +31,7 @@ jobs:
             packages
             dartsdk
           key: ${{ matrix.system }}-${{ hashFiles('.github/workflows/unit-tests.yml', 'dartvm_fetch_build.py', 'windows_build.py', 'scripts/**') }}
+      - run: python3 -m unittest discover -s tests -p 'test_*.py'
       - run: python3 regression/run-unit-tests.py testapp . "$RUNNER_TEMP/unit-tests"
       - name: Show each test file as a check
         uses: actions/github-script@v9
