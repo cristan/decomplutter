@@ -11,6 +11,22 @@ void main() {
     expect(ifNullWithParameter(neverConstant('dark'), neverConstant('light')), 'dark');
   });
 
+  test('non-null return after ??', () {
+    expect(!isNotEmptyOrFalse(neverConstant(null)), true);
+    expect(isNotEmptyOrFalse(neverConstant('')), false);
+    expect(isNotEmptyOrFalse(neverConstant('text')), true);
+  });
+
+  test('nullable return when a different value is checked', () {
+    expect(checkOtherValue(neverConstant(false), neverConstant('set')), null);
+    expect(checkOtherValue(neverConstant(false), neverConstant(null)), 'other');
+  });
+
+  test('nullable return when one path skips ??', () {
+    expect(optionalFallback(neverConstant('b'), neverConstant(true)), 'other');
+    expect(optionalFallback(neverConstant('b'), neverConstant(false)), null);
+  });
+
   test('shows -1 when the size is missing', () {
     expect(ifNullWithIntInText(neverConstant(null)), 'Size: -1');
     expect(ifNullWithIntInText(neverConstant('44620.1 KB')), 'Size: 44620.1 KB');

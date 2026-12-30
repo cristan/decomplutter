@@ -25,16 +25,48 @@ struct ReturnedValue {
 	DartFnBase* callee = nullptr;
 };
 
-void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
+// In value ?? fallback, only the non-null edge carries value to the join.
+bool excludesNullOnEdge(const FunctionInstructions& code, const SsaValue* value, int from, int to) {
+	const auto& successors = code.Cfg().Blocks()[from].succs;
+	if (successors.size() != 2 || successors[0] == successors[1])
+		return false;
+	const auto branch = code.EqualityBranchAtEndOf(from);
+	if (!branch || branch->compare->lhs.kind != CompareInstr::Operand::Reg || !branch->compare->rhs.IsNull())
+		return false;
+	const int ifNull = code.BlockOf(branch->targetWhereEqual);
+	if (!((ifNull == successors[0] && to == successors[1]) || (ifNull == successors[1] && to == successors[0])))
+		return false;
+	const auto tested = code.ValueReadAt(branch->compare->Start(), branch->compare->lhs.reg);
+	return tested != nullptr && finalReplacement(tested) == value;
+}
+
+bool nonNullOnPathToJoin(const FunctionInstructions& code, const SsaValue* value, int from, int join) {
+	if (excludesNullOnEdge(code, value, from, join))
+		return true;
+	// A move into the return register can occupy its own block.
+	const auto& cfg = code.Cfg();
+	const auto preds = cfg.ReachablePreds(from);
+	return preds.size() == 1 && !cfg.IsCatchBlock(from) && from != value->block && excludesNullOnEdge(code, value, preds.front(), from);
+}
+
+// The same definition can also reach the return without the null guard.
+using ReturnPaths = std::set<std::pair<SsaValue*, bool>>;
+
+void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, ReturnPaths& seen,
 	std::vector<ReturnedValue>& out);
 
-void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, std::set<SsaValue*>& seen, std::vector<ReturnedValue>& out) {
+void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, ReturnPaths& seen, std::vector<ReturnedValue>& out, bool excludesNull = false) {
 	value = finalReplacement(value);
-	if (!seen.insert(value).second)
+	if (!seen.emplace(value, excludesNull).second)
 		return;
 	if (value->kind == SsaValue::Phi) {
-		for (SsaValue* operand : value->operands)
-			collectReturnedValues(code, operand, seen, out);
+		// SSA appends inputs from throwing calls after the ordinary predecessors.
+		const auto preds = code.Cfg().ReachablePreds(value->block);
+		for (size_t i = 0; i < value->operands.size(); ++i) {
+			auto* input = finalReplacement(value->operands[i]);
+			const bool guarded = i < preds.size() && nonNullOnPathToJoin(code, input, preds[i], value->block);
+			collectReturnedValues(code, input, seen, out, excludesNull || guarded);
+		}
 		return;
 	}
 	ILInstr* il = code.DefinitionOf(value);
@@ -47,9 +79,12 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 		return;
 	}
 	switch (il->Kind()) {
-	case ILInstr::LoadValue:
-		out.push_back({ ReturnedValue::Constant, static_cast<LoadValueInstr*>(il)->GetValue().Value() });
+	case ILInstr::LoadValue: {
+		auto* constant = static_cast<LoadValueInstr*>(il)->GetValue().Value();
+		if (!excludesNull || constant == nullptr || constant->RawTypeId() != dart::kNullCid)
+			out.push_back({ ReturnedValue::Constant, constant });
 		return;
+	}
 	case ILInstr::Call:
 		out.push_back({ ReturnedValue::CallResult, nullptr, static_cast<CallInstr*>(il)->GetFunction() });
 		return;
@@ -80,7 +115,7 @@ void collectReturnedValues(const FunctionInstructions& code, SsaValue* value, st
 
 // A select often chooses between constants loaded into scratch registers right before it,
 // such as `r16 = true; r17 = false; r1 = (eq) ? r16 : r17`, which SSA doesn't track.
-void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, std::set<SsaValue*>& seen,
+void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select, const CompareInstr::Operand& operand, ReturnPaths& seen,
 	std::vector<ReturnedValue>& out) {
 	if (operand.kind != CompareInstr::Operand::Reg) {
 		out.push_back({ ReturnedValue::Unknown });
@@ -105,7 +140,7 @@ void collectSelectedValues(const FunctionInstructions& code, SelectInstr* select
 
 // Returns what can produce value, following phis, and selects between two registers, to every value that flows into it.
 std::vector<ReturnedValue> returnedValues(const FunctionInstructions& code, SsaValue* value) {
-	std::set<SsaValue*> seen;
+	ReturnPaths seen;
 	std::vector<ReturnedValue> out;
 	collectReturnedValues(code, value, seen, out);
 	return out;

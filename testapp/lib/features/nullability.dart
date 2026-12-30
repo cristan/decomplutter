@@ -39,6 +39,21 @@ int nullAwareAccessWithIfNull(String? text) => text?.length ?? 0;
 String ifNullWithParameter(String? value, String fallback) => value ?? fallback;
 
 @neverInline
+bool isNotEmptyOrFalse(String? text) => text?.isNotEmpty ?? false;
+
+@neverInline
+String? checkOtherValue(bool present, String? other) {
+  final value = present ? 'blue' : null;
+  return other != null ? value : 'other';
+}
+
+@neverInline
+String? optionalFallback(String key, bool useFallback) {
+  final value = key == 'a' ? 'blue' : null;
+  return useFallback ? value ?? 'other' : value;
+}
+
+@neverInline
 int nullAssertion(int? value) => value!;
 
 @neverInline
@@ -104,6 +119,9 @@ void exerciseNullability() {
   use(nullableIntEquality(unknown(), unknown()));
   use(nullAwareAccessWithIfNull(unknown()));
   use(ifNullWithParameter(unknown(), unknown()));
+  use(isNotEmptyOrFalse(unknown()));
+  use(checkOtherValue(unknown(), unknown()));
+  use(optionalFallback(unknown(), unknown()));
   use(nullAssertion(unknown()));
   use(ifNullOnCallResult(unknown(), unknown()));
   use(nullAssertionOnCallResult(unknown(), unknown()));
