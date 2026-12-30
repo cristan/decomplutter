@@ -589,6 +589,9 @@ Labeled<String?> withoutLabel() => Labeled(null);
 bool readOfGenericField(Labeled<String> labeled) => labeled.label.length > 5;
 
 @neverInline
+NumberBox<T> boxWithBound<T extends num>(T value) => NumberBox<T>(value);
+
+@neverInline
 double genericClassWithBound(int value) => NumberBox(value).half();
 
 class Pet {
@@ -757,6 +760,7 @@ void exerciseTypeSystem() {
   use(castToFunctionTakingTypeArgumentOfObject(unknown(), unknown()));
   use(castToTypeArgumentOfNewObject<int>(unknown(), unknown()));
   use(castToTypeArgumentOfNewObject<String>(unknown(), unknown()));
+  use(boxWithBound<double>(unknown()));
   use(genericClassWithBound(unknown()));
   use(covariantParameter(unknown(), unknown()));
   use(isCheck(unknown()));

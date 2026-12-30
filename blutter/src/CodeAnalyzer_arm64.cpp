@@ -109,6 +109,9 @@ void FunctionAnalyzer::printInsnException(InsnException& e)
 	const uint64_t fn_addr = fnInfo->dartFn.Address();
 
 	auto ins = e.insn;
+	// The end marker of a truncated instruction sequence is outside the array.
+	if (ins->size == 0)
+		return;
 	for (int i = 0; ins->address > fn_addr && i < 4; i++) {
 		--ins;
 	}
