@@ -182,7 +182,7 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	return header;
 }
 
-// Returns the typedef that other libraries name a private class by, such as `typedef SearchFieldState = _SearchFieldState;` for the test app.
+// Returns the typedef that other libraries name a private or shadowed class by, such as `typedef SearchFieldState = _SearchFieldState;` for the test app.
 DartCode dartTypeAlias(DartClass& dartCls, DartTypeDb& typeDb)
 {
 	const auto& params = dart::TypeParameters::Handle(dart::Class::Handle(dartCls.Ptr()).type_parameters());
@@ -192,7 +192,8 @@ DartCode dartTypeAlias(DartClass& dartCls, DartTypeDb& typeDb)
 	if (!arguments.empty())
 		arguments += ">";
 	auto alias = typeParameters(dartCls, typeDb);
-	alias.text = std::format("// Added because code outside this library names this private class\ntypedef {}{} = {}{};", dartCls.NameInOtherLibraries(), alias.text, dartCls.Name(), arguments);
+	const auto reason = dartCls.Name().starts_with('_') ? "private" : "shadowed";
+	alias.text = std::format("// Added because code outside this library names this {} class\ntypedef {}{} = {}{};", reason, dartCls.NameInOtherLibraries(), alias.text, dartCls.Name(), arguments);
 	return alias;
 }
 

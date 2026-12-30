@@ -1,9 +1,18 @@
 import 'package:test/test.dart';
+import 'package:testapp/features/classes.dart' as http;
 import 'package:testapp/features/enums.dart';
 import 'package:testapp/features/fields.dart';
 import 'package:testapp/features/type_system.dart';
 
+abstract class HttpStatus {
+  static final http.HttpStatus forbidden = http.HttpStatus(403);
+}
+
 void main() {
+  test('static initializer with a class shadowed by a local class', () {
+    expect(HttpStatus.forbidden.hashCode, 403);
+  });
+
   test('field at an offset above 255', () {
     final texts = setFieldAtLargeOffset(StatusTexts(), 'Network Authentication Required');
     expect(fieldAtLargeOffset(texts), 'Network Authentication Required');

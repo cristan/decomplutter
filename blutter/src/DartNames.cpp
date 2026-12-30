@@ -97,12 +97,12 @@ std::string DartNames::prefixOf(const std::string& name, const DartLibrary& libr
 std::string DartNames::ClassName(const DartClass& cls, Consumed& consumed) const {
 	if (const auto prefix = prefixOf(cls.Name(), cls.Library(), consumed); !prefix.empty())
 		return prefix + cls.Name();
-	if (&cls.Library() == libraryOfPrivateNames || cls.NameInOtherLibraries() == cls.Name()) {
+	const auto& name = cls.NameInLibrary(libraryOfPrivateNames);
+	if (name == cls.Name())
 		consumed.namedClasses.insert(&cls);
-		return cls.Name();
-	}
-	consumed.aliasedClasses.insert(&cls);
-	return cls.NameInOtherLibraries();
+	else
+		consumed.aliasedClasses.insert(&cls);
+	return name;
 }
 
 std::optional<std::string> DartNames::InstanceFieldName(const DartClass* cls, int32_t offset, FieldAccess access, Consumed& consumed) const {

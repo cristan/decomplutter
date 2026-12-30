@@ -78,7 +78,8 @@ public:
 	const std::string& Name() const { return name; }
 	// The class's name in the app when dart/ gives it another one, otherwise empty.
 	const std::string& NameBeforeRenaming() const { return nameBeforeRenaming; }
-	// Returns the name that other libraries use: for a private class dart/ declares, that of the typedef dart/ declares for them.
+	// Other libraries can use a typedef for a private class or one shadowed by a local class.
+	const std::string& NameInLibrary(const DartLibrary* library) const;
 	const std::string& NameInOtherLibraries() const { return aliasName.empty() ? name : aliasName; }
 	void SetNameInOtherLibraries(const std::string& newName) { aliasName = newName; }
 	std::string FullName() const { return name + typeVectorName; }

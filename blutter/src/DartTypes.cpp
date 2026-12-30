@@ -86,7 +86,7 @@ std::string DartTypeScope::NameOf(const DartClass& named) const
 	if (className)
 		return className(named);
 	const auto* classAround = classWithNames != nullptr ? classWithNames : cls;
-	return classAround == nullptr || &classAround->Library() == &named.Library() ? named.Name() : named.NameInOtherLibraries();
+	return classAround == nullptr ? named.Name() : named.NameInLibrary(&classAround->Library());
 }
 
 std::optional<std::string> DartType::ToDartSyntax(const DartTypeScope& scope) const

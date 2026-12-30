@@ -52,7 +52,7 @@ std::map<std::string, std::set<std::string>> importedNames(const std::filesystem
 		const auto& name = &fn.Class().Library() == &library ? fn.Name() : fn.NameInOtherLibraries();
 		return member ? member->extension : func.IsSetterFunction() ? name.substr(0, name.size() - 1) : name;
 	};
-	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) && &dartCls.Library() != &library ? dartCls.NameInOtherLibraries() : dartCls.Name(); };
+	const auto className = [&](const DartClass& dartCls) { return aliasedClasses.contains(&dartCls) ? dartCls.NameInLibrary(&library) : dartCls.Name(); };
 	std::unordered_map<std::string, int> declarationsWithName;
 	for (const auto dartCls : namedClasses)
 		declarationsWithName[className(*dartCls)]++;

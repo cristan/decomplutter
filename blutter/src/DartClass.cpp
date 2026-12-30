@@ -5,6 +5,7 @@
 #include "DartFunction.h"
 #include "DartSignature.h"
 #include "Util.h"
+#include <algorithm>
 #include <numeric>
 
 DartClass::DartClass(const DartLibrary& lib_, const dart::Class& cls) :
@@ -326,6 +327,15 @@ DartField* DartClass::FindField(intptr_t offset)
 	if (it == fields.end())
 		return nullptr;
 	return *it;
+}
+
+const std::string& DartClass::NameInLibrary(const DartLibrary* library) const
+{
+	if (library == lib || aliasName.empty())
+		return name;
+	if (name.starts_with('_') || (library != nullptr && std::ranges::find(library->classes, name, &DartClass::Name) != library->classes.end()))
+		return aliasName;
+	return name;
 }
 
 void DartClass::Rename(const std::string& newName)

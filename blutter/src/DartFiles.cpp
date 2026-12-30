@@ -407,7 +407,7 @@ std::set<const DartClass*> classesNamedByTypedef(const std::vector<const Functio
 	std::set<const DartClass*> aliasedClasses;
 	const auto addClassesNamedIn = [&](const DartCode& code, const DartLibrary& library) {
 		std::ranges::copy_if(code.namedClasses, std::inserter(aliasedClasses, aliasedClasses.end()),
-			[&](const DartClass* named) { return &named->Library() != &library && named->NameInOtherLibraries() != named->Name(); });
+			[&](const DartClass* named) { return named->NameInLibrary(&library) != named->Name(); });
 	};
 	for (const auto* code : codes) {
 		aliasedClasses.insert(code->classesAliasedInComments.begin(), code->classesAliasedInComments.end());

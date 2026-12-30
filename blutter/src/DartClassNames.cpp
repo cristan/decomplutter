@@ -44,13 +44,18 @@ static void renameClassesWithUnusableNames(const std::vector<DartClass*>& classe
 	}
 }
 
-// Picks the typedef name of each private class dart/ declares, unique among all classes, top-level members and typedefs.
+// Reserve unique typedef names for private classes and classes that can be shadowed.
+// Only emit a typedef when a reference needs it.
 static void pickTypeAliasNames(const std::vector<DartLibrary*>& libs, bool isObfuscated)
 {
 	std::unordered_set<std::string> takenNames;
+	std::unordered_map<std::string, int> publicClasses;
 	for (const auto* dartLib : libs) {
-		for (const auto* dartCls : dartLib->classes)
+		for (const auto* dartCls : dartLib->classes) {
 			takenNames.insert(dartCls->Name());
+			if (!dartCls->IsInternal() && !dartCls->IsTopClass() && !dartCls->Name().starts_with('_') && Util::IsDartIdentifier(dartCls->Name()))
+				++publicClasses[dartCls->Name()];
+		}
 		for (const auto* field : dartLib->topClass->Fields())
 			takenNames.insert(field->Name());
 		for (const auto* fn : dartLib->topClass->Functions())
@@ -59,9 +64,12 @@ static void pickTypeAliasNames(const std::vector<DartLibrary*>& libs, bool isObf
 	}
 	for (const auto* dartLib : libs) {
 		for (auto* dartCls : dartLib->classes) {
-			if (!dartCls->Name().starts_with('_') || !isDeclaredInDartFolder(*dartCls, isObfuscated))
+			const auto& name = dartCls->Name();
+			if (dartCls->IsTopClass() || !isDeclaredInDartFolder(*dartCls, isObfuscated))
 				continue;
-			dartCls->SetNameInOtherLibraries(Util::FreePublicName(dartCls->Name(), [&](const std::string& name) { return takenNames.contains(name); }));
+			if (!name.starts_with('_') && (dartCls->IsInternal() || publicClasses[name] < 2))
+				continue;
+			dartCls->SetNameInOtherLibraries(Util::FreePublicName(name, [&](const std::string& alias) { return takenNames.contains(alias); }));
 			takenNames.insert(dartCls->NameInOtherLibraries());
 		}
 	}
