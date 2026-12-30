@@ -9,6 +9,7 @@ import subprocess
 import sys
 import zipfile
 import tempfile
+from contextlib import ExitStack
 
 from dartvm_fetch_build import DartLibInfo
 from source_classes import source_classes_file
@@ -60,20 +61,30 @@ def find_lib_files(indir: str):
     
     return os.path.abspath(app_file), os.path.abspath(flutter_file)
 
-def extract_libs_from_apk(apk_file: str, out_dir: str):
-    with zipfile.ZipFile(apk_file, "r") as zf:
-        try:
-            app_info = zf.getinfo('lib/arm64-v8a/libapp.so')
-            flutter_info = zf.getinfo('lib/arm64-v8a/libflutter.so')
-        except:
-            sys.exit("Cannot find libapp.so or libflutter.so in the APK")
+def extract_libs_from_apk(apk_file: str, out_dir: str, split_apks=()):
+    names = ('lib/arm64-v8a/libapp.so', 'lib/arm64-v8a/libflutter.so')
+    with ExitStack() as stack:
+        libraries = {}
+        for path in (apk_file, *split_apks):
+            try:
+                archive = stack.enter_context(zipfile.ZipFile(path))
+            except (OSError, zipfile.BadZipFile) as error:
+                sys.exit(f'Cannot open {path}: {error}')
+            for entry in archive.infolist():
+                if entry.filename not in names:
+                    continue
+                if entry.filename in libraries:
+                    sys.exit(f'Found more than one copy of {entry.filename} in the supplied APKs')
+                libraries[entry.filename] = archive, entry
 
-        zf.extract(app_info, out_dir)
-        zf.extract(flutter_info, out_dir)
-
-        app_file = os.path.join(out_dir, app_info.filename)
-        flutter_file = os.path.join(out_dir, flutter_info.filename)
-        return app_file, flutter_file
+        for name in names:
+            if name not in libraries:
+                sys.exit(f'Cannot find {name} in the supplied APKs')
+        files = []
+        for name in names:
+            archive, entry = libraries[name]
+            files.append(archive.extract(entry, out_dir))
+        return tuple(files)
 
 def find_compat_macro(dart_version: str, no_analysis: bool):
     macros = []
@@ -234,38 +245,51 @@ def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_bl
     input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits)
     build_and_run(input)
     
-def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, check_snapshot=False):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
+    if check_snapshot:
+        # The Dart VM embeds the snapshot version as a null-terminated string.
+        with open(libflutter_path, 'rb') as engine, mmap.mmap(engine.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if data.find(b'\0' + dart_info.snapshot_hash.encode() + b'\0') < 0:
+                sys.exit('The APKs do not have matching Dart snapshot versions')
     from extract_dart_info import extract_libflutter_info
     input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0])
     build_and_run(input)
 
-def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, split_apks=()):
     if indir.endswith(".apk"):
         with tempfile.TemporaryDirectory() as tmp_dir:
-            libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
-            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+            libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir, split_apks)
+            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis, check_snapshot=bool(split_apks))
     else:
         libapp_file, libflutter_file = find_lib_files(indir)
         main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
 
 
-if __name__ == "__main__":
+def cli(argv=None):
     parser = argparse.ArgumentParser(
         prog='B(l)utter',
         description='Reversing a flutter application tool')
     # TODO: accept ipa
     parser.add_argument('indir', help='An apk or a directory that contains both libapp.so and libflutter.so')
     parser.add_argument('outdir', help='An output directory')
+    parser.add_argument('--split-apk', action='append', default=[], metavar='FILE',
+                        help='Also look for the arm64 libraries in a split APK from the same installation. May be repeated.')
     parser.add_argument('--rebuild', action='store_true', default=False, help='Force rebuild the Blutter executable')
     parser.add_argument('--vs-sln', action='store_true', default=False, help='Generate Visual Studio solution at <outdir>')
     parser.add_argument('--no-analysis', action='store_true', default=False, help='Do not build with code analysis')
     # rare usage scenario
     parser.add_argument('--dart-version', help='Run without libflutter (indir become libapp.so) by specify dart version such as "3.4.2_android_arm64"')
     parser.add_argument('--flutter-commit', help="With --dart-version: the commit of the app's Flutter, whose source gives names and types")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
+    if args.split_apk and (args.dart_version is not None or not args.indir.endswith('.apk')):
+        parser.error('--split-apk requires an APK input without --dart-version')
     if args.dart_version is None:
-        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis)
+        main(args.indir, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, args.split_apk)
     else:
         main_no_flutter(args.indir, args.dart_version, args.outdir, args.rebuild, args.vs_sln, args.no_analysis, [args.flutter_commit] if args.flutter_commit else [])
+
+
+if __name__ == "__main__":
+    cli()
