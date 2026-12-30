@@ -11,6 +11,7 @@ import subprocess
 import sys
 import zipfile
 import tempfile
+from contextlib import ExitStack
 
 from dartvm_fetch_build import DartLibInfo, checkout_flutter, checkout_sdk_lib, flutter_checkout_dir
 
@@ -46,35 +47,57 @@ class BlutterInput:
         self.blutter_file = os.path.join(BIN_DIR, self.blutter_name) + ('.exe' if os.name == 'nt' else '')
 
 
-def find_lib_files(indir: str):
+def find_lib_files(indir: str) -> tuple[str, str] | None:
     app_file = os.path.join(indir, 'libapp.so')
     if not os.path.isfile(app_file):
         app_file = os.path.join(indir, 'App')
         if not os.path.isfile(app_file):
-            sys.exit("Cannot find libapp file")
+            return None
     
     flutter_file = os.path.join(indir, 'libflutter.so')
     if not os.path.isfile(flutter_file):
         flutter_file = os.path.join(indir, 'Flutter')
         if not os.path.isfile(flutter_file):
-            sys.exit("Cannot find libflutter file")
+            return None
     
     return os.path.abspath(app_file), os.path.abspath(flutter_file)
 
+def extract_libs_from_apks(apk_files: list[str], out_dir: str):
+    names = ('lib/arm64-v8a/libapp.so', 'lib/arm64-v8a/libflutter.so')
+    with ExitStack() as stack:
+        libraries = {}
+        owners = {}
+        for path in apk_files:
+            try:
+                archive = stack.enter_context(zipfile.ZipFile(path))
+            except (OSError, zipfile.BadZipFile) as error:
+                sys.exit(f'Cannot open {path}: {error}')
+            for name in names:
+                try:
+                    entry = archive.getinfo(name)
+                except KeyError:
+                    continue
+                if name in libraries:
+                    first = os.path.basename(owners[name])
+                    second = os.path.basename(path)
+                    library = os.path.basename(name)
+                    sys.exit(f'Both {first} and {second} contain {library}. Pass the one you want to decompile.')
+                libraries[name] = archive, entry
+                owners[name] = path
+
+        for name in names:
+            if name not in libraries:
+                sys.exit(f'Cannot find {os.path.basename(name)} in the supplied APKs')
+        files = []
+        for name in names:
+            archive, entry = libraries[name]
+            files.append(archive.extract(entry, out_dir))
+        return tuple(files)
+
+
 def extract_libs_from_apk(apk_file: str, out_dir: str):
-    with zipfile.ZipFile(apk_file, "r") as zf:
-        try:
-            app_info = zf.getinfo('lib/arm64-v8a/libapp.so')
-            flutter_info = zf.getinfo('lib/arm64-v8a/libflutter.so')
-        except:
-            sys.exit("Cannot find libapp.so or libflutter.so in the APK")
+    return extract_libs_from_apks([apk_file], out_dir)
 
-        zf.extract(app_info, out_dir)
-        zf.extract(flutter_info, out_dir)
-
-        app_file = os.path.join(out_dir, app_info.filename)
-        flutter_file = os.path.join(out_dir, flutter_info.filename)
-        return app_file, flutter_file
 
 def find_compat_macro(dart_version: str, no_analysis: bool):
     macros = []
@@ -248,20 +271,34 @@ def main_no_flutter(libapp_path: str, dart_version: str, outdir: str, rebuild_bl
     input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, flutter_commits)
     build_and_run(input)
     
-def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
+def main2(libapp_path: str, libflutter_path: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool, check_snapshot=False):
     dart_info = get_dart_lib_info(libapp_path, libflutter_path)
+    if check_snapshot:
+        # The Dart VM embeds the snapshot version as a null-terminated string.
+        with open(libflutter_path, 'rb') as engine, mmap.mmap(engine.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            if data.find(b'\0' + dart_info.snapshot_hash.encode() + b'\0') < 0:
+                sys.exit('The APKs do not have matching Dart snapshot versions')
     from extract_dart_info import extract_libflutter_info
     input = BlutterInput(libapp_path, dart_info, outdir, rebuild_blutter, create_vs_sln, no_analysis, extract_libflutter_info(libflutter_path)[0])
     build_and_run(input)
 
 def main(indir: str, outdir: str, rebuild_blutter: bool, create_vs_sln: bool, no_analysis: bool):
-    if indir.endswith(".apk"):
+    if os.path.isfile(indir) and indir.endswith(".apk"):
         with tempfile.TemporaryDirectory() as tmp_dir:
-            libapp_file, libflutter_file = extract_libs_from_apk(indir, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
+            libapp_file, libflutter_file = extract_libs_from_apks([indir], os.path.abspath(outdir) if create_vs_sln else tmp_dir)
             main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
     else:
-        libapp_file, libflutter_file = find_lib_files(indir)
-        main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+        libraries = find_lib_files(indir) if os.path.isdir(indir) else None
+        if libraries is not None:
+            libapp_file, libflutter_file = libraries
+            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis)
+            return
+        apk_files = sorted(glob.glob(os.path.join(indir, '*.apk'))) if os.path.isdir(indir) else []
+        if not apk_files:
+            sys.exit('Cannot find libapp file and libflutter file, or APK files in the input folder')
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            libapp_file, libflutter_file = extract_libs_from_apks(apk_files, os.path.abspath(outdir) if create_vs_sln else tmp_dir)
+            main2(libapp_file, libflutter_file, outdir, rebuild_blutter, create_vs_sln, no_analysis, check_snapshot=True)
 
 
 if __name__ == "__main__":
@@ -269,7 +306,7 @@ if __name__ == "__main__":
         prog='B(l)utter',
         description='Reversing a flutter application tool')
     # TODO: accept ipa
-    parser.add_argument('indir', help='An apk or a directory that contains both libapp.so and libflutter.so')
+    parser.add_argument('indir', help='An APK, a folder of APKs, or a directory that contains libapp.so and libflutter.so')
     parser.add_argument('outdir', help='An output directory')
     parser.add_argument('--rebuild', action='store_true', default=False, help='Force rebuild the Blutter executable')
     parser.add_argument('--vs-sln', action='store_true', default=False, help='Generate Visual Studio solution at <outdir>')
