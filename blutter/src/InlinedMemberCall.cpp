@@ -419,6 +419,10 @@ private:
 			if (value->kind == Part::NamedArgument && value->parts[0].kind == Part::Constant && !isPassed(call, index))
 				return true;
 			const auto& passedPart = value->kind == Part::NamedArgument ? value->parts[0] : *value;
+			// A source wrapper can append positional constants that the compiler omits at the private call.
+			if (&part == member.PrivateCall() && index >= (int)member.parameters.size() && passedPart.kind == Part::Constant && !isPassed(call, index)
+				&& std::ranges::none_of(member.parameters, &SourceClass::Parameter::isNamed))
+				return true;
 			const auto read = code.ReadOfArgument(call, index);
 			if (read && passedPart.kind != Part::Argument)
 				instructionAddrs.insert(read->addr);
