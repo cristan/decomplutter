@@ -29,6 +29,9 @@ String switchExpressionOnEnum(Flavor flavor) => switch (flavor) {
 String enumName(Flavor flavor) => flavor.name;
 
 @neverInline
+String enumNameFromConstantList(int index) => const [Flavor.development, Flavor.production][index].name;
+
+@neverInline
 int enumIndex(Flavor flavor) => flavor.index;
 
 @neverInline
@@ -232,6 +235,7 @@ void exerciseEnums() {
   use(switchOnEnum(unknown()));
   use(switchExpressionOnEnum(unknown()));
   use(enumName(unknown()));
+  use(enumNameFromConstantList(unknown()));
   use(enumIndex(unknown()));
   use(enumValues());
   use(enumByName(unknown()));
