@@ -8,6 +8,9 @@ import 'support.dart';
 String stringLiteral() => 'Hello, world!';
 
 @neverInline
+String fromCharCodes(List<int> values) => String.fromCharCodes(values);
+
+@neverInline
 String interpolateString(String name) => 'Hello, $name!';
 
 @neverInline
@@ -196,6 +199,7 @@ void exerciseStrings() {
   use(Squarer().shoutedSquare(unknown()));
   use(callWithValueOrFallback(unknown(), unknown()));
   use(stringLiteral());
+  use(fromCharCodes(unknown()));
   use(interpolateString(unknown()));
   use(interpolateInt(unknown()));
   use(interpolateDouble(unknown()));

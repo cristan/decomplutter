@@ -2,6 +2,10 @@ import 'package:test/test.dart' hide startsWith;
 import 'package:testapp/features/strings.dart';
 
 void main() {
+  test('builds a string from character codes', () {
+    expect(fromCharCodes([72, 105]), 'Hi');
+  });
+
   test('puts a value inside a text', () {
     expect(interpolateString('LocalSend'), 'Hello, LocalSend!');
   });

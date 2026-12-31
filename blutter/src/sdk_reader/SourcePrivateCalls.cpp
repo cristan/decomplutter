@@ -109,7 +109,7 @@ bool endsInPrivateCall(const Value& value) {
 		call = &value.parts[0];
 	else if (value.Is(Kind::Operation) && (value.text == "==" || value.text == "!="))
 		call = value.parts[0].Is(Kind::Call) ? &value.parts[0] : &value.parts[1];
-	return call->Is(Kind::Call) && (call->member.libraryUrl.starts_with("dart:_") || isPrivate(call->member.name));
+	return call->Is(Kind::Call) && (call->member.libraryUrl.starts_with("dart:_") || isPrivate(call->member.className) || isPrivate(call->member.name));
 }
 
 const Function* functionNamed(const std::vector<Function>& functions, const std::string& name, Accessor accessor) {
