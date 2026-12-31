@@ -80,6 +80,7 @@ CHECKS_OF_DECOMPILED_TEXT = {
     'which public factory builds a string from character codes': ('strings.dart', re.compile(r'^\S+ fromCharCodes\((?:(?!^}|^[ \t]*(?!//)[^\n]*\bString\.fromCharCodes\()[\s\S])*^}', re.M)),
     'that the function has a `finally`': ('exceptions.dart', re.compile(r'^\w+ finallyWithVariable\((?:(?!^}|\} finally \{)[\s\S])*^}', re.M)),
     'which registers the calls may pass on': ('type_system.dart', re.compile(r'^abstract class Transfer (?:(?!^}|\.advance\(/\* maybe caller.*\n.*\.label\(/\* maybe returnedD0 \*/\))[\s\S])*^}', re.M)),
+    'which method the interface inherits': ('type_system.dart', re.compile(r'^abstract interface class Preferences implements PreferenceContract \{(?:(?!^[ \t]+(?:(?:String|dynamic)[ \t]+)?read\([^;\n]*\);[ \t]*$)[\s\S])*\}', re.M)),
 }
 MINUTES_FOR_DECOMPILED_TESTS = 3
 

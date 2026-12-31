@@ -22,11 +22,13 @@ bool isInstanceMember(const DartFunction& fn) {
 	return !func.IsNull() && !func.is_static() && !func.is_extension_member() && (func.IsRegularFunction() || func.IsGetterFunction() || func.IsSetterFunction());
 }
 
+const DartFunction* inheritedImplementation(const DartClass& type, const std::string& name);
+
 // Returns the name of the methods that the call can run on the type, or an empty name when there are none or their names differ.
 std::string nameOfMethodOn(const DartClass& type, const DartFunction& callee) {
 	std::set<std::string> names;
 	for (const auto* fn : callee.CallableFunctionsWithItsCode()) {
-		if (isInstanceMember(*fn) && fn->Class().IsSubtypeOf(type))
+		if (isInstanceMember(*fn) && (fn->Class().IsSubtypeOf(type) || inheritedImplementation(type, fn->Name()) == fn))
 			names.insert(fn->Name());
 	}
 	return names.size() == 1 ? *names.begin() : "";
@@ -105,16 +107,26 @@ bool hasMember(const DartClass& cls, const std::string& name) {
 	return ownMethod(cls, name) != nullptr || cls.SourceMethod(name) != nullptr || hasField(cls, name);
 }
 
+const DartFunction* inheritedImplementation(const DartClass& type, const std::string& name) {
+	if (!type.IsAbstract() || type.ConcreteSubtypes().size() != 1 || name.starts_with('_'))
+		return nullptr;
+	const auto* receiver = type.ConcreteSubtypes().front();
+	for (const auto* cls = receiver; cls; cls = cls->Parent()) {
+		if (hasField(*cls, name) || cls->SourceMethod(name))
+			return nullptr;
+		const auto* method = ownMethod(*cls, name);
+		if (method == nullptr)
+			continue;
+		return cls != receiver && !cls->IsSubtypeOf(type) ? method : nullptr;
+	}
+	return nullptr;
+}
+
 bool hasOrInheritsMember(const DartClass& cls, const std::string& name) {
 	for (const auto* declaring = &cls; declaring != nullptr; declaring = declaring->Parent())
 		if (hasMember(*declaring, name) || (declaring->IsMadeForMixin() && hasMember(*declaring->Mixin(), name)))
 			return true;
 	return false;
-}
-
-bool takesTypedParameters(const DartFunction& method) {
-	const auto& type = signatureOf(method);
-	return !type.IsNull() && type.NumParameters() > type.num_implicit_parameters();
 }
 
 bool canOverride(const FunctionDeclaration& method, const FunctionDeclaration& overridden) {
@@ -141,18 +153,21 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 	std::vector<const FunctionCode*> implementations;
 	const DartClass* implementingClass = nullptr;
 	bool mayCopyTypes = type.NumTypeParameters() == 0;
+	const auto* inherited = inheritedImplementation(type, name);
 	for (const auto* cls : classes) {
 		if (cls == nullptr || cls == &type || !cls->IsSubtypeOf(type) || (name.starts_with('_') && &cls->Library() != &type.Library()))
 			continue;
 		if (!cls->IsAbstract() && !hasOrInheritsMember(*cls, name))
 			return std::nullopt;
 		const auto* method = ownMethod(*cls, name);
+		if (method == nullptr && inherited != nullptr && cls == type.ConcreteSubtypes().front())
+			method = inherited;
 		if (method == nullptr) {
 			mayCopyTypes &= !hasField(*cls, name);
 			continue;
 		}
 		const auto implementation = codeOfFunction.find(method);
-		if (implementation == codeOfFunction.end() || !implementation->second.declaration || (takesTypedParameters(*method) && (cls->NumTypeParameters() != 0 || type.NumTypeParameters() != 0)))
+		if (implementation == codeOfFunction.end() || !implementation->second.declaration)
 			return std::nullopt;
 		mayCopyTypes &= cls->NumTypeParameters() == 0;
 		implementations.push_back(&implementation->second);
