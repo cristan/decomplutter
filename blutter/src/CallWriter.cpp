@@ -249,6 +249,21 @@ std::optional<DartCall> CallWriter::staticCall(DartFunction& fn, CallInstr* call
 		if (func.is_extension_member())
 			return isGetter ? std::nullopt : extensionMemberCall(fn, call, consumed);
 	}
+	// The VM implementation behind String.fromCharCodes is a private static
+	// helper. Its positional arguments have the same meaning as the public
+	// factory, so project only complete, ordered calls.
+	if (IsCallTo(call, "[dart:core] _StringBase::createFromCharCodes") && fn.IsStatic()) {
+		Consumed stringConsumed;
+		const auto passed = arguments.ArgumentsOf(fn, call, stringConsumed);
+		if (passed && passed->typeArguments == "" && passed->argumentsComment == ""
+			&& passed->arguments.size() >= 1 && passed->arguments.size() <= 3
+			&& std::ranges::all_of(passed->arguments, [](const Expression& arg) {
+				return arg.argumentName.empty() && !arg.text.HasUnknownArguments();
+			})) {
+			consumed.merge(stringConsumed);
+			return DartCall{ "String.fromCharCodes" + CallArguments::Text(passed) };
+		}
+	}
 	if (const auto* member = fn.HasFunctionObject() ? names.PublicMemberFor(fn.Name(), fn.Class()) : nullptr) {
 		Consumed memberConsumed;
 		const auto passed = member->isGetter ? std::nullopt : arguments.ArgumentsOf(fn, call, memberConsumed);
