@@ -4,6 +4,10 @@ import 'package:testapp/features/enums.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('reads an enum name from a constant list', () {
+    expect([enumNameFromConstantList(0), enumNameFromConstantList(1)], ['development', 'production']);
+  });
+
   test('there are coins of 1 and 10 cents', () {
     expect(Coin.byCents, {1: Coin.penny, 10: Coin.dime});
   });

@@ -79,6 +79,22 @@ const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 		return FieldReadBy(code, *read).DeclaredClass();
 	if (value->kind == SsaValue::Param)
 		return code.Params().ClassOfParam(value->paramIndex);
+	ILInstr* definition = code.DefinitionOf(value);
+	if (definition != nullptr && definition->Kind() == ILInstr::LoadArrayElement) {
+		if (const auto element = ElementAccessedBy(code, definition)) {
+			if (const auto* array = code.ValueReadAt(definition->Start(), element->arrReg)) {
+				if (const auto* constant = code.LoadedConstant(array)) {
+					const auto& object = dart::Object::Handle(constant->Instance());
+					if (object.IsArray()) {
+						const auto& typeArguments = dart::TypeArguments::Handle(dart::Array::Cast(object).GetTypeArguments());
+						const auto& type = dart::AbstractType::Handle(typeArguments.TypeAtNullSafe(0));
+						if (type.IsType())
+							return code.App().GetClass(type.type_class_id());
+					}
+				}
+			}
+		}
+	}
 	if (const auto* load = code.StaticFieldLoadOf(value)) {
 		const auto* field = code.App().StaticFieldAt(load->fieldOffset);
 		return field != nullptr ? field->DeclaredClass() : nullptr;
@@ -89,7 +105,7 @@ const DartClass* ValueTypes::DeclaredClassOf(SsaValue* value) {
 		const auto* cls = classWithFieldReadBy(*load);
 		return cls != nullptr ? cls->DeclaredClassOfField((int32_t)load->offset + dart::kHeapObjectTag) : nullptr;
 	}
-	ILInstr* definition = code.DefinitionOf(value);
+	definition = code.DefinitionOf(value);
 	if (definition != nullptr && definition->Kind() == ILInstr::GdtCall)
 		return declaredClassOfResult(static_cast<const GdtCallInstr*>(definition));
 	const auto* callee = calledFunction(definition);
