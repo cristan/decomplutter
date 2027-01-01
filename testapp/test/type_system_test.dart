@@ -2,11 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
+import 'package:testapp/features/legacy.dart';
 import 'package:testapp/features/type_system.dart';
 
 import 'never_constant.dart';
 
 void main() {
+  test('a legacy subclass of a base class compiles in Dart 3', () {
+    expect(entryType(), Entry);
+  });
+
   test('a box with a whole number gives that number, or a list with it, after a delay', () async {
     final box = Box<int>(443);
     const delay = Duration(milliseconds: 10);
