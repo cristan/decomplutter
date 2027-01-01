@@ -174,7 +174,6 @@ set(SRCS
     ObfuscatedNames.h
     ObjectCreation.cpp
     Operation.cpp
-    MapLookup.cpp
     Operation.h
     ParameterNames.cpp
     ParameterNames.h

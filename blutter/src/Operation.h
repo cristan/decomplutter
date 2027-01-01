@@ -55,8 +55,6 @@ public:
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
-	// Branch successors consumed as part of an operation, keyed by branch address.
-	virtual std::map<uint64_t, uint64_t> ConsumedBranchTargets() const { return {}; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 	virtual const TypeCheck* WrittenTypeCheck() const { return nullptr; }
 	// Returns whether its Dart is true when the compared values are equal, or null when its Dart doesn't replace the comparison at the address.
@@ -182,9 +180,6 @@ std::unique_ptr<Operation> FindInlinedMemberCall(const FunctionInstructions& cod
 
 // Returns the inlined public member of the Dart SDK that ends in the private call, such as `map[key] = value` for `_set`, or null.
 std::unique_ptr<Operation> FindInlinedMemberEndingIn(const FunctionInstructions& code, CallInstr* call, const std::unordered_map<uint32_t, FieldsConstructor>& fieldsConstructorOfClassId, FunctionContexts& contexts);
-
-// Returns a map lookup whose private sentinel guard can be projected to public indexing, or null.
-std::unique_ptr<Operation> FindMapLookup(const FunctionInstructions& code, CallInstr* call);
 
 // Returns the inlined public member of the Dart SDK that reads the element of a private call's result, such as `date.year`, or null.
 std::unique_ptr<Operation> FindInlinedMemberReading(const FunctionInstructions& code, const ListAccess& access, uint64_t statementAddr, SsaValue* element, const std::set<uint64_t>& instructionAddrs,

@@ -115,7 +115,6 @@ void FunctionStatements::writeCalls() {
 			continue;
 		if (const auto* operation = operations.WrittenAt(il->Start())) {
 			Consumed operationConsumed;
-			operationConsumed.branchTargets.merge(operation->ConsumedBranchTargets());
 			const auto operationNames = calls.NamesUsedAt(operation->InstructionAddrs());
 			if (auto written = operation->Write(values.ObjectValueWriter(), operationNames.WriterOfClassNames(), operationConsumed)) {
 				// Dart doesn't allow a type from a deferred import in a declaration.
