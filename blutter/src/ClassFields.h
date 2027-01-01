@@ -75,4 +75,4 @@ struct FieldDeclaration {
 	// Of the instance field that the code declares or gives other libraries access to.
 	std::optional<int32_t> offset;
 };
-std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes);
+std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes, std::set<int32_t>& nonNullableFields);

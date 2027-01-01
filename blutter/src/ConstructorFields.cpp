@@ -145,9 +145,37 @@ bool canBeInitializers(const std::vector<DartStatement>& statements, const Funct
 	return std::ranges::is_sorted(runOrder);
 }
 
-std::optional<InitializerList> initializerList(const std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements) {
+// A store can still require an initializer even if the VM dropped the Field.
+// Consider only a straight-line prefix. Moving a body store across a user
+// superclass constructor could change what that constructor observes.
+size_t mutableFieldPrefix(const std::vector<DartStatement>& statements, const FunctionStatements& functionStatements,
+	const DartClass& cls, const std::vector<FieldParameter>& parameters) {
+	if (cls.Parent() == nullptr || cls.Parent()->Id() != dart::kInstanceCid || cls.HasConstConstructor())
+		return 0;
+	std::set<int32_t> seen;
+	for (const auto& parameter : parameters)
+		seen.insert(parameter.offset);
+	size_t count = 0;
+	const auto end = countBeforeUseOfThis(statements, functionStatements);
+	for (size_t i = 0; i < end; ++i) {
+		const auto& statement = statements[i];
+		if (const auto* store = ownFieldStoreOf(statement, functionStatements)) {
+			if (!cls.HoldsDroppedField(store->offset) || !seen.insert(store->offset).second || !store->assignment.field.WithoutPrefix("this."))
+				break;
+			count = i + 1;
+		}
+		else if (statement.kind != DartStatement::Assign || statement.text != DartText("final") || statement.variables.size() != 1)
+			break;
+	}
+	return count;
+}
+
+std::optional<InitializerList> initializerList(const std::vector<DartStatement>& statements, const FunctionInstructions& code,
+	FunctionStatements& functionStatements, const std::vector<FieldParameter>& parameters) {
 	auto& cls = code.Function().Class();
 	InitializerList list{ .replacedStatementCount = countBeforeBody(statements, functionStatements, cls) };
+	if (list.replacedStatementCount == 0)
+		list.replacedStatementCount = mutableFieldPrefix(statements, functionStatements, cls, parameters);
 	std::vector<DartStatement> before(statements.begin(), statements.begin() + list.replacedStatementCount);
 	std::vector<DartStatement> body(statements.begin() + list.replacedStatementCount, statements.end());
 	if (before.empty() || !canBeInitializers(before, code, functionStatements))
@@ -190,7 +218,7 @@ std::optional<InitializerList> initializerList(const std::vector<DartStatement>&
 FieldsOfConstructor TakeFieldParameters(std::vector<DartStatement>& statements, const FunctionInstructions& code, FunctionStatements& functionStatements) {
 	FieldsOfConstructor fields{ .parameters = takeFieldParameters(statements, functionStatements, code.Params()) };
 	fields.fixedValues = fixedFieldValues(statements, code, functionStatements, fields.parameters);
-	fields.initializerList = initializerList(statements, code, functionStatements);
+	fields.initializerList = initializerList(statements, code, functionStatements, fields.parameters);
 	for (const auto& store : std::views::values(functionStatements.OwnFieldStoreAt()))
 		fields.assignedOffsets.insert(store.offset);
 	return fields;
