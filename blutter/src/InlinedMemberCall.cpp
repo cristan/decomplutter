@@ -237,16 +237,49 @@ private:
 	InlinedMemberCall::Comparisons comparisons;
 
 	std::unique_ptr<Operation> callReplacingResultOf(CallInstr* call) {
-		const auto branch = code.EqualityBranchAtEndOf(code.BlockOf(call->Start()));
+		const int block = code.BlockOf(call->Start());
+		const auto branch = code.EqualityBranchAtEndOf(block);
 		result = code.ResultOfCallAt(call->Start());
-		SsaValue* replaced = branch ? resultOrConstantWhereEqual(*branch, member.object.parts[2]) : nullptr;
-		if (replaced == nullptr)
+		if (!branch || result == nullptr)
 			return nullptr;
-		comparisons.addrs = comparisonAddrsOf(result);
-		if (comparisons.addrs != std::set<uint64_t>{ branch->compare->Start() } || !isCall(call, *member.PrivateCall()) || !isResultComparedWith(member.object.parts[1], branch->compare->Start()))
+		const auto& constant = member.object.parts[2];
+		SsaValue* replaced = resultOrConstantWhereEqual(*branch, constant);
+		comparisons.addrs.insert(branch->compare->Start());
+		if (!replaced) {
+			const auto nullGuard = nullGuardAfterSentinel(block, *branch, constant);
+			if (!nullGuard)
+				return nullptr;
+			comparisons.addrs.insert(nullGuard->compare->Start());
+			replaced = result;
+		}
+		if (comparisonAddrsOf(result) != comparisons.addrs || !isCall(call, *member.PrivateCall()) || !isResultComparedWith(member.object.parts[1], branch->compare->Start()))
 			return nullptr;
 		comparisons = {};
 		return usesValuesOnlyInMember() && meetsConditions() && !isMemberItself() && runsNothingElseDuringEffects() ? memberCall(call->Start(), replaced) : nullptr;
+	}
+
+	// If the sentinel and a following null check share a null successor, the
+	// source ternary replaces only the sentinel comparison. Keep the null test.
+	std::optional<EqualityBranch> nullGuardAfterSentinel(int block, const EqualityBranch& sentinel, const Part& constant) {
+		if (constant.kind != Part::Constant || constant.text != "null")
+			return std::nullopt;
+		const auto& blocks = code.Cfg().Blocks();
+		const auto& first = blocks[block];
+		if (first.succs.size() != 2 || code.BlockOf(sentinel.targetWhereEqual) != first.succs[0])
+			return std::nullopt;
+		const int next = first.succs[1];
+		const auto guard = code.EqualityBranchAtEndOf(next);
+		const auto instructions = code.InstructionsIn(next);
+		if (!guard || guard->targetWhereEqual != sentinel.targetWhereEqual || blocks[next].preds != std::vector{ block }
+			|| instructions.size() != 2 || instructions[0]->Kind() != ILInstr::Compare || instructions[1]->Kind() != ILInstr::ConditionalBranch
+			|| guard->compare != instructions[0].get() || !guard->compare->rhs.IsNull()
+			|| code.ValueReadAt(guard->compare->Start(), guard->compare->lhs.reg) != result)
+			return std::nullopt;
+		comparisons.addrs.insert(guard->compare->Start());
+		if (!code.IsOnlyUsedBy(result, comparisons.addrs))
+			return std::nullopt;
+		instructionAddrs.insert({ sentinel.compare->Start(), first.branch->terminatorAddr });
+		return guard;
 	}
 
 	SsaValue* resultOrConstantWhereEqual(const EqualityBranch& branch, const Part& constant) const {

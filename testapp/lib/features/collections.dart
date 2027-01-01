@@ -271,6 +271,12 @@ Map<String, int> constMap() => const {'one': 1, 'two': 2};
 String? mapLookup(Map<String, String> values, String key) => values[key];
 
 @neverInline
+int mapFieldOrZero(Object input) {
+  final fields = Map<int, Object?>.from(input as Map);
+  return fields[9] == null ? 0 : fields[9] as int;
+}
+
+@neverInline
 Map<String, int> mapAssignment(Map<String, int> counts, String key) {
   counts[key] = (counts[key] ?? 0) + 1;
   return counts;
@@ -706,6 +712,7 @@ void exerciseCollections() {
   use(constListOfObjects());
   use(constMap());
   use(mapLookup(unknown(), unknown()));
+  use(mapFieldOrZero(unknown()));
   use(mapAssignment(unknown(), unknown()));
   use(mapContainsKey(unknown(), unknown()));
   use(mapKeys(unknown()));
