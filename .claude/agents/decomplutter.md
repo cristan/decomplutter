@@ -1,6 +1,6 @@
 ---
 name: decomplutter
-description: Builds, judges or fixes one change to decomplutter, for the go skill
+description: Builds, judges or fixes one change to decomplutter, for the improve-decomplutter skill
 tools: Bash, Read, Edit, Write, TaskStop
 ---
 

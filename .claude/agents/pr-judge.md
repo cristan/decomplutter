@@ -1,6 +1,6 @@
 ---
 name: pr-judge
-description: Judges one pull request of decomplutter, for the prs skill
+description: Judges one pull request of decomplutter, for the review-decomplutter-prs skill
 tools: Bash, Read, Edit, Write, TaskStop
 model: sonnet
 effort: medium

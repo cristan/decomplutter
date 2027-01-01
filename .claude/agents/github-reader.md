@@ -1,6 +1,6 @@
 ---
 name: github-reader
-description: Reads a saved pull request or issue, for the go skill
+description: Reads a saved pull request or issue, for the improve-decomplutter skill
 tools: Read
 ---
 

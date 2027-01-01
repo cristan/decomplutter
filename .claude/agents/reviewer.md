@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Runs /code-review on one change to decomplutter, for the go skill
+description: Runs /code-review on one change to decomplutter, for the improve-decomplutter skill
 tools: Bash, Read, Write, Skill, TaskStop, WebFetch
 ---
 
