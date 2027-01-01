@@ -265,7 +265,7 @@ private:
 			return std::nullopt;
 		const auto& blocks = code.Cfg().Blocks();
 		const auto& first = blocks[block];
-		if (first.succs.size() != 2 || code.BlockOf(sentinel.targetWhereEqual) != first.succs[0])
+		if (!first.branch || first.succs.size() != 2 || first.branch->trueTarget != sentinel.targetWhereEqual || code.BlockOf(sentinel.targetWhereEqual) != first.succs[0])
 			return std::nullopt;
 		const int next = first.succs[1];
 		const auto guard = code.EqualityBranchAtEndOf(next);
