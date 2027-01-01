@@ -100,18 +100,24 @@ String interfaceGetter(Named named) => named.name;
 @neverInline
 Named implementsInterface(String name) => Person(name);
 
-abstract interface class Preferences {
+abstract interface class PreferenceContract {
   String read(String key);
 }
 
-class SavedPreferences implements Preferences {
+abstract interface class Preferences implements PreferenceContract {}
+
+abstract class PreferencesBase implements PreferenceContract {
   final Map<String, String> valueOfKey;
 
-  SavedPreferences(this.valueOfKey);
+  PreferencesBase(this.valueOfKey);
 
   @override
   @neverInline
   String read(String key) => valueOfKey[key] ?? 'default';
+}
+
+class SavedPreferences extends PreferencesBase implements Preferences {
+  SavedPreferences(super.valueOfKey);
 }
 
 @neverInline
