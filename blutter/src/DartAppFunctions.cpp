@@ -253,10 +253,10 @@ const DartStub* DartApp::stubMostLike(const dart::Code& code) const
 			const std::span instructions((const uint32_t*)entry_point, stub_size / sizeof(uint32_t));
 			size_t maxMatch = 0;
 			for (auto stub : candidateStubs) {
-				const auto matches = std::ranges::count_if(std::views::iota(size_t{ 0 }, instructions.size()), [&](size_t index) {
+				const auto matches = static_cast<size_t>(std::ranges::count_if(std::views::iota(size_t{ 0 }, instructions.size()), [&](size_t index) {
 					return withoutPoolOffset(instructions[index]) == withoutPoolOffset(((const uint32_t*)stub->MemAddress())[index]);
-				});
-				if ((size_t)matches > maxMatch) {
+				}));
+				if (matches > maxMatch) {
 					candidateStub = stub;
 					maxMatch = matches;
 				}
