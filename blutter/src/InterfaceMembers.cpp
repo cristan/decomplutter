@@ -129,6 +129,11 @@ bool hasOrInheritsMember(const DartClass& cls, const std::string& name) {
 	return false;
 }
 
+bool takesTypedParameters(const DartFunction& method) {
+	const auto& type = signatureOf(method);
+	return !type.IsNull() && type.NumParameters() > type.num_implicit_parameters();
+}
+
 bool canOverride(const FunctionDeclaration& method, const FunctionDeclaration& overridden) {
 	const auto parameterFor = [](const Parameter& parameter, size_t index, const std::vector<Parameter>& others) {
 		const auto other = parameter.isNamed ? std::ranges::find(others, parameter.name, &Parameter::name) : others.begin() + std::min(index, others.size());
@@ -167,9 +172,10 @@ std::optional<DartCode> abstractMember(const DartClass& type, const std::string&
 			continue;
 		}
 		const auto implementation = codeOfFunction.find(method);
-		if (implementation == codeOfFunction.end() || !implementation->second.declaration)
+		const bool generic = cls->NumTypeParameters() != 0 || type.NumTypeParameters() != 0 || method->Class().NumTypeParameters() != 0;
+		if (implementation == codeOfFunction.end() || !implementation->second.declaration || (takesTypedParameters(*method) && generic))
 			return std::nullopt;
-		mayCopyTypes &= cls->NumTypeParameters() == 0;
+		mayCopyTypes &= !generic;
 		implementations.push_back(&implementation->second);
 		implementingClass = cls;
 	}

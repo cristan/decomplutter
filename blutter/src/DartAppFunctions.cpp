@@ -8,6 +8,7 @@ PRAGMA_WARNING(pop)
 #include <format>
 #include <iostream>
 #include <ranges>
+#include <span>
 
 DartFnBase* DartApp::GetFunction(uint64_t addr)
 {
@@ -218,6 +219,15 @@ static bool canBeCalledDirectly(const dart::Function& func)
 	}
 }
 
+// Copies of one stub can load the same constant from different places in the object pool.
+static uint32_t withoutPoolOffset(uint32_t instruction)
+{
+	// `ldr x?, [PP, #offset]`
+	constexpr uint32_t offsetBits = 0xfff << 10;
+	const bool loadsFromPool = (instruction & 0xffc00000) == 0xf9400000 && ((instruction >> 5) & 0x1f) == dart::PP;
+	return loadsFromPool ? instruction & ~offsetBits : instruction;
+}
+
 const DartStub* DartApp::stubMostLike(const dart::Code& code) const
 {
 	const auto entry_point = code.EntryPoint();
@@ -240,17 +250,15 @@ const DartStub* DartApp::stubMostLike(const dart::Code& code) const
 			candidateStub = candidateStubs[0];
 		}
 		else {
-			uint32_t maxMatch = 0;
+			const std::span instructions((const uint32_t*)entry_point, stub_size / sizeof(uint32_t));
+			size_t maxMatch = 0;
 			for (auto stub : candidateStubs) {
-				auto tmpCode = (uint8_t*)stub->MemAddress();
-				uint32_t cnt = 0;
-				for (size_t i = 0; i < stub_size; i++) {
-					if (((uint8_t*)entry_point)[i] == tmpCode[i])
-						cnt++;
-				}
-				if (cnt > maxMatch) {
+				const auto matches = std::ranges::count_if(std::views::iota(size_t{ 0 }, instructions.size()), [&](size_t index) {
+					return withoutPoolOffset(instructions[index]) == withoutPoolOffset(((const uint32_t*)stub->MemAddress())[index]);
+				});
+				if ((size_t)matches > maxMatch) {
 					candidateStub = stub;
-					maxMatch = cnt;
+					maxMatch = matches;
 				}
 			}
 		}
