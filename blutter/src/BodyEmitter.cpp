@@ -478,6 +478,9 @@ std::optional<int> BodyEmitter::writeBranch(int block, std::vector<DartStatement
 	}
 	if (const auto* loop = awaitForLoopWith(block, &AwaitForLoop::awaitBlock))
 		return writeAwaitFor(*loop, out);
+	if (blocks[block].branch)
+		if (const auto consumedBranch = consumed.branchTargets.find(blocks[block].branch->terminatorAddr); consumedBranch != consumed.branchTargets.end())
+			return writeJump(block, code.BlockOf(consumedBranch->second), out);
 	const auto& succs = blocks[block].succs;
 	if (succs.size() == 1) {
 		const auto blockAfter = writeJump(block, succs[0], out);

@@ -102,6 +102,10 @@ Operations FindOperations(const FunctionInstructions& code, const std::unordered
 		if (auto* call = code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr ? code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call) : nullptr)
 			if (auto inlined = FindInlinedMemberEndingIn(code, call, fieldsConstructorOfClassId, contexts))
 				operations.Add(std::move(inlined));
+	for (const auto& il : code.All() | std::views::reverse)
+		if (auto* call = code.IsReachable(il->Start()) && operations.Containing(il->Start()) == nullptr ? code.InstructionOfKindAt<CallInstr>(il->Start(), ILInstr::Call) : nullptr)
+			if (auto map = FindMapLookup(code, call))
+				operations.Add(std::move(map));
 	for (const auto& il : reachable)
 		if (auto creation = !constructedAllocations.contains(il->Start()) && operations.Containing(il->Start()) == nullptr ? FindObjectCreation(code, il, fieldsConstructorOfClassId, contexts) : nullptr)
 			operations.Add(std::move(creation));

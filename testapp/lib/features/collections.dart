@@ -190,6 +190,13 @@ int listFirst(List<int> numbers) => numbers.first;
 bool listContains(List<int> numbers, int value) => numbers.contains(value);
 
 @neverInline
+int mapFieldOrZero(Object input) {
+  final fields = Map<int, Object?>.from(input as Map);
+  return fields[9] == null ? 0 : fields[9] as int;
+}
+
+
+@neverInline
 List<int> listMap(List<int> numbers) => numbers.map((number) => number * 2).toList();
 
 @neverInline
@@ -706,6 +713,7 @@ void exerciseCollections() {
   use(constListOfObjects());
   use(constMap());
   use(mapLookup(unknown(), unknown()));
+  use(mapFieldOrZero(unknown()));
   use(mapAssignment(unknown(), unknown()));
   use(mapContainsKey(unknown(), unknown()));
   use(mapKeys(unknown()));
