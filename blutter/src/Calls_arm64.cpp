@@ -283,7 +283,8 @@ std::unique_ptr<ClosureCallInstr> FunctionAnalyzer::processClosureCallInstr(AsmI
 	return nullptr;
 }
 
-// FlowGraphCompiler::EmitInstanceCallAOT(): r0 gets the receiver from the stack, lr the stub and r5 the UnlinkedCall after it in the object pool.
+// FlowGraphCompiler::EmitInstanceCallAOT(): r0 gets the receiver from the stack, lr the stub and r5 the UnlinkedCall next to it in the object pool.
+// In the pool, the UnlinkedCall comes first in Dart 3.1 and 3.5, the stub in 3.10.
 std::unique_ptr<DynamicCallInstr> FunctionAnalyzer::processDynamicCallInstr(AsmIterator& insn)
 {
 	if (insn.id() != ARM64_INS_LDR || insn.writeback() || insn.ops(0).reg != ARM64_REG_X0 || insn.ops(1).mem.base != CSREG_DART_SP)
@@ -297,14 +298,17 @@ std::unique_ptr<DynamicCallInstr> FunctionAnalyzer::processDynamicCallInstr(AsmI
 		poolOffset += insn.ops(2).imm << insn.ops(2).shift.value;
 		base = CSREG_DART_TMP;
 	}
-	if (insn.id() != ARM64_INS_LDP || insn.ops(0).reg != CSREG_DART_LR || insn.ops(1).reg != ARM64_REG_X5 || insn.ops(2).mem.base != base)
+	if (insn.id() != ARM64_INS_LDP || insn.ops(2).mem.base != base)
+		return nullptr;
+	const bool isStubFirst = insn.ops(0).reg == CSREG_DART_LR && insn.ops(1).reg == ARM64_REG_X5;
+	if (!isStubFirst && (insn.ops(0).reg != ARM64_REG_X5 || insn.ops(1).reg != CSREG_DART_LR))
 		return nullptr;
 	poolOffset += insn.ops(2).mem.disp;
 	++insn;
 	if (insn.id() != ARM64_INS_BLR || insn.ops(0).reg != CSREG_DART_LR)
 		return nullptr;
 	++insn;
-	const auto& unlinkedCall = dart::Object::Handle(app.GetObjectPool().ObjectAt(dart::ObjectPool::IndexFromOffset(poolOffset) + 1));
+	const auto& unlinkedCall = dart::Object::Handle(app.GetObjectPool().ObjectAt(dart::ObjectPool::IndexFromOffset(poolOffset) + (isStubFirst ? 1 : 0)));
 	INSN_ASSERT(unlinkedCall.IsUnlinkedCall());
 	const std::string name = dart::String::Handle(dart::UnlinkedCall::Cast(unlinkedCall).target_name()).ToCString();
 	const auto* clearedDescriptor = fnInfo->LastIL();
