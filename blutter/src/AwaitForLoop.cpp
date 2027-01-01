@@ -54,6 +54,15 @@ private:
 		return loadsFieldOfIterator(load, kSubscription) ? std::optional(code.BlockOf(branch->targetWhereEqual)) : std::nullopt;
 	}
 
+	std::optional<uint64_t> targetWhenTrue(int block) const {
+		if (const auto compared = code.EqualityBranchAtEndOf(block))
+			return compared->targetWhereEqual;
+		const auto* branch = code.InstructionOfKindAt<ConditionalBranchInstr>(code.InstructionsIn(block).back()->Start(), ILInstr::ConditionalBranch);
+		if (branch == nullptr || branch->form != ConditionalBranchInstr::Form::Tbnz || branch->bit != dart::kBoolValueBitPosition)
+			return std::nullopt;
+		return branch->falseTarget;
+	}
+
 	void hideOtherEdge(int block, int next) {
 		for (const int succ : blocks[block].succs)
 			if (succ != next)
@@ -91,10 +100,10 @@ private:
 		if (!firstTime)
 			return false;
 		loop.awaitBlock = blocks[*firstTime].succs.front();
-		const auto hasNext = code.EqualityBranchAtEndOf(loop.awaitBlock);
+		const auto hasNext = targetWhenTrue(loop.awaitBlock);
 		if (!hasNext)
 			return false;
-		loop.bodyBlock = code.BlockOf(hasNext->targetWhereEqual);
+		loop.bodyBlock = code.BlockOf(*hasNext);
 		const auto& succs = blocks[loop.awaitBlock].succs;
 		loop.blockAfter = *std::ranges::find_if(succs, [&](int succ) { return succ != loop.bodyBlock; });
 
