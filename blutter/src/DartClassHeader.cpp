@@ -151,6 +151,15 @@ DartCode typeParameters(DartClass& dartCls, DartTypeDb& typeDb)
 	return typeParams;
 }
 
+// The generated library uses Dart 3 even when the app compiled this class in an older language version.
+bool extendsBaseClass(const DartClass& cls)
+{
+	for (const auto* parent = cls.Parent(); parent != nullptr; parent = parent->Parent())
+		if (parent->Ptr() != dart::Class::null() && dart::Class::Handle(parent->Ptr()).is_base_class())
+			return true;
+	return false;
+}
+
 }  // namespace
 
 // Returns the opening lines of a class's Dart source: a comment with its class id, size and where its fields start,
@@ -162,8 +171,9 @@ std::optional<DartCode> dartClassHeader(DartClass& dartCls, DartTypeDb& typeDb, 
 	if (dartCls.Ptr() == dart::Class::null() || !Util::IsDartIdentifier(dartCls.Name()))
 		return std::nullopt;
 	const auto& cls = dart::Class::Handle(dartCls.Ptr());
+	const bool isBase = cls.is_base_class() || (!cls.is_final() && !cls.is_sealed() && !cls.is_interface_class() && extendsBaseClass(dartCls));
 	const auto keyword = cls.is_enum_class() ? "enum" : isMixin ? std::string(cls.is_base_class() ? "base mixin" : "mixin") : std::format("{}{}{}class", cls.is_sealed() ? "sealed " : cls.is_abstract() ? "abstract " : "",
-		cls.is_base_class() ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
+		isBase ? "base " : cls.is_interface_class() ? "interface " : cls.is_final() ? "final " : "", cls.is_mixin_class() ? "mixin " : "");
 	const auto typeParams = typeParameters(dartCls, typeDb);
 	auto header = typeParams;
 	header.text = std::format("{}\n{} {}{}", classIdComment(dartCls), keyword, dartCls.Name(), typeParams.text);
