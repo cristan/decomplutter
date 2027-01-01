@@ -3,6 +3,29 @@ import 'objects.dart';
 import 'support.dart';
 import 'type_system.dart';
 
+class Mark {
+  final int value;
+  Mark(this.value);
+
+  @neverInline
+  int read() => value * 3 + 1;
+}
+
+class Interval {
+  Mark start;
+  Mark end;
+
+  @neverInline
+  Interval.between(int a, int b) : start = Mark(a), end = Mark(b);
+
+  @neverInline
+  int length() => end.read() - start.read();
+}
+
+@entryPoint
+@neverInline
+int intervalLength(int a, int b) => Interval.between(a, b).length();
+
 class Point {
   final int x;
   final int y;

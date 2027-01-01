@@ -189,6 +189,10 @@ void main() {
     expect(ScanNotifier.active?.scanCount, 1);
   });
 
+  test('initializers for non-nullable fields in a named constructor', () {
+    expect(intervalLength(3, 7), 12);
+  });
+
   test('initializer list', () {
     final point = initializerList([443, 53317]);
     expect([point.x, point.y], [443, 53317]);

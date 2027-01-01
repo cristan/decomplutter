@@ -330,7 +330,7 @@ std::vector<FieldsOfConstructor> fieldsOfConstructors(const std::vector<DartFunc
 
 // Moves what Dart doesn't accept in a constructor's body to its initializers,
 // and leaves out the values that valueOfField has.
-DecompiledBody withInitializerList(DecompiledBody body, const std::map<int32_t, std::string>& valueOfField)
+DecompiledBody withInitializerList(DecompiledBody body, const std::map<int32_t, std::string>& valueOfField, const std::set<int32_t>& nonNullableFields)
 {
 	std::set<size_t> movedIndexes;
 	for (const auto& fixedValue : body.fieldsOfConstructor->fixedValues)
@@ -338,7 +338,8 @@ DecompiledBody withInitializerList(DecompiledBody body, const std::map<int32_t, 
 			movedIndexes.insert(fixedValue.statementIndexes.begin(), fixedValue.statementIndexes.end());
 	auto list = body.fieldsOfConstructor->initializerList.value_or(InitializerList{});
 	std::erase_if(list.fields, [&](const FieldInitializer& field) { return valueOfField.contains(field.offset); });
-	if (!list.superCall.empty() || std::ranges::any_of(list.fields, &FieldInitializer::isFinal)) {
+	const auto needsInitializer = [&](const FieldInitializer& field) { return field.isFinal || nonNullableFields.contains(field.offset); };
+	if (!list.superCall.empty() || std::ranges::any_of(list.fields, needsInitializer)) {
 		for (const auto& field : list.fields)
 			body.initializers.push_back(field.text);
 		if (!list.superCall.empty())
@@ -378,10 +379,11 @@ std::unordered_map<const DartClass*, std::vector<FieldDeclaration>> fieldDeclara
 			if (dartClass.classOfFields != nullptr) {
 				const auto constructors = generativeConstructors(*dartClass.classOfFields);
 				const auto valueOfField = fieldValuesOfAllConstructors(*dartClass.classOfFields, fieldsOfConstructors(constructors, codeOfFunction), classes);
+				std::set<int32_t> nonNullableFields;
+				fieldsOfClass.emplace(dartClass.classOfFields, dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes, nonNullableFields));
 				for (auto* constructor : constructors)
 					if (const auto* code = codeWithFields(constructor, codeOfFunction))
-						dartSources.insert_or_assign(constructor, dartFunctionSource(*code, withInitializerList(*code->decompiledBody, valueOfField)));
-				fieldsOfClass.emplace(dartClass.classOfFields, dartFieldDeclarations(*dartClass.classOfFields, dartClass.initializedFields, valueOfField, classes));
+						dartSources.insert_or_assign(constructor, dartFunctionSource(*code, withInitializerList(*code->decompiledBody, valueOfField, nonNullableFields)));
 			}
 	return fieldsOfClass;
 }

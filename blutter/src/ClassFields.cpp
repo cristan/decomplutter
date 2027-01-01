@@ -540,7 +540,7 @@ std::map<int32_t, std::string> fieldValuesOfAllConstructors(DartClass& dartCls, 
 }
 
 // Returns the declarations of a class's fields and of the FieldsConstructor it may need, but for an enum only those of its static fields.
-std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes)
+std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const std::vector<dart::FieldPtr>& initializedFields, const std::map<int32_t, std::string>& valueOfField, const ClassesWithFields& classes, std::set<int32_t>& nonNullableFields)
 {
 	const auto valueSuffix = [&](int32_t offset) { return valueOfField.contains(offset) ? " = " + valueOfField.at(offset) : ""; };
 	const auto& constructorCalls = classes.ConstructorCalls(dartCls);
@@ -577,6 +577,8 @@ std::vector<FieldDeclaration> dartFieldDeclarations(DartClass& dartCls, const st
 	const bool fieldsAreFinal = lostConstConstructor(dartCls);
 	for (const auto offset : dartCls.DroppedFieldOffsets()) {
 		const auto [type, comment] = droppedFieldType(dartCls, offset, classes);
+		if (!isNullableType(type.text))
+			nonNullableFields.insert(offset);
 		declarations.push_back({ dartCodeOf(std::format("{}{} field_{:x}{};{}", fieldsAreFinal ? "final " : "", type.text, offset, valueSuffix(offset), comment), { type }), offset });
 	}
 	if (const auto constructor = fieldsConstructorDeclaration(dartCls, classes)) {
