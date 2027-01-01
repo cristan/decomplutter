@@ -28,18 +28,18 @@ static std::vector<SsaValue*> shiftsThatMayMakeSmis(const FunctionInstructions& 
 	return shifts;
 }
 
-IntEvidence EvidenceOfArgument(ILInstr* call, int reg, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context)
+IntEvidence EvidenceOfArgument(ILInstr* call, int location, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context)
 {
 	if (auto* callee = calledFunction(call))
-		return callee->ArgumentsFromCallers().intEvidence[reg];
+		return callee->ArgumentsFromCallers().intEvidence[location];
 	if (call->Kind() != ILInstr::GdtCall)
 		return {};
 	const auto* dispatchCall = static_cast<GdtCallInstr*>(call);
 	const auto& evidenceOfArgument = context.evidenceOfDispatchedArgument;
-	auto evidence = evidenceOfArgument.find({ dispatchCall->Offset(), std::nullopt, reg });
+	auto evidence = evidenceOfArgument.find({ dispatchCall->Offset(), std::nullopt, location });
 	if (evidence == evidenceOfArgument.end())
 		if (const auto members = membersCalledBy(dispatchCall); members.size() == 1)
-			evidence = evidenceOfArgument.find({ dispatchCall->Offset(), *members.begin(), reg });
+			evidence = evidenceOfArgument.find({ dispatchCall->Offset(), *members.begin(), location });
 	return evidence != evidenceOfArgument.end() ? evidence->second : IntEvidence{};
 }
 
@@ -151,6 +151,18 @@ void UnboxedIntArguments::AddFunction(const FunctionInstructions& code)
 		addCalleePassedEvenNumber(call, value);
 		if (auto* evidence = evidenceOfPassedArgument(code, call, read.second))
 			*evidence |= evidenceFromConstant(value);
+	}
+	for (const auto& [argument, store] : code.Reaching().stackArgumentAtCall) {
+		const auto [callAddr, slot] = argument;
+		auto* call = code.InstructionAt(callAddr);
+		const SsaValue* value = code.ValueReadAt(store.first, A64::Register::Value{ store.second });
+		// Calls with an arguments descriptor can pass fewer arguments, which moves the others to other slots.
+		if (value == nullptr || code.ArgumentsDescriptor(call) != dart::Array::null())
+			continue;
+		if (auto* evidence = evidenceOfPassedArgument(code, call, stackArgumentLocation(slot))) {
+			*evidence |= evidenceFromConstant(value);
+			*evidence |= { IsSetAsUnboxedInt(code, value), IsSetAsObject(code, value) };
+		}
 	}
 }
 

@@ -31,7 +31,10 @@ private:
 	std::set<DartFunction*> calleesPassedEvenNumbers;
 };
 
-IntEvidence EvidenceOfArgument(ILInstr* call, int reg, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context);
+// Where intEvidence keeps a stack argument, next to the register numbers. The slot is counted in words above SP.
+constexpr int stackArgumentLocation(int slot) { return -1 - slot; }
+
+IntEvidence EvidenceOfArgument(ILInstr* call, int location, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context);
 IntEvidence EvidenceOfInt(const FunctionInstructions& code, SsaValue* value, const std::function<std::set<DispatchedMember>(const GdtCallInstr*)>& membersCalledBy, const DecompilationContext& context);
 void findWhetherReturnedIntsAreUnboxed(const DartApp& app, const DecompilationContext& context);
 void interpretLeftShiftsByOne(DartFunction& dartFn, const DecompilationContext& context);

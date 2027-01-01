@@ -469,10 +469,15 @@ std::optional<Expression> CallArguments::StackObject(ILInstr* call, int slot, Co
 	const A64::Register reg = A64::Register::Value{ regNumber };
 	if (reg == A64::Register::ZR)
 		return literal("0");
-	// A small int is passed as a Smi, which is twice its value.
 	const auto* constant = code.ConstantReadAt(storeAddr, reg);
-	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt)
-		return literal(std::to_string(static_cast<const VarInteger*>(constant)->val >> dart::kSmiTagSize));
+	if (constant != nullptr && constant->RawTypeId() == dart::kIntegerCid && static_cast<const VarInteger*>(constant)->intTypeId == VarValue::NativeInt) {
+		const auto number = static_cast<const VarInteger*>(constant)->val;
+		const auto membersCalledBy = [&](const GdtCallInstr* dispatchCall) { return values.Types().MembersCalledBy(dispatchCall); };
+		// A small int passed as an object is a Smi, which is twice its value and thus even.
+		const bool isUnboxed = number % 2 != 0 || (code.ArgumentsDescriptor(call) == dart::Array::null()
+			&& EvidenceOfArgument(call, stackArgumentLocation(slot), membersCalledBy, decompilationContext).IsUnboxed() == true);
+		return literal(std::to_string(isUnboxed ? number : number >> dart::kSmiTagSize));
+	}
 	SsaValue* value = code.ValueReadAt(storeAddr, reg);
 	ILInstr* definition = value != nullptr ? code.DefinitionOf(value) : nullptr;
 	if (definition == nullptr || !MayMakeSmi(definition))
