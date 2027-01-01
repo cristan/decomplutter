@@ -171,6 +171,7 @@ bool MissingInstructions::isHarmless(ILInstr* il) const {
 	case ILInstr::LeaveFrame:
 	case ILInstr::AllocateStack:
 	case ILInstr::CheckStackOverflow:
+	case ILInstr::AssertBoolean:
 	case ILInstr::InitAsync:
 	case ILInstr::DecompressPointer:
 	case ILInstr::WriteBarrier:

@@ -89,6 +89,7 @@ public:
 	std::unique_ptr<LeaveFrameInstr> processLeaveFrameInstr(AsmIterator& insn);
 	std::unique_ptr<AllocateStackInstr> processAllocateStackInstr(AsmIterator& insn);
 	std::unique_ptr<CheckStackOverflowInstr> processCheckStackOverflowInstr(AsmIterator& insn);
+	std::unique_ptr<AssertBooleanInstr> processAssertBooleanInstr(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processCallLeafRuntime(AsmIterator& insn);
 	std::unique_ptr<ILInstr> processObjectPoolInstr(AsmIterator& insn);
 	std::unique_ptr<LoadValueInstr> processLoadValueNoObjectPoolInstr(AsmIterator& insn);

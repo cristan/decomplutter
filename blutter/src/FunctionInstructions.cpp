@@ -121,6 +121,7 @@ ILInstr* FunctionInstructions::InstructionContaining(uint64_t addr) const {
 bool FunctionInstructions::MayThrow(ILInstr* il) const {
 	switch (il->Kind()) {
 	case ILInstr::AllocateObject:
+	case ILInstr::AssertBoolean:
 	case ILInstr::BoxInt64:
 	case ILInstr::CheckStackOverflow:
 	case ILInstr::Compare:

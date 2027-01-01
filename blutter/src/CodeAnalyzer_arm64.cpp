@@ -59,6 +59,7 @@ static const AsmMatcherFn matcherFns[] = {
 	(AsmMatcherFn) &FunctionAnalyzer::processAllocateStackInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCheckStackOverflowInstr,
 	&FunctionAnalyzer::processCallLeafRuntime,
+	(AsmMatcherFn) &FunctionAnalyzer::processAssertBooleanInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processThrowRuntimeErrorInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processCallThroughLrInstr,
 	(AsmMatcherFn) &FunctionAnalyzer::processTestTypeInstr,
@@ -535,6 +536,18 @@ void FunctionAnalyzer::joinInstanceOfTestsWithClassIdRanges()
 		*first = std::make_unique<InstanceOfInstr>(AddrRange((*first)->Start(), (*last)->End()), *type);
 		il_insns.erase(std::next(first), std::next(last));
 	}
+}
+
+std::unique_ptr<AssertBooleanInstr> FunctionAnalyzer::processAssertBooleanInstr(AsmIterator& insn)
+{
+	InsnMarker marker(insn);
+	if (insn.id() != ARM64_INS_TBNZ || insn.ops(1).imm != dart::kBoolVsNullBitPosition || insn.ops(2).imm != insn.address() + 2 * dart::Instr::kInstrSize)
+		return nullptr;
+	++insn;
+	const auto call = processCallInstr(insn);
+	if (call == nullptr || !IsCallTo(call.get(), "AssertBooleanStub"))
+		return nullptr;
+	return std::make_unique<AssertBooleanInstr>(insn.Wrap(marker.Take()));
 }
 
 std::unique_ptr<BranchIfSmiInstr> FunctionAnalyzer::processBranchIfSmiInstr(AsmIterator& insn)

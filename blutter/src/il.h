@@ -41,6 +41,7 @@ public:
 		LeaveFrame,
 		AllocateStack,
 		CheckStackOverflow,
+		AssertBoolean,
 		CallLeafRuntime,
 		LoadValue,
 		ClosureCall,
@@ -187,6 +188,18 @@ public:
 
 	virtual std::string ToString() {
 		return "CheckStackOverflow";
+	}
+};
+
+// Throws on a null condition, which Dart's `if` already does.
+class AssertBooleanInstr : public ILInstr {
+public:
+	AssertBooleanInstr(AddrRange addrRange) : ILInstr(AssertBoolean, addrRange) {}
+
+	virtual RegisterEffect ForwardingEffect() const { return { .clobbersAll = false }; }
+
+	virtual std::string ToString() {
+		return "AssertBoolean";
 	}
 };
 

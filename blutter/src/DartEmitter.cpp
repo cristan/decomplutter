@@ -28,6 +28,7 @@ static bool needsNoStatement(ILInstr* il) {
 	case ILInstr::LeaveFrame:
 	case ILInstr::AllocateStack:
 	case ILInstr::CheckStackOverflow:
+	case ILInstr::AssertBoolean:
 	case ILInstr::SaveRegister:
 	case ILInstr::RestoreRegister:
 	case ILInstr::SetupParameters:
