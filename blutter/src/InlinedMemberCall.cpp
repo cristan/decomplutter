@@ -83,6 +83,9 @@ public:
 	}
 
 	std::map<const SsaValue*, std::string> FieldsOfResult() const override { return fieldsOfResult; }
+	bool CanMixWithAssembly() const override {
+				return member.kind != InlinedMember::Kind::Operator || member.name != "[]" || member.object.text != "?:";
+			}
 
 	std::optional<bool> IsTrueWhenEqualAt(uint64_t addr) const override { return comparisons.addrs.contains(addr) ? std::optional(comparisons.isTrueWhenEqual) : std::nullopt; }
 
