@@ -54,6 +54,9 @@ public:
 	virtual std::vector<SsaValue*> ReadValues() const = 0;
 	// Returns a comment on what its Dart doesn't say, such as ` /* field_c: late, not set */`.
 	virtual std::string OmissionComment() const { return {}; }
+	// Whether this operation can be mixed with assembly that still shows its control flow.
+	virtual bool CanMixWithAssembly() const { return true; }
+	
 	virtual std::optional<FieldsConstructorCall> CallOfFieldsConstructor() const { return std::nullopt; }
 	virtual uint64_t AssemblyCommentAddr() const { return *instructionAddrs.rbegin(); }
 	virtual const TypeCheck* WrittenTypeCheck() const { return nullptr; }
