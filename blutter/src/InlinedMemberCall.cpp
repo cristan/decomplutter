@@ -243,16 +243,18 @@ private:
 		if (!branch || result == nullptr)
 			return nullptr;
 		const auto& constant = member.object.parts[2];
-		SsaValue* replaced = resultOrConstantWhereEqual(*branch, constant);
+		const auto nullGuard = constant.kind == Part::Constant && constant.text == "null" ? nullGuardAfterSentinel(block, *branch, constant) : std::nullopt;
+		const bool projectsNullGuard = nullGuard.has_value();
+		SsaValue* replaced = projectsNullGuard ? result : resultOrConstantWhereEqual(*branch, constant);
 		comparisons.addrs.insert(branch->compare->Start());
+		if (nullGuard)
+			comparisons.addrs.insert(nullGuard->compare->Start());
 		if (!replaced) {
-			const auto nullGuard = nullGuardAfterSentinel(block, *branch, constant);
 			if (!nullGuard)
 				return nullptr;
-			comparisons.addrs.insert(nullGuard->compare->Start());
 			replaced = result;
 		}
-		if (comparisonAddrsOf(result) != comparisons.addrs || !isCall(call, *member.PrivateCall()) || !isResultComparedWith(member.object.parts[1], branch->compare->Start()))
+		if ((!projectsNullGuard && comparisonAddrsOf(result) != comparisons.addrs) || !isCall(call, *member.PrivateCall()) || !isResultComparedWith(member.object.parts[1], branch->compare->Start()))
 			return nullptr;
 		comparisons = {};
 		return usesValuesOnlyInMember() && meetsConditions() && !isMemberItself() && runsNothingElseDuringEffects() ? memberCall(call->Start(), replaced) : nullptr;
@@ -276,8 +278,6 @@ private:
 			|| code.ValueReadAt(guard->compare->Start(), guard->compare->lhs.reg) != result)
 			return std::nullopt;
 		comparisons.addrs.insert(guard->compare->Start());
-		if (!code.IsOnlyUsedBy(result, comparisons.addrs))
-			return std::nullopt;
 		instructionAddrs.insert({ sentinel.compare->Start(), first.branch->terminatorAddr });
 		return guard;
 	}
