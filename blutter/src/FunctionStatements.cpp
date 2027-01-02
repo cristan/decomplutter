@@ -113,7 +113,7 @@ void FunctionStatements::writeCalls() {
 		}
 		if (consumed.instructions.contains(il->Start()) || std::ranges::count(lateFinalAssignments, il, &LateFinalAssignment::errorCall) != 0 || std::ranges::count(deferredLibraryChecks, il, &DeferredLibraryCheck::call) != 0)
 			continue;
-		if (const auto* operation = operations.WrittenAt(il->Start())) {
+		if (const auto* operation = operations.WrittenAt(il->Start()); operation != nullptr && (!asmWriter.MixesInAssembly() || operation->CanMixWithAssembly())) {
 			Consumed operationConsumed;
 			const auto operationNames = calls.NamesUsedAt(operation->InstructionAddrs());
 			if (auto written = operation->Write(values.ObjectValueWriter(), operationNames.WriterOfClassNames(), operationConsumed)) {

@@ -6,6 +6,12 @@ import 'package:testapp/features/collections.dart';
 import 'never_constant.dart';
 
 void main() {
+  test('recovers a guarded map lookup', () {
+    expect(mapFieldOrZero({9: 7}), 7);
+    expect(mapFieldOrZero({}), 0);
+    expect(mapFieldOrZero({9: null}), 0);
+  });
+
   test('doubles read from a constant list', () {
     expect([constantListOfDoubles(0), constantListOfDoubles(2)], [0.03035269835488375, 0.15176349177441875]);
   });
