@@ -6,7 +6,7 @@ import 'package:testapp/features/collections.dart';
 import 'never_constant.dart';
 
 void main() {
-  test('reads an integer key from a copied map after a null check', () {
+  test('recovers a guarded map lookup', () {
     expect(mapFieldOrZero({9: 7}), 7);
     expect(mapFieldOrZero({}), 0);
     expect(mapFieldOrZero({9: null}), 0);
